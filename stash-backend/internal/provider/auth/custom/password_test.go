@@ -1,21 +1,19 @@
-package auth_test
+package custom
 
 import (
 	"strings"
 	"testing"
-
-	"github.com/shobi/stash-backend/internal/provider/auth"
 )
 
-var testParams = auth.Argon2Params{
+var testParams = Argon2Params{
 	Memory:      19456,
 	Iterations:  2,
 	Parallelism: 1,
 }
 
-func newTestHasher(t *testing.T) *auth.PasswordHasher {
+func newTestHasher(t *testing.T) *PasswordHasher {
 	t.Helper()
-	h, err := auth.NewPasswordHasher([]byte("test-pepper-32-bytes-minimum!!!!"), testParams)
+	h, err := NewPasswordHasher([]byte("test-pepper-32-bytes-minimum!!!!"), testParams)
 	if err != nil {
 		t.Fatalf("NewPasswordHasher: %v", err)
 	}
@@ -23,7 +21,7 @@ func newTestHasher(t *testing.T) *auth.PasswordHasher {
 }
 
 func TestNewPasswordHasherRejectsEmptyPepper(t *testing.T) {
-	_, err := auth.NewPasswordHasher([]byte{}, testParams)
+	_, err := NewPasswordHasher([]byte{}, testParams)
 	if err == nil {
 		t.Fatal("expected error for empty pepper")
 	}
@@ -76,8 +74,8 @@ func TestCompareRejectsWrongPassword(t *testing.T) {
 func TestPepperChangesHash(t *testing.T) {
 	password := "same-password"
 
-	h1, _ := auth.NewPasswordHasher([]byte("pepper-one-32-bytes-minimum!!!!!"), testParams)
-	h2, _ := auth.NewPasswordHasher([]byte("pepper-two-32-bytes-minimum!!!!!"), testParams)
+	h1, _ := NewPasswordHasher([]byte("pepper-one-32-bytes-minimum!!!!!"), testParams)
+	h2, _ := NewPasswordHasher([]byte("pepper-two-32-bytes-minimum!!!!!"), testParams)
 
 	encoded, _ := h1.Hash(password)
 
@@ -148,7 +146,7 @@ func TestValidatePassword(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := auth.ValidatePassword(tt.password)
+			err := ValidatePassword(tt.password)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("ValidatePassword(%q) error = %v, wantErr %v", tt.password, err, tt.wantErr)
 			}

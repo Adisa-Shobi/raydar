@@ -1,130 +1,31 @@
-package auth_test
+package custom
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/x509"
-	"encoding/pem"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/shobi/stash-backend/internal/provider/auth"
 )
 
-// --- in-memory TokenStore for tests ---
+// ---------------------------------------------------------------------------
+// Token-specific helpers (not duplicated from custom_test.go)
+// ---------------------------------------------------------------------------
 
-type memTokenStore struct {
-	mu       sync.Mutex
-	revoked  map[string]bool
-	userRevs map[string]time.Time
-	now      func() time.Time
-}
-
-func newMemTokenStore(nowFn func() time.Time) *memTokenStore {
-	return &memTokenStore{
-		revoked:  make(map[string]bool),
-		userRevs: make(map[string]time.Time),
-		now:      nowFn,
-	}
-}
-
-func (s *memTokenStore) SetRevoked(_ context.Context, jti string, _ time.Duration) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.revoked[jti] = true
-	return nil
-}
-
-func (s *memTokenStore) IsRevoked(_ context.Context, jti string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.revoked[jti], nil
-}
-
-func (s *memTokenStore) RevokeAllForUser(_ context.Context, userID string, _ time.Duration) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.userRevs[userID] = s.now()
-	return nil
-}
-
-func (s *memTokenStore) IsUserRevoked(_ context.Context, userID string, issuedAt time.Time) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	revokedAt, ok := s.userRevs[userID]
-	if !ok {
-		return false, nil
-	}
-	return issuedAt.Before(revokedAt), nil
-}
-
-// --- helpers ---
-
-func generateTestKeyPair(t *testing.T) (string, string) {
+func parseClaimsUnsafe(t *testing.T, tokenStr string) *jwt.RegisteredClaims {
 	t.Helper()
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	claims := &jwt.RegisteredClaims{}
+	parser := jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}))
+	_, _, err := parser.ParseUnverified(tokenStr, claims)
 	if err != nil {
-		t.Fatalf("generating key: %v", err)
+		t.Fatalf("ParseUnverified: %v", err)
 	}
-
-	privDER, err := x509.MarshalECPrivateKey(priv)
-	if err != nil {
-		t.Fatalf("marshalling private key: %v", err)
-	}
-	privPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: privDER})
-
-	pubDER, err := x509.MarshalPKIXPublicKey(&priv.PublicKey)
-	if err != nil {
-		t.Fatalf("marshalling public key: %v", err)
-	}
-	pubPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER})
-
-	return string(privPEM), string(pubPEM)
+	return claims
 }
 
-type testClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func newTestClock() *testClock {
-	return &testClock{now: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}
-}
-
-func (c *testClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *testClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
-
-func newTestTokenManager(t *testing.T, store auth.TokenStore, nowFn func() time.Time) *auth.TokenManager {
-	t.Helper()
-	privPEM, pubPEM := generateTestKeyPair(t)
-	tm, err := auth.NewTokenManager(auth.TokenManagerConfig{
-		PrivateKeyPEM: privPEM,
-		PublicKeyPEM:  pubPEM,
-		Issuer:        "stash-test",
-		Audience:      "stash-api-test",
-		AccessExpiry:  15 * time.Minute,
-		NowFunc:       nowFn,
-	}, store)
-	if err != nil {
-		t.Fatalf("NewTokenManager: %v", err)
-	}
-	return tm
-}
-
-// --- tests ---
+// ---------------------------------------------------------------------------
+// Token unit tests
+// ---------------------------------------------------------------------------
 
 func TestIssueAndValidate(t *testing.T) {
 	clock := newTestClock()
@@ -239,7 +140,7 @@ func TestValidateRejectsExpiredToken(t *testing.T) {
 	store := newMemTokenStore(clock.Now)
 	privPEM, pubPEM := generateTestKeyPair(t)
 
-	tm, _ := auth.NewTokenManager(auth.TokenManagerConfig{
+	tm, _ := NewTokenManager(TokenManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "stash-test",
@@ -262,7 +163,7 @@ func TestValidateRejectsWrongIssuer(t *testing.T) {
 	store := newMemTokenStore(clock.Now)
 	privPEM, pubPEM := generateTestKeyPair(t)
 
-	issuer, _ := auth.NewTokenManager(auth.TokenManagerConfig{
+	issuer, _ := NewTokenManager(TokenManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "wrong-issuer",
@@ -271,7 +172,7 @@ func TestValidateRejectsWrongIssuer(t *testing.T) {
 		NowFunc:       clock.Now,
 	}, store)
 
-	validator, _ := auth.NewTokenManager(auth.TokenManagerConfig{
+	validator, _ := NewTokenManager(TokenManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "stash-test",
@@ -292,7 +193,7 @@ func TestValidateRejectsWrongAudience(t *testing.T) {
 	store := newMemTokenStore(clock.Now)
 	privPEM, pubPEM := generateTestKeyPair(t)
 
-	issuer, _ := auth.NewTokenManager(auth.TokenManagerConfig{
+	issuer, _ := NewTokenManager(TokenManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "stash-test",
@@ -301,7 +202,7 @@ func TestValidateRejectsWrongAudience(t *testing.T) {
 		NowFunc:       clock.Now,
 	}, store)
 
-	validator, _ := auth.NewTokenManager(auth.TokenManagerConfig{
+	validator, _ := NewTokenManager(TokenManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "stash-test",
@@ -395,7 +296,7 @@ func TestValidateRejectsWrongSigningKey(t *testing.T) {
 	tm1 := newTestTokenManager(t, store, clock.Now)
 
 	privPEM2, pubPEM2 := generateTestKeyPair(t)
-	tm2, _ := auth.NewTokenManager(auth.TokenManagerConfig{
+	tm2, _ := NewTokenManager(TokenManagerConfig{
 		PrivateKeyPEM: privPEM2,
 		PublicKeyPEM:  pubPEM2,
 		Issuer:        "stash-test",
@@ -416,7 +317,7 @@ func TestNewTokenManagerRejectsInvalidKeys(t *testing.T) {
 	_, pubPEM := generateTestKeyPair(t)
 	privPEM, _ := generateTestKeyPair(t)
 
-	_, err := auth.NewTokenManager(auth.TokenManagerConfig{
+	_, err := NewTokenManager(TokenManagerConfig{
 		PrivateKeyPEM: "not-a-pem",
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "test",
@@ -427,7 +328,7 @@ func TestNewTokenManagerRejectsInvalidKeys(t *testing.T) {
 		t.Error("should reject invalid private key PEM")
 	}
 
-	_, err = auth.NewTokenManager(auth.TokenManagerConfig{
+	_, err = NewTokenManager(TokenManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  "not-a-pem",
 		Issuer:        "test",
@@ -437,15 +338,4 @@ func TestNewTokenManagerRejectsInvalidKeys(t *testing.T) {
 	if err == nil {
 		t.Error("should reject invalid public key PEM")
 	}
-}
-
-func parseClaimsUnsafe(t *testing.T, tokenStr string) *jwt.RegisteredClaims {
-	t.Helper()
-	claims := &jwt.RegisteredClaims{}
-	parser := jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}))
-	_, _, err := parser.ParseUnverified(tokenStr, claims)
-	if err != nil {
-		t.Fatalf("ParseUnverified: %v", err)
-	}
-	return claims
 }

@@ -1,84 +1,10 @@
-package auth_test
+package custom
 
 import (
-	"bytes"
 	"context"
-	"sync"
 	"testing"
 	"time"
-
-	"github.com/shobi/stash-backend/internal/provider/auth"
 )
-
-type memRefreshStore struct {
-	mu     sync.Mutex
-	tokens map[string]*auth.RefreshToken // id → token
-}
-
-func newMemRefreshStore() *memRefreshStore {
-	return &memRefreshStore{tokens: make(map[string]*auth.RefreshToken)}
-}
-
-func (s *memRefreshStore) Insert(_ context.Context, token *auth.RefreshToken) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.tokens[token.ID] = token
-	return nil
-}
-
-func (s *memRefreshStore) GetByHash(_ context.Context, hash []byte) (*auth.RefreshToken, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, t := range s.tokens {
-		if bytes.Equal(t.TokenHash, hash) {
-			return t, nil
-		}
-	}
-	return nil, nil
-}
-
-func (s *memRefreshStore) MarkUsed(_ context.Context, id string, usedAt time.Time, replacedBy string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, ok := s.tokens[id]
-	if !ok {
-		return nil
-	}
-	t.UsedAt = &usedAt
-	t.ReplacedBy = &replacedBy
-	return nil
-}
-
-func (s *memRefreshStore) RevokeFamily(_ context.Context, familyID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for _, t := range s.tokens {
-		if t.FamilyID == familyID && t.UsedAt == nil {
-			t.UsedAt = &now
-		}
-	}
-	return nil
-}
-
-func (s *memRefreshStore) RevokeAllForUser(_ context.Context, userID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for _, t := range s.tokens {
-		if t.UserID == userID && t.UsedAt == nil {
-			t.UsedAt = &now
-		}
-	}
-	return nil
-}
-
-func newTestRefreshManager(store auth.RefreshStore, nowFn func() time.Time) *auth.RefreshManager {
-	return auth.NewRefreshManager(auth.RefreshManagerConfig{
-		Expiry:  7 * 24 * time.Hour,
-		NowFunc: nowFn,
-	}, store)
-}
 
 func TestRefreshIssue(t *testing.T) {
 	clock := newTestClock()
