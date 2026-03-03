@@ -238,7 +238,26 @@ func (r *memUserRepo) updatePasswordHash(_ context.Context, userID, hash string)
 	return nil
 }
 
+// insertSocialUser creates a user without a password hash (social login).
+func (r *memUserRepo) insertSocialUser(_ context.Context, email, provider, providerID string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.byEmail[email]; exists {
+		return "", fmt.Errorf("duplicate email")
+	}
+	r.nextID++
+	id := fmt.Sprintf("user-%d", r.nextID)
+	r.users[id] = &userRecord{
+		ID:        id,
+		Email:     email,
+		CreatedAt: time.Now(),
+	}
+	r.byEmail[email] = id
+	return id, nil
+}
+
 // addSocialUser adds a user without a password hash (social-only account).
+// Used directly in tests to seed state.
 func (r *memUserRepo) addSocialUser(email string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -427,11 +446,13 @@ func newTestEnv(t *testing.T) *testEnv {
 		tokenStore:   tokenStore,
 		refreshStore: refreshStore,
 		provider: &CustomAuthProvider{
-			hasher:  hasher,
-			tokens:  tokens,
-			refresh: refresh,
-			users:   users,
-			resets:  resets,
+			hasher:          hasher,
+			tokens:          tokens,
+			refresh:         refresh,
+			users:           users,
+			resets:          resets,
+			socialVerifiers: make(map[domain.SocialProvider]socialVerifier),
+			socialIDs:       newMemSocialIdentityStore(),
 		},
 	}
 }
@@ -679,6 +700,9 @@ func TestValidateRevokedToken(t *testing.T) {
 	if provErr == nil {
 		t.Fatal("revoked token should be rejected")
 	}
+	if provErr.Kind != domain.ErrAuthentication {
+		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
+	}
 }
 
 func TestRefreshTokenRotation(t *testing.T) {
@@ -732,6 +756,9 @@ func TestRefreshTokenReuseDetection(t *testing.T) {
 	_, provErr = env.provider.RefreshToken(ctx, signupToken.RefreshToken)
 	if provErr == nil {
 		t.Fatal("reuse of old refresh token should fail")
+	}
+	if provErr.Kind != domain.ErrAuthentication {
+		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
 	}
 }
 
@@ -863,6 +890,9 @@ func TestResetPasswordExpiredToken(t *testing.T) {
 	if provErr == nil {
 		t.Fatal("expired reset token should fail")
 	}
+	if provErr.Kind != domain.ErrAuthentication {
+		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
+	}
 }
 
 func TestResetPasswordWeakNewPassword(t *testing.T) {
@@ -890,13 +920,39 @@ func TestResetPasswordWeakNewPassword(t *testing.T) {
 	}
 }
 
-func TestSocialLoginStub(t *testing.T) {
+func TestLogoutInvalidToken(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	provErr := env.provider.Logout(ctx, "not-a-valid-token")
+	if provErr == nil {
+		t.Fatal("Logout with invalid token should fail")
+	}
+	if provErr.Kind != domain.ErrAuthentication {
+		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
+	}
+}
+
+func TestRefreshTokenInvalid(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	_, provErr := env.provider.RefreshToken(ctx, "not-a-valid-token")
+	if provErr == nil {
+		t.Fatal("RefreshToken with invalid token should fail")
+	}
+	if provErr.Kind != domain.ErrAuthentication {
+		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
+	}
+}
+
+func TestSocialLoginUnconfiguredProvider(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
 	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "some-code")
 	if provErr == nil {
-		t.Fatal("SocialLogin stub should return error")
+		t.Fatal("SocialLogin with unconfigured provider should return error")
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("Kind = %v, want ErrValidation", provErr.Kind)

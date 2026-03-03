@@ -13,6 +13,7 @@ const (
 	MsgInvalidCredentials = "Invalid email or password"
 	MsgPasswordResetSent  = "If that email exists, we've sent a reset link"
 	MsgSignupSuccess      = "Account created successfully"
+	MsgSocialLoginFailed  = "Social login failed"
 )
 
 func ErrInvalidCredentials(cause error) *domain.ProviderError {

@@ -19,6 +19,7 @@ type userRepository interface {
 	findByEmail(ctx context.Context, email string) (*userRecord, error)
 	findByID(ctx context.Context, id string) (*userRecord, error)
 	insert(ctx context.Context, email, passwordHash string) (id string, err error)
+	insertSocialUser(ctx context.Context, email, provider, providerID string) (id string, err error)
 	updatePasswordHash(ctx context.Context, userID, hash string) error
 }
 
@@ -73,6 +74,19 @@ func (r *pgUserRepo) insert(ctx context.Context, email, passwordHash string) (st
 		RETURNING id`, email, passwordHash).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("inserting user: %w", err)
+	}
+	return id, nil
+}
+
+// insertSocialUser creates a new user via social login (no password hash).
+func (r *pgUserRepo) insertSocialUser(ctx context.Context, email, provider, providerID string) (string, error) {
+	var id string
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO users (email, auth_provider, auth_provider_id)
+		VALUES ($1, $2, $3)
+		RETURNING id`, email, provider, providerID).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("inserting social user: %w", err)
 	}
 	return id, nil
 }

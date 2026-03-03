@@ -49,6 +49,8 @@ type AuthConfig struct {
 	AppleTeamID        string        `env:"AUTH_APPLE_TEAM_ID"`
 	AppleKeyID         string        `env:"AUTH_APPLE_KEY_ID"`
 	ApplePrivateKey    string        `env:"AUTH_APPLE_PRIVATE_KEY"`
+	GoogleRedirectURL  string        `env:"AUTH_GOOGLE_REDIRECT_URL"`
+	AppleRedirectURL   string        `env:"AUTH_APPLE_REDIRECT_URL"`
 }
 
 type OpenAIConfig struct {
