@@ -1,6 +1,10 @@
 package config
 
-import env "github.com/caarlos0/env/v11"
+import (
+	"time"
+
+	env "github.com/caarlos0/env/v11"
+)
 
 type Config struct {
 	Server            ServerConfig
@@ -8,14 +12,13 @@ type Config struct {
 	Redis             RedisConfig
 	Providers         ProviderConfig
 	Gmail             GmailConfig
-	Supabase          SupabaseConfig
+	Auth              AuthConfig
 	OpenAI            OpenAIConfig
 	OpenExchangeRates OpenExchangeRatesConfig
 	FCM               FCMConfig
 }
 
 type ProviderConfig struct {
-	Auth         string `env:"AUTH_PROVIDER"          envDefault:"supabase"`
 	LLM          string `env:"LLM_PROVIDER"           envDefault:"openai"`
 	ExchangeRate string `env:"EXCHANGE_RATE_PROVIDER"  envDefault:"openexchangerates"`
 	Notification string `env:"NOTIFICATION_PROVIDER"   envDefault:"fcm"`
@@ -29,10 +32,25 @@ type GmailConfig struct {
 	WebhookURL   string `env:"GMAIL_WEBHOOK_URL"`
 }
 
-type SupabaseConfig struct {
-	URL       string `env:"SUPABASE_URL"`
-	AnonKey   string `env:"SUPABASE_ANON_KEY"`
-	JWTSecret string `env:"SUPABASE_JWT_SECRET"`
+type AuthConfig struct {
+	JWTPrivateKey      string        `env:"AUTH_JWT_PRIVATE_KEY"`
+	JWTPublicKey       string        `env:"AUTH_JWT_PUBLIC_KEY"`
+	AccessTokenExpiry  time.Duration `env:"AUTH_ACCESS_TOKEN_EXPIRY"  envDefault:"15m"`
+	RefreshTokenExpiry time.Duration `env:"AUTH_REFRESH_TOKEN_EXPIRY" envDefault:"168h"`
+	PasswordPepper     string        `env:"AUTH_PASSWORD_PEPPER"`
+	Argon2Memory       uint32        `env:"AUTH_ARGON2_MEMORY"        envDefault:"19456"`
+	Argon2Iterations   uint32        `env:"AUTH_ARGON2_ITERATIONS"    envDefault:"2"`
+	Argon2Parallelism  uint8         `env:"AUTH_ARGON2_PARALLELISM"   envDefault:"1"`
+	Issuer             string        `env:"AUTH_JWT_ISSUER"           envDefault:"stash"`
+	Audience           string        `env:"AUTH_JWT_AUDIENCE"         envDefault:"stash-api"`
+	GoogleClientID     string        `env:"AUTH_GOOGLE_CLIENT_ID"`
+	GoogleClientSecret string        `env:"AUTH_GOOGLE_CLIENT_SECRET"`
+	AppleClientID      string        `env:"AUTH_APPLE_CLIENT_ID"`
+	AppleTeamID        string        `env:"AUTH_APPLE_TEAM_ID"`
+	AppleKeyID         string        `env:"AUTH_APPLE_KEY_ID"`
+	ApplePrivateKey    string        `env:"AUTH_APPLE_PRIVATE_KEY"`
+	GoogleRedirectURL  string        `env:"AUTH_GOOGLE_REDIRECT_URL"`
+	AppleRedirectURL   string        `env:"AUTH_APPLE_REDIRECT_URL"`
 }
 
 type OpenAIConfig struct {

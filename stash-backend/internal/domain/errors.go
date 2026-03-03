@@ -1,6 +1,9 @@
 package domain
 
-import "fmt"
+import (
+	"fmt"
+	"log/slog"
+)
 
 type ProviderErrorKind int
 
@@ -44,15 +47,29 @@ type ProviderError struct {
 	Retryable bool
 }
 
+// Error returns a safe string that never includes the internal Cause.
+// Use Unwrap() or structured logging (slog) to access the Cause for debugging.
 func (e *ProviderError) Error() string {
-	if e.Cause != nil {
-		return fmt.Sprintf("%s.%s: %s: %v", e.Provider, e.Operation, e.Message, e.Cause)
-	}
 	return fmt.Sprintf("%s.%s: %s", e.Provider, e.Operation, e.Message)
 }
 
 func (e *ProviderError) Unwrap() error {
 	return e.Cause
+}
+
+// LogValue implements slog.LogValuer so structured loggers emit the Cause
+// as a separate "cause" attribute rather than concatenating it into the message.
+func (e *ProviderError) LogValue() slog.Value {
+	attrs := []slog.Attr{
+		slog.String("kind", e.Kind.String()),
+		slog.String("provider", e.Provider),
+		slog.String("operation", e.Operation),
+		slog.String("message", e.Message),
+	}
+	if e.Cause != nil {
+		attrs = append(attrs, slog.String("cause", e.Cause.Error()))
+	}
+	return slog.GroupValue(attrs...)
 }
 
 func NewAuthenticationError(provider, operation string, cause error) *ProviderError {
