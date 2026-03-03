@@ -1,27 +1,29 @@
-package custom
+package password_test
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/password"
 )
 
-var testParams = Argon2Params{
+var testParams = password.Argon2Params{
 	Memory:      19456,
 	Iterations:  2,
 	Parallelism: 1,
 }
 
-func newTestHasher(t *testing.T) *PasswordHasher {
+func newTestHasher(t *testing.T) *password.Hasher {
 	t.Helper()
-	h, err := NewPasswordHasher([]byte("test-pepper-32-bytes-minimum!!!!"), testParams)
+	h, err := password.NewHasher([]byte("test-pepper-32-bytes-minimum!!!!"), testParams)
 	if err != nil {
-		t.Fatalf("NewPasswordHasher: %v", err)
+		t.Fatalf("NewHasher: %v", err)
 	}
 	return h
 }
 
 func TestNewPasswordHasherRejectsEmptyPepper(t *testing.T) {
-	_, err := NewPasswordHasher([]byte{}, testParams)
+	_, err := password.NewHasher([]byte{}, testParams)
 	if err == nil {
 		t.Fatal("expected error for empty pepper")
 	}
@@ -29,14 +31,14 @@ func TestNewPasswordHasherRejectsEmptyPepper(t *testing.T) {
 
 func TestHashRoundTrip(t *testing.T) {
 	h := newTestHasher(t)
-	password := "correct-horse-battery"
+	pw := "correct-horse-battery"
 
-	encoded, err := h.Hash(password)
+	encoded, err := h.Hash(pw)
 	if err != nil {
 		t.Fatalf("Hash: %v", err)
 	}
 
-	match, err := h.Compare(password, encoded)
+	match, err := h.Compare(pw, encoded)
 	if err != nil {
 		t.Fatalf("Compare: %v", err)
 	}
@@ -47,10 +49,10 @@ func TestHashRoundTrip(t *testing.T) {
 
 func TestHashProducesUniqueOutputs(t *testing.T) {
 	h := newTestHasher(t)
-	password := "same-password"
+	pw := "same-password"
 
-	h1, _ := h.Hash(password)
-	h2, _ := h.Hash(password)
+	h1, _ := h.Hash(pw)
+	h2, _ := h.Hash(pw)
 
 	if h1 == h2 {
 		t.Error("two hashes of the same password should differ (unique salts)")
@@ -72,14 +74,14 @@ func TestCompareRejectsWrongPassword(t *testing.T) {
 }
 
 func TestPepperChangesHash(t *testing.T) {
-	password := "same-password"
+	pw := "same-password"
 
-	h1, _ := NewPasswordHasher([]byte("pepper-one-32-bytes-minimum!!!!!"), testParams)
-	h2, _ := NewPasswordHasher([]byte("pepper-two-32-bytes-minimum!!!!!"), testParams)
+	h1, _ := password.NewHasher([]byte("pepper-one-32-bytes-minimum!!!!!"), testParams)
+	h2, _ := password.NewHasher([]byte("pepper-two-32-bytes-minimum!!!!!"), testParams)
 
-	encoded, _ := h1.Hash(password)
+	encoded, _ := h1.Hash(pw)
 
-	match, _ := h2.Compare(password, encoded)
+	match, _ := h2.Compare(pw, encoded)
 	if match {
 		t.Error("hash created with pepper-one should not verify with pepper-two")
 	}
@@ -146,9 +148,9 @@ func TestValidatePassword(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidatePassword(tt.password)
+			err := password.Validate(tt.password)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("ValidatePassword(%q) error = %v, wantErr %v", tt.password, err, tt.wantErr)
+				t.Errorf("Validate(%q) error = %v, wantErr %v", tt.password, err, tt.wantErr)
 			}
 		})
 	}

@@ -1,4 +1,4 @@
-package custom
+package token
 
 import (
 	"context"
@@ -70,7 +70,7 @@ func (rm *RefreshManager) Issue(ctx context.Context, userID string) (*RefreshRes
 // in the same family. If the token was already used (reuse detection), the entire
 // family is revoked and an error is returned.
 func (rm *RefreshManager) Rotate(ctx context.Context, rawToken string) (newResult *RefreshResult, userID string, err error) {
-	hash := hashToken(rawToken)
+	hash := HashToken(rawToken)
 	now := rm.now()
 
 	existing, err := rm.store.GetByHash(ctx, hash)
@@ -117,7 +117,7 @@ func (rm *RefreshManager) issue(ctx context.Context, userID, familyID string) (*
 		ID:        uuid.New().String(),
 		UserID:    userID,
 		FamilyID:  familyID,
-		TokenHash: hashToken(raw),
+		TokenHash: HashToken(raw),
 		ExpiresAt: now.Add(rm.expiry),
 		CreatedAt: now,
 	}
@@ -141,7 +141,7 @@ func generateRawToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-func hashToken(raw string) []byte {
+func HashToken(raw string) []byte {
 	h := sha256.Sum256([]byte(raw))
 	return h[:]
 }

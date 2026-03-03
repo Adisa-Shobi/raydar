@@ -1,4 +1,4 @@
-package custom
+package social
 
 import (
 	"context"
@@ -14,7 +14,7 @@ type googleVerifier struct {
 	oidcVerifier *oidc.IDTokenVerifier
 }
 
-func newGoogleVerifier(ctx context.Context, clientID, clientSecret, redirectURL string) (*googleVerifier, error) {
+func NewGoogleVerifier(ctx context.Context, clientID, clientSecret, redirectURL string) (*googleVerifier, error) {
 	provider, err := oidc.NewProvider(ctx, "https://accounts.google.com")
 	if err != nil {
 		return nil, fmt.Errorf("initialising google oidc provider: %w", err)
@@ -32,7 +32,7 @@ func newGoogleVerifier(ctx context.Context, clientID, clientSecret, redirectURL 
 	}, nil
 }
 
-func (g *googleVerifier) Verify(ctx context.Context, code string) (*SocialIdentity, error) {
+func (g *googleVerifier) Verify(ctx context.Context, code string) (*Identity, error) {
 	oauthToken, err := g.oauth2Config.Exchange(ctx, code)
 	if err != nil {
 		return nil, fmt.Errorf("exchanging google auth code: %w", err)
@@ -56,7 +56,7 @@ func (g *googleVerifier) Verify(ctx context.Context, code string) (*SocialIdenti
 		return nil, fmt.Errorf("extracting google id token claims: %w", err)
 	}
 
-	return &SocialIdentity{
+	return &Identity{
 		Subject:       idToken.Subject,
 		Email:         claims.Email,
 		EmailVerified: claims.EmailVerified,

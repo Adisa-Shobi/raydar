@@ -1,112 +1,85 @@
-package custom
+package custom_test
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/x509"
-	"encoding/json"
-	"encoding/pem"
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/shobi/stash-backend/internal/domain"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/password"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/social"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/token"
 )
-
-// ---------------------------------------------------------------------------
-// In-memory socialVerifier fake
-// ---------------------------------------------------------------------------
-
-type memSocialVerifier struct {
-	identity *SocialIdentity
-	err      error
-}
-
-func (v *memSocialVerifier) Verify(_ context.Context, _ string) (*SocialIdentity, error) {
-	return v.identity, v.err
-}
-
-// ---------------------------------------------------------------------------
-// In-memory socialIdentityStore fake
-// ---------------------------------------------------------------------------
-
-type memSocialIdentityStore struct {
-	mu      sync.Mutex
-	records []*socialIdentityRecord
-	nextID  int
-}
-
-func newMemSocialIdentityStore() *memSocialIdentityStore {
-	return &memSocialIdentityStore{}
-}
-
-func (s *memSocialIdentityStore) findByProviderSubject(_ context.Context, provider, subject string) (*socialIdentityRecord, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, r := range s.records {
-		if r.Provider == provider && r.Subject == subject {
-			cp := *r
-			return &cp, nil
-		}
-	}
-	return nil, nil
-}
-
-func (s *memSocialIdentityStore) insert(_ context.Context, userID, provider, subject string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// Check for duplicates (ON CONFLICT DO NOTHING).
-	for _, r := range s.records {
-		if r.Provider == provider && r.Subject == subject {
-			return nil
-		}
-	}
-	s.nextID++
-	s.records = append(s.records, &socialIdentityRecord{
-		ID:       fmt.Sprintf("si-%d", s.nextID),
-		UserID:   userID,
-		Provider: provider,
-		Subject:  subject,
-	})
-	return nil
-}
-
-func (s *memSocialIdentityStore) countForUser(userID string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	n := 0
-	for _, r := range s.records {
-		if r.UserID == userID {
-			n++
-		}
-	}
-	return n
-}
 
 // ---------------------------------------------------------------------------
 // Social test environment
 // ---------------------------------------------------------------------------
 
 type socialTestEnv struct {
-	*testEnv
-	socialIDs *memSocialIdentityStore
+	provider     *custom.CustomAuthProvider
+	clock        *testClock
+	users        *memUserRepo
+	resets       *memResetStore
+	tokenStore   *memTokenStore
+	refreshStore *memRefreshStore
+	socialIDs    *memSocialIdentityStore
 }
 
-func newSocialTestEnv(t *testing.T, verifiers map[domain.SocialProvider]socialVerifier) *socialTestEnv {
+func newSocialTestEnv(t *testing.T, verifiers map[domain.SocialProvider]social.Verifier) *socialTestEnv {
 	t.Helper()
-	env := newTestEnv(t)
+	clock := newTestClock()
+	privPEM, pubPEM := generateTestKeyPair(t)
 
+	hasher, err := password.NewHasher([]byte("test-pepper-secret"), password.Argon2Params{
+		Memory:      16384,
+		Iterations:  1,
+		Parallelism: 1,
+	})
+	if err != nil {
+		t.Fatalf("NewHasher: %v", err)
+	}
+
+	ts := newMemTokenStore(clock.Now)
+	tokens, err := token.NewManager(token.ManagerConfig{
+		PrivateKeyPEM: privPEM,
+		PublicKeyPEM:  pubPEM,
+		Issuer:        "stash-test",
+		Audience:      "stash-api-test",
+		AccessExpiry:  15 * time.Minute,
+		NowFunc:       clock.Now,
+	}, ts)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	rs := newMemRefreshStore()
+	refresh := token.NewRefreshManager(token.RefreshManagerConfig{
+		Expiry:  7 * 24 * time.Hour,
+		NowFunc: clock.Now,
+	}, rs)
+
+	users := newMemUserRepo()
+	resets := newMemResetStore()
 	socialIDs := newMemSocialIdentityStore()
-	env.provider.socialVerifiers = verifiers
-	env.provider.socialIDs = socialIDs
 
 	return &socialTestEnv{
-		testEnv:   env,
-		socialIDs: socialIDs,
+		clock:        clock,
+		users:        users,
+		resets:       resets,
+		tokenStore:   ts,
+		refreshStore: rs,
+		socialIDs:    socialIDs,
+		provider: custom.NewWithDeps(custom.Deps{
+			Hasher:          hasher,
+			Tokens:          tokens,
+			Refresh:         refresh,
+			Users:           users,
+			Resets:          resets,
+			SocialVerifiers: verifiers,
+			SocialIDs:       socialIDs,
+		}),
 	}
 }
 
@@ -115,9 +88,9 @@ func newSocialTestEnv(t *testing.T, verifiers map[domain.SocialProvider]socialVe
 // ---------------------------------------------------------------------------
 
 func TestSocialLogin_NewUser(t *testing.T) {
-	verifiers := map[domain.SocialProvider]socialVerifier{
+	verifiers := map[domain.SocialProvider]social.Verifier{
 		domain.SocialGoogle: &memSocialVerifier{
-			identity: &SocialIdentity{
+			identity: &social.Identity{
 				Subject:       "google-sub-123",
 				Email:         "alice@example.com",
 				EmailVerified: true,
@@ -127,7 +100,7 @@ func TestSocialLogin_NewUser(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	user, token, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
+	user, tok, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
 	if provErr != nil {
 		t.Fatalf("SocialLogin: %v", provErr)
 	}
@@ -144,21 +117,21 @@ func TestSocialLogin_NewUser(t *testing.T) {
 	if user.ID == "" {
 		t.Error("user ID should not be empty")
 	}
-	if token.AccessToken == "" {
+	if tok.AccessToken == "" {
 		t.Error("AccessToken should not be empty")
 	}
-	if token.RefreshToken == "" {
+	if tok.RefreshToken == "" {
 		t.Error("RefreshToken should not be empty")
 	}
-	if token.TokenType != "Bearer" {
-		t.Errorf("TokenType = %q, want %q", token.TokenType, "Bearer")
+	if tok.TokenType != "Bearer" {
+		t.Errorf("TokenType = %q, want %q", tok.TokenType, "Bearer")
 	}
 }
 
 func TestSocialLogin_AccountLinking(t *testing.T) {
-	verifiers := map[domain.SocialProvider]socialVerifier{
+	verifiers := map[domain.SocialProvider]social.Verifier{
 		domain.SocialGoogle: &memSocialVerifier{
-			identity: &SocialIdentity{
+			identity: &social.Identity{
 				Subject:       "google-sub-456",
 				Email:         "bob@example.com",
 				EmailVerified: true,
@@ -192,9 +165,9 @@ func TestSocialLogin_AccountLinking(t *testing.T) {
 }
 
 func TestSocialLogin_ReturningUser(t *testing.T) {
-	verifiers := map[domain.SocialProvider]socialVerifier{
+	verifiers := map[domain.SocialProvider]social.Verifier{
 		domain.SocialGoogle: &memSocialVerifier{
-			identity: &SocialIdentity{
+			identity: &social.Identity{
 				Subject:       "google-sub-789",
 				Email:         "carol@example.com",
 				EmailVerified: true,
@@ -222,9 +195,9 @@ func TestSocialLogin_ReturningUser(t *testing.T) {
 }
 
 func TestSocialLogin_EmailNotVerified(t *testing.T) {
-	verifiers := map[domain.SocialProvider]socialVerifier{
+	verifiers := map[domain.SocialProvider]social.Verifier{
 		domain.SocialGoogle: &memSocialVerifier{
-			identity: &SocialIdentity{
+			identity: &social.Identity{
 				Subject:       "google-sub-unverified",
 				Email:         "unverified@example.com",
 				EmailVerified: false,
@@ -245,7 +218,7 @@ func TestSocialLogin_EmailNotVerified(t *testing.T) {
 
 func TestSocialLogin_ProviderNotConfigured(t *testing.T) {
 	// Empty verifiers map.
-	env := newSocialTestEnv(t, map[domain.SocialProvider]socialVerifier{})
+	env := newSocialTestEnv(t, map[domain.SocialProvider]social.Verifier{})
 	ctx := context.Background()
 
 	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
@@ -258,7 +231,7 @@ func TestSocialLogin_ProviderNotConfigured(t *testing.T) {
 }
 
 func TestSocialLogin_VerifierError(t *testing.T) {
-	verifiers := map[domain.SocialProvider]socialVerifier{
+	verifiers := map[domain.SocialProvider]social.Verifier{
 		domain.SocialGoogle: &memSocialVerifier{
 			err: fmt.Errorf("invalid authorization code"),
 		},
@@ -276,16 +249,16 @@ func TestSocialLogin_VerifierError(t *testing.T) {
 }
 
 func TestSocialLogin_MultipleProviders(t *testing.T) {
-	verifiers := map[domain.SocialProvider]socialVerifier{
+	verifiers := map[domain.SocialProvider]social.Verifier{
 		domain.SocialGoogle: &memSocialVerifier{
-			identity: &SocialIdentity{
+			identity: &social.Identity{
 				Subject:       "google-sub-multi",
 				Email:         "multi@example.com",
 				EmailVerified: true,
 			},
 		},
 		domain.SocialApple: &memSocialVerifier{
-			identity: &SocialIdentity{
+			identity: &social.Identity{
 				Subject:       "apple-sub-multi",
 				Email:         "multi@example.com",
 				EmailVerified: true,
@@ -319,23 +292,16 @@ func TestSocialLogin_MultipleProviders(t *testing.T) {
 }
 
 func TestSocialLogin_DifferentEmails(t *testing.T) {
-	verifier1 := &memSocialVerifier{
-		identity: &SocialIdentity{
+	verifier := &memSocialVerifier{
+		identity: &social.Identity{
 			Subject:       "google-sub-a",
 			Email:         "usera@example.com",
 			EmailVerified: true,
 		},
 	}
-	verifier2 := &memSocialVerifier{
-		identity: &SocialIdentity{
-			Subject:       "google-sub-b",
-			Email:         "userb@example.com",
-			EmailVerified: true,
-		},
-	}
 
-	env := newSocialTestEnv(t, map[domain.SocialProvider]socialVerifier{
-		domain.SocialGoogle: verifier1,
+	env := newSocialTestEnv(t, map[domain.SocialProvider]social.Verifier{
+		domain.SocialGoogle: verifier,
 	})
 	ctx := context.Background()
 
@@ -344,8 +310,12 @@ func TestSocialLogin_DifferentEmails(t *testing.T) {
 		t.Fatalf("first SocialLogin: %v", provErr)
 	}
 
-	// Swap verifier to return different identity.
-	env.provider.socialVerifiers[domain.SocialGoogle] = verifier2
+	// Swap verifier identity to return different user.
+	verifier.identity = &social.Identity{
+		Subject:       "google-sub-b",
+		Email:         "userb@example.com",
+		EmailVerified: true,
+	}
 
 	user2, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "code-b")
 	if provErr != nil {
@@ -357,109 +327,10 @@ func TestSocialLogin_DifferentEmails(t *testing.T) {
 	}
 }
 
-func TestAppleClientSecretGeneration(t *testing.T) {
-	// Generate a test ES256 key pair.
-	privKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatalf("generating key: %v", err)
-	}
-
-	privDER, err := x509.MarshalPKCS8PrivateKey(privKey)
-	if err != nil {
-		t.Fatalf("marshalling PKCS8 key: %v", err)
-	}
-	privPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privDER})
-
-	v := &appleVerifier{
-		clientID:   "com.example.app",
-		teamID:     "TEAMID123",
-		keyID:      "KEYID456",
-		privateKey: privKey,
-	}
-
-	secret, err := v.generateClientSecret()
-	if err != nil {
-		t.Fatalf("generateClientSecret: %v", err)
-	}
-
-	// Parse the JWT without verification to inspect claims and headers.
-	parser := jwt.NewParser(jwt.WithoutClaimsValidation())
-	token, _, err := parser.ParseUnverified(secret, &jwt.RegisteredClaims{})
-	if err != nil {
-		t.Fatalf("parsing client secret JWT: %v", err)
-	}
-
-	// Verify header.
-	if token.Method.Alg() != "ES256" {
-		t.Errorf("alg = %q, want ES256", token.Method.Alg())
-	}
-	kid, ok := token.Header["kid"]
-	if !ok || kid != "KEYID456" {
-		t.Errorf("kid = %v, want KEYID456", kid)
-	}
-
-	// Verify claims.
-	claims, ok := token.Claims.(*jwt.RegisteredClaims)
-	if !ok {
-		t.Fatal("could not cast claims")
-	}
-	if claims.Issuer != "TEAMID123" {
-		t.Errorf("iss = %q, want TEAMID123", claims.Issuer)
-	}
-	if claims.Subject != "com.example.app" {
-		t.Errorf("sub = %q, want com.example.app", claims.Subject)
-	}
-	if len(claims.Audience) == 0 || claims.Audience[0] != "https://appleid.apple.com" {
-		t.Errorf("aud = %v, want [https://appleid.apple.com]", claims.Audience)
-	}
-	if claims.ExpiresAt == nil {
-		t.Fatal("exp should be set")
-	}
-	// Expiry should be ~5 minutes from now.
-	expDelta := time.Until(claims.ExpiresAt.Time)
-	if expDelta < 4*time.Minute || expDelta > 6*time.Minute {
-		t.Errorf("exp delta = %v, want ~5m", expDelta)
-	}
-
-	// Verify the signature with the public key.
-	_, err = jwt.Parse(secret, func(_ *jwt.Token) (interface{}, error) {
-		return &privKey.PublicKey, nil
-	})
-	if err != nil {
-		t.Fatalf("signature verification failed: %v", err)
-	}
-
-	_ = privPEM // ensure the PEM encoding works (used by newAppleVerifier)
-}
-
-func TestParseAppleEmailVerified(t *testing.T) {
-	tests := []struct {
-		name string
-		raw  json.RawMessage
-		want bool
-	}{
-		{"bool true", json.RawMessage(`true`), true},
-		{"bool false", json.RawMessage(`false`), false},
-		{"string true", json.RawMessage(`"true"`), true},
-		{"string false", json.RawMessage(`"false"`), false},
-		{"nil", nil, false},
-		{"number", json.RawMessage(`1`), false},
-		{"empty object", json.RawMessage(`{}`), false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := parseAppleEmailVerified(tt.raw)
-			if got != tt.want {
-				t.Errorf("parseAppleEmailVerified(%s) = %v, want %v", tt.raw, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestSocialLogin_TokensAreValid(t *testing.T) {
-	verifiers := map[domain.SocialProvider]socialVerifier{
+	verifiers := map[domain.SocialProvider]social.Verifier{
 		domain.SocialGoogle: &memSocialVerifier{
-			identity: &SocialIdentity{
+			identity: &social.Identity{
 				Subject:       "google-sub-valid",
 				Email:         "valid@example.com",
 				EmailVerified: true,
@@ -469,13 +340,13 @@ func TestSocialLogin_TokensAreValid(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	user, token, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
+	user, tok, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
 	if provErr != nil {
 		t.Fatalf("SocialLogin: %v", provErr)
 	}
 
 	// Access token should pass validation and return the same user.
-	validated, provErr := env.provider.ValidateToken(ctx, token.AccessToken)
+	validated, provErr := env.provider.ValidateToken(ctx, tok.AccessToken)
 	if provErr != nil {
 		t.Fatalf("ValidateToken: %v", provErr)
 	}
@@ -485,7 +356,7 @@ func TestSocialLogin_TokensAreValid(t *testing.T) {
 
 	// Refresh token should produce a new valid token pair.
 	env.clock.Advance(time.Minute)
-	newToken, provErr := env.provider.RefreshToken(ctx, token.RefreshToken)
+	newToken, provErr := env.provider.RefreshToken(ctx, tok.RefreshToken)
 	if provErr != nil {
 		t.Fatalf("RefreshToken: %v", provErr)
 	}

@@ -1,4 +1,4 @@
-package custom
+package token
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// TokenStore abstracts the backing store for token revocation (Redis in production).
-type TokenStore interface {
+// Store abstracts the backing store for token revocation (Redis in production).
+type Store interface {
 	// SetRevoked marks a jti as revoked with a TTL.
 	SetRevoked(ctx context.Context, jti string, ttl time.Duration) error
 	// IsRevoked returns true if the jti has been revoked.
@@ -25,7 +25,7 @@ type TokenStore interface {
 	IsUserRevoked(ctx context.Context, userID string, issuedAt time.Time) (bool, error)
 }
 
-type TokenManagerConfig struct {
+type ManagerConfig struct {
 	PrivateKeyPEM string
 	PublicKeyPEM  string
 	Issuer        string
@@ -34,17 +34,17 @@ type TokenManagerConfig struct {
 	NowFunc       func() time.Time // defaults to time.Now; override in tests
 }
 
-type TokenManager struct {
+type Manager struct {
 	privateKey *ecdsa.PrivateKey
 	publicKey  *ecdsa.PublicKey
 	issuer     string
 	audience   string
 	expiry     time.Duration
-	store      TokenStore
+	store      Store
 	now        func() time.Time
 }
 
-func NewTokenManager(cfg TokenManagerConfig, store TokenStore) (*TokenManager, error) {
+func NewManager(cfg ManagerConfig, store Store) (*Manager, error) {
 	priv, err := parseECPrivateKey(cfg.PrivateKeyPEM)
 	if err != nil {
 		return nil, fmt.Errorf("parsing private key: %w", err)
@@ -60,7 +60,7 @@ func NewTokenManager(cfg TokenManagerConfig, store TokenStore) (*TokenManager, e
 		nowFn = time.Now
 	}
 
-	return &TokenManager{
+	return &Manager{
 		privateKey: priv,
 		publicKey:  pub,
 		issuer:     cfg.Issuer,
@@ -71,7 +71,7 @@ func NewTokenManager(cfg TokenManagerConfig, store TokenStore) (*TokenManager, e
 	}, nil
 }
 
-func (tm *TokenManager) Issue(ctx context.Context, userID string) (string, time.Time, error) {
+func (tm *Manager) Issue(ctx context.Context, userID string) (string, time.Time, error) {
 	_ = ctx
 	now := tm.now()
 	exp := now.Add(tm.expiry)
@@ -98,7 +98,7 @@ func (tm *TokenManager) Issue(ctx context.Context, userID string) (string, time.
 
 // Validate parses and validates a JWT, checking the algorithm whitelist,
 // all mandatory claims, and revocation status.
-func (tm *TokenManager) Validate(ctx context.Context, tokenStr string) (*jwt.RegisteredClaims, error) {
+func (tm *Manager) Validate(ctx context.Context, tokenStr string) (*jwt.RegisteredClaims, error) {
 	claims := &jwt.RegisteredClaims{}
 
 	token, err := jwt.ParseWithClaims(tokenStr, claims,
@@ -144,7 +144,7 @@ func (tm *TokenManager) Validate(ctx context.Context, tokenStr string) (*jwt.Reg
 	return claims, nil
 }
 
-func (tm *TokenManager) Revoke(ctx context.Context, tokenStr string) error {
+func (tm *Manager) Revoke(ctx context.Context, tokenStr string) error {
 	claims := &jwt.RegisteredClaims{}
 
 	// Parse without full validation — the token may already be expired but we
@@ -173,7 +173,7 @@ func (tm *TokenManager) Revoke(ctx context.Context, tokenStr string) error {
 	return tm.store.SetRevoked(ctx, claims.ID, ttl)
 }
 
-func (tm *TokenManager) RevokeAllForUser(ctx context.Context, userID string) error {
+func (tm *Manager) RevokeAllForUser(ctx context.Context, userID string) error {
 	return tm.store.RevokeAllForUser(ctx, userID, tm.expiry)
 }
 

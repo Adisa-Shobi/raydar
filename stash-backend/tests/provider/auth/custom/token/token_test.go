@@ -1,4 +1,4 @@
-package custom
+package token_test
 
 import (
 	"context"
@@ -6,11 +6,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/token"
 )
-
-// ---------------------------------------------------------------------------
-// Token-specific helpers (not duplicated from custom_test.go)
-// ---------------------------------------------------------------------------
 
 func parseClaimsUnsafe(t *testing.T, tokenStr string) *jwt.RegisteredClaims {
 	t.Helper()
@@ -22,10 +19,6 @@ func parseClaimsUnsafe(t *testing.T, tokenStr string) *jwt.RegisteredClaims {
 	}
 	return claims
 }
-
-// ---------------------------------------------------------------------------
-// Token unit tests
-// ---------------------------------------------------------------------------
 
 func TestIssueAndValidate(t *testing.T) {
 	clock := newTestClock()
@@ -140,7 +133,7 @@ func TestValidateRejectsExpiredToken(t *testing.T) {
 	store := newMemTokenStore(clock.Now)
 	privPEM, pubPEM := generateTestKeyPair(t)
 
-	tm, _ := NewTokenManager(TokenManagerConfig{
+	tm, _ := token.NewManager(token.ManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "stash-test",
@@ -163,7 +156,7 @@ func TestValidateRejectsWrongIssuer(t *testing.T) {
 	store := newMemTokenStore(clock.Now)
 	privPEM, pubPEM := generateTestKeyPair(t)
 
-	issuer, _ := NewTokenManager(TokenManagerConfig{
+	issuer, _ := token.NewManager(token.ManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "wrong-issuer",
@@ -172,7 +165,7 @@ func TestValidateRejectsWrongIssuer(t *testing.T) {
 		NowFunc:       clock.Now,
 	}, store)
 
-	validator, _ := NewTokenManager(TokenManagerConfig{
+	validator, _ := token.NewManager(token.ManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "stash-test",
@@ -193,7 +186,7 @@ func TestValidateRejectsWrongAudience(t *testing.T) {
 	store := newMemTokenStore(clock.Now)
 	privPEM, pubPEM := generateTestKeyPair(t)
 
-	issuer, _ := NewTokenManager(TokenManagerConfig{
+	issuer, _ := token.NewManager(token.ManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "stash-test",
@@ -202,7 +195,7 @@ func TestValidateRejectsWrongAudience(t *testing.T) {
 		NowFunc:       clock.Now,
 	}, store)
 
-	validator, _ := NewTokenManager(TokenManagerConfig{
+	validator, _ := token.NewManager(token.ManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "stash-test",
@@ -296,7 +289,7 @@ func TestValidateRejectsWrongSigningKey(t *testing.T) {
 	tm1 := newTestTokenManager(t, store, clock.Now)
 
 	privPEM2, pubPEM2 := generateTestKeyPair(t)
-	tm2, _ := NewTokenManager(TokenManagerConfig{
+	tm2, _ := token.NewManager(token.ManagerConfig{
 		PrivateKeyPEM: privPEM2,
 		PublicKeyPEM:  pubPEM2,
 		Issuer:        "stash-test",
@@ -317,7 +310,7 @@ func TestNewTokenManagerRejectsInvalidKeys(t *testing.T) {
 	_, pubPEM := generateTestKeyPair(t)
 	privPEM, _ := generateTestKeyPair(t)
 
-	_, err := NewTokenManager(TokenManagerConfig{
+	_, err := token.NewManager(token.ManagerConfig{
 		PrivateKeyPEM: "not-a-pem",
 		PublicKeyPEM:  pubPEM,
 		Issuer:        "test",
@@ -328,7 +321,7 @@ func TestNewTokenManagerRejectsInvalidKeys(t *testing.T) {
 		t.Error("should reject invalid private key PEM")
 	}
 
-	_, err = NewTokenManager(TokenManagerConfig{
+	_, err = token.NewManager(token.ManagerConfig{
 		PrivateKeyPEM: privPEM,
 		PublicKeyPEM:  "not-a-pem",
 		Issuer:        "test",

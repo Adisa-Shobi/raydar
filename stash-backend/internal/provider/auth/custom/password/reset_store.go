@@ -1,4 +1,4 @@
-package custom
+package password
 
 import (
 	"context"
@@ -13,25 +13,26 @@ import (
 
 const resetTokenBytes = 16 // 128-bit
 
-type resetStore interface {
-	// issue invalidates existing unused resets for the user, generates a new
+// ResetStore manages password reset tokens.
+type ResetStore interface {
+	// Issue invalidates existing unused resets for the user, generates a new
 	// 128-bit token, stores its SHA-256 hash, and returns the raw token.
-	issue(ctx context.Context, userID string, expiry time.Duration) (rawToken string, err error)
+	Issue(ctx context.Context, userID string, expiry time.Duration) (rawToken string, err error)
 
-	// consume validates a raw reset token, marks it as used, and returns the
+	// Consume validates a raw reset token, marks it as used, and returns the
 	// associated user ID. Returns an error if the token is invalid or expired.
-	consume(ctx context.Context, rawToken string) (userID string, err error)
+	Consume(ctx context.Context, rawToken string) (userID string, err error)
 }
 
 type pgResetStore struct {
 	db *pgxpool.Pool
 }
 
-func newPgResetStore(db *pgxpool.Pool) *pgResetStore {
+func NewPgResetStore(db *pgxpool.Pool) *pgResetStore {
 	return &pgResetStore{db: db}
 }
 
-func (s *pgResetStore) issue(ctx context.Context, userID string, expiry time.Duration) (string, error) {
+func (s *pgResetStore) Issue(ctx context.Context, userID string, expiry time.Duration) (string, error) {
 	// Invalidate any existing unused resets for this user.
 	_, err := s.db.Exec(ctx, `
 		UPDATE password_resets SET used_at = now()
@@ -58,7 +59,7 @@ func (s *pgResetStore) issue(ctx context.Context, userID string, expiry time.Dur
 	return raw, nil
 }
 
-func (s *pgResetStore) consume(ctx context.Context, rawToken string) (string, error) {
+func (s *pgResetStore) Consume(ctx context.Context, rawToken string) (string, error) {
 	hash := hashResetToken(rawToken)
 
 	var userID string

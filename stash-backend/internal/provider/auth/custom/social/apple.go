@@ -1,4 +1,4 @@
-package custom
+package social
 
 import (
 	"context"
@@ -28,7 +28,7 @@ type appleVerifier struct {
 	redirectURL  string
 }
 
-func newAppleVerifier(ctx context.Context, clientID, teamID, keyID, privateKeyPEM, redirectURL string) (*appleVerifier, error) {
+func NewAppleVerifier(ctx context.Context, clientID, teamID, keyID, privateKeyPEM, redirectURL string) (*appleVerifier, error) {
 	block, _ := pem.Decode([]byte(privateKeyPEM))
 	if block == nil {
 		return nil, fmt.Errorf("failed to decode apple private key PEM")
@@ -79,7 +79,7 @@ func (a *appleVerifier) generateClientSecret() (string, error) {
 	return token.SignedString(a.privateKey)
 }
 
-func (a *appleVerifier) Verify(ctx context.Context, code string) (*SocialIdentity, error) {
+func (a *appleVerifier) Verify(ctx context.Context, code string) (*Identity, error) {
 	clientSecret, err := a.generateClientSecret()
 	if err != nil {
 		return nil, fmt.Errorf("generating apple client secret: %w", err)
@@ -111,7 +111,7 @@ func (a *appleVerifier) Verify(ctx context.Context, code string) (*SocialIdentit
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("apple token endpoint returned %d: %s", resp.StatusCode, body)
+		return nil, fmt.Errorf("apple token endpoint returned status %d", resp.StatusCode)
 	}
 
 	var tokenResp struct {
@@ -139,18 +139,18 @@ func (a *appleVerifier) Verify(ctx context.Context, code string) (*SocialIdentit
 		}
 	}
 
-	emailVerified := parseAppleEmailVerified(rawClaims["email_verified"])
+	emailVerified := ParseEmailVerified(rawClaims["email_verified"])
 
-	return &SocialIdentity{
+	return &Identity{
 		Subject:       idToken.Subject,
 		Email:         email,
 		EmailVerified: emailVerified,
 	}, nil
 }
 
-// parseAppleEmailVerified handles Apple's quirk where email_verified can be
+// ParseEmailVerified handles Apple's quirk where email_verified can be
 // a JSON boolean (true) or a JSON string ("true").
-func parseAppleEmailVerified(raw json.RawMessage) bool {
+func ParseEmailVerified(raw json.RawMessage) bool {
 	if raw == nil {
 		return false
 	}

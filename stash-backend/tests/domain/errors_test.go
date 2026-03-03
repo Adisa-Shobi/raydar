@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/shobi/stash-backend/internal/domain"
@@ -53,12 +54,62 @@ func TestProviderErrorWithCause(t *testing.T) {
 		Message:   "service unavailable",
 		Cause:     cause,
 	}
-	want := "gmail.ListMessages: service unavailable: connection refused"
+
+	// Error() must NOT include the Cause — prevents leaking internal details
+	// when errors are logged or returned in HTTP responses.
+	want := "gmail.ListMessages: service unavailable"
 	if got := e.Error(); got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 	if e.Unwrap() != cause {
 		t.Error("Unwrap() should return the cause")
+	}
+}
+
+func TestErrorNeverLeaksCause(t *testing.T) {
+	secrets := []string{"user not found", "wrong password", "social-only account", "duplicate email"}
+	for _, secret := range secrets {
+		cause := errors.New(secret)
+		e := domain.NewAuthenticationError("custom", "Login", cause)
+		if strings.Contains(e.Error(), secret) {
+			t.Errorf("Error() leaks cause %q: %s", secret, e.Error())
+		}
+	}
+}
+
+func TestLogValueIncludesCause(t *testing.T) {
+	cause := errors.New("connection refused")
+	e := &domain.ProviderError{
+		Kind:      domain.ErrUnavailable,
+		Provider:  "gmail",
+		Operation: "ListMessages",
+		Message:   "service unavailable",
+		Cause:     cause,
+	}
+
+	logVal := e.LogValue()
+	// LogValue should produce a group with cause attribute.
+	got := logVal.String()
+	if !strings.Contains(got, "connection refused") {
+		t.Errorf("LogValue() should include cause for structured logging, got: %s", got)
+	}
+	if !strings.Contains(got, "unavailable") {
+		t.Errorf("LogValue() should include kind, got: %s", got)
+	}
+}
+
+func TestLogValueWithoutCause(t *testing.T) {
+	e := &domain.ProviderError{
+		Kind:      domain.ErrNotFound,
+		Provider:  "gmail",
+		Operation: "GetMessage",
+		Message:   "resource not found",
+	}
+
+	logVal := e.LogValue()
+	got := logVal.String()
+	if strings.Contains(got, "cause") {
+		t.Errorf("LogValue() should omit cause when nil, got: %s", got)
 	}
 }
 

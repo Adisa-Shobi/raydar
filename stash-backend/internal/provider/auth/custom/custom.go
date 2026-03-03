@@ -10,6 +10,10 @@ import (
 	"github.com/shobi/stash-backend/internal/core/config"
 	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/provider/auth"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/password"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/social"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/token"
+	"github.com/shobi/stash-backend/internal/repository/user"
 )
 
 const resetTokenExpiry = time.Hour
@@ -17,22 +21,56 @@ const resetTokenExpiry = time.Hour
 // Compile-time interface check.
 var _ auth.AuthProvider = (*CustomAuthProvider)(nil)
 
+// UserStore is the subset of user.Repository that the auth provider needs.
+type UserStore interface {
+	FindByEmail(ctx context.Context, email string) (*user.User, error)
+	FindByID(ctx context.Context, id string) (*user.User, error)
+	Insert(ctx context.Context, email, passwordHash string) (string, error)
+	InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error)
+	UpdatePasswordHash(ctx context.Context, userID, hash string) error
+}
+
 // CustomAuthProvider implements auth.AuthProvider using Argon2id password
 // hashing, ES256 JWT access tokens, and refresh token rotation.
 type CustomAuthProvider struct {
-	hasher          *PasswordHasher
-	tokens          *TokenManager
-	refresh         *RefreshManager
-	users           userRepository
-	resets          resetStore
-	socialVerifiers map[domain.SocialProvider]socialVerifier
-	socialIDs       socialIdentityStore
+	hasher          *password.Hasher
+	tokens          *token.Manager
+	refresh         *token.RefreshManager
+	users           UserStore
+	resets          password.ResetStore
+	socialVerifiers map[domain.SocialProvider]social.Verifier
+	socialIDs       social.IdentityStore
+}
+
+// Deps holds all dependencies for CustomAuthProvider.
+// Used by NewWithDeps for testing and custom wiring.
+type Deps struct {
+	Hasher          *password.Hasher
+	Tokens          *token.Manager
+	Refresh         *token.RefreshManager
+	Users           UserStore
+	Resets          password.ResetStore
+	SocialVerifiers map[domain.SocialProvider]social.Verifier
+	SocialIDs       social.IdentityStore
+}
+
+// NewWithDeps constructs a CustomAuthProvider from pre-built dependencies.
+func NewWithDeps(deps Deps) *CustomAuthProvider {
+	return &CustomAuthProvider{
+		hasher:          deps.Hasher,
+		tokens:          deps.Tokens,
+		refresh:         deps.Refresh,
+		users:           deps.Users,
+		resets:          deps.Resets,
+		socialVerifiers: deps.SocialVerifiers,
+		socialIDs:       deps.SocialIDs,
+	}
 }
 
 // New constructs a CustomAuthProvider, wiring together all sub-dependencies
 // from the supplied configuration, Postgres pool, and Redis client.
 func New(ctx context.Context, cfg config.AuthConfig, db *pgxpool.Pool, rdb *redis.Client) (*CustomAuthProvider, error) {
-	hasher, err := NewPasswordHasher([]byte(cfg.PasswordPepper), Argon2Params{
+	hasher, err := password.NewHasher([]byte(cfg.PasswordPepper), password.Argon2Params{
 		Memory:      cfg.Argon2Memory,
 		Iterations:  cfg.Argon2Iterations,
 		Parallelism: cfg.Argon2Parallelism,
@@ -41,8 +79,8 @@ func New(ctx context.Context, cfg config.AuthConfig, db *pgxpool.Pool, rdb *redi
 		return nil, fmt.Errorf("creating password hasher: %w", err)
 	}
 
-	tokenStore := newRedisTokenStore(rdb)
-	tokens, err := NewTokenManager(TokenManagerConfig{
+	tokenStore := token.NewRedisStore(rdb)
+	tokens, err := token.NewManager(token.ManagerConfig{
 		PrivateKeyPEM: cfg.JWTPrivateKey,
 		PublicKeyPEM:  cfg.JWTPublicKey,
 		Issuer:        cfg.Issuer,
@@ -53,15 +91,15 @@ func New(ctx context.Context, cfg config.AuthConfig, db *pgxpool.Pool, rdb *redi
 		return nil, fmt.Errorf("creating token manager: %w", err)
 	}
 
-	refreshStore := newPgRefreshStore(db)
-	refresh := NewRefreshManager(RefreshManagerConfig{
+	refreshStore := token.NewPgRefreshStore(db)
+	refresh := token.NewRefreshManager(token.RefreshManagerConfig{
 		Expiry: cfg.RefreshTokenExpiry,
 	}, refreshStore)
 
-	verifiers := make(map[domain.SocialProvider]socialVerifier)
+	verifiers := make(map[domain.SocialProvider]social.Verifier)
 
 	if cfg.GoogleClientID != "" && cfg.GoogleClientSecret != "" {
-		gv, err := newGoogleVerifier(ctx, cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.GoogleRedirectURL)
+		gv, err := social.NewGoogleVerifier(ctx, cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.GoogleRedirectURL)
 		if err != nil {
 			return nil, fmt.Errorf("creating google verifier: %w", err)
 		}
@@ -69,32 +107,32 @@ func New(ctx context.Context, cfg config.AuthConfig, db *pgxpool.Pool, rdb *redi
 	}
 
 	if cfg.AppleClientID != "" && cfg.AppleTeamID != "" && cfg.AppleKeyID != "" && cfg.ApplePrivateKey != "" {
-		av, err := newAppleVerifier(ctx, cfg.AppleClientID, cfg.AppleTeamID, cfg.AppleKeyID, cfg.ApplePrivateKey, cfg.AppleRedirectURL)
+		av, err := social.NewAppleVerifier(ctx, cfg.AppleClientID, cfg.AppleTeamID, cfg.AppleKeyID, cfg.ApplePrivateKey, cfg.AppleRedirectURL)
 		if err != nil {
 			return nil, fmt.Errorf("creating apple verifier: %w", err)
 		}
 		verifiers[domain.SocialApple] = av
 	}
 
-	return &CustomAuthProvider{
-		hasher:          hasher,
-		tokens:          tokens,
-		refresh:         refresh,
-		users:           newPgUserRepo(db),
-		resets:          newPgResetStore(db),
-		socialVerifiers: verifiers,
-		socialIDs:       newPgSocialIdentityStore(db),
-	}, nil
+	return NewWithDeps(Deps{
+		Hasher:          hasher,
+		Tokens:          tokens,
+		Refresh:         refresh,
+		Users:           user.NewPgRepository(db),
+		Resets:          password.NewPgResetStore(db),
+		SocialVerifiers: verifiers,
+		SocialIDs:       social.NewPgIdentityStore(db),
+	}), nil
 }
 
 func (p *CustomAuthProvider) Name() string { return ProviderName }
 
-func (p *CustomAuthProvider) Signup(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
-	if err := ValidatePassword(password); err != nil {
+func (p *CustomAuthProvider) Signup(ctx context.Context, email, pw string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	if err := password.Validate(pw); err != nil {
 		return nil, nil, domain.NewValidationError(ProviderName, "Signup", err.Error(), err)
 	}
 
-	existing, err := p.users.findByEmail(ctx, email)
+	existing, err := p.users.FindByEmail(ctx, email)
 	if err != nil {
 		return nil, nil, domain.NewInternalError(ProviderName, "Signup", err)
 	}
@@ -102,12 +140,12 @@ func (p *CustomAuthProvider) Signup(ctx context.Context, email, password string)
 		return nil, nil, ErrSignupFailed(fmt.Errorf("duplicate email"))
 	}
 
-	hash, err := p.hasher.Hash(password)
+	hash, err := p.hasher.Hash(pw)
 	if err != nil {
 		return nil, nil, domain.NewInternalError(ProviderName, "Signup", err)
 	}
 
-	userID, err := p.users.insert(ctx, email, hash)
+	userID, err := p.users.Insert(ctx, email, hash)
 	if err != nil {
 		return nil, nil, domain.NewInternalError(ProviderName, "Signup", err)
 	}
@@ -126,23 +164,23 @@ func (p *CustomAuthProvider) Signup(ctx context.Context, email, password string)
 	return user, authToken, nil
 }
 
-func (p *CustomAuthProvider) Login(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
-	u, err := p.users.findByEmail(ctx, email)
+func (p *CustomAuthProvider) Login(ctx context.Context, email, pw string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	u, err := p.users.FindByEmail(ctx, email)
 	if err != nil {
 		return nil, nil, domain.NewInternalError(ProviderName, "Login", err)
 	}
 
 	if u == nil {
-		p.hasher.CompareDummy(password)
+		p.hasher.CompareDummy(pw)
 		return nil, nil, ErrInvalidCredentials(fmt.Errorf("user not found"))
 	}
 
 	if u.PasswordHash == nil {
-		p.hasher.CompareDummy(password)
+		p.hasher.CompareDummy(pw)
 		return nil, nil, ErrInvalidCredentials(fmt.Errorf("social-only account"))
 	}
 
-	match, err := p.hasher.Compare(password, *u.PasswordHash)
+	match, err := p.hasher.Compare(pw, *u.PasswordHash)
 	if err != nil {
 		return nil, nil, domain.NewInternalError(ProviderName, "Login", err)
 	}
@@ -184,7 +222,7 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 	var userID string
 
 	// 1. Check if this social identity already exists (returning user).
-	existing, err := p.socialIDs.findByProviderSubject(ctx, providerStr, identity.Subject)
+	existing, err := p.socialIDs.FindByProviderSubject(ctx, providerStr, identity.Subject)
 	if err != nil {
 		return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
 	}
@@ -193,7 +231,7 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 		userID = existing.UserID
 	} else {
 		// 2. Check if user with this email exists (account linking).
-		u, err := p.users.findByEmail(ctx, identity.Email)
+		u, err := p.users.FindByEmail(ctx, identity.Email)
 		if err != nil {
 			return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
 		}
@@ -202,7 +240,7 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 			userID = u.ID
 		} else {
 			// 3. Create new user.
-			id, err := p.users.insertSocialUser(ctx, identity.Email, providerStr, identity.Subject)
+			id, err := p.users.InsertSocialUser(ctx, identity.Email, providerStr, identity.Subject)
 			if err != nil {
 				return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
 			}
@@ -210,7 +248,7 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 		}
 
 		// Persist the social identity link.
-		if err := p.socialIDs.insert(ctx, userID, providerStr, identity.Subject); err != nil {
+		if err := p.socialIDs.Insert(ctx, userID, providerStr, identity.Subject); err != nil {
 			return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
 		}
 	}
@@ -234,7 +272,7 @@ func (p *CustomAuthProvider) ValidateToken(ctx context.Context, token string) (*
 		return nil, domain.NewAuthenticationError(ProviderName, "ValidateToken", err)
 	}
 
-	u, err := p.users.findByID(ctx, claims.Subject)
+	u, err := p.users.FindByID(ctx, claims.Subject)
 	if err != nil {
 		return nil, domain.NewInternalError(ProviderName, "ValidateToken", err)
 	}
@@ -287,7 +325,7 @@ func (p *CustomAuthProvider) Logout(ctx context.Context, token string) *domain.P
 }
 
 func (p *CustomAuthProvider) ForgotPassword(ctx context.Context, email string) *domain.ProviderError {
-	u, err := p.users.findByEmail(ctx, email)
+	u, err := p.users.FindByEmail(ctx, email)
 	if err != nil {
 		return domain.NewInternalError(ProviderName, "ForgotPassword", err)
 	}
@@ -297,7 +335,7 @@ func (p *CustomAuthProvider) ForgotPassword(ctx context.Context, email string) *
 		return nil
 	}
 
-	_, err = p.resets.issue(ctx, u.ID, resetTokenExpiry)
+	_, err = p.resets.Issue(ctx, u.ID, resetTokenExpiry)
 	if err != nil {
 		return domain.NewInternalError(ProviderName, "ForgotPassword", err)
 	}
@@ -306,11 +344,11 @@ func (p *CustomAuthProvider) ForgotPassword(ctx context.Context, email string) *
 }
 
 func (p *CustomAuthProvider) ResetPassword(ctx context.Context, resetToken, newPassword string) *domain.ProviderError {
-	if err := ValidatePassword(newPassword); err != nil {
+	if err := password.Validate(newPassword); err != nil {
 		return domain.NewValidationError(ProviderName, "ResetPassword", err.Error(), err)
 	}
 
-	userID, err := p.resets.consume(ctx, resetToken)
+	userID, err := p.resets.Consume(ctx, resetToken)
 	if err != nil {
 		return domain.NewAuthenticationError(ProviderName, "ResetPassword", err)
 	}
@@ -320,7 +358,7 @@ func (p *CustomAuthProvider) ResetPassword(ctx context.Context, resetToken, newP
 		return domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
 
-	if err := p.users.updatePasswordHash(ctx, userID, hash); err != nil {
+	if err := p.users.UpdatePasswordHash(ctx, userID, hash); err != nil {
 		return domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
 

@@ -1,4 +1,4 @@
-package custom
+package token
 
 import (
 	"context"
@@ -15,7 +15,7 @@ type pgRefreshStore struct {
 	db *pgxpool.Pool
 }
 
-func newPgRefreshStore(db *pgxpool.Pool) *pgRefreshStore {
+func NewPgRefreshStore(db *pgxpool.Pool) *pgRefreshStore {
 	return &pgRefreshStore{db: db}
 }
 

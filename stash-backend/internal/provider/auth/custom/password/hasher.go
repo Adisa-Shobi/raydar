@@ -1,4 +1,4 @@
-package custom
+package password
 
 import (
 	"crypto/hmac"
@@ -25,18 +25,18 @@ type Argon2Params struct {
 	Parallelism uint8
 }
 
-type PasswordHasher struct {
+type Hasher struct {
 	pepper    []byte
 	params    Argon2Params
 	dummyHash string
 }
 
-func NewPasswordHasher(pepper []byte, params Argon2Params) (*PasswordHasher, error) {
+func NewHasher(pepper []byte, params Argon2Params) (*Hasher, error) {
 	if len(pepper) == 0 {
 		return nil, fmt.Errorf("password pepper must not be empty")
 	}
 
-	h := &PasswordHasher{
+	h := &Hasher{
 		pepper: pepper,
 		params: params,
 	}
@@ -52,7 +52,7 @@ func NewPasswordHasher(pepper []byte, params Argon2Params) (*PasswordHasher, err
 
 // Hash produces an encoded Argon2id hash string.
 // Format: $argon2id$v=<version>$m=<memory>,t=<iterations>,p=<parallelism>$<salt>$<hash>
-func (h *PasswordHasher) Hash(password string) (string, error) {
+func (h *Hasher) Hash(password string) (string, error) {
 	salt := make([]byte, argon2SaltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generating salt: %w", err)
@@ -64,7 +64,7 @@ func (h *PasswordHasher) Hash(password string) (string, error) {
 	return encode(key, salt, h.params), nil
 }
 
-func (h *PasswordHasher) Compare(password, encodedHash string) (bool, error) {
+func (h *Hasher) Compare(password, encodedHash string) (bool, error) {
 	key, salt, params, err := decode(encodedHash)
 	if err != nil {
 		return false, err
@@ -78,11 +78,11 @@ func (h *PasswordHasher) Compare(password, encodedHash string) (bool, error) {
 
 // CompareDummy burns CPU time equivalent to a real comparison, preventing
 // timing oracles from revealing account existence.
-func (h *PasswordHasher) CompareDummy(password string) {
+func (h *Hasher) CompareDummy(password string) {
 	_, _ = h.Compare(password, h.dummyHash)
 }
 
-func (h *PasswordHasher) applyPepper(password []byte) []byte {
+func (h *Hasher) applyPepper(password []byte) []byte {
 	mac := hmac.New(sha256.New, h.pepper)
 	mac.Write(password)
 	return mac.Sum(nil)
@@ -93,7 +93,7 @@ const (
 	maxPasswordLen = 72
 )
 
-func ValidatePassword(password string) error {
+func Validate(password string) error {
 	n := utf8.RuneCountInString(password)
 	if n < minPasswordLen {
 		return fmt.Errorf("password must be at least %d characters", minPasswordLen)

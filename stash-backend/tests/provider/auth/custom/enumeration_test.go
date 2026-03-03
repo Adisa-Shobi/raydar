@@ -1,4 +1,4 @@
-package custom
+package custom_test
 
 import (
 	"context"
@@ -7,17 +7,18 @@ import (
 	"time"
 
 	"github.com/shobi/stash-backend/internal/domain"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom"
 )
 
 func TestErrInvalidCredentials(t *testing.T) {
 	cause := errors.New("user not found")
-	provErr := ErrInvalidCredentials(cause)
+	provErr := custom.ErrInvalidCredentials(cause)
 
 	if provErr.Kind != domain.ErrAuthentication {
 		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
 	}
-	if provErr.Message != MsgInvalidCredentials {
-		t.Errorf("Message = %q, want %q", provErr.Message, MsgInvalidCredentials)
+	if provErr.Message != custom.MsgInvalidCredentials {
+		t.Errorf("Message = %q, want %q", provErr.Message, custom.MsgInvalidCredentials)
 	}
 	if provErr.Cause != cause {
 		t.Error("Cause should be preserved for internal logging")
@@ -25,8 +26,8 @@ func TestErrInvalidCredentials(t *testing.T) {
 }
 
 func TestErrInvalidCredentialsSameForDifferentCauses(t *testing.T) {
-	noUser := ErrInvalidCredentials(errors.New("user not found"))
-	badPass := ErrInvalidCredentials(errors.New("wrong password"))
+	noUser := custom.ErrInvalidCredentials(errors.New("user not found"))
+	badPass := custom.ErrInvalidCredentials(errors.New("wrong password"))
 
 	if noUser.Message != badPass.Message {
 		t.Error("message should be identical regardless of cause")
@@ -38,10 +39,10 @@ func TestErrInvalidCredentialsSameForDifferentCauses(t *testing.T) {
 
 func TestErrSignupFailed(t *testing.T) {
 	cause := errors.New("duplicate email")
-	provErr := ErrSignupFailed(cause)
+	provErr := custom.ErrSignupFailed(cause)
 
-	if provErr.Message != MsgSignupSuccess {
-		t.Errorf("Message = %q, want %q (same shape as success)", provErr.Message, MsgSignupSuccess)
+	if provErr.Message != custom.MsgSignupSuccess {
+		t.Errorf("Message = %q, want %q (same shape as success)", provErr.Message, custom.MsgSignupSuccess)
 	}
 	if provErr.Cause != cause {
 		t.Error("Cause should be preserved for internal logging")
@@ -53,7 +54,7 @@ func TestTimedResponsePadsShortExecution(t *testing.T) {
 	floor := 500 * time.Millisecond
 
 	realStart := time.Now()
-	result, provErr := TimedResponse(
+	result, provErr := custom.TimedResponse(
 		context.Background(),
 		floor,
 		clock.Now,
@@ -78,7 +79,7 @@ func TestTimedResponseDoesNotPadSlowExecution(t *testing.T) {
 	floor := 200 * time.Millisecond
 
 	realStart := time.Now()
-	result, _ := TimedResponse(
+	result, _ := custom.TimedResponse(
 		context.Background(),
 		floor,
 		clock.Now,
@@ -109,7 +110,7 @@ func TestTimedResponseRespectsContextCancellation(t *testing.T) {
 	}()
 
 	realStart := time.Now()
-	_, _ = TimedResponse(
+	_, _ = custom.TimedResponse(
 		ctx,
 		5*time.Second,
 		clock.Now,
@@ -127,9 +128,9 @@ func TestTimedResponseRespectsContextCancellation(t *testing.T) {
 
 func TestTimedResponsePreservesError(t *testing.T) {
 	clock := newTestClock()
-	expectedErr := ErrInvalidCredentials(nil)
+	expectedErr := custom.ErrInvalidCredentials(nil)
 
-	_, provErr := TimedResponse(
+	_, provErr := custom.TimedResponse(
 		context.Background(),
 		100*time.Millisecond,
 		clock.Now,

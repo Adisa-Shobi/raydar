@@ -1,491 +1,13 @@
-package custom
+package custom_test
 
 import (
-	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
-	"encoding/pem"
-	"fmt"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/shobi/stash-backend/internal/domain"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom"
 )
-
-// ---------------------------------------------------------------------------
-// Test clock
-// ---------------------------------------------------------------------------
-
-type testClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func newTestClock() *testClock {
-	return &testClock{now: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}
-}
-
-func (c *testClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *testClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
-
-// ---------------------------------------------------------------------------
-// In-memory TokenStore
-// ---------------------------------------------------------------------------
-
-type memTokenStore struct {
-	mu       sync.Mutex
-	revoked  map[string]bool
-	userRevs map[string]time.Time
-	now      func() time.Time
-}
-
-func newMemTokenStore(nowFn func() time.Time) *memTokenStore {
-	return &memTokenStore{
-		revoked:  make(map[string]bool),
-		userRevs: make(map[string]time.Time),
-		now:      nowFn,
-	}
-}
-
-func (s *memTokenStore) SetRevoked(_ context.Context, jti string, _ time.Duration) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.revoked[jti] = true
-	return nil
-}
-
-func (s *memTokenStore) IsRevoked(_ context.Context, jti string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.revoked[jti], nil
-}
-
-func (s *memTokenStore) RevokeAllForUser(_ context.Context, userID string, _ time.Duration) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.userRevs[userID] = s.now()
-	return nil
-}
-
-func (s *memTokenStore) IsUserRevoked(_ context.Context, userID string, issuedAt time.Time) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	revokedAt, ok := s.userRevs[userID]
-	if !ok {
-		return false, nil
-	}
-	return issuedAt.Before(revokedAt), nil
-}
-
-// ---------------------------------------------------------------------------
-// In-memory RefreshStore
-// ---------------------------------------------------------------------------
-
-type memRefreshStore struct {
-	mu     sync.Mutex
-	tokens map[string]*RefreshToken
-}
-
-func newMemRefreshStore() *memRefreshStore {
-	return &memRefreshStore{tokens: make(map[string]*RefreshToken)}
-}
-
-func (s *memRefreshStore) Insert(_ context.Context, token *RefreshToken) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.tokens[token.ID] = token
-	return nil
-}
-
-func (s *memRefreshStore) GetByHash(_ context.Context, hash []byte) (*RefreshToken, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, t := range s.tokens {
-		if bytes.Equal(t.TokenHash, hash) {
-			return t, nil
-		}
-	}
-	return nil, nil
-}
-
-func (s *memRefreshStore) MarkUsed(_ context.Context, id string, usedAt time.Time, replacedBy string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, ok := s.tokens[id]
-	if !ok {
-		return nil
-	}
-	t.UsedAt = &usedAt
-	t.ReplacedBy = &replacedBy
-	return nil
-}
-
-func (s *memRefreshStore) RevokeFamily(_ context.Context, familyID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for _, t := range s.tokens {
-		if t.FamilyID == familyID && t.UsedAt == nil {
-			t.UsedAt = &now
-		}
-	}
-	return nil
-}
-
-func (s *memRefreshStore) RevokeAllForUser(_ context.Context, userID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for _, t := range s.tokens {
-		if t.UserID == userID && t.UsedAt == nil {
-			t.UsedAt = &now
-		}
-	}
-	return nil
-}
-
-// ---------------------------------------------------------------------------
-// In-memory userRepository
-// ---------------------------------------------------------------------------
-
-type memUserRepo struct {
-	mu      sync.Mutex
-	users   map[string]*userRecord
-	byEmail map[string]string
-	nextID  int
-}
-
-func newMemUserRepo() *memUserRepo {
-	return &memUserRepo{
-		users:   make(map[string]*userRecord),
-		byEmail: make(map[string]string),
-	}
-}
-
-func (r *memUserRepo) findByEmail(_ context.Context, email string) (*userRecord, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	id, ok := r.byEmail[email]
-	if !ok {
-		return nil, nil
-	}
-	u := r.users[id]
-	cp := *u
-	if u.PasswordHash != nil {
-		h := *u.PasswordHash
-		cp.PasswordHash = &h
-	}
-	return &cp, nil
-}
-
-func (r *memUserRepo) findByID(_ context.Context, id string) (*userRecord, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	u, ok := r.users[id]
-	if !ok {
-		return nil, nil
-	}
-	cp := *u
-	if u.PasswordHash != nil {
-		h := *u.PasswordHash
-		cp.PasswordHash = &h
-	}
-	return &cp, nil
-}
-
-func (r *memUserRepo) insert(_ context.Context, email, passwordHash string) (string, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, exists := r.byEmail[email]; exists {
-		return "", fmt.Errorf("duplicate email")
-	}
-	r.nextID++
-	id := fmt.Sprintf("user-%d", r.nextID)
-	hash := passwordHash
-	r.users[id] = &userRecord{
-		ID:           id,
-		Email:        email,
-		PasswordHash: &hash,
-		CreatedAt:    time.Now(),
-	}
-	r.byEmail[email] = id
-	return id, nil
-}
-
-func (r *memUserRepo) updatePasswordHash(_ context.Context, userID, hash string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	u, ok := r.users[userID]
-	if !ok {
-		return fmt.Errorf("user not found")
-	}
-	u.PasswordHash = &hash
-	return nil
-}
-
-// insertSocialUser creates a user without a password hash (social login).
-func (r *memUserRepo) insertSocialUser(_ context.Context, email, provider, providerID string) (string, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, exists := r.byEmail[email]; exists {
-		return "", fmt.Errorf("duplicate email")
-	}
-	r.nextID++
-	id := fmt.Sprintf("user-%d", r.nextID)
-	r.users[id] = &userRecord{
-		ID:        id,
-		Email:     email,
-		CreatedAt: time.Now(),
-	}
-	r.byEmail[email] = id
-	return id, nil
-}
-
-// addSocialUser adds a user without a password hash (social-only account).
-// Used directly in tests to seed state.
-func (r *memUserRepo) addSocialUser(email string) string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.nextID++
-	id := fmt.Sprintf("user-%d", r.nextID)
-	r.users[id] = &userRecord{
-		ID:        id,
-		Email:     email,
-		CreatedAt: time.Now(),
-	}
-	r.byEmail[email] = id
-	return id
-}
-
-// ---------------------------------------------------------------------------
-// In-memory resetStore
-// ---------------------------------------------------------------------------
-
-type memResetStore struct {
-	mu        sync.Mutex
-	records   map[string]*memResetRecord // hashKey -> record
-	rawTokens map[string]string          // hashKey -> rawToken (for test extraction)
-}
-
-type memResetRecord struct {
-	userID    string
-	expiresAt time.Time
-	usedAt    *time.Time
-}
-
-func newMemResetStore() *memResetStore {
-	return &memResetStore{
-		records:   make(map[string]*memResetRecord),
-		rawTokens: make(map[string]string),
-	}
-}
-
-func (s *memResetStore) issue(_ context.Context, userID string, expiry time.Duration) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	// Invalidate old tokens for this user.
-	now := time.Now()
-	for _, r := range s.records {
-		if r.userID == userID && r.usedAt == nil {
-			r.usedAt = &now
-		}
-	}
-
-	raw, err := genMemResetToken()
-	if err != nil {
-		return "", err
-	}
-
-	key := memResetHashKey(raw)
-	s.records[key] = &memResetRecord{
-		userID:    userID,
-		expiresAt: now.Add(expiry),
-	}
-	s.rawTokens[key] = raw
-
-	return raw, nil
-}
-
-func (s *memResetStore) consume(_ context.Context, rawToken string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	key := memResetHashKey(rawToken)
-	rec, ok := s.records[key]
-	if !ok || rec.usedAt != nil {
-		return "", fmt.Errorf("invalid or already used reset token")
-	}
-	if time.Now().After(rec.expiresAt) {
-		return "", fmt.Errorf("reset token expired")
-	}
-	now := time.Now()
-	rec.usedAt = &now
-	return rec.userID, nil
-}
-
-func genMemResetToken() (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-
-func memResetHashKey(raw string) string {
-	h := sha256.Sum256([]byte(raw))
-	return fmt.Sprintf("%x", h)
-}
-
-// extractUnusedResetToken finds an unused raw reset token from the store.
-func (s *memResetStore) extractUnusedResetToken(t *testing.T) string {
-	t.Helper()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for key, rec := range s.records {
-		if rec.usedAt == nil {
-			raw, ok := s.rawTokens[key]
-			if ok {
-				return raw
-			}
-		}
-	}
-	t.Fatal("no unused reset token found")
-	return ""
-}
-
-// ---------------------------------------------------------------------------
-// Test helper: build a CustomAuthProvider with in-memory fakes
-// ---------------------------------------------------------------------------
-
-func generateTestKeyPair(t *testing.T) (string, string) {
-	t.Helper()
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatalf("generating key: %v", err)
-	}
-	privDER, err := x509.MarshalECPrivateKey(priv)
-	if err != nil {
-		t.Fatalf("marshalling private key: %v", err)
-	}
-	privPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: privDER})
-
-	pubDER, err := x509.MarshalPKIXPublicKey(&priv.PublicKey)
-	if err != nil {
-		t.Fatalf("marshalling public key: %v", err)
-	}
-	pubPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER})
-
-	return string(privPEM), string(pubPEM)
-}
-
-type testEnv struct {
-	provider     *CustomAuthProvider
-	clock        *testClock
-	users        *memUserRepo
-	resets       *memResetStore
-	tokenStore   *memTokenStore
-	refreshStore *memRefreshStore
-}
-
-func newTestEnv(t *testing.T) *testEnv {
-	t.Helper()
-	clock := newTestClock()
-	privPEM, pubPEM := generateTestKeyPair(t)
-
-	hasher, err := NewPasswordHasher([]byte("test-pepper-secret"), Argon2Params{
-		Memory:      16384,
-		Iterations:  1,
-		Parallelism: 1,
-	})
-	if err != nil {
-		t.Fatalf("NewPasswordHasher: %v", err)
-	}
-
-	tokenStore := newMemTokenStore(clock.Now)
-	tokens, err := NewTokenManager(TokenManagerConfig{
-		PrivateKeyPEM: privPEM,
-		PublicKeyPEM:  pubPEM,
-		Issuer:        "stash-test",
-		Audience:      "stash-api-test",
-		AccessExpiry:  15 * time.Minute,
-		NowFunc:       clock.Now,
-	}, tokenStore)
-	if err != nil {
-		t.Fatalf("NewTokenManager: %v", err)
-	}
-
-	refreshStore := newMemRefreshStore()
-	refresh := NewRefreshManager(RefreshManagerConfig{
-		Expiry:  7 * 24 * time.Hour,
-		NowFunc: clock.Now,
-	}, refreshStore)
-
-	users := newMemUserRepo()
-	resets := newMemResetStore()
-
-	return &testEnv{
-		clock:        clock,
-		users:        users,
-		resets:       resets,
-		tokenStore:   tokenStore,
-		refreshStore: refreshStore,
-		provider: &CustomAuthProvider{
-			hasher:          hasher,
-			tokens:          tokens,
-			refresh:         refresh,
-			users:           users,
-			resets:          resets,
-			socialVerifiers: make(map[domain.SocialProvider]socialVerifier),
-			socialIDs:       newMemSocialIdentityStore(),
-		},
-	}
-}
-
-// newTestTokenManager builds a TokenManager for unit tests of token logic.
-func newTestTokenManager(t *testing.T, store TokenStore, nowFn func() time.Time) *TokenManager {
-	t.Helper()
-	privPEM, pubPEM := generateTestKeyPair(t)
-	tm, err := NewTokenManager(TokenManagerConfig{
-		PrivateKeyPEM: privPEM,
-		PublicKeyPEM:  pubPEM,
-		Issuer:        "stash-test",
-		Audience:      "stash-api-test",
-		AccessExpiry:  15 * time.Minute,
-		NowFunc:       nowFn,
-	}, store)
-	if err != nil {
-		t.Fatalf("NewTokenManager: %v", err)
-	}
-	return tm
-}
-
-// newTestRefreshManager builds a RefreshManager for unit tests of refresh logic.
-func newTestRefreshManager(store RefreshStore, nowFn func() time.Time) *RefreshManager {
-	return NewRefreshManager(RefreshManagerConfig{
-		Expiry:  7 * 24 * time.Hour,
-		NowFunc: nowFn,
-	}, store)
-}
-
-// ---------------------------------------------------------------------------
-// Provider integration tests
-// ---------------------------------------------------------------------------
 
 func TestNameReturnsCustom(t *testing.T) {
 	env := newTestEnv(t)
@@ -498,7 +20,7 @@ func TestSignupSuccess(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	user, token, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	user, tok, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Signup failed: %v", provErr)
 	}
@@ -512,14 +34,14 @@ func TestSignupSuccess(t *testing.T) {
 	if user.ID == "" {
 		t.Error("user ID should not be empty")
 	}
-	if token.AccessToken == "" {
+	if tok.AccessToken == "" {
 		t.Error("AccessToken should not be empty")
 	}
-	if token.RefreshToken == "" {
+	if tok.RefreshToken == "" {
 		t.Error("RefreshToken should not be empty")
 	}
-	if token.TokenType != "Bearer" {
-		t.Errorf("TokenType = %q, want %q", token.TokenType, "Bearer")
+	if tok.TokenType != "Bearer" {
+		t.Errorf("TokenType = %q, want %q", tok.TokenType, "Bearer")
 	}
 }
 
@@ -563,7 +85,7 @@ func TestLoginSuccess(t *testing.T) {
 		t.Fatalf("Signup: %v", provErr)
 	}
 
-	user, token, provErr := env.provider.Login(ctx, "alice@example.com", "strongpass123")
+	user, tok, provErr := env.provider.Login(ctx, "alice@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Login: %v", provErr)
 	}
@@ -571,10 +93,10 @@ func TestLoginSuccess(t *testing.T) {
 	if user.Email != "alice@example.com" {
 		t.Errorf("Email = %q, want %q", user.Email, "alice@example.com")
 	}
-	if token.AccessToken == "" {
+	if tok.AccessToken == "" {
 		t.Error("AccessToken should not be empty")
 	}
-	if token.RefreshToken == "" {
+	if tok.RefreshToken == "" {
 		t.Error("RefreshToken should not be empty")
 	}
 }
@@ -595,7 +117,7 @@ func TestLoginWrongPassword(t *testing.T) {
 	if provErr.Kind != domain.ErrAuthentication {
 		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
 	}
-	if provErr.Message != MsgInvalidCredentials {
+	if provErr.Message != custom.MsgInvalidCredentials {
 		t.Errorf("Message = %q, want generic credentials message", provErr.Message)
 	}
 }
@@ -636,7 +158,7 @@ func TestLoginSocialOnlyAccount(t *testing.T) {
 	if provErr.Kind != domain.ErrAuthentication {
 		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
 	}
-	if provErr.Message != MsgInvalidCredentials {
+	if provErr.Message != custom.MsgInvalidCredentials {
 		t.Errorf("Message = %q, want generic credentials message", provErr.Message)
 	}
 }
