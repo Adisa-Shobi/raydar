@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// User models a full row from the users table.
 type User struct {
 	ID                      string
 	Email                   string
@@ -20,10 +19,9 @@ type User struct {
 	PasswordHash            *string
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
-	NotificationPreferences []byte // raw JSONB
+	NotificationPreferences []byte
 }
 
-// Repository abstracts user persistence.
 type Repository interface {
 	FindByEmail(ctx context.Context, email string) (*User, error)
 	FindByID(ctx context.Context, id string) (*User, error)
@@ -32,19 +30,16 @@ type Repository interface {
 	UpdatePasswordHash(ctx context.Context, userID, hash string) error
 }
 
-// Compile-time interface check.
 var _ Repository = (*pgRepository)(nil)
 
 type pgRepository struct {
 	db *pgxpool.Pool
 }
 
-// NewPgRepository returns a Repository backed by PostgreSQL.
 func NewPgRepository(db *pgxpool.Pool) Repository {
 	return &pgRepository{db: db}
 }
 
-// FindByEmail returns the user with the given email, or (nil, nil) if not found.
 func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, error) {
 	row := r.db.QueryRow(ctx, `
 		SELECT id, email, auth_provider, auth_provider_id,
@@ -67,7 +62,6 @@ func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, er
 	return &u, nil
 }
 
-// FindByID returns the user with the given ID, or (nil, nil) if not found.
 func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 	row := r.db.QueryRow(ctx, `
 		SELECT id, email, auth_provider, auth_provider_id,
@@ -90,7 +84,6 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 	return &u, nil
 }
 
-// Insert creates a new user and returns the generated UUID.
 func (r *pgRepository) Insert(ctx context.Context, email, passwordHash string) (string, error) {
 	var id string
 	err := r.db.QueryRow(ctx, `
@@ -103,7 +96,6 @@ func (r *pgRepository) Insert(ctx context.Context, email, passwordHash string) (
 	return id, nil
 }
 
-// InsertSocialUser creates a new user via social login (no password hash).
 func (r *pgRepository) InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error) {
 	var id string
 	err := r.db.QueryRow(ctx, `
@@ -116,7 +108,6 @@ func (r *pgRepository) InsertSocialUser(ctx context.Context, email, provider, pr
 	return id, nil
 }
 
-// UpdatePasswordHash updates the password hash for a user.
 func (r *pgRepository) UpdatePasswordHash(ctx context.Context, userID, hash string) error {
 	_, err := r.db.Exec(ctx, `
 		UPDATE users SET password_hash = $1 WHERE id = $2`, hash, userID)

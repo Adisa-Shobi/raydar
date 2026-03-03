@@ -18,10 +18,8 @@ import (
 
 const resetTokenExpiry = time.Hour
 
-// Compile-time interface check.
 var _ auth.AuthProvider = (*CustomAuthProvider)(nil)
 
-// UserStore is the subset of user.Repository that the auth provider needs.
 type UserStore interface {
 	FindByEmail(ctx context.Context, email string) (*user.User, error)
 	FindByID(ctx context.Context, id string) (*user.User, error)
@@ -30,8 +28,6 @@ type UserStore interface {
 	UpdatePasswordHash(ctx context.Context, userID, hash string) error
 }
 
-// CustomAuthProvider implements auth.AuthProvider using Argon2id password
-// hashing, ES256 JWT access tokens, and refresh token rotation.
 type CustomAuthProvider struct {
 	hasher          *password.Hasher
 	tokens          *token.Manager
@@ -42,8 +38,6 @@ type CustomAuthProvider struct {
 	socialIDs       social.IdentityStore
 }
 
-// Deps holds all dependencies for CustomAuthProvider.
-// Used by NewWithDeps for testing and custom wiring.
 type Deps struct {
 	Hasher          *password.Hasher
 	Tokens          *token.Manager
@@ -54,7 +48,6 @@ type Deps struct {
 	SocialIDs       social.IdentityStore
 }
 
-// NewWithDeps constructs a CustomAuthProvider from pre-built dependencies.
 func NewWithDeps(deps Deps) *CustomAuthProvider {
 	return &CustomAuthProvider{
 		hasher:          deps.Hasher,
@@ -67,8 +60,6 @@ func NewWithDeps(deps Deps) *CustomAuthProvider {
 	}
 }
 
-// New constructs a CustomAuthProvider, wiring together all sub-dependencies
-// from the supplied configuration, Postgres pool, and Redis client.
 func New(ctx context.Context, cfg config.AuthConfig, db *pgxpool.Pool, rdb *redis.Client) (*CustomAuthProvider, error) {
 	hasher, err := password.NewHasher([]byte(cfg.PasswordPepper), password.Argon2Params{
 		Memory:      cfg.Argon2Memory,
@@ -330,7 +321,7 @@ func (p *CustomAuthProvider) ForgotPassword(ctx context.Context, email string) *
 		return domain.NewInternalError(ProviderName, "ForgotPassword", err)
 	}
 
-	// Silently succeed if user not found (enumeration protection).
+	// Enumeration protection.
 	if u == nil {
 		return nil
 	}
@@ -362,7 +353,7 @@ func (p *CustomAuthProvider) ResetPassword(ctx context.Context, resetToken, newP
 		return domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
 
-	// Revoke all existing tokens (access + refresh) so the user must re-login.
+	// Revoke all tokens so the user must re-login.
 	if err := p.tokens.RevokeAllForUser(ctx, userID); err != nil {
 		return domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
@@ -373,7 +364,6 @@ func (p *CustomAuthProvider) ResetPassword(ctx context.Context, resetToken, newP
 	return nil
 }
 
-// issueTokenPair creates a new access + refresh token pair for the given user.
 func (p *CustomAuthProvider) issueTokenPair(ctx context.Context, userID string) (*domain.AuthToken, *domain.ProviderError) {
 	accessToken, expiresAt, err := p.tokens.Issue(ctx, userID)
 	if err != nil {
