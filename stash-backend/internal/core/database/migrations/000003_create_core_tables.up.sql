@@ -7,7 +7,7 @@
 CREATE TABLE users (
     id                       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email                    TEXT NOT NULL UNIQUE,
-    auth_provider            TEXT NOT NULL DEFAULT 'supabase',
+    auth_provider            TEXT NOT NULL DEFAULT 'custom',
     auth_provider_id         TEXT NOT NULL,
     base_currency            TEXT NOT NULL DEFAULT 'USD',
     timezone                 TEXT NOT NULL DEFAULT 'UTC',

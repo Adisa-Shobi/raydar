@@ -48,12 +48,12 @@ func TestProviderErrorWithCause(t *testing.T) {
 	cause := errors.New("connection refused")
 	e := &domain.ProviderError{
 		Kind:      domain.ErrUnavailable,
-		Provider:  "supabase",
-		Operation: "ValidateToken",
+		Provider:  "gmail",
+		Operation: "ListMessages",
 		Message:   "service unavailable",
 		Cause:     cause,
 	}
-	want := "supabase.ValidateToken: service unavailable: connection refused"
+	want := "gmail.ListMessages: service unavailable: connection refused"
 	if got := e.Error(); got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
