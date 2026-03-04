@@ -23,3 +23,11 @@ const (
 	SocialGoogle SocialProvider = "google"
 	SocialApple  SocialProvider = "apple"
 )
+
+// Enumeration-safe user-facing messages shared across providers and handlers.
+const (
+	MsgSignupSuccess      = "Account created successfully"
+	MsgPasswordResetSent  = "If that email exists, we've sent a reset link"
+	MsgInvalidCredentials = "Invalid email or password"
+	MsgSocialLoginFailed  = "Social login failed"
+)
