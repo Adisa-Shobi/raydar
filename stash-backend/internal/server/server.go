@@ -7,6 +7,7 @@ import (
 
 	"github.com/shobi/stash-backend/internal/core/logging"
 	authHandler "github.com/shobi/stash-backend/internal/handler/auth"
+	"github.com/shobi/stash-backend/internal/middleware/ratelimit"
 	"github.com/shobi/stash-backend/internal/service"
 )
 
@@ -24,7 +25,16 @@ func New(deps Deps) (*Server, error) {
 	// --- Auth domain ---
 	if deps.AuthProvider != nil {
 		authSvc := service.NewAuthService(deps.AuthProvider, deps.Logger)
-		authHandler.NewHandler(authSvc, deps.Logger).RegisterRoutes(app)
+
+		authRL := ratelimit.Middleware(ratelimit.Config{
+			Group:  "auth",
+			Limit:  deps.Config.RateLimit.AuthLimit,
+			Window: deps.Config.RateLimit.AuthWindow,
+			Store:  ratelimit.NewRedisStore(deps.RDB),
+			Logger: deps.Logger,
+		})
+
+		authHandler.NewHandler(authSvc, deps.Logger).RegisterRoutes(app, authRL)
 	}
 
 	return &Server{app: app, logger: deps.Logger}, nil
