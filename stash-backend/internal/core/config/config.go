@@ -10,6 +10,7 @@ type Config struct {
 	Server            ServerConfig
 	Database          DatabaseConfig
 	Redis             RedisConfig
+	RateLimit         RateLimitConfig
 	Providers         ProviderConfig
 	Gmail             GmailConfig
 	Auth              AuthConfig
@@ -81,6 +82,11 @@ type DatabaseConfig struct {
 
 type RedisConfig struct {
 	URL string `env:"REDIS_URL,required"`
+}
+
+type RateLimitConfig struct {
+	AuthLimit  int64         `env:"RATE_LIMIT_AUTH_LIMIT"  envDefault:"10"`
+	AuthWindow time.Duration `env:"RATE_LIMIT_AUTH_WINDOW" envDefault:"1m"`
 }
 
 func Load() (*Config, error) {
