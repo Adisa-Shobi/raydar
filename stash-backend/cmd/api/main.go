@@ -8,115 +8,82 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/gofiber/fiber/v2"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
-
 	"github.com/shobi/stash-backend/internal/core/config"
 	"github.com/shobi/stash-backend/internal/core/database"
 	"github.com/shobi/stash-backend/internal/core/logging"
+	"github.com/shobi/stash-backend/internal/core/redis"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom"
+	"github.com/shobi/stash-backend/internal/server"
 )
 
 func main() {
-	cfg, err := config.Load()
-	if err != nil {
-		slog.Error("failed to load config", "error", err)
+	if err := run(); err != nil {
+		slog.Error("fatal error", "error", err)
 		os.Exit(1)
 	}
+}
 
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
+
+	// Init Logger
 	logger := logging.New(cfg.Server.Environment, cfg.Server.LogLevel)
 	slog.SetDefault(logger)
 
+	// Run DB Migrations
 	if cfg.Database.AutoMigrate {
 		logger.Info("running database migrations")
 		if err := database.RunMigrations(cfg.Database.URL); err != nil {
-			logger.Error("failed to run migrations", "error", err)
-			os.Exit(1)
+			return fmt.Errorf("running migrations: %w", err)
 		}
 		logger.Info("database migrations applied")
 	}
 
 	ctx := context.Background()
 
-	pool := connectDB(ctx, cfg.Database.URL)
+	// Connect DB
+	pool, err := database.Connect(ctx, cfg.Database.URL)
+	if err != nil {
+		return fmt.Errorf("connecting to database: %w", err)
+	}
 	defer pool.Close()
+	logger.Info("connected to database")
 
-	rdb := connectRedis(ctx, cfg.Redis.URL)
+	// Connect Redis
+	rdb, err := redis.Connect(ctx, cfg.Redis.URL)
+	if err != nil {
+		return fmt.Errorf("connecting to redis: %w", err)
+	}
 	defer func() { _ = rdb.Close() }()
+	logger.Info("connected to redis")
 
-	app := fiber.New()
-	app.Use(logging.Middleware(logger))
-	app.Get("/health", healthHandler(pool, rdb))
+	// --- Providers (composition root) ---
+	authProvider, err := custom.New(ctx, cfg.Auth, pool, rdb)
+	if err != nil {
+		return fmt.Errorf("creating auth provider: %w", err)
+	}
 
-	// Graceful shutdown
+	srv, err := server.New(server.Deps{
+		Config:       cfg,
+		Logger:       logger,
+		Pool:         pool,
+		RDB:          rdb,
+		AuthProvider: authProvider,
+	})
+	if err != nil {
+		return fmt.Errorf("creating server: %w", err)
+	}
+
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		<-quit
-		logger.Info("shutting down server")
-		_ = app.Shutdown()
+		_ = srv.Shutdown()
 	}()
 
 	addr := fmt.Sprintf(":%d", cfg.Server.Port)
-	logger.Info("starting server", "address", addr)
-	if err := app.Listen(addr); err != nil {
-		logger.Error("server error", "error", err)
-		os.Exit(1)
-	}
-}
-
-func connectDB(ctx context.Context, url string) *pgxpool.Pool {
-	pool, err := pgxpool.New(ctx, url)
-	if err != nil {
-		slog.Error("failed to create database pool", "error", err)
-		os.Exit(1)
-	}
-	if err := pool.Ping(ctx); err != nil {
-		slog.Error("failed to ping database", "error", err)
-		os.Exit(1)
-	}
-	slog.Info("connected to database")
-	return pool
-}
-
-func connectRedis(ctx context.Context, url string) *redis.Client {
-	opts, err := redis.ParseURL(url)
-	if err != nil {
-		slog.Error("failed to parse redis URL", "error", err)
-		os.Exit(1)
-	}
-	rdb := redis.NewClient(opts)
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		slog.Error("failed to ping redis", "error", err)
-		os.Exit(1)
-	}
-	slog.Info("connected to redis")
-	return rdb
-}
-
-func healthHandler(pool *pgxpool.Pool, rdb *redis.Client) fiber.Handler {
-	return func(c *fiber.Ctx) error {
-		status := "ok"
-		httpStatus := fiber.StatusOK
-
-		dbStatus := "healthy"
-		if err := pool.Ping(c.Context()); err != nil {
-			dbStatus = "unhealthy"
-			status = "degraded"
-			httpStatus = fiber.StatusServiceUnavailable
-		}
-
-		redisStatus := "healthy"
-		if err := rdb.Ping(c.Context()).Err(); err != nil {
-			redisStatus = "unhealthy"
-			status = "degraded"
-			httpStatus = fiber.StatusServiceUnavailable
-		}
-
-		return c.Status(httpStatus).JSON(fiber.Map{
-			"status":   status,
-			"database": dbStatus,
-			"redis":    redisStatus,
-		})
-	}
+	return srv.Run(addr)
 }
