@@ -66,11 +66,11 @@ func New(deps Deps) (*Server, error) {
 
 		oauthHandler.NewHandler(oauthSvc, emailSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
-		// --- Webhook routes (no auth — called by external push services) ---
 		if emailSvc != nil {
-			webhookHandler.NewHandler(emailSvc, deps.Logger).RegisterRoutes(app)
+			webhookHandler.NewHandler(emailSvc, deps.Logger).RegisterRoutes(api)
 		}
 	}
+
 
 	return &Server{app: app, emailSvc: emailSvc, config: &deps, logger: deps.Logger}, nil
 }
