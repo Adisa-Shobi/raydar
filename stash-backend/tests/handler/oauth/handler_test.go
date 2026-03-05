@@ -15,16 +15,17 @@ import (
 	"github.com/shobi/stash-backend/internal/core/crypto"
 	"github.com/shobi/stash-backend/internal/domain"
 	oauthhandler "github.com/shobi/stash-backend/internal/handler/oauth"
-	"github.com/shobi/stash-backend/internal/provider/email"
+	"github.com/shobi/stash-backend/internal/provider"
+	"github.com/shobi/stash-backend/internal/provider/oauth"
 	oauthrepo "github.com/shobi/stash-backend/internal/repository/oauth"
 	"github.com/shobi/stash-backend/internal/service"
 )
 
 const testEncKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// --- Mock EmailProvider ---
+// --- Mock OAuthProvider ---
 
-type mockEmailProvider struct {
+type mockOAuthProvider struct {
 	name        string
 	authURL     string
 	exchangeTok *domain.OAuthToken
@@ -32,35 +33,19 @@ type mockEmailProvider struct {
 	revokeErr   *domain.ProviderError
 }
 
-func (m *mockEmailProvider) Name() string                { return m.name }
-func (m *mockEmailProvider) GetAuthURL(state string) string { return m.authURL + "?state=" + state }
-func (m *mockEmailProvider) ExchangeCode(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
+func (m *mockOAuthProvider) Name() string                { return m.name }
+func (m *mockOAuthProvider) GetAuthURL(state string) string { return m.authURL + "?state=" + state }
+func (m *mockOAuthProvider) ExchangeCode(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
 	return m.exchangeTok, m.exchangeErr
 }
-func (m *mockEmailProvider) RefreshToken(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
+func (m *mockOAuthProvider) RefreshToken(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
 	return nil, nil
 }
-func (m *mockEmailProvider) RevokeToken(_ context.Context, _ string) *domain.ProviderError {
+func (m *mockOAuthProvider) RevokeToken(_ context.Context, _ string) *domain.ProviderError {
 	return m.revokeErr
 }
-func (m *mockEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) Unsubscribe(_ context.Context, _ string) *domain.ProviderError {
-	return nil
-}
-func (m *mockEmailProvider) ListMessages(_ context.Context, _, _ string, _ int) ([]domain.EmailMessage, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) GetMessage(_ context.Context, _, _ string) (*domain.EmailMessage, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) ParseNotification(_ []byte) (*domain.PushNotification, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) BuildSenderQuery(_ []string) string { return "" }
 
-var _ email.EmailProvider = (*mockEmailProvider)(nil)
+var _ oauth.OAuthProvider = (*mockOAuthProvider)(nil)
 
 // --- Mock OAuth Repository ---
 
@@ -110,6 +95,14 @@ func (r *mockOAuthRepo) ListProviders(_ context.Context, userID string) ([]strin
 	return providers, nil
 }
 
+func (r *mockOAuthRepo) UpdateSubscription(_ context.Context, _, _, _ string) error {
+	return nil
+}
+
+func (r *mockOAuthRepo) ListConnected(_ context.Context) ([]oauthrepo.Connection, error) {
+	return nil, nil
+}
+
 var _ oauthrepo.Repository = (*mockOAuthRepo)(nil)
 
 // --- Helpers ---
@@ -123,11 +116,17 @@ func fakeAuth(userID string) fiber.Handler {
 	}
 }
 
+func newOAuthRegistry(name string, p oauth.OAuthProvider) *provider.Registry[oauth.OAuthProvider] {
+	reg := provider.NewRegistry[oauth.OAuthProvider]()
+	_ = reg.Register(name, p)
+	return reg
+}
+
 type testHarness struct {
 	app      *fiber.App
 	enc      *crypto.AESEncryptor
 	repo     *mockOAuthRepo
-	provider *mockEmailProvider
+	provider *mockOAuthProvider
 }
 
 func setup(t *testing.T) testHarness {
@@ -137,7 +136,7 @@ func setup(t *testing.T) testHarness {
 		t.Fatalf("creating encryptor: %v", err)
 	}
 
-	mock := &mockEmailProvider{
+	mock := &mockOAuthProvider{
 		name:    "gmail",
 		authURL: "https://accounts.google.com/o/oauth2/auth",
 		exchangeTok: &domain.OAuthToken{
@@ -148,10 +147,10 @@ func setup(t *testing.T) testHarness {
 	}
 
 	repo := newMockRepo()
-	providers := map[string]email.EmailProvider{"gmail": mock}
+	providers := newOAuthRegistry("gmail", mock)
 
 	svc := service.NewOAuthService(providers, repo, enc, discardLogger())
-	handler := oauthhandler.NewHandler(svc, discardLogger())
+	handler := oauthhandler.NewHandler(svc, nil, discardLogger())
 
 	app := fiber.New()
 	handler.RegisterRoutes(app.Group("/api/v1"), fakeAuth("user-1"))
@@ -226,7 +225,7 @@ func TestCallbackStoresEncryptedTokens(t *testing.T) {
 
 	// Build a valid state for "user-1" via the service.
 	svc := service.NewOAuthService(
-		map[string]email.EmailProvider{"gmail": h.provider},
+		newOAuthRegistry("gmail", h.provider),
 		h.repo, h.enc, discardLogger(),
 	)
 	state := mustConnectAndExtractState(t, svc, "user-1")

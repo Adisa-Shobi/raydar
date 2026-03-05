@@ -9,19 +9,20 @@ import (
 
 	"github.com/shobi/stash-backend/internal/core/crypto"
 	"github.com/shobi/stash-backend/internal/domain"
-	"github.com/shobi/stash-backend/internal/provider/email"
+	"github.com/shobi/stash-backend/internal/provider"
+	"github.com/shobi/stash-backend/internal/provider/oauth"
 	oauthrepo "github.com/shobi/stash-backend/internal/repository/oauth"
 )
 
 type OAuthService struct {
-	providers map[string]email.EmailProvider
+	providers *provider.Registry[oauth.OAuthProvider]
 	repo      oauthrepo.Repository
 	enc       crypto.Encryptor
 	logger    *slog.Logger
 }
 
 func NewOAuthService(
-	providers map[string]email.EmailProvider,
+	providers *provider.Registry[oauth.OAuthProvider],
 	repo oauthrepo.Repository,
 	enc crypto.Encryptor,
 	logger *slog.Logger,
@@ -34,9 +35,9 @@ func NewOAuthService(
 	}
 }
 
-func (s *OAuthService) GetProvider(name string) (email.EmailProvider, *domain.ProviderError) {
-	p, ok := s.providers[name]
-	if !ok {
+func (s *OAuthService) GetProvider(name string) (oauth.OAuthProvider, *domain.ProviderError) {
+	p, err := s.providers.Get(name)
+	if err != nil {
 		return nil, domain.NewValidationError("oauth", "GetProvider",
 			fmt.Sprintf("unsupported email provider: %s", name), nil)
 	}
@@ -62,25 +63,29 @@ func (s *OAuthService) Connect(userID, providerName string) (string, *domain.Pro
 }
 
 // Callback exchanges the authorization code for tokens, encrypts them, and
-// stores them in the database.
-func (s *OAuthService) Callback(ctx context.Context, providerName, code, state string) *domain.ProviderError {
+// stores them in the database. Returns the decrypted userID for downstream use.
+func (s *OAuthService) Callback(ctx context.Context, providerName, code, state string) (string, *domain.ProviderError) {
 	p, provErr := s.GetProvider(providerName)
 	if provErr != nil {
-		return provErr
+		return "", provErr
 	}
 
 	userID, err := s.decryptState(state)
 	if err != nil {
-		return domain.NewValidationError("oauth", "Callback", "invalid state parameter", err)
+		return "", domain.NewValidationError("oauth", "Callback", "invalid state parameter", err)
 	}
 
 	token, provErr := p.ExchangeCode(ctx, code)
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "oauth code exchange failed", "error", provErr)
-		return provErr
+		return "", provErr
 	}
 
-	return s.storeTokens(ctx, userID, providerName, token)
+	if storeErr := s.storeTokens(ctx, userID, providerName, token); storeErr != nil {
+		return "", storeErr
+	}
+
+	return userID, nil
 }
 
 // UserIDFromState decrypts the state parameter to extract the user ID.

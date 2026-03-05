@@ -27,11 +27,8 @@ type ProviderConfig struct {
 }
 
 type GmailConfig struct {
-	ClientID     string `env:"GMAIL_CLIENT_ID"`
-	ClientSecret string `env:"GMAIL_CLIENT_SECRET"`
-	RedirectURL  string `env:"GMAIL_REDIRECT_URL"`
-	PubSubTopic  string `env:"GMAIL_PUBSUB_TOPIC"`
-	WebhookURL   string `env:"GMAIL_WEBHOOK_URL"`
+	PubSubTopic               string `env:"GMAIL_PUBSUB_TOPIC"`
+	WatchRenewalIntervalHours int    `env:"WATCH_RENEWAL_INTERVAL_HOURS" envDefault:"24"`
 }
 
 type AuthConfig struct {
@@ -71,7 +68,8 @@ type FCMConfig struct {
 }
 
 type ServerConfig struct {
-	Port        int    `env:"PORT"        envDefault:"8080"`
+	Port        int    `env:"PORT"        envDefault:"8000"`
+	BaseURL     string `env:"BASE_URL"    envDefault:"http://localhost:8000"`
 	Environment string `env:"ENVIRONMENT" envDefault:"development"`
 	LogLevel    string `env:"LOG_LEVEL"   envDefault:"info"`
 }

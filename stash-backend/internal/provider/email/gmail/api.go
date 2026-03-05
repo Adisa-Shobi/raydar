@@ -12,43 +12,7 @@ import (
 	"time"
 
 	"github.com/shobi/stash-backend/internal/domain"
-	"golang.org/x/oauth2"
 )
-
-func (p *Provider) GetAuthURL(state string) string {
-	return p.oauth.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.ApprovalForce)
-}
-
-func (p *Provider) ExchangeCode(ctx context.Context, code string) (*domain.OAuthToken, *domain.ProviderError) {
-	tok, err := p.oauth.Exchange(ctx, code)
-	if err != nil {
-		return nil, domain.NewAuthenticationError(ProviderName, "ExchangeCode", err)
-	}
-	return oauthTokenToDomain(tok), nil
-}
-
-func (p *Provider) RefreshToken(ctx context.Context, refreshToken string) (*domain.OAuthToken, *domain.ProviderError) {
-	src := p.oauth.TokenSource(ctx, &oauth2.Token{RefreshToken: refreshToken})
-	tok, err := src.Token()
-	if err != nil {
-		return nil, domain.NewAuthenticationError(ProviderName, "RefreshToken", err)
-	}
-	return oauthTokenToDomain(tok), nil
-}
-
-func (p *Provider) RevokeToken(ctx context.Context, token string) *domain.ProviderError {
-	resp, err := http.PostForm("https://oauth2.googleapis.com/revoke",
-		url.Values{"token": {token}})
-	if err != nil {
-		return domain.NewUnavailableError(ProviderName, "RevokeToken", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return classifyAPIError(resp, "RevokeToken")
-	}
-	return nil
-}
 
 func (p *Provider) Subscribe(ctx context.Context, accessToken string) (*domain.EmailSubscription, *domain.ProviderError) {
 	body := fmt.Sprintf(`{"topicName":%q,"labelIds":["INBOX"]}`, p.pubsubTopic)
@@ -195,14 +159,6 @@ func (p *Provider) doAPI(ctx context.Context, method, path, accessToken, body st
 	}
 
 	return resp, nil
-}
-
-func oauthTokenToDomain(tok *oauth2.Token) *domain.OAuthToken {
-	return &domain.OAuthToken{
-		AccessToken:  tok.AccessToken,
-		RefreshToken: tok.RefreshToken,
-		ExpiresAt:    tok.Expiry,
-	}
 }
 
 func extractBody(parts []struct {

@@ -12,12 +12,13 @@ import (
 )
 
 type Handler struct {
-	service *service.OAuthService
-	logger  *slog.Logger
+	service  *service.OAuthService
+	emailSvc *service.EmailService
+	logger   *slog.Logger
 }
 
-func NewHandler(svc *service.OAuthService, logger *slog.Logger) *Handler {
-	return &Handler{service: svc, logger: logger}
+func NewHandler(svc *service.OAuthService, emailSvc *service.EmailService, logger *slog.Logger) *Handler {
+	return &Handler{service: svc, emailSvc: emailSvc, logger: logger}
 }
 
 // RegisterRoutes mounts OAuth endpoints. requireAuth is the auth middleware
@@ -61,10 +62,18 @@ func (h *Handler) Callback(c *fiber.Ctx) error {
 		})
 	}
 
-	provErr := h.service.Callback(c.Context(), provider, code, state)
+	userID, provErr := h.service.Callback(c.Context(), provider, code, state)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	// Best-effort: subscribe to push notifications after successful OAuth connect.
+	if h.emailSvc != nil {
+		if subErr := h.emailSvc.SubscribeWatch(c.Context(), userID, provider); subErr != nil {
+			h.logger.WarnContext(c.Context(), "post-callback watch subscribe failed",
+				"user_id", userID, "provider", provider, "error", subErr)
+		}
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
@@ -75,6 +84,11 @@ func (h *Handler) Callback(c *fiber.Ctx) error {
 func (h *Handler) Disconnect(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	provider := c.Params("provider")
+
+	// Best-effort: unsubscribe from push notifications before disconnecting.
+	if h.emailSvc != nil {
+		h.emailSvc.UnsubscribeWatch(c.Context(), user.ID, provider)
+	}
 
 	provErr := h.service.Disconnect(c.Context(), user.ID, provider)
 	if provErr != nil {

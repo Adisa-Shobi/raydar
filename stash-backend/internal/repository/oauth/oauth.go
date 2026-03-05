@@ -11,15 +11,16 @@ import (
 )
 
 type Connection struct {
-	ID           string
-	UserID       string
-	Provider     string
-	IsConnected  bool
-	AccessToken  []byte // encrypted
-	RefreshToken []byte // encrypted
-	ExpiresAt    *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID                 string
+	UserID             string
+	Provider           string
+	IsConnected        bool
+	AccessToken        []byte // encrypted
+	RefreshToken       []byte // encrypted
+	ExpiresAt          *time.Time
+	PushSubscriptionID *string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 type Repository interface {
@@ -27,6 +28,8 @@ type Repository interface {
 	FindByUserAndProvider(ctx context.Context, userID, provider string) (*Connection, error)
 	Delete(ctx context.Context, userID, provider string) error
 	ListProviders(ctx context.Context, userID string) ([]string, error)
+	UpdateSubscription(ctx context.Context, userID, provider, subscriptionID string) error
+	ListConnected(ctx context.Context) ([]Connection, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -105,4 +108,39 @@ func (r *pgRepository) ListProviders(ctx context.Context, userID string) ([]stri
 		providers = append(providers, p)
 	}
 	return providers, rows.Err()
+}
+
+func (r *pgRepository) UpdateSubscription(ctx context.Context, userID, provider, subscriptionID string) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE user_oauth_connections
+		SET push_subscription_id = $3, updated_at = now()
+		WHERE user_id = $1 AND provider = $2`,
+		userID, provider, subscriptionID)
+	if err != nil {
+		return fmt.Errorf("updating subscription: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) ListConnected(ctx context.Context) ([]Connection, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, user_id, provider, is_connected, access_token_enc, refresh_token_enc,
+		       token_expires_at, created_at, updated_at
+		FROM user_oauth_connections
+		WHERE is_connected = true`)
+	if err != nil {
+		return nil, fmt.Errorf("listing connected: %w", err)
+	}
+	defer rows.Close()
+
+	var connections []Connection
+	for rows.Next() {
+		var c Connection
+		if err := rows.Scan(&c.ID, &c.UserID, &c.Provider, &c.IsConnected,
+			&c.AccessToken, &c.RefreshToken, &c.ExpiresAt, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scanning connection: %w", err)
+		}
+		connections = append(connections, c)
+	}
+	return connections, rows.Err()
 }

@@ -15,10 +15,7 @@ import (
 
 func newProvider() *gmail.Provider {
 	return gmail.New(config.GmailConfig{
-		ClientID:     "test-id",
-		ClientSecret: "test-secret",
-		RedirectURL:  "http://localhost/callback",
-		PubSubTopic:  "projects/test/topics/gmail",
+		PubSubTopic: "projects/test/topics/gmail",
 	})
 }
 
@@ -144,7 +141,7 @@ func TestAPIErrorClassification(t *testing.T) {
 
 func TestName(t *testing.T) {
 	p := newProvider()
-	if p.Name() != "gmail" {
-		t.Errorf("Name() = %q, want %q", p.Name(), "gmail")
+	if p.Name() != "google" {
+		t.Errorf("Name() = %q, want %q", p.Name(), "google")
 	}
 }

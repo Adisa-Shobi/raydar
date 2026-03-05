@@ -7,8 +7,10 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/shobi/stash-backend/internal/core/config"
+	"github.com/shobi/stash-backend/internal/provider"
 	auth "github.com/shobi/stash-backend/internal/provider/auth"
 	"github.com/shobi/stash-backend/internal/provider/email"
+	"github.com/shobi/stash-backend/internal/provider/oauth"
 )
 
 // Deps groups the external dependencies required by the server.
@@ -21,6 +23,12 @@ type Deps struct {
 	Pool   *pgxpool.Pool
 	RDB    *goredis.Client
 
-	AuthProvider   auth.AuthProvider
-	EmailProviders map[string]email.EmailProvider
+	AuthProvider auth.AuthProvider
+
+	OAuthProviders *provider.Registry[oauth.OAuthProvider]
+	EmailProviders *provider.Registry[email.EmailProvider]
+
+	// OAuthToEmailMapping maps OAuth provider names to email provider names.
+	// e.g. "googleOAuth" -> "gmail"
+	OAuthToEmailMapping map[string]string
 }

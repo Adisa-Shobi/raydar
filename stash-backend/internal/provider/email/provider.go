@@ -9,11 +9,6 @@ import (
 type EmailProvider interface {
 	Name() string
 
-	GetAuthURL(state string) string
-	ExchangeCode(ctx context.Context, code string) (*domain.OAuthToken, *domain.ProviderError)
-	RefreshToken(ctx context.Context, refreshToken string) (*domain.OAuthToken, *domain.ProviderError)
-	RevokeToken(ctx context.Context, token string) *domain.ProviderError
-
 	Subscribe(ctx context.Context, accessToken string) (*domain.EmailSubscription, *domain.ProviderError)
 	Unsubscribe(ctx context.Context, accessToken string) *domain.ProviderError
 
