@@ -132,7 +132,6 @@ func (s *EmailService) RenewWatches(ctx context.Context) {
 }
 
 // HandleNotification parses a Pub/Sub push and logs it.
-// emailProvider is the email provider name (e.g. "gmail"), as used in the webhook URL.
 func (s *EmailService) HandleNotification(ctx context.Context, emailProvider string, data []byte) *domain.ProviderError {
 	p, provErr := s.getProvider(emailProvider)
 	if provErr != nil {
@@ -148,6 +147,8 @@ func (s *EmailService) HandleNotification(ctx context.Context, emailProvider str
 		"provider", emailProvider,
 		"email", notif.EmailAddress,
 		"history_id", notif.HistoryID)
+
+	// TODO: mark user as dirty so that we fetch new emails on next poll.
 
 	return nil
 }

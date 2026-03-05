@@ -141,7 +141,7 @@ func TestAPIErrorClassification(t *testing.T) {
 
 func TestName(t *testing.T) {
 	p := newProvider()
-	if p.Name() != "gmail" {
-		t.Errorf("Name() = %q, want %q", p.Name(), "gmail")
+	if p.Name() != "google" {
+		t.Errorf("Name() = %q, want %q", p.Name(), "google")
 	}
 }
