@@ -164,6 +164,12 @@ func (s *OAuthService) GetAccessToken(ctx context.Context, userID, providerName 
 			return "", provErr
 		}
 
+		// Some providers (e.g. Google) omit the refresh token on refresh
+		// responses. Preserve the existing one so we don't overwrite it.
+		if newToken.RefreshToken == "" {
+			newToken.RefreshToken = string(refreshPlain)
+		}
+
 		if err := s.storeTokens(ctx, userID, providerName, newToken); err != nil {
 			return "", err
 		}

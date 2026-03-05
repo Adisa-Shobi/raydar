@@ -346,3 +346,43 @@ func TestGetAccessToken_RefreshFails(t *testing.T) {
 		t.Errorf("kind = %v, want %v", provErr.Kind, domain.ErrAuthentication)
 	}
 }
+
+func TestGetAccessToken_RefreshPreservesExistingRefreshToken(t *testing.T) {
+	enc := newTestEncryptor(t)
+	repo := newOAuthMockRepo()
+
+	// Provider returns a new access token but NO refresh token (Google behavior).
+	provider := &mockOAuthEmailProvider{
+		refreshTok: &domain.OAuthToken{
+			AccessToken:  "new-access-token",
+			RefreshToken: "", // empty — provider omitted it
+			ExpiresAt:    time.Now().Add(time.Hour),
+		},
+	}
+
+	expired := time.Now().Add(-time.Hour)
+	seedConnection(t, repo, enc, "user-1", "gmail", "old-access", "original-refresh-token", &expired)
+
+	svc := service.NewOAuthService(
+		map[string]email.EmailProvider{"gmail": provider},
+		repo, enc, slog.New(slog.DiscardHandler),
+	)
+
+	token, provErr := svc.GetAccessToken(context.Background(), "user-1", "gmail", false)
+	if provErr != nil {
+		t.Fatalf("unexpected error: %v", provErr)
+	}
+	if token != "new-access-token" {
+		t.Errorf("token = %q, want %q", token, "new-access-token")
+	}
+
+	// The stored refresh token must still be the original, not empty.
+	conn := repo.connections["user-1:gmail"]
+	decrypted, err := enc.Decrypt(conn.refreshToken)
+	if err != nil {
+		t.Fatalf("decrypting stored refresh token: %v", err)
+	}
+	if string(decrypted) != "original-refresh-token" {
+		t.Errorf("stored refresh token = %q, want %q", decrypted, "original-refresh-token")
+	}
+}
