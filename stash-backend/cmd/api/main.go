@@ -12,10 +12,13 @@ import (
 	"github.com/shobi/stash-backend/internal/core/database"
 	"github.com/shobi/stash-backend/internal/core/logging"
 	"github.com/shobi/stash-backend/internal/core/redis"
+	"github.com/shobi/stash-backend/internal/provider"
 	"github.com/shobi/stash-backend/internal/provider/auth/custom"
-	"github.com/shobi/stash-backend/internal/provider/email/gmail"
-	"github.com/shobi/stash-backend/internal/server"
 	"github.com/shobi/stash-backend/internal/provider/email"
+	"github.com/shobi/stash-backend/internal/provider/email/gmail"
+	"github.com/shobi/stash-backend/internal/provider/oauth"
+	googleOAuth "github.com/shobi/stash-backend/internal/provider/oauth/google"
+	"github.com/shobi/stash-backend/internal/server"
 )
 
 func main() {
@@ -44,7 +47,8 @@ func run() error {
 		logger.Info("database migrations applied")
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	// Connect DB
 	pool, err := database.Connect(ctx, cfg.Database.URL)
@@ -68,25 +72,49 @@ func run() error {
 		return fmt.Errorf("creating auth provider: %w", err)
 	}
 
-	// Gmail provider
+	// Google OAuth provider (uses shared AUTH_GOOGLE_* credentials)
+	googleProvider := googleOAuth.New(googleOAuth.Config{
+		ClientID:     cfg.Auth.GoogleClientID,
+		ClientSecret: cfg.Auth.GoogleClientSecret,
+		RedirectURL:  cfg.Server.BaseURL + "/api/v1/oauth/callback/" + googleOAuth.ProviderName,
+	})
+
+	// Gmail email provider (email operations only)
 	gmailProvider := gmail.New(cfg.Gmail)
 
+	oauthProviders := provider.NewRegistry[oauth.OAuthProvider]()
+	if err := oauthProviders.Register(googleOAuth.ProviderName, googleProvider); err != nil {
+		return fmt.Errorf("registering oauth provider: %w", err)
+	}
+
+	emailProviders := provider.NewRegistry[email.EmailProvider]()
+	if err := emailProviders.Register(gmail.ProviderName, gmailProvider); err != nil {
+		return fmt.Errorf("registering email provider: %w", err)
+	}
+
 	srv, err := server.New(server.Deps{
-		Config:       cfg,
-		Logger:       logger,
-		Pool:         pool,
-		RDB:          rdb,
-		AuthProvider: authProvider,
-		EmailProviders: map[string]email.EmailProvider{gmail.ProviderName: gmailProvider},
+		Config:         cfg,
+		Logger:         logger,
+		Pool:           pool,
+		RDB:            rdb,
+		AuthProvider:   authProvider,
+		OAuthProviders: oauthProviders,
+		EmailProviders: emailProviders,
+		OAuthToEmailMapping: map[string]string{
+			googleOAuth.ProviderName: gmail.ProviderName,
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("creating server: %w", err)
 	}
 
+	srv.StartBackgroundJobs(ctx)
+
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		<-quit
+		cancel()
 		_ = srv.Shutdown()
 	}()
 

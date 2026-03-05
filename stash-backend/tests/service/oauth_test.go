@@ -8,49 +8,34 @@ import (
 
 	"github.com/shobi/stash-backend/internal/core/crypto"
 	"github.com/shobi/stash-backend/internal/domain"
-	"github.com/shobi/stash-backend/internal/provider/email"
+	"github.com/shobi/stash-backend/internal/provider"
+	"github.com/shobi/stash-backend/internal/provider/oauth"
 	oauthrepo "github.com/shobi/stash-backend/internal/repository/oauth"
 	"github.com/shobi/stash-backend/internal/service"
 )
 
 const oauthTestKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// --- Mock EmailProvider ---
+// --- Mock OAuthProvider ---
 
-type mockOAuthEmailProvider struct {
+type mockOAuthProvider struct {
 	refreshTok *domain.OAuthToken
 	refreshErr *domain.ProviderError
 }
 
-func (m *mockOAuthEmailProvider) Name() string                  { return "gmail" }
-func (m *mockOAuthEmailProvider) GetAuthURL(state string) string { return "https://example.com?state=" + state }
-func (m *mockOAuthEmailProvider) ExchangeCode(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
+func (m *mockOAuthProvider) Name() string                  { return "gmail" }
+func (m *mockOAuthProvider) GetAuthURL(state string) string { return "https://example.com?state=" + state }
+func (m *mockOAuthProvider) ExchangeCode(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
 	return nil, nil
 }
-func (m *mockOAuthEmailProvider) RefreshToken(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
+func (m *mockOAuthProvider) RefreshToken(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
 	return m.refreshTok, m.refreshErr
 }
-func (m *mockOAuthEmailProvider) RevokeToken(_ context.Context, _ string) *domain.ProviderError {
+func (m *mockOAuthProvider) RevokeToken(_ context.Context, _ string) *domain.ProviderError {
 	return nil
 }
-func (m *mockOAuthEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockOAuthEmailProvider) Unsubscribe(_ context.Context, _ string) *domain.ProviderError {
-	return nil
-}
-func (m *mockOAuthEmailProvider) ListMessages(_ context.Context, _, _ string, _ int) ([]domain.EmailMessage, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockOAuthEmailProvider) GetMessage(_ context.Context, _, _ string) (*domain.EmailMessage, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockOAuthEmailProvider) ParseNotification(_ []byte) (*domain.PushNotification, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockOAuthEmailProvider) BuildSenderQuery(_ []string) string { return "" }
 
-var _ email.EmailProvider = (*mockOAuthEmailProvider)(nil)
+var _ oauth.OAuthProvider = (*mockOAuthProvider)(nil)
 
 // --- Mock OAuth Repository ---
 
@@ -103,6 +88,14 @@ func (r *mockOAuthRepo) ListProviders(_ context.Context, userID string) ([]strin
 	return providers, nil
 }
 
+func (r *mockOAuthRepo) UpdateSubscription(_ context.Context, _, _, _ string) error {
+	return nil
+}
+
+func (r *mockOAuthRepo) ListConnected(_ context.Context) ([]oauthrepo.Connection, error) {
+	return nil, nil
+}
+
 var _ oauthrepo.Repository = (*mockOAuthRepo)(nil)
 
 // --- Helpers ---
@@ -114,6 +107,12 @@ func newTestEncryptor(t *testing.T) *crypto.AESEncryptor {
 		t.Fatalf("creating encryptor: %v", err)
 	}
 	return enc
+}
+
+func newOAuthRegistry(name string, p oauth.OAuthProvider) *provider.Registry[oauth.OAuthProvider] {
+	reg := provider.NewRegistry[oauth.OAuthProvider]()
+	_ = reg.Register(name, p)
+	return reg
 }
 
 func seedConnection(t *testing.T, repo *mockOAuthRepo, enc *crypto.AESEncryptor, userID, provider, accessTok, refreshTok string, expiresAt *time.Time) {
@@ -138,13 +137,13 @@ func seedConnection(t *testing.T, repo *mockOAuthRepo, enc *crypto.AESEncryptor,
 func TestGetAccessToken_ValidToken(t *testing.T) {
 	enc := newTestEncryptor(t)
 	repo := newOAuthMockRepo()
-	provider := &mockOAuthEmailProvider{}
+	prov := &mockOAuthProvider{}
 
 	future := time.Now().Add(time.Hour)
 	seedConnection(t, repo, enc, "user-1", "gmail", "my-access-token", "my-refresh-token", &future)
 
 	svc := service.NewOAuthService(
-		map[string]email.EmailProvider{"gmail": provider},
+		newOAuthRegistry("gmail", prov),
 		repo, enc, slog.New(slog.DiscardHandler),
 	)
 
@@ -162,7 +161,7 @@ func TestGetAccessToken_ExpiredToken_Refreshes(t *testing.T) {
 	repo := newOAuthMockRepo()
 
 	newExpiry := time.Now().Add(time.Hour)
-	provider := &mockOAuthEmailProvider{
+	prov := &mockOAuthProvider{
 		refreshTok: &domain.OAuthToken{
 			AccessToken:  "refreshed-access-token",
 			RefreshToken: "refreshed-refresh-token",
@@ -174,7 +173,7 @@ func TestGetAccessToken_ExpiredToken_Refreshes(t *testing.T) {
 	seedConnection(t, repo, enc, "user-1", "gmail", "old-access-token", "my-refresh-token", &expired)
 
 	svc := service.NewOAuthService(
-		map[string]email.EmailProvider{"gmail": provider},
+		newOAuthRegistry("gmail", prov),
 		repo, enc, slog.New(slog.DiscardHandler),
 	)
 
@@ -201,7 +200,7 @@ func TestGetAccessToken_WithinExpiryBuffer_Refreshes(t *testing.T) {
 	enc := newTestEncryptor(t)
 	repo := newOAuthMockRepo()
 
-	provider := &mockOAuthEmailProvider{
+	prov := &mockOAuthProvider{
 		refreshTok: &domain.OAuthToken{
 			AccessToken:  "buffer-refreshed-token",
 			RefreshToken: "new-refresh-token",
@@ -214,7 +213,7 @@ func TestGetAccessToken_WithinExpiryBuffer_Refreshes(t *testing.T) {
 	seedConnection(t, repo, enc, "user-1", "gmail", "soon-expiring-token", "my-refresh-token", &almostExpired)
 
 	svc := service.NewOAuthService(
-		map[string]email.EmailProvider{"gmail": provider},
+		newOAuthRegistry("gmail", prov),
 		repo, enc, slog.New(slog.DiscardHandler),
 	)
 
@@ -231,7 +230,7 @@ func TestGetAccessToken_ForceRefresh(t *testing.T) {
 	enc := newTestEncryptor(t)
 	repo := newOAuthMockRepo()
 
-	provider := &mockOAuthEmailProvider{
+	prov := &mockOAuthProvider{
 		refreshTok: &domain.OAuthToken{
 			AccessToken:  "force-refreshed-token",
 			RefreshToken: "new-refresh-token",
@@ -244,7 +243,7 @@ func TestGetAccessToken_ForceRefresh(t *testing.T) {
 	seedConnection(t, repo, enc, "user-1", "gmail", "still-valid-token", "my-refresh-token", &future)
 
 	svc := service.NewOAuthService(
-		map[string]email.EmailProvider{"gmail": provider},
+		newOAuthRegistry("gmail", prov),
 		repo, enc, slog.New(slog.DiscardHandler),
 	)
 
@@ -260,10 +259,10 @@ func TestGetAccessToken_ForceRefresh(t *testing.T) {
 func TestGetAccessToken_NoConnection(t *testing.T) {
 	enc := newTestEncryptor(t)
 	repo := newOAuthMockRepo()
-	provider := &mockOAuthEmailProvider{}
+	prov := &mockOAuthProvider{}
 
 	svc := service.NewOAuthService(
-		map[string]email.EmailProvider{"gmail": provider},
+		newOAuthRegistry("gmail", prov),
 		repo, enc, slog.New(slog.DiscardHandler),
 	)
 
@@ -281,7 +280,7 @@ func TestGetAccessToken_UnsupportedProvider(t *testing.T) {
 	repo := newOAuthMockRepo()
 
 	svc := service.NewOAuthService(
-		map[string]email.EmailProvider{},
+		provider.NewRegistry[oauth.OAuthProvider](),
 		repo, enc, slog.New(slog.DiscardHandler),
 	)
 
@@ -297,7 +296,7 @@ func TestGetAccessToken_UnsupportedProvider(t *testing.T) {
 func TestGetAccessToken_NoRefreshToken(t *testing.T) {
 	enc := newTestEncryptor(t)
 	repo := newOAuthMockRepo()
-	provider := &mockOAuthEmailProvider{}
+	prov := &mockOAuthProvider{}
 
 	// Seed with an expired token but no refresh token.
 	accessEnc, _ := enc.Encrypt([]byte("expired-access"))
@@ -308,7 +307,7 @@ func TestGetAccessToken_NoRefreshToken(t *testing.T) {
 	}
 
 	svc := service.NewOAuthService(
-		map[string]email.EmailProvider{"gmail": provider},
+		newOAuthRegistry("gmail", prov),
 		repo, enc, slog.New(slog.DiscardHandler),
 	)
 
@@ -325,7 +324,7 @@ func TestGetAccessToken_RefreshFails(t *testing.T) {
 	enc := newTestEncryptor(t)
 	repo := newOAuthMockRepo()
 
-	provider := &mockOAuthEmailProvider{
+	prov := &mockOAuthProvider{
 		refreshErr: domain.NewAuthenticationError("gmail", "RefreshToken",
 			nil),
 	}
@@ -334,7 +333,7 @@ func TestGetAccessToken_RefreshFails(t *testing.T) {
 	seedConnection(t, repo, enc, "user-1", "gmail", "old-token", "my-refresh-token", &expired)
 
 	svc := service.NewOAuthService(
-		map[string]email.EmailProvider{"gmail": provider},
+		newOAuthRegistry("gmail", prov),
 		repo, enc, slog.New(slog.DiscardHandler),
 	)
 
@@ -352,7 +351,7 @@ func TestGetAccessToken_RefreshPreservesExistingRefreshToken(t *testing.T) {
 	repo := newOAuthMockRepo()
 
 	// Provider returns a new access token but NO refresh token (Google behavior).
-	provider := &mockOAuthEmailProvider{
+	prov := &mockOAuthProvider{
 		refreshTok: &domain.OAuthToken{
 			AccessToken:  "new-access-token",
 			RefreshToken: "", // empty — provider omitted it
@@ -364,7 +363,7 @@ func TestGetAccessToken_RefreshPreservesExistingRefreshToken(t *testing.T) {
 	seedConnection(t, repo, enc, "user-1", "gmail", "old-access", "original-refresh-token", &expired)
 
 	svc := service.NewOAuthService(
-		map[string]email.EmailProvider{"gmail": provider},
+		newOAuthRegistry("gmail", prov),
 		repo, enc, slog.New(slog.DiscardHandler),
 	)
 

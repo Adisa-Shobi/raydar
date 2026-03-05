@@ -15,10 +15,7 @@ import (
 
 func newProvider() *gmail.Provider {
 	return gmail.New(config.GmailConfig{
-		ClientID:     "test-id",
-		ClientSecret: "test-secret",
-		RedirectURL:  "http://localhost/callback",
-		PubSubTopic:  "projects/test/topics/gmail",
+		PubSubTopic: "projects/test/topics/gmail",
 	})
 }
 
