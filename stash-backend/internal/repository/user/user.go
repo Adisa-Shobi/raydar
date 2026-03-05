@@ -2,9 +2,11 @@ package user
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -54,7 +56,7 @@ func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, er
 		&u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
 	)
 	if err != nil {
-		if err.Error() == "no rows in result set" {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("querying user by email: %w", err)
@@ -76,7 +78,7 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 		&u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
 	)
 	if err != nil {
-		if err.Error() == "no rows in result set" {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("querying user by id: %w", err)
