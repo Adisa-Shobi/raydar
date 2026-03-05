@@ -8,6 +8,7 @@ import (
 
 	"github.com/shobi/stash-backend/internal/core/config"
 	auth "github.com/shobi/stash-backend/internal/provider/auth"
+	"github.com/shobi/stash-backend/internal/provider/email"
 )
 
 // Deps groups the external dependencies required by the server.
@@ -20,5 +21,6 @@ type Deps struct {
 	Pool   *pgxpool.Pool
 	RDB    *goredis.Client
 
-	AuthProvider auth.AuthProvider
+	AuthProvider   auth.AuthProvider
+	EmailProviders map[string]email.EmailProvider
 }

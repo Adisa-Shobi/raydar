@@ -1,0 +1,106 @@
+package oauth
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Connection struct {
+	ID           string
+	UserID       string
+	Provider     string
+	IsConnected  bool
+	AccessToken  []byte // encrypted
+	RefreshToken []byte // encrypted
+	ExpiresAt    *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type Repository interface {
+	Upsert(ctx context.Context, userID, provider string, accessToken, refreshToken []byte, expiresAt *time.Time) error
+	FindByUserAndProvider(ctx context.Context, userID, provider string) (*Connection, error)
+	Delete(ctx context.Context, userID, provider string) error
+	ListProviders(ctx context.Context, userID string) ([]string, error)
+}
+
+var _ Repository = (*pgRepository)(nil)
+
+type pgRepository struct {
+	db *pgxpool.Pool
+}
+
+func NewPgRepository(db *pgxpool.Pool) Repository {
+	return &pgRepository{db: db}
+}
+
+func (r *pgRepository) Upsert(ctx context.Context, userID, provider string, accessToken, refreshToken []byte, expiresAt *time.Time) error {
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO user_oauth_connections (user_id, provider, is_connected, access_token_enc, refresh_token_enc, token_expires_at)
+		VALUES ($1, $2, true, $3, $4, $5)
+		ON CONFLICT (user_id, provider) DO UPDATE SET
+			is_connected = true,
+			access_token_enc = EXCLUDED.access_token_enc,
+			refresh_token_enc = EXCLUDED.refresh_token_enc,
+			token_expires_at = EXCLUDED.token_expires_at,
+			updated_at = now()`,
+		userID, provider, accessToken, refreshToken, expiresAt)
+	if err != nil {
+		return fmt.Errorf("upserting oauth connection: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) FindByUserAndProvider(ctx context.Context, userID, provider string) (*Connection, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT id, user_id, provider, is_connected, access_token_enc, refresh_token_enc,
+		       token_expires_at, created_at, updated_at
+		FROM user_oauth_connections
+		WHERE user_id = $1 AND provider = $2 AND is_connected = true`, userID, provider)
+
+	var c Connection
+	err := row.Scan(&c.ID, &c.UserID, &c.Provider, &c.IsConnected,
+		&c.AccessToken, &c.RefreshToken, &c.ExpiresAt, &c.CreatedAt, &c.UpdatedAt)
+	if err != nil {
+		if err.Error() == "no rows in result set" {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("querying oauth connection: %w", err)
+	}
+	return &c, nil
+}
+
+func (r *pgRepository) Delete(ctx context.Context, userID, provider string) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE user_oauth_connections
+		SET is_connected = false, access_token_enc = NULL, refresh_token_enc = NULL, updated_at = now()
+		WHERE user_id = $1 AND provider = $2`, userID, provider)
+	if err != nil {
+		return fmt.Errorf("deleting oauth connection: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) ListProviders(ctx context.Context, userID string) ([]string, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT provider FROM user_oauth_connections
+		WHERE user_id = $1 AND is_connected = true
+		ORDER BY provider`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("listing oauth connections: %w", err)
+	}
+	defer rows.Close()
+
+	var providers []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, fmt.Errorf("scanning provider: %w", err)
+		}
+		providers = append(providers, p)
+	}
+	return providers, rows.Err()
+}

@@ -1,0 +1,231 @@
+package service
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/shobi/stash-backend/internal/core/crypto"
+	"github.com/shobi/stash-backend/internal/domain"
+	"github.com/shobi/stash-backend/internal/provider/email"
+	oauthrepo "github.com/shobi/stash-backend/internal/repository/oauth"
+)
+
+type OAuthService struct {
+	providers map[string]email.EmailProvider
+	repo      oauthrepo.Repository
+	enc       crypto.Encryptor
+	logger    *slog.Logger
+}
+
+func NewOAuthService(
+	providers map[string]email.EmailProvider,
+	repo oauthrepo.Repository,
+	enc crypto.Encryptor,
+	logger *slog.Logger,
+) *OAuthService {
+	return &OAuthService{
+		providers: providers,
+		repo:      repo,
+		enc:       enc,
+		logger:    logger,
+	}
+}
+
+func (s *OAuthService) GetProvider(name string) (email.EmailProvider, *domain.ProviderError) {
+	p, ok := s.providers[name]
+	if !ok {
+		return nil, domain.NewValidationError("oauth", "GetProvider",
+			fmt.Sprintf("unsupported email provider: %s", name), nil)
+	}
+	return p, nil
+}
+
+// Connect returns the OAuth authorization URL for the given provider.
+// The user ID is encrypted into the state parameter so the callback can
+// identify the user without requiring an Authorization header (OAuth redirect).
+func (s *OAuthService) Connect(userID, providerName string) (string, *domain.ProviderError) {
+	p, provErr := s.GetProvider(providerName)
+	if provErr != nil {
+		return "", provErr
+	}
+
+	state, err := s.encryptState(userID)
+	if err != nil {
+		s.logger.Error("failed to encrypt oauth state", "error", err)
+		return "", domain.NewInternalError("oauth", "Connect", err)
+	}
+
+	return p.GetAuthURL(state), nil
+}
+
+// Callback exchanges the authorization code for tokens, encrypts them, and
+// stores them in the database.
+func (s *OAuthService) Callback(ctx context.Context, providerName, code, state string) *domain.ProviderError {
+	p, provErr := s.GetProvider(providerName)
+	if provErr != nil {
+		return provErr
+	}
+
+	userID, err := s.decryptState(state)
+	if err != nil {
+		return domain.NewValidationError("oauth", "Callback", "invalid state parameter", err)
+	}
+
+	token, provErr := p.ExchangeCode(ctx, code)
+	if provErr != nil {
+		s.logger.ErrorContext(ctx, "oauth code exchange failed", "error", provErr)
+		return provErr
+	}
+
+	return s.storeTokens(ctx, userID, providerName, token)
+}
+
+// UserIDFromState decrypts the state parameter to extract the user ID.
+// Exported so the handler can return it for redirect purposes.
+func (s *OAuthService) UserIDFromState(state string) (string, error) {
+	return s.decryptState(state)
+}
+
+func (s *OAuthService) Disconnect(ctx context.Context, userID, providerName string) *domain.ProviderError {
+	p, provErr := s.GetProvider(providerName)
+	if provErr != nil {
+		return provErr
+	}
+
+	conn, err := s.repo.FindByUserAndProvider(ctx, userID, providerName)
+	if err != nil {
+		return domain.NewInternalError("oauth", "Disconnect", err)
+	}
+	if conn == nil {
+		return domain.NewNotFoundError("oauth", "Disconnect", fmt.Errorf("no connection found for provider %s", providerName))
+	}
+
+	if conn.AccessToken != nil {
+		accessToken, err := s.enc.Decrypt(conn.AccessToken)
+		if err != nil {
+			s.logger.ErrorContext(ctx, "failed to decrypt access token for revocation", "error", err)
+		} else {
+			if revokeErr := p.RevokeToken(ctx, string(accessToken)); revokeErr != nil {
+				s.logger.ErrorContext(ctx, "token revocation failed (proceeding with disconnect)", "error", revokeErr)
+			}
+		}
+	}
+
+	if err := s.repo.Delete(ctx, userID, providerName); err != nil {
+		return domain.NewInternalError("oauth", "Disconnect", err)
+	}
+
+	return nil
+}
+
+// expiryBuffer is how far before the actual expiry we consider a token stale.
+const expiryBuffer = 5 * time.Minute
+
+// GetAccessToken returns a valid access token for the given user and provider.
+// If forceRefresh is true, or the stored token is expired (or within the
+// expiry buffer), the refresh token is used to obtain a new access token and
+// the updated tokens are persisted before returning.
+func (s *OAuthService) GetAccessToken(ctx context.Context, userID, providerName string, forceRefresh bool) (string, *domain.ProviderError) {
+	p, provErr := s.GetProvider(providerName)
+	if provErr != nil {
+		return "", provErr
+	}
+
+	conn, err := s.repo.FindByUserAndProvider(ctx, userID, providerName)
+	if err != nil {
+		return "", domain.NewInternalError("oauth", "GetAccessToken", err)
+	}
+	if conn == nil {
+		return "", domain.NewNotFoundError("oauth", "GetAccessToken",
+			fmt.Errorf("no connection found for provider %s", providerName))
+	}
+
+	needsRefresh := forceRefresh
+	if !needsRefresh && conn.ExpiresAt != nil {
+		needsRefresh = time.Now().After(conn.ExpiresAt.Add(-expiryBuffer))
+	}
+
+	if needsRefresh {
+		if conn.RefreshToken == nil {
+			return "", domain.NewAuthenticationError("oauth", "GetAccessToken",
+				fmt.Errorf("no refresh token available for provider %s", providerName))
+		}
+
+		refreshPlain, err := s.enc.Decrypt(conn.RefreshToken)
+		if err != nil {
+			return "", domain.NewInternalError("oauth", "GetAccessToken", err)
+		}
+
+		newToken, provErr := p.RefreshToken(ctx, string(refreshPlain))
+		if provErr != nil {
+			return "", provErr
+		}
+
+		if err := s.storeTokens(ctx, userID, providerName, newToken); err != nil {
+			return "", err
+		}
+
+		return newToken.AccessToken, nil
+	}
+
+	accessPlain, err := s.enc.Decrypt(conn.AccessToken)
+	if err != nil {
+		return "", domain.NewInternalError("oauth", "GetAccessToken", err)
+	}
+
+	return string(accessPlain), nil
+}
+
+func (s *OAuthService) Status(ctx context.Context, userID string) ([]string, *domain.ProviderError) {
+	providers, err := s.repo.ListProviders(ctx, userID)
+	if err != nil {
+		return nil, domain.NewInternalError("oauth", "Status", err)
+	}
+	return providers, nil
+}
+
+func (s *OAuthService) encryptState(userID string) (string, error) {
+	enc, err := s.enc.Encrypt([]byte(userID))
+	if err != nil {
+		return "", err
+	}
+	return base64.URLEncoding.EncodeToString(enc), nil
+}
+
+func (s *OAuthService) decryptState(state string) (string, error) {
+	data, err := base64.URLEncoding.DecodeString(state)
+	if err != nil {
+		return "", fmt.Errorf("decoding state: %w", err)
+	}
+	plaintext, err := s.enc.Decrypt(data)
+	if err != nil {
+		return "", fmt.Errorf("decrypting state: %w", err)
+	}
+	return string(plaintext), nil
+}
+
+func (s *OAuthService) storeTokens(ctx context.Context, userID, providerName string, token *domain.OAuthToken) *domain.ProviderError {
+	accessEnc, err := s.enc.Encrypt([]byte(token.AccessToken))
+	if err != nil {
+		return domain.NewInternalError("oauth", "storeTokens", err)
+	}
+
+	refreshEnc, err := s.enc.Encrypt([]byte(token.RefreshToken))
+	if err != nil {
+		return domain.NewInternalError("oauth", "storeTokens", err)
+	}
+
+	var expiresAt *time.Time
+	if !token.ExpiresAt.IsZero() {
+		expiresAt = &token.ExpiresAt
+	}
+
+	if err := s.repo.Upsert(ctx, userID, providerName, accessEnc, refreshEnc, expiresAt); err != nil {
+		return domain.NewInternalError("oauth", "storeTokens", err)
+	}
+
+	return nil
+}

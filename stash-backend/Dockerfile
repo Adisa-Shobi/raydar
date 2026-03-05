@@ -27,6 +27,6 @@ RUN apk add --no-cache ca-certificates
 
 COPY --from=builder /api /api
 
-EXPOSE 8080
+EXPOSE 8000
 
 ENTRYPOINT ["/api"]

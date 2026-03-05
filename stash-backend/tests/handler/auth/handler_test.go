@@ -91,7 +91,7 @@ func setupApp(mock *mockAuthProvider) *fiber.App {
 	svc := service.NewAuthService(mock, discardLogger())
 	h := authhandler.NewHandler(svc, discardLogger())
 	app := fiber.New()
-	h.RegisterRoutes(app)
+	h.RegisterRoutes(app.Group("/api/v1"))
 	return app
 }
 
