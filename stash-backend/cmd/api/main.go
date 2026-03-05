@@ -13,7 +13,9 @@ import (
 	"github.com/shobi/stash-backend/internal/core/logging"
 	"github.com/shobi/stash-backend/internal/core/redis"
 	"github.com/shobi/stash-backend/internal/provider/auth/custom"
+	"github.com/shobi/stash-backend/internal/provider/email/gmail"
 	"github.com/shobi/stash-backend/internal/server"
+	"github.com/shobi/stash-backend/internal/provider/email"
 )
 
 func main() {
@@ -66,12 +68,16 @@ func run() error {
 		return fmt.Errorf("creating auth provider: %w", err)
 	}
 
+	// Gmail provider
+	gmailProvider := gmail.New(cfg.Gmail)
+
 	srv, err := server.New(server.Deps{
 		Config:       cfg,
 		Logger:       logger,
 		Pool:         pool,
 		RDB:          rdb,
 		AuthProvider: authProvider,
+		EmailProviders: map[string]email.EmailProvider{gmail.ProviderName: gmailProvider},
 	})
 	if err != nil {
 		return fmt.Errorf("creating server: %w", err)

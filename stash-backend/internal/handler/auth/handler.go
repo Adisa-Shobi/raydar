@@ -23,8 +23,8 @@ func NewHandler(svc *service.AuthService, logger *slog.Logger) *Handler {
 	}
 }
 
-func (h *Handler) RegisterRoutes(app *fiber.App, middleware ...fiber.Handler) {
-	auth := app.Group("/api/v1/auth", middleware...)
+func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handler) {
+	auth := router.Group("/auth", middleware...)
 	auth.Post("/signup", h.Signup)
 	auth.Post("/login", h.Login)
 	auth.Post("/login/social", h.SocialLogin)
