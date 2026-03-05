@@ -25,7 +25,6 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 	router.Post("/webhooks/:provider", h.HandlePush)
 }
 
-// HandlePush receives push notifications from email providers (e.g. Google Pub/Sub).
 func (h *Handler) HandlePush(c *fiber.Ctx) error {
 	provider := c.Params("provider")
 
