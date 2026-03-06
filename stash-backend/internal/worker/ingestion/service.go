@@ -2,7 +2,9 @@ package ingestion
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/provider"
@@ -26,6 +28,8 @@ type Service struct {
 	senderRepo      senderconfig.Repository
 	transactionRepo transaction.Repository
 	queue           Queue
+	dirtyFlags      DirtyFlagger
+	mode            string
 	logger          *slog.Logger
 }
 
@@ -37,6 +41,8 @@ func NewService(
 	senderRepo senderconfig.Repository,
 	transactionRepo transaction.Repository,
 	queue Queue,
+	dirtyFlags DirtyFlagger,
+	mode string,
 	logger *slog.Logger,
 ) *Service {
 	return &Service{
@@ -47,13 +53,14 @@ func NewService(
 		senderRepo:      senderRepo,
 		transactionRepo: transactionRepo,
 		queue:           queue,
+		dirtyFlags:      dirtyFlags,
+		mode:            mode,
 		logger:          logger,
 	}
 }
 
-// HandleNotification parses a push notification and enqueues an ingestion job.
-// This must be fast — it only validates the provider, parses the payload,
-// enqueues, and acks. All heavy work happens in ProcessJob.
+// HandleNotification parses a push notification and routes it based on mode:
+// immediate → enqueue job; sweep → set dirty flag.
 func (s *Service) HandleNotification(ctx context.Context, providerName string, data []byte) *domain.ProviderError {
 	p, err := s.providers.Get(providerName)
 	if err != nil {
@@ -71,19 +78,37 @@ func (s *Service) HandleNotification(ctx context.Context, providerName string, d
 		"email", notification.EmailAddress,
 		"history_id", notification.HistoryID)
 
-	job := Job{
-		ProviderName: providerName,
-		EmailAddress: notification.EmailAddress,
+	switch s.mode {
+	case "sweep":
+		return s.markDirty(ctx, providerName, notification.EmailAddress)
+	default: // "immediate" or unknown
+		return s.enqueueImmediate(ctx, providerName, notification.EmailAddress)
 	}
+}
 
+func (s *Service) enqueueImmediate(ctx context.Context, providerName, emailAddr string) *domain.ProviderError {
+	job := Job{ProviderName: providerName, EmailAddress: emailAddr}
 	if err := s.queue.Enqueue(ctx, job); err != nil {
 		return domain.NewInternalError("email_ingestion", "HandleNotification", err)
 	}
-
 	s.logger.InfoContext(ctx, "ingestion job enqueued",
-		"provider", providerName, "email", notification.EmailAddress)
-
+		"provider", providerName, "email", emailAddr)
 	return nil
+}
+
+func (s *Service) markDirty(ctx context.Context, providerName, emailAddr string) *domain.ProviderError {
+	if err := s.dirtyFlags.MarkDirty(ctx, providerName, emailAddr); err != nil {
+		return domain.NewInternalError("email_ingestion", "HandleNotification", err)
+	}
+	s.logger.InfoContext(ctx, "dirty flag set",
+		"provider", providerName, "email", emailAddr)
+	return nil
+}
+
+// startOfTodayUTC returns the Unix epoch of midnight UTC today.
+func startOfTodayUTC() int64 {
+	now := time.Now().UTC()
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix()
 }
 
 // ProcessJob resolves the user, fetches new messages, deduplicates, and processes them.
@@ -127,6 +152,17 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) {
 	}
 
 	query := p.BuildSenderQuery(addresses)
+
+	lastSync, err := s.oauthRepo.GetLastSync(ctx, userID, p.OAuthProvider())
+	if err != nil {
+		log.ErrorContext(ctx, "failed to get last sync", "error", err)
+		return
+	}
+	afterEpoch := startOfTodayUTC()
+	if lastSync != nil {
+		afterEpoch = lastSync.Unix()
+	}
+	query += fmt.Sprintf(" after:%d", afterEpoch)
 
 	messages, provErr := p.ListMessages(ctx, accessToken, query, maxMessagesPerFetch)
 	if provErr != nil {

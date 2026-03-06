@@ -14,10 +14,17 @@ type Config struct {
 	OAuth             OAuthConfig
 	Providers         ProviderConfig
 	Gmail             GmailConfig
+	Ingestion         IngestionConfig
 	Auth              AuthConfig
 	OpenAI            OpenAIConfig
 	OpenExchangeRates OpenExchangeRatesConfig
 	FCM               FCMConfig
+}
+
+type IngestionConfig struct {
+	Mode                         string `env:"EMAIL_INGESTION_MODE"            envDefault:"immediate"`
+	SweepIntervalSeconds         int    `env:"SWEEP_INTERVAL_SECONDS"          envDefault:"120"`
+	FallbackSweepIntervalSeconds int    `env:"FALLBACK_SWEEP_INTERVAL_SECONDS" envDefault:"1800"`
 }
 
 type ProviderConfig struct {
