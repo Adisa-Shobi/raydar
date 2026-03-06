@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shobi/stash-backend/internal/core/config"
 	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/provider"
 	"github.com/shobi/stash-backend/internal/provider/email"
@@ -130,6 +131,38 @@ func TestHandleNotification_SweepMode(t *testing.T) {
 	}
 	if len(q.enqueued) != 0 {
 		t.Errorf("expected no enqueued jobs, got %d", len(q.enqueued))
+	}
+}
+
+func TestHandleNotification_SweepWithZeroInterval_FallsBackToImmediate(t *testing.T) {
+	// Validate() should normalize mode to "immediate" when sweep interval <= 0
+	cfg := config.IngestionConfig{Mode: "sweep", SweepIntervalSeconds: 0}
+	cfg.Validate()
+	if cfg.Mode != "immediate" {
+		t.Fatalf("expected mode %q after Validate, got %q", "immediate", cfg.Mode)
+	}
+
+	// Wire a Service with the validated mode — notification should enqueue, not dirty-flag
+	q := &mockQueue{}
+	df := &mockDirtyFlagger{}
+	prov := &mockEmailProvider{
+		parseNotif: &domain.PushNotification{EmailAddress: "user@test.com", HistoryID: 999},
+	}
+
+	svc := ingestion.NewService(
+		newTestProviderRegistry(prov), nil, nil, nil, nil, nil,
+		q, df, cfg.Mode, discardLogger(),
+	)
+
+	err := svc.HandleNotification(context.Background(), "gmail", []byte(`{}`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(q.enqueued) != 1 {
+		t.Fatalf("expected 1 enqueued job, got %d", len(q.enqueued))
+	}
+	if len(df.marked) != 0 {
+		t.Errorf("expected no dirty flags, got %d", len(df.marked))
 	}
 }
 

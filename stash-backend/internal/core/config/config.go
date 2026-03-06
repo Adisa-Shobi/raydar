@@ -42,6 +42,11 @@ func (c *IngestionConfig) Validate() {
 		c.Mode = "immediate"
 	}
 
+	// sweep without a valid interval is unusable — fall back to immediate
+	if c.Mode == "sweep" && c.SweepIntervalSeconds <= 0 {
+		c.Mode = "immediate"
+	}
+
 	if c.SweepIntervalSeconds > 0 && c.SweepIntervalSeconds < minSweepIntervalSeconds {
 		c.SweepIntervalSeconds = minSweepIntervalSeconds
 	}

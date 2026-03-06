@@ -92,13 +92,8 @@ func New(deps Deps) (*Server, error) {
 
 			switch ingestionMode {
 			case "sweep":
-				if deps.Config.Ingestion.SweepIntervalSeconds > 0 {
-					sweepInterval := time.Duration(deps.Config.Ingestion.SweepIntervalSeconds) * time.Second
-					sweepWorker = emailIngestion.NewSweepWorker(dirtyFlags, ingestionSvc, sweepInterval, deps.Logger)
-				} else {
-					deps.Logger.Warn("sweep mode selected but SWEEP_INTERVAL_SECONDS is 0, falling back to immediate mode")
-					ingestionWorker = emailIngestion.NewWorker(queue, ingestionSvc, deps.Logger)
-				}
+				sweepInterval := time.Duration(deps.Config.Ingestion.SweepIntervalSeconds) * time.Second
+				sweepWorker = emailIngestion.NewSweepWorker(dirtyFlags, ingestionSvc, sweepInterval, deps.Logger)
 			default: // "immediate"
 				ingestionWorker = emailIngestion.NewWorker(queue, ingestionSvc, deps.Logger)
 			}
