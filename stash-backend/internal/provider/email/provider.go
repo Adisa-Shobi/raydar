@@ -8,6 +8,7 @@ import (
 
 type EmailProvider interface {
 	Name() string
+	OAuthProvider() string
 
 	Subscribe(ctx context.Context, accessToken string) (*domain.EmailSubscription, *domain.ProviderError)
 	Unsubscribe(ctx context.Context, accessToken string) *domain.ProviderError

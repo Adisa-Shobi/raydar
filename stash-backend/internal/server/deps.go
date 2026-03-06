@@ -27,8 +27,4 @@ type Deps struct {
 
 	OAuthProviders *provider.Registry[oauth.OAuthProvider]
 	EmailProviders *provider.Registry[email.EmailProvider]
-
-	// OAuthToEmailMapping maps OAuth provider names to email provider names.
-	// e.g. "googleOAuth" -> "gmail"
-	OAuthToEmailMapping map[string]string
 }

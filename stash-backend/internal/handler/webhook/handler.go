@@ -1,22 +1,28 @@
 package webhook
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/httputil"
-	"github.com/shobi/stash-backend/internal/service"
 )
 
-type Handler struct {
-	emailSvc *service.EmailService
-	logger   *slog.Logger
+// NotificationHandler processes inbound push notifications from email providers.
+type NotificationHandler interface {
+	HandleNotification(ctx context.Context, providerName string, data []byte) *domain.ProviderError
 }
 
-func NewHandler(emailSvc *service.EmailService, logger *slog.Logger) *Handler {
-	return &Handler{emailSvc: emailSvc, logger: logger}
+type Handler struct {
+	notificationHandler NotificationHandler
+	logger       *slog.Logger
+}
+
+func NewHandler(nh NotificationHandler, logger *slog.Logger) *Handler {
+	return &Handler{notificationHandler: nh, logger: logger}
 }
 
 // RegisterRoutes mounts webhook endpoints on the given router.
@@ -28,7 +34,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 func (h *Handler) HandlePush(c *fiber.Ctx) error {
 	provider := c.Params("provider")
 
-	provErr := h.emailSvc.HandleNotification(c.Context(), provider, c.Body())
+	provErr := h.notificationHandler.HandleNotification(c.Context(), provider, c.Body())
 	if provErr != nil {
 		h.logger.WarnContext(c.Context(), "webhook: notification handling failed",
 			"provider", provider, "error", provErr)

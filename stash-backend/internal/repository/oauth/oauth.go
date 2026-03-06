@@ -29,6 +29,7 @@ type Repository interface {
 	Delete(ctx context.Context, userID, provider string) error
 	ListProviders(ctx context.Context, userID string) ([]string, error)
 	UpdateSubscription(ctx context.Context, userID, provider, subscriptionID string) error
+	UpdateLastSync(ctx context.Context, userID, provider string) error
 	ListConnected(ctx context.Context) ([]Connection, error)
 }
 
@@ -118,6 +119,18 @@ func (r *pgRepository) UpdateSubscription(ctx context.Context, userID, provider,
 		userID, provider, subscriptionID)
 	if err != nil {
 		return fmt.Errorf("updating subscription: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) UpdateLastSync(ctx context.Context, userID, provider string) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE user_oauth_connections
+		SET last_sync = now(), updated_at = now()
+		WHERE user_id = $1 AND provider = $2`,
+		userID, provider)
+	if err != nil {
+		return fmt.Errorf("updating last sync: %w", err)
 	}
 	return nil
 }
