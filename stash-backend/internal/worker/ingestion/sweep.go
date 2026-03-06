@@ -51,7 +51,11 @@ func (w *SweepWorker) sweep(ctx context.Context) {
 
 	w.logger.InfoContext(ctx, "sweep processing dirty flags", "count", len(jobs))
 	for _, job := range jobs {
-		w.service.ProcessJob(ctx, job)
+		if err := w.service.ProcessJob(ctx, job); err != nil {
+			w.logger.ErrorContext(ctx, "sweep: job failed, keeping dirty flag for retry",
+				"provider", job.ProviderName, "email", job.EmailAddress, "error", err)
+			continue
+		}
 		if err := w.dirtyFlags.ClearDirty(ctx, job.ProviderName, job.EmailAddress); err != nil {
 			w.logger.ErrorContext(ctx, "failed to clear dirty flag",
 				"provider", job.ProviderName, "email", job.EmailAddress, "error", err)

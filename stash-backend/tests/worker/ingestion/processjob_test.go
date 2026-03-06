@@ -173,10 +173,12 @@ func TestProcessJob_UsesLastSyncInQuery(t *testing.T) {
 		&mockQueue{}, &mockDirtyFlagger{}, "immediate", discardLogger(),
 	)
 
-	svc.ProcessJob(context.Background(), ingestion.Job{
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
 		ProviderName: "gmail",
 		EmailAddress: "user@test.com",
-	})
+	}); err != nil {
+		t.Fatalf("ProcessJob returned unexpected error: %v", err)
+	}
 
 	expected := fmt.Sprintf("after:%d", lastSync.Unix())
 	if !strings.Contains(emailProv.capturedQuery, expected) {
@@ -206,10 +208,12 @@ func TestProcessJob_NoLastSync_DefaultsToToday(t *testing.T) {
 		&mockQueue{}, &mockDirtyFlagger{}, "immediate", discardLogger(),
 	)
 
-	svc.ProcessJob(context.Background(), ingestion.Job{
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
 		ProviderName: "gmail",
 		EmailAddress: "user@test.com",
-	})
+	}); err != nil {
+		t.Fatalf("ProcessJob returned unexpected error: %v", err)
+	}
 
 	now := time.Now().UTC()
 	startOfToday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix()
