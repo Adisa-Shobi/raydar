@@ -27,6 +27,32 @@ type IngestionConfig struct {
 	FallbackSweepIntervalSeconds int    `env:"FALLBACK_SWEEP_INTERVAL_SECONDS" envDefault:"1800"`
 }
 
+const (
+	minSweepIntervalSeconds         = 10
+	minFallbackSweepIntervalSeconds = 60
+)
+
+// Validate normalises the ingestion config. Unknown modes fall back to
+// "immediate", and intervals below the minimum are clamped.
+func (c *IngestionConfig) Validate() {
+	switch c.Mode {
+	case "immediate", "sweep":
+		// valid
+	default:
+		c.Mode = "immediate"
+	}
+
+	if c.SweepIntervalSeconds > 0 && c.SweepIntervalSeconds < minSweepIntervalSeconds {
+		c.SweepIntervalSeconds = minSweepIntervalSeconds
+	}
+
+	// FallbackSweepIntervalSeconds == 0 means disabled; any positive value
+	// below the minimum is clamped.
+	if c.FallbackSweepIntervalSeconds > 0 && c.FallbackSweepIntervalSeconds < minFallbackSweepIntervalSeconds {
+		c.FallbackSweepIntervalSeconds = minFallbackSweepIntervalSeconds
+	}
+}
+
 type ProviderConfig struct {
 	LLM          string `env:"LLM_PROVIDER"           envDefault:"openai"`
 	ExchangeRate string `env:"EXCHANGE_RATE_PROVIDER"  envDefault:"openexchangerates"`
@@ -104,5 +130,6 @@ func Load() (*Config, error) {
 	if err := env.Parse(cfg); err != nil {
 		return nil, err
 	}
+	cfg.Ingestion.Validate()
 	return cfg, nil
 }
