@@ -14,10 +14,48 @@ type Config struct {
 	OAuth             OAuthConfig
 	Providers         ProviderConfig
 	Gmail             GmailConfig
+	Ingestion         IngestionConfig
 	Auth              AuthConfig
 	OpenAI            OpenAIConfig
 	OpenExchangeRates OpenExchangeRatesConfig
 	FCM               FCMConfig
+}
+
+type IngestionConfig struct {
+	Mode                         string `env:"EMAIL_INGESTION_MODE"            envDefault:"immediate"`
+	SweepIntervalSeconds         int    `env:"SWEEP_INTERVAL_SECONDS"          envDefault:"120"`
+	FallbackSweepIntervalSeconds int    `env:"FALLBACK_SWEEP_INTERVAL_SECONDS" envDefault:"1800"`
+}
+
+const (
+	minSweepIntervalSeconds         = 10
+	minFallbackSweepIntervalSeconds = 60
+)
+
+// Validate normalises the ingestion config. Unknown modes fall back to
+// "immediate", and intervals below the minimum are clamped.
+func (c *IngestionConfig) Validate() {
+	switch c.Mode {
+	case "immediate", "sweep":
+		// valid
+	default:
+		c.Mode = "immediate"
+	}
+
+	// sweep without a valid interval is unusable — fall back to immediate
+	if c.Mode == "sweep" && c.SweepIntervalSeconds <= 0 {
+		c.Mode = "immediate"
+	}
+
+	if c.SweepIntervalSeconds > 0 && c.SweepIntervalSeconds < minSweepIntervalSeconds {
+		c.SweepIntervalSeconds = minSweepIntervalSeconds
+	}
+
+	// FallbackSweepIntervalSeconds == 0 means disabled; any positive value
+	// below the minimum is clamped.
+	if c.FallbackSweepIntervalSeconds > 0 && c.FallbackSweepIntervalSeconds < minFallbackSweepIntervalSeconds {
+		c.FallbackSweepIntervalSeconds = minFallbackSweepIntervalSeconds
+	}
 }
 
 type ProviderConfig struct {
@@ -97,5 +135,6 @@ func Load() (*Config, error) {
 	if err := env.Parse(cfg); err != nil {
 		return nil, err
 	}
+	cfg.Ingestion.Validate()
 	return cfg, nil
 }

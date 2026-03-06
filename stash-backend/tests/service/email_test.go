@@ -131,6 +131,14 @@ func (r *mockEmailRepo) UpdateLastSync(_ context.Context, _, _ string) error {
 	return nil
 }
 
+func (r *mockEmailRepo) GetLastSync(_ context.Context, _, _ string) (*time.Time, error) {
+	return nil, nil
+}
+
+func (r *mockEmailRepo) ListConnectedEmails(_ context.Context) ([]oauthrepo.ConnectedEmail, error) {
+	return nil, nil
+}
+
 func (r *mockEmailRepo) ListConnected(_ context.Context) ([]oauthrepo.Connection, error) {
 	var conns []oauthrepo.Connection
 	for k, c := range r.connections {

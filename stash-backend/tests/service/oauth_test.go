@@ -96,6 +96,14 @@ func (r *mockOAuthRepo) UpdateLastSync(_ context.Context, _, _ string) error {
 	return nil
 }
 
+func (r *mockOAuthRepo) GetLastSync(_ context.Context, _, _ string) (*time.Time, error) {
+	return nil, nil
+}
+
+func (r *mockOAuthRepo) ListConnectedEmails(_ context.Context) ([]oauthrepo.ConnectedEmail, error) {
+	return nil, nil
+}
+
 func (r *mockOAuthRepo) ListConnected(_ context.Context) ([]oauthrepo.Connection, error) {
 	return nil, nil
 }

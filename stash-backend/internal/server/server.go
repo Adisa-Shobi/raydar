@@ -23,11 +23,13 @@ import (
 
 // Server owns the Fiber app lifecycle and all domain wiring.
 type Server struct {
-	app             *fiber.App
-	emailSvc        *service.EmailService
-	ingestionWorker *emailIngestion.Worker
-	config          *Deps
-	logger          *slog.Logger
+	app                  *fiber.App
+	emailSvc             *service.EmailService
+	ingestionWorker      *emailIngestion.Worker
+	sweepWorker          *emailIngestion.SweepWorker
+	fallbackSweepWorker  *emailIngestion.FallbackSweepWorker
+	config               *Deps
+	logger               *slog.Logger
 }
 
 func New(deps Deps) (*Server, error) {
@@ -57,6 +59,8 @@ func New(deps Deps) (*Server, error) {
 	// --- OAuth + Email domain ---
 	var emailSvc *service.EmailService
 	var ingestionWorker *emailIngestion.Worker
+	var sweepWorker *emailIngestion.SweepWorker
+	var fallbackSweepWorker *emailIngestion.FallbackSweepWorker
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
 		if err != nil {
@@ -74,27 +78,44 @@ func New(deps Deps) (*Server, error) {
 
 		if emailSvc != nil {
 			// --- Email ingestion pipeline ---
+			ingestionMode := deps.Config.Ingestion.Mode
 			queue := emailIngestion.NewRedisQueue(deps.RDB)
+			dirtyFlags := emailIngestion.NewRedisDirtyFlags(deps.RDB)
 			ingestionSvc := emailIngestion.NewService(
 				deps.EmailProviders, oauthSvc,
 				userRepo.NewPgRepository(deps.Pool),
 				repo,
 				senderConfigRepo.NewPgRepository(deps.Pool),
 				transactionRepo.NewPgRepository(deps.Pool),
-				queue, deps.Logger,
+				queue, dirtyFlags, ingestionMode, deps.Logger,
 			)
-			ingestionWorker = emailIngestion.NewWorker(queue, ingestionSvc, deps.Logger)
+
+			switch ingestionMode {
+			case "sweep":
+				sweepInterval := time.Duration(deps.Config.Ingestion.SweepIntervalSeconds) * time.Second
+				sweepWorker = emailIngestion.NewSweepWorker(dirtyFlags, ingestionSvc, sweepInterval, deps.Logger)
+			default: // "immediate"
+				ingestionWorker = emailIngestion.NewWorker(queue, ingestionSvc, deps.Logger)
+			}
+
+			// Fallback sweep runs in all modes (unless interval=0)
+			if deps.Config.Ingestion.FallbackSweepIntervalSeconds > 0 {
+				fallbackInterval := time.Duration(deps.Config.Ingestion.FallbackSweepIntervalSeconds) * time.Second
+				fallbackSweepWorker = emailIngestion.NewFallbackSweepWorker(repo, deps.EmailProviders, ingestionSvc, fallbackInterval, deps.Logger)
+			}
 
 			webhookHandler.NewHandler(ingestionSvc, deps.Logger).RegisterRoutes(api)
 		}
 	}
 
 	return &Server{
-		app:             app,
-		emailSvc:        emailSvc,
-		ingestionWorker: ingestionWorker,
-		config:          &deps,
-		logger:          deps.Logger,
+		app:                  app,
+		emailSvc:             emailSvc,
+		ingestionWorker:      ingestionWorker,
+		sweepWorker:          sweepWorker,
+		fallbackSweepWorker:  fallbackSweepWorker,
+		config:               &deps,
+		logger:               deps.Logger,
 	}, nil
 }
 
@@ -128,6 +149,12 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 
 	if s.ingestionWorker != nil {
 		go s.ingestionWorker.Run(ctx)
+	}
+	if s.sweepWorker != nil {
+		go s.sweepWorker.Run(ctx)
+	}
+	if s.fallbackSweepWorker != nil {
+		go s.fallbackSweepWorker.Run(ctx)
 	}
 }
 

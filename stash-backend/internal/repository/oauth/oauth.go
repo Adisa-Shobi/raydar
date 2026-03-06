@@ -18,9 +18,15 @@ type Connection struct {
 	AccessToken        []byte // encrypted
 	RefreshToken       []byte // encrypted
 	ExpiresAt          *time.Time
+	LastSync           *time.Time
 	PushSubscriptionID *string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+}
+
+type ConnectedEmail struct {
+	Provider string
+	Email    string
 }
 
 type Repository interface {
@@ -30,7 +36,9 @@ type Repository interface {
 	ListProviders(ctx context.Context, userID string) ([]string, error)
 	UpdateSubscription(ctx context.Context, userID, provider, subscriptionID string) error
 	UpdateLastSync(ctx context.Context, userID, provider string) error
+	GetLastSync(ctx context.Context, userID, provider string) (*time.Time, error)
 	ListConnected(ctx context.Context) ([]Connection, error)
+	ListConnectedEmails(ctx context.Context) ([]ConnectedEmail, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -133,6 +141,43 @@ func (r *pgRepository) UpdateLastSync(ctx context.Context, userID, provider stri
 		return fmt.Errorf("updating last sync: %w", err)
 	}
 	return nil
+}
+
+func (r *pgRepository) GetLastSync(ctx context.Context, userID, provider string) (*time.Time, error) {
+	var lastSync *time.Time
+	err := r.db.QueryRow(ctx, `
+		SELECT last_sync FROM user_oauth_connections
+		WHERE user_id = $1 AND provider = $2 AND is_connected = true`,
+		userID, provider).Scan(&lastSync)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("querying last sync: %w", err)
+	}
+	return lastSync, nil
+}
+
+func (r *pgRepository) ListConnectedEmails(ctx context.Context) ([]ConnectedEmail, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT c.provider, u.email
+		FROM user_oauth_connections c
+		JOIN users u ON u.id = c.user_id
+		WHERE c.is_connected = true`)
+	if err != nil {
+		return nil, fmt.Errorf("listing connected emails: %w", err)
+	}
+	defer rows.Close()
+
+	var result []ConnectedEmail
+	for rows.Next() {
+		var ce ConnectedEmail
+		if err := rows.Scan(&ce.Provider, &ce.Email); err != nil {
+			return nil, fmt.Errorf("scanning connected email: %w", err)
+		}
+		result = append(result, ce)
+	}
+	return result, rows.Err()
 }
 
 func (r *pgRepository) ListConnected(ctx context.Context) ([]Connection, error) {
