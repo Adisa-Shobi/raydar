@@ -81,7 +81,12 @@ func (s *OAuthService) Callback(ctx context.Context, providerName, code, state s
 		return "", provErr
 	}
 
-	if storeErr := s.storeTokens(ctx, userID, providerName, token); storeErr != nil {
+	var connectedEmail *string
+	if token.Email != "" {
+		connectedEmail = &token.Email
+	}
+
+	if storeErr := s.storeTokens(ctx, userID, providerName, token, connectedEmail); storeErr != nil {
 		return "", storeErr
 	}
 
@@ -175,7 +180,7 @@ func (s *OAuthService) GetAccessToken(ctx context.Context, userID, providerName 
 			newToken.RefreshToken = string(refreshPlain)
 		}
 
-		if err := s.storeTokens(ctx, userID, providerName, newToken); err != nil {
+		if err := s.storeTokens(ctx, userID, providerName, newToken, nil); err != nil {
 			return "", err
 		}
 
@@ -218,7 +223,7 @@ func (s *OAuthService) decryptState(state string) (string, error) {
 	return string(plaintext), nil
 }
 
-func (s *OAuthService) storeTokens(ctx context.Context, userID, providerName string, token *domain.OAuthToken) *domain.ProviderError {
+func (s *OAuthService) storeTokens(ctx context.Context, userID, providerName string, token *domain.OAuthToken, email *string) *domain.ProviderError {
 	accessEnc, err := s.enc.Encrypt([]byte(token.AccessToken))
 	if err != nil {
 		return domain.NewInternalError("oauth", "storeTokens", err)
@@ -234,7 +239,7 @@ func (s *OAuthService) storeTokens(ctx context.Context, userID, providerName str
 		expiresAt = &token.ExpiresAt
 	}
 
-	if err := s.repo.Upsert(ctx, userID, providerName, accessEnc, refreshEnc, expiresAt); err != nil {
+	if err := s.repo.Upsert(ctx, userID, providerName, accessEnc, refreshEnc, expiresAt, email); err != nil {
 		return domain.NewInternalError("oauth", "storeTokens", err)
 	}
 

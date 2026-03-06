@@ -88,7 +88,7 @@ func TestHandleNotification_ImmediateMode(t *testing.T) {
 	}
 
 	svc := ingestion.NewService(
-		newTestProviderRegistry(prov), nil, nil, nil, nil, nil,
+		newTestProviderRegistry(prov), nil, nil, nil, nil,
 		q, df, "immediate", discardLogger(),
 	)
 
@@ -115,7 +115,7 @@ func TestHandleNotification_SweepMode(t *testing.T) {
 	}
 
 	svc := ingestion.NewService(
-		newTestProviderRegistry(prov), nil, nil, nil, nil, nil,
+		newTestProviderRegistry(prov), nil, nil, nil, nil,
 		q, df, "sweep", discardLogger(),
 	)
 
@@ -150,7 +150,7 @@ func TestHandleNotification_SweepWithZeroInterval_FallsBackToImmediate(t *testin
 	}
 
 	svc := ingestion.NewService(
-		newTestProviderRegistry(prov), nil, nil, nil, nil, nil,
+		newTestProviderRegistry(prov), nil, nil, nil, nil,
 		q, df, cfg.Mode, discardLogger(),
 	)
 
@@ -174,7 +174,7 @@ func TestHandleNotification_UnknownModeFallsBackToImmediate(t *testing.T) {
 	}
 
 	svc := ingestion.NewService(
-		newTestProviderRegistry(prov), nil, nil, nil, nil, nil,
+		newTestProviderRegistry(prov), nil, nil, nil, nil,
 		q, df, "bogus", discardLogger(),
 	)
 

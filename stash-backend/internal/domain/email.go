@@ -2,13 +2,6 @@ package domain
 
 import "time"
 
-type OAuthToken struct {
-	AccessToken  string
-	RefreshToken string
-	ExpiresAt    time.Time
-	Scopes       []string
-}
-
 type EmailSubscription struct {
 	SubscriptionID string
 	ExpiresAt      time.Time

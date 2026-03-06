@@ -87,7 +87,7 @@ func newEmailMockRepo() *mockEmailRepo {
 	}
 }
 
-func (r *mockEmailRepo) Upsert(_ context.Context, userID, prov string, accessToken, refreshToken []byte, expiresAt *time.Time) error {
+func (r *mockEmailRepo) Upsert(_ context.Context, userID, prov string, accessToken, refreshToken []byte, expiresAt *time.Time, _ *string) error {
 	r.connections[userID+":"+prov] = emailStoredConn{accessToken, refreshToken, expiresAt, ""}
 	return nil
 }
@@ -104,6 +104,10 @@ func (r *mockEmailRepo) FindByUserAndProvider(_ context.Context, userID, prov st
 		RefreshToken: c.refreshToken,
 		ExpiresAt:    c.expiresAt,
 	}, nil
+}
+
+func (r *mockEmailRepo) FindUserIDByConnectedEmail(_ context.Context, _ string) (string, error) {
+	return "", nil
 }
 
 func (r *mockEmailRepo) Delete(_ context.Context, userID, prov string) error {

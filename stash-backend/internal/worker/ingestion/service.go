@@ -12,7 +12,6 @@ import (
 	oauthRepo "github.com/shobi/stash-backend/internal/repository/oauth"
 	"github.com/shobi/stash-backend/internal/repository/senderconfig"
 	"github.com/shobi/stash-backend/internal/repository/transaction"
-	userRepo "github.com/shobi/stash-backend/internal/repository/user"
 	"github.com/shobi/stash-backend/internal/service"
 )
 
@@ -23,7 +22,6 @@ const maxMessagesPerFetch = 20
 type Service struct {
 	providers       *provider.Registry[email.EmailProvider]
 	oauthSvc        *service.OAuthService
-	userRepo        userRepo.Repository
 	oauthRepo       oauthRepo.Repository
 	senderRepo      senderconfig.Repository
 	transactionRepo transaction.Repository
@@ -36,7 +34,6 @@ type Service struct {
 func NewService(
 	providers *provider.Registry[email.EmailProvider],
 	oauthSvc *service.OAuthService,
-	userRepo userRepo.Repository,
 	oauthRepo oauthRepo.Repository,
 	senderRepo senderconfig.Repository,
 	transactionRepo transaction.Repository,
@@ -48,7 +45,6 @@ func NewService(
 	return &Service{
 		providers:       providers,
 		oauthSvc:        oauthSvc,
-		userRepo:        userRepo,
 		oauthRepo:       oauthRepo,
 		senderRepo:      senderRepo,
 		transactionRepo: transactionRepo,
@@ -117,17 +113,15 @@ func startOfTodayUTC() int64 {
 func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 	log := s.logger.With("provider", job.ProviderName, "email", job.EmailAddress)
 
-	user, err := s.userRepo.FindByEmail(ctx, job.EmailAddress)
+	userID, err := s.oauthRepo.FindUserIDByConnectedEmail(ctx, job.EmailAddress)
 	if err != nil {
-		log.ErrorContext(ctx, "failed to find user by email", "error", err)
-		return fmt.Errorf("find user: %w", err)
+		log.ErrorContext(ctx, "failed to find user by connected email", "error", err)
+		return fmt.Errorf("find user by connected email: %w", err)
 	}
-	if user == nil {
-		log.WarnContext(ctx, "notification for unknown user, discarding job")
+	if userID == "" {
+		log.WarnContext(ctx, "notification for unknown connected email, discarding job")
 		return nil
 	}
-
-	userID := user.ID
 	log = log.With("user_id", userID)
 
 	p, err := s.providers.Get(job.ProviderName)
