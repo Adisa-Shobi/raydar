@@ -15,7 +15,6 @@ import (
 	oauthrepo "github.com/shobi/stash-backend/internal/repository/oauth"
 	senderrepo "github.com/shobi/stash-backend/internal/repository/senderconfig"
 	txnrepo "github.com/shobi/stash-backend/internal/repository/transaction"
-	userrepo "github.com/shobi/stash-backend/internal/repository/user"
 	"github.com/shobi/stash-backend/internal/service"
 	"github.com/shobi/stash-backend/internal/worker/ingestion"
 )
@@ -52,24 +51,6 @@ func (p *capturingEmailProvider) BuildSenderQuery(addresses []string) string {
 
 var _ email.EmailProvider = (*capturingEmailProvider)(nil)
 
-// --- Mock user repo ---
-
-type mockUserRepo struct{}
-
-func (r *mockUserRepo) FindByEmail(_ context.Context, emailAddr string) (*userrepo.User, error) {
-	return &userrepo.User{ID: "user-1", Email: emailAddr}, nil
-}
-func (r *mockUserRepo) FindByID(_ context.Context, _ string) (*userrepo.User, error) {
-	return nil, nil
-}
-func (r *mockUserRepo) Insert(_ context.Context, _, _ string) (string, error) { return "", nil }
-func (r *mockUserRepo) InsertSocialUser(_ context.Context, _, _, _ string) (string, error) {
-	return "", nil
-}
-func (r *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error { return nil }
-
-var _ userrepo.Repository = (*mockUserRepo)(nil)
-
 // --- Mock sender config repo ---
 
 type mockSenderRepo struct{}
@@ -96,7 +77,7 @@ type processJobOAuthRepo struct {
 	lastSync *time.Time
 }
 
-func (r *processJobOAuthRepo) Upsert(_ context.Context, _, _ string, _, _ []byte, _ *time.Time) error {
+func (r *processJobOAuthRepo) Upsert(_ context.Context, _, _ string, _, _ []byte, _ *time.Time, _ *string) error {
 	return nil
 }
 func (r *processJobOAuthRepo) FindByUserAndProvider(_ context.Context, userID, prov string) (*oauthrepo.Connection, error) {
@@ -110,7 +91,10 @@ func (r *processJobOAuthRepo) FindByUserAndProvider(_ context.Context, userID, p
 		RefreshToken: refreshEnc, ExpiresAt: &future,
 	}, nil
 }
-func (r *processJobOAuthRepo) Delete(_ context.Context, _, _ string) error       { return nil }
+func (r *processJobOAuthRepo) FindUserIDByConnectedEmail(_ context.Context, email string) (string, error) {
+	return "user-1", nil
+}
+func (r *processJobOAuthRepo) Delete(_ context.Context, _, _ string) error { return nil }
 func (r *processJobOAuthRepo) ListProviders(_ context.Context, _ string) ([]string, error) {
 	return nil, nil
 }
@@ -169,7 +153,7 @@ func TestProcessJob_UsesLastSyncInQuery(t *testing.T) {
 
 	svc := ingestion.NewService(
 		emailReg, oauthSvc,
-		&mockUserRepo{}, oauthRepo, &mockSenderRepo{}, &mockTransactionRepo{},
+		oauthRepo, &mockSenderRepo{}, &mockTransactionRepo{},
 		&mockQueue{}, &mockDirtyFlagger{}, "immediate", discardLogger(),
 	)
 
@@ -204,7 +188,7 @@ func TestProcessJob_NoLastSync_DefaultsToToday(t *testing.T) {
 
 	svc := ingestion.NewService(
 		emailReg, oauthSvc,
-		&mockUserRepo{}, oauthRepo, &mockSenderRepo{}, &mockTransactionRepo{},
+		oauthRepo, &mockSenderRepo{}, &mockTransactionRepo{},
 		&mockQueue{}, &mockDirtyFlagger{}, "immediate", discardLogger(),
 	)
 

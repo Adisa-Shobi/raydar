@@ -20,6 +20,7 @@ type Connection struct {
 	ExpiresAt          *time.Time
 	LastSync           *time.Time
 	PushSubscriptionID *string
+	Email              *string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 }
@@ -30,8 +31,9 @@ type ConnectedEmail struct {
 }
 
 type Repository interface {
-	Upsert(ctx context.Context, userID, provider string, accessToken, refreshToken []byte, expiresAt *time.Time) error
+	Upsert(ctx context.Context, userID, provider string, accessToken, refreshToken []byte, expiresAt *time.Time, email *string) error
 	FindByUserAndProvider(ctx context.Context, userID, provider string) (*Connection, error)
+	FindUserIDByConnectedEmail(ctx context.Context, email string) (string, error)
 	Delete(ctx context.Context, userID, provider string) error
 	ListProviders(ctx context.Context, userID string) ([]string, error)
 	UpdateSubscription(ctx context.Context, userID, provider, subscriptionID string) error
@@ -51,17 +53,18 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 	return &pgRepository{db: db}
 }
 
-func (r *pgRepository) Upsert(ctx context.Context, userID, provider string, accessToken, refreshToken []byte, expiresAt *time.Time) error {
+func (r *pgRepository) Upsert(ctx context.Context, userID, provider string, accessToken, refreshToken []byte, expiresAt *time.Time, email *string) error {
 	_, err := r.db.Exec(ctx, `
-		INSERT INTO user_oauth_connections (user_id, provider, is_connected, access_token_enc, refresh_token_enc, token_expires_at)
-		VALUES ($1, $2, true, $3, $4, $5)
+		INSERT INTO user_oauth_connections (user_id, provider, is_connected, access_token_enc, refresh_token_enc, token_expires_at, email)
+		VALUES ($1, $2, true, $3, $4, $5, $6)
 		ON CONFLICT (user_id, provider) DO UPDATE SET
 			is_connected = true,
 			access_token_enc = EXCLUDED.access_token_enc,
 			refresh_token_enc = EXCLUDED.refresh_token_enc,
 			token_expires_at = EXCLUDED.token_expires_at,
+			email = COALESCE(EXCLUDED.email, user_oauth_connections.email),
 			updated_at = now()`,
-		userID, provider, accessToken, refreshToken, expiresAt)
+		userID, provider, accessToken, refreshToken, expiresAt, email)
 	if err != nil {
 		return fmt.Errorf("upserting oauth connection: %w", err)
 	}
@@ -71,13 +74,13 @@ func (r *pgRepository) Upsert(ctx context.Context, userID, provider string, acce
 func (r *pgRepository) FindByUserAndProvider(ctx context.Context, userID, provider string) (*Connection, error) {
 	row := r.db.QueryRow(ctx, `
 		SELECT id, user_id, provider, is_connected, access_token_enc, refresh_token_enc,
-		       token_expires_at, created_at, updated_at
+		       token_expires_at, email, created_at, updated_at
 		FROM user_oauth_connections
 		WHERE user_id = $1 AND provider = $2 AND is_connected = true`, userID, provider)
 
 	var c Connection
 	err := row.Scan(&c.ID, &c.UserID, &c.Provider, &c.IsConnected,
-		&c.AccessToken, &c.RefreshToken, &c.ExpiresAt, &c.CreatedAt, &c.UpdatedAt)
+		&c.AccessToken, &c.RefreshToken, &c.ExpiresAt, &c.Email, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -85,6 +88,20 @@ func (r *pgRepository) FindByUserAndProvider(ctx context.Context, userID, provid
 		return nil, fmt.Errorf("querying oauth connection: %w", err)
 	}
 	return &c, nil
+}
+
+func (r *pgRepository) FindUserIDByConnectedEmail(ctx context.Context, email string) (string, error) {
+	var userID string
+	err := r.db.QueryRow(ctx, `
+		SELECT user_id FROM user_oauth_connections
+		WHERE email = $1 AND is_connected = true`, email).Scan(&userID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return "", fmt.Errorf("finding user by connected email: %w", err)
+	}
+	return userID, nil
 }
 
 func (r *pgRepository) Delete(ctx context.Context, userID, provider string) error {
@@ -160,10 +177,9 @@ func (r *pgRepository) GetLastSync(ctx context.Context, userID, provider string)
 
 func (r *pgRepository) ListConnectedEmails(ctx context.Context) ([]ConnectedEmail, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT c.provider, u.email
-		FROM user_oauth_connections c
-		JOIN users u ON u.id = c.user_id
-		WHERE c.is_connected = true`)
+		SELECT provider, email
+		FROM user_oauth_connections
+		WHERE is_connected = true AND email IS NOT NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("listing connected emails: %w", err)
 	}
@@ -183,7 +199,7 @@ func (r *pgRepository) ListConnectedEmails(ctx context.Context) ([]ConnectedEmai
 func (r *pgRepository) ListConnected(ctx context.Context) ([]Connection, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT id, user_id, provider, is_connected, access_token_enc, refresh_token_enc,
-		       token_expires_at, created_at, updated_at
+		       token_expires_at, email, created_at, updated_at
 		FROM user_oauth_connections
 		WHERE is_connected = true`)
 	if err != nil {
@@ -195,7 +211,7 @@ func (r *pgRepository) ListConnected(ctx context.Context) ([]Connection, error) 
 	for rows.Next() {
 		var c Connection
 		if err := rows.Scan(&c.ID, &c.UserID, &c.Provider, &c.IsConnected,
-			&c.AccessToken, &c.RefreshToken, &c.ExpiresAt, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			&c.AccessToken, &c.RefreshToken, &c.ExpiresAt, &c.Email, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scanning connection: %w", err)
 		}
 		connections = append(connections, c)

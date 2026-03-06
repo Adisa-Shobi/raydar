@@ -63,7 +63,7 @@ func newMockRepo() *mockOAuthRepo {
 	return &mockOAuthRepo{connections: make(map[string]storedConn)}
 }
 
-func (r *mockOAuthRepo) Upsert(_ context.Context, userID, provider string, accessToken, refreshToken []byte, expiresAt *time.Time) error {
+func (r *mockOAuthRepo) Upsert(_ context.Context, userID, provider string, accessToken, refreshToken []byte, expiresAt *time.Time, _ *string) error {
 	r.connections[userID+":"+provider] = storedConn{accessToken, refreshToken, expiresAt}
 	return nil
 }
@@ -77,6 +77,10 @@ func (r *mockOAuthRepo) FindByUserAndProvider(_ context.Context, userID, provide
 		ID: "conn-1", UserID: userID, Provider: provider,
 		IsConnected: true, AccessToken: c.accessToken, RefreshToken: c.refreshToken,
 	}, nil
+}
+
+func (r *mockOAuthRepo) FindUserIDByConnectedEmail(_ context.Context, _ string) (string, error) {
+	return "", nil
 }
 
 func (r *mockOAuthRepo) Delete(_ context.Context, userID, provider string) error {

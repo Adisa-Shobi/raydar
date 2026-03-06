@@ -16,7 +16,6 @@ import (
 	oauthRepo "github.com/shobi/stash-backend/internal/repository/oauth"
 	senderConfigRepo "github.com/shobi/stash-backend/internal/repository/senderconfig"
 	transactionRepo "github.com/shobi/stash-backend/internal/repository/transaction"
-	userRepo "github.com/shobi/stash-backend/internal/repository/user"
 	"github.com/shobi/stash-backend/internal/service"
 	emailIngestion "github.com/shobi/stash-backend/internal/worker/ingestion"
 )
@@ -83,7 +82,6 @@ func New(deps Deps) (*Server, error) {
 			dirtyFlags := emailIngestion.NewRedisDirtyFlags(deps.RDB)
 			ingestionSvc := emailIngestion.NewService(
 				deps.EmailProviders, oauthSvc,
-				userRepo.NewPgRepository(deps.Pool),
 				repo,
 				senderConfigRepo.NewPgRepository(deps.Pool),
 				transactionRepo.NewPgRepository(deps.Pool),

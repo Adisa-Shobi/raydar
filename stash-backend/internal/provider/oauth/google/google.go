@@ -2,9 +2,12 @@ package google
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/shobi/stash-backend/internal/domain"
 	oauthProvider "github.com/shobi/stash-backend/internal/provider/oauth"
@@ -13,6 +16,8 @@ import (
 )
 
 const ProviderName = "google"
+
+const gmailReadonlyScope = "https://www.googleapis.com/auth/gmail.readonly"
 
 var _ oauthProvider.OAuthProvider = (*Provider)(nil)
 
@@ -30,7 +35,10 @@ type Provider struct {
 func New(cfg Config) *Provider {
 	scopes := cfg.Scopes
 	if len(scopes) == 0 {
-		scopes = []string{"https://www.googleapis.com/auth/gmail.readonly"}
+		scopes = []string{
+			gmailReadonlyScope,
+			"https://www.googleapis.com/auth/userinfo.email",
+		}
 	}
 
 	return &Provider{
@@ -55,7 +63,19 @@ func (p *Provider) ExchangeCode(ctx context.Context, code string) (*domain.OAuth
 	if err != nil {
 		return nil, domain.NewAuthenticationError(ProviderName, "ExchangeCode", err)
 	}
-	return tokenToDomain(tok), nil
+	if !hasScope(tok, gmailReadonlyScope) {
+		return nil, domain.NewAuthorizationError(ProviderName, "ExchangeCode",
+			fmt.Errorf("gmail.readonly scope not granted by user"))
+	}
+
+	dt := tokenToDomain(tok)
+	email, err := emailFromIDToken(tok)
+	if err != nil {
+		return nil, domain.NewInternalError(ProviderName, "ExchangeCode",
+			fmt.Errorf("extracting email from id_token: %w", err))
+	}
+	dt.Email = email
+	return dt, nil
 }
 
 func (p *Provider) RefreshToken(ctx context.Context, refreshToken string) (*domain.OAuthToken, *domain.ProviderError) {
@@ -80,6 +100,44 @@ func (p *Provider) RevokeToken(ctx context.Context, token string) *domain.Provid
 			fmt.Errorf("revoke returned HTTP %d", resp.StatusCode))
 	}
 	return nil
+}
+
+// hasScope checks whether the token response contains the given scope.
+// Google returns granted scopes as a space-separated string in the "scope" extra field.
+func hasScope(tok *oauth2.Token, scope string) bool {
+	granted, _ := tok.Extra("scope").(string)
+	for _, s := range strings.Split(granted, " ") {
+		if s == scope {
+			return true
+		}
+	}
+	return false
+}
+
+// emailFromIDToken extracts the email claim from the id_token JWT payload.
+func emailFromIDToken(tok *oauth2.Token) (string, error) {
+	raw, ok := tok.Extra("id_token").(string)
+	if !ok || raw == "" {
+		return "", fmt.Errorf("no id_token in token response")
+	}
+	parts := strings.SplitN(raw, ".", 3)
+	if len(parts) < 2 {
+		return "", fmt.Errorf("malformed id_token")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", fmt.Errorf("decoding id_token payload: %w", err)
+	}
+	var claims struct {
+		Email string `json:"email"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return "", fmt.Errorf("parsing id_token claims: %w", err)
+	}
+	if claims.Email == "" {
+		return "", fmt.Errorf("id_token missing email claim")
+	}
+	return claims.Email, nil
 }
 
 func tokenToDomain(tok *oauth2.Token) *domain.OAuthToken {

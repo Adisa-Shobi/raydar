@@ -45,6 +45,7 @@ CREATE TABLE user_oauth_connections (
     token_expires_at     TIMESTAMPTZ,
     push_subscription_id TEXT,
     last_sync            TIMESTAMPTZ,
+    email                TEXT,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
 
@@ -54,6 +55,8 @@ CREATE TABLE user_oauth_connections (
 CREATE INDEX idx_oauth_user_id ON user_oauth_connections (user_id);
 CREATE INDEX idx_oauth_token_expiry ON user_oauth_connections (token_expires_at)
     WHERE is_connected = true;
+CREATE UNIQUE INDEX idx_oauth_connected_email ON user_oauth_connections (email)
+    WHERE is_connected = true AND email IS NOT NULL;
 
 CREATE TRIGGER trg_oauth_updated_at
     BEFORE UPDATE ON user_oauth_connections
