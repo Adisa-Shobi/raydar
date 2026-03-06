@@ -100,9 +100,6 @@ func run() error {
 		AuthProvider:   authProvider,
 		OAuthProviders: oauthProviders,
 		EmailProviders: emailProviders,
-		OAuthToEmailMapping: map[string]string{
-			googleOAuth.ProviderName: gmail.ProviderName,
-		},
 	})
 	if err != nil {
 		return fmt.Errorf("creating server: %w", err)

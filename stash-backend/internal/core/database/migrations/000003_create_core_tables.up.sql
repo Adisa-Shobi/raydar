@@ -48,9 +48,7 @@ CREATE TABLE user_oauth_connections (
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
 
-    CONSTRAINT uq_user_provider UNIQUE (user_id, provider),
-    CONSTRAINT fk_oauth_provider
-        FOREIGN KEY (provider) REFERENCES email_providers(code)
+    CONSTRAINT uq_user_provider UNIQUE (user_id, provider)
 );
 
 CREATE INDEX idx_oauth_user_id ON user_oauth_connections (user_id);

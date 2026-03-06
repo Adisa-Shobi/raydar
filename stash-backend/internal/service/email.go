@@ -11,11 +11,10 @@ import (
 )
 
 type EmailService struct {
-	providers    *provider.Registry[email.EmailProvider]
-	oauthSvc     *OAuthService
-	repo         oauthRepo.Repository
-	logger       *slog.Logger
-	oauthToEmail map[string]string // OAuth provider name -> email provider name
+	providers *provider.Registry[email.EmailProvider]
+	oauthSvc  *OAuthService
+	repo      oauthRepo.Repository
+	logger    *slog.Logger
 }
 
 func NewEmailService(
@@ -23,14 +22,12 @@ func NewEmailService(
 	oauthSvc *OAuthService,
 	repo oauthRepo.Repository,
 	logger *slog.Logger,
-	oauthToEmail map[string]string,
 ) *EmailService {
 	return &EmailService{
-		providers:    providers,
-		oauthSvc:     oauthSvc,
-		repo:         repo,
-		logger:       logger,
-		oauthToEmail: oauthToEmail,
+		providers: providers,
+		oauthSvc:  oauthSvc,
+		repo:      repo,
+		logger:    logger,
 	}
 }
 
@@ -43,11 +40,17 @@ func (s *EmailService) getProvider(name string) (email.EmailProvider, *domain.Pr
 	return p, nil
 }
 
-// resolveEmailProvider maps an OAuth provider name to the corresponding email
-// provider name. Falls back to the input if no mapping exists.
+// resolveEmailProvider finds the email provider whose OAuthProvider() matches
+// the given OAuth provider name. Falls back to the input if no match is found.
 func (s *EmailService) resolveEmailProvider(oauthProvider string) string {
-	if mapped, ok := s.oauthToEmail[oauthProvider]; ok {
-		return mapped
+	for _, name := range s.providers.List() {
+		p, err := s.providers.Get(name)
+		if err != nil {
+			continue
+		}
+		if p.OAuthProvider() == oauthProvider {
+			return name
+		}
 	}
 	return oauthProvider
 }
@@ -62,12 +65,11 @@ func (s *EmailService) SubscribeWatch(ctx context.Context, userID, oauthProvider
 	if provErr != nil {
 		return provErr
 	}
-	
+
 	accessToken, provErr := s.oauthSvc.GetAccessToken(ctx, userID, oauthProvider, false)
 	if provErr != nil {
 		return provErr
 	}
-	
 
 	sub, provErr := p.Subscribe(ctx, accessToken)
 	if provErr != nil {
@@ -110,7 +112,8 @@ func (s *EmailService) UnsubscribeWatch(ctx context.Context, userID, oauthProvid
 }
 
 // RenewWatches iterates all connected users and re-subscribes their watches.
-// DB connections store the OAuth provider name; this maps to the email provider internally.
+// DB connections store the OAuth provider name; this resolves to the email provider
+// by scanning the registry for a provider whose OAuthProvider() matches.
 func (s *EmailService) RenewWatches(ctx context.Context) {
 	connections, err := s.repo.ListConnected(ctx)
 	if err != nil {
@@ -129,26 +132,4 @@ func (s *EmailService) RenewWatches(ctx context.Context) {
 				"user_id", conn.UserID, "provider", conn.Provider, "error", provErr)
 		}
 	}
-}
-
-// HandleNotification parses a Pub/Sub push and logs it.
-func (s *EmailService) HandleNotification(ctx context.Context, emailProvider string, data []byte) *domain.ProviderError {
-	p, provErr := s.getProvider(emailProvider)
-	if provErr != nil {
-		return provErr
-	}
-
-	notif, provErr := p.ParseNotification(data)
-	if provErr != nil {
-		return provErr
-	}
-
-	s.logger.InfoContext(ctx, "push notification received",
-		"provider", emailProvider,
-		"email", notif.EmailAddress,
-		"history_id", notif.HistoryID)
-
-	// TODO: mark user as dirty so that we fetch new emails on next poll.
-
-	return nil
 }

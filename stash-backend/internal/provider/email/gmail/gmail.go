@@ -5,7 +5,8 @@ import (
 	"github.com/shobi/stash-backend/internal/provider/email"
 )
 
-const ProviderName = "google"
+const ProviderName = "gmail"
+const OAuthProviderName = "google"
 
 const defaultAPIBase = "https://gmail.googleapis.com/gmail/v1"
 
@@ -32,4 +33,6 @@ func newProvider(cfg config.GmailConfig, baseURL string) *Provider {
 	}
 }
 
-func (p *Provider) Name() string { return ProviderName }
+func (p *Provider) Name() string         { return ProviderName }
+
+func (p *Provider) OAuthProvider() string { return OAuthProviderName }

@@ -13,16 +13,21 @@ import (
 	oauthHandler "github.com/shobi/stash-backend/internal/handler/oauth"
 	webhookHandler "github.com/shobi/stash-backend/internal/handler/webhook"
 	"github.com/shobi/stash-backend/internal/middleware/ratelimit"
-	oauthrepo "github.com/shobi/stash-backend/internal/repository/oauth"
+	oauthRepo "github.com/shobi/stash-backend/internal/repository/oauth"
+	senderConfigRepo "github.com/shobi/stash-backend/internal/repository/senderconfig"
+	transactionRepo "github.com/shobi/stash-backend/internal/repository/transaction"
+	userRepo "github.com/shobi/stash-backend/internal/repository/user"
 	"github.com/shobi/stash-backend/internal/service"
+	emailIngestion "github.com/shobi/stash-backend/internal/worker/ingestion"
 )
 
 // Server owns the Fiber app lifecycle and all domain wiring.
 type Server struct {
-	app      *fiber.App
-	emailSvc *service.EmailService
-	config   *Deps
-	logger   *slog.Logger
+	app             *fiber.App
+	emailSvc        *service.EmailService
+	ingestionWorker *emailIngestion.Worker
+	config          *Deps
+	logger          *slog.Logger
 }
 
 func New(deps Deps) (*Server, error) {
@@ -51,32 +56,49 @@ func New(deps Deps) (*Server, error) {
 
 	// --- OAuth + Email domain ---
 	var emailSvc *service.EmailService
+	var ingestionWorker *emailIngestion.Worker
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
 		if err != nil {
 			return nil, err
 		}
 
-		repo := oauthrepo.NewPgRepository(deps.Pool)
+		repo := oauthRepo.NewPgRepository(deps.Pool)
 		oauthSvc := service.NewOAuthService(deps.OAuthProviders, repo, enc, deps.Logger)
 
 		if len(deps.EmailProviders.List()) > 0 {
-			emailSvc = service.NewEmailService(deps.EmailProviders, oauthSvc, repo, deps.Logger, deps.OAuthToEmailMapping)
+			emailSvc = service.NewEmailService(deps.EmailProviders, oauthSvc, repo, deps.Logger)
 		}
 
 		oauthHandler.NewHandler(oauthSvc, emailSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		if emailSvc != nil {
-			webhookHandler.NewHandler(emailSvc, deps.Logger).RegisterRoutes(api)
+			// --- Email ingestion pipeline ---
+			queue := emailIngestion.NewRedisQueue(deps.RDB)
+			ingestionSvc := emailIngestion.NewService(
+				deps.EmailProviders, oauthSvc,
+				userRepo.NewPgRepository(deps.Pool),
+				repo,
+				senderConfigRepo.NewPgRepository(deps.Pool),
+				transactionRepo.NewPgRepository(deps.Pool),
+				queue, deps.Logger,
+			)
+			ingestionWorker = emailIngestion.NewWorker(queue, ingestionSvc, deps.Logger)
+
+			webhookHandler.NewHandler(ingestionSvc, deps.Logger).RegisterRoutes(api)
 		}
 	}
 
-
-	return &Server{app: app, emailSvc: emailSvc, config: &deps, logger: deps.Logger}, nil
+	return &Server{
+		app:             app,
+		emailSvc:        emailSvc,
+		ingestionWorker: ingestionWorker,
+		config:          &deps,
+		logger:          deps.Logger,
+	}, nil
 }
 
 // StartBackgroundJobs launches recurring background tasks.
-// The caller should pass a context that is cancelled on shutdown.
 func (s *Server) StartBackgroundJobs(ctx context.Context) {
 	if s.emailSvc == nil {
 		return
@@ -103,6 +125,10 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 			}
 		}
 	}()
+
+	if s.ingestionWorker != nil {
+		go s.ingestionWorker.Run(ctx)
+	}
 }
 
 // Run starts the HTTP server on the given address (e.g. ":8080").

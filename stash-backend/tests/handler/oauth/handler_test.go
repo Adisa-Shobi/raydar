@@ -99,6 +99,10 @@ func (r *mockOAuthRepo) UpdateSubscription(_ context.Context, _, _, _ string) er
 	return nil
 }
 
+func (r *mockOAuthRepo) UpdateLastSync(_ context.Context, _, _ string) error {
+	return nil
+}
+
 func (r *mockOAuthRepo) ListConnected(_ context.Context) ([]oauthrepo.Connection, error) {
 	return nil, nil
 }

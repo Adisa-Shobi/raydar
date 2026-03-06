@@ -2,8 +2,6 @@ package service_test
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"log/slog"
 	"testing"
 	"time"
@@ -29,7 +27,8 @@ type mockEmailProvider struct {
 	parseErr     *domain.ProviderError
 }
 
-func (m *mockEmailProvider) Name() string { return "gmail" }
+func (m *mockEmailProvider) Name() string          { return "gmail" }
+func (m *mockEmailProvider) OAuthProvider() string { return "google" }
 func (m *mockEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
 	return m.subscribeSub, m.subscribeErr
 }
@@ -128,6 +127,10 @@ func (r *mockEmailRepo) UpdateSubscription(_ context.Context, userID, prov, subs
 	return nil
 }
 
+func (r *mockEmailRepo) UpdateLastSync(_ context.Context, _, _ string) error {
+	return nil
+}
+
 func (r *mockEmailRepo) ListConnected(_ context.Context) ([]oauthrepo.Connection, error) {
 	var conns []oauthrepo.Connection
 	for k, c := range r.connections {
@@ -189,11 +192,6 @@ func newEmailProviderRegistry(p email.EmailProvider) *provider.Registry[email.Em
 	return reg
 }
 
-// testOAuthToEmail is the standard mapping used in tests.
-var testOAuthToEmail = map[string]string{
-	"google": "gmail",
-}
-
 // --- Tests ---
 
 func TestSubscribeWatch_Success(t *testing.T) {
@@ -210,7 +208,7 @@ func TestSubscribeWatch_Success(t *testing.T) {
 	}
 
 	oauthSvc := service.NewOAuthService(newEmailOAuthRegistry(), repo, enc, emailLogger())
-	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger(), testOAuthToEmail)
+	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger())
 
 	// Called with the OAuth provider name (what the handler receives from the URL).
 	provErr := emailSvc.SubscribeWatch(context.Background(), "user-1", "google")
@@ -237,7 +235,7 @@ func TestSubscribeWatch_ProviderError(t *testing.T) {
 	}
 
 	oauthSvc := service.NewOAuthService(newEmailOAuthRegistry(), repo, enc, emailLogger())
-	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger(), testOAuthToEmail)
+	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger())
 
 	provErr := emailSvc.SubscribeWatch(context.Background(), "user-1", "google")
 	if provErr == nil {
@@ -255,7 +253,7 @@ func TestSubscribeWatch_UnknownProvider(t *testing.T) {
 	oauthSvc := service.NewOAuthService(
 		provider.NewRegistry[oauth.OAuthProvider](), repo, enc, emailLogger())
 	emailSvc := service.NewEmailService(
-		provider.NewRegistry[email.EmailProvider](), oauthSvc, repo, emailLogger(), nil)
+		provider.NewRegistry[email.EmailProvider](), oauthSvc, repo, emailLogger())
 
 	provErr := emailSvc.SubscribeWatch(context.Background(), "user-1", "outlook")
 	if provErr == nil {
@@ -273,63 +271,10 @@ func TestUnsubscribeWatch_NoErrors(t *testing.T) {
 
 	emailProv := &mockEmailProvider{}
 	oauthSvc := service.NewOAuthService(newEmailOAuthRegistry(), repo, enc, emailLogger())
-	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger(), testOAuthToEmail)
+	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger())
 
 	// Should not panic (best-effort).
 	emailSvc.UnsubscribeWatch(context.Background(), "user-1", "google")
-}
-
-func TestHandleNotification_Valid(t *testing.T) {
-	enc := emailEncryptor(t)
-	repo := newEmailMockRepo()
-
-	inner, _ := json.Marshal(map[string]any{
-		"emailAddress": "user@gmail.com",
-		"historyId":    12345,
-	})
-	envelope, _ := json.Marshal(map[string]any{
-		"message": map[string]any{
-			"data": base64.StdEncoding.EncodeToString(inner),
-		},
-	})
-
-	emailProv := &mockEmailProvider{
-		parseNotif: &domain.PushNotification{
-			EmailAddress: "user@gmail.com",
-			HistoryID:    12345,
-		},
-	}
-
-	oauthSvc := service.NewOAuthService(
-		provider.NewRegistry[oauth.OAuthProvider](), repo, enc, emailLogger())
-	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger(), nil)
-
-	// HandleNotification uses the email provider name directly.
-	provErr := emailSvc.HandleNotification(context.Background(), "gmail", envelope)
-	if provErr != nil {
-		t.Fatalf("unexpected error: %v", provErr)
-	}
-}
-
-func TestHandleNotification_ParseError(t *testing.T) {
-	enc := emailEncryptor(t)
-	repo := newEmailMockRepo()
-
-	emailProv := &mockEmailProvider{
-		parseErr: domain.NewValidationError("gmail", "ParseNotification", "bad data", nil),
-	}
-
-	oauthSvc := service.NewOAuthService(
-		provider.NewRegistry[oauth.OAuthProvider](), repo, enc, emailLogger())
-	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger(), nil)
-
-	provErr := emailSvc.HandleNotification(context.Background(), "gmail", []byte("bad"))
-	if provErr == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if provErr.Kind != domain.ErrValidation {
-		t.Errorf("kind = %v, want %v", provErr.Kind, domain.ErrValidation)
-	}
 }
 
 func TestRenewWatches_RenewsAllConnections(t *testing.T) {
@@ -347,7 +292,7 @@ func TestRenewWatches_RenewsAllConnections(t *testing.T) {
 	}
 
 	oauthSvc := service.NewOAuthService(newEmailOAuthRegistry(), repo, enc, emailLogger())
-	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger(), testOAuthToEmail)
+	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger())
 
 	emailSvc.RenewWatches(context.Background())
 
@@ -356,7 +301,7 @@ func TestRenewWatches_RenewsAllConnections(t *testing.T) {
 	}
 }
 
-func TestSubscribeWatch_MappingResolvesOAuthToEmail(t *testing.T) {
+func TestSubscribeWatch_ResolvesEmailProviderFromOAuth(t *testing.T) {
 	enc := emailEncryptor(t)
 	repo := newEmailMockRepo()
 	// Connection stored under OAuth name "google".
@@ -371,8 +316,8 @@ func TestSubscribeWatch_MappingResolvesOAuthToEmail(t *testing.T) {
 
 	oauthSvc := service.NewOAuthService(newEmailOAuthRegistry(), repo, enc, emailLogger())
 
-	// Without mapping, "google" would fail to resolve to the "gmail" email provider.
-	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger(), testOAuthToEmail)
+	// resolveEmailProvider scans the registry for a provider whose OAuthProvider() matches.
+	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger())
 
 	provErr := emailSvc.SubscribeWatch(context.Background(), "user-1", "google")
 	if provErr != nil {
