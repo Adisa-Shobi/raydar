@@ -37,31 +37,31 @@ func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handle
 // --- Request DTOs ---
 
 type signupRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Email    string `json:"email" validate:"required"`
+	Password string `json:"password" validate:"required"`
 }
 
 type loginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Email    string `json:"email" validate:"required"`
+	Password string `json:"password" validate:"required"`
 }
 
 type socialLoginRequest struct {
-	Provider string `json:"provider"`
-	Code     string `json:"code"`
+	Provider string `json:"provider" validate:"required"`
+	Code     string `json:"code" validate:"required"`
 }
 
 type refreshRequest struct {
-	RefreshToken string `json:"refresh_token"`
+	RefreshToken string `json:"refresh_token" validate:"required"`
 }
 
 type forgotPasswordRequest struct {
-	Email string `json:"email"`
+	Email string `json:"email" validate:"required"`
 }
 
 type resetPasswordRequest struct {
-	Token       string `json:"token"`
-	NewPassword string `json:"new_password"`
+	Token       string `json:"token" validate:"required"`
+	NewPassword string `json:"new_password" validate:"required"`
 }
 
 // --- Response DTOs ---
@@ -88,23 +88,9 @@ type tokenResponse struct {
 // --- Handlers ---
 
 func (h *Handler) Signup(c *fiber.Ctx) error {
-	var req signupRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "invalid request body",
-			},
-		})
-	}
-
-	if req.Email == "" || req.Password == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "email and password are required",
-			},
-		})
+	req, err := httputil.BindAndValidate[signupRequest](c)
+	if err != nil {
+		return nil
 	}
 
 	user, token, provErr := h.service.Signup(c.Context(), req.Email, req.Password)
@@ -127,23 +113,9 @@ func (h *Handler) Signup(c *fiber.Ctx) error {
 }
 
 func (h *Handler) Login(c *fiber.Ctx) error {
-	var req loginRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "invalid request body",
-			},
-		})
-	}
-
-	if req.Email == "" || req.Password == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "email and password are required",
-			},
-		})
+	req, err := httputil.BindAndValidate[loginRequest](c)
+	if err != nil {
+		return nil
 	}
 
 	user, token, provErr := h.service.Login(c.Context(), req.Email, req.Password)
@@ -159,23 +131,9 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 }
 
 func (h *Handler) SocialLogin(c *fiber.Ctx) error {
-	var req socialLoginRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "invalid request body",
-			},
-		})
-	}
-
-	if req.Provider == "" || req.Code == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "provider and code are required",
-			},
-		})
+	req, err := httputil.BindAndValidate[socialLoginRequest](c)
+	if err != nil {
+		return nil
 	}
 
 	provider := domain.SocialProvider(req.Provider)
@@ -193,23 +151,9 @@ func (h *Handler) SocialLogin(c *fiber.Ctx) error {
 }
 
 func (h *Handler) RefreshToken(c *fiber.Ctx) error {
-	var req refreshRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "invalid request body",
-			},
-		})
-	}
-
-	if req.RefreshToken == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "refresh_token is required",
-			},
-		})
+	req, err := httputil.BindAndValidate[refreshRequest](c)
+	if err != nil {
+		return nil
 	}
 
 	token, provErr := h.service.RefreshToken(c.Context(), req.RefreshToken)
@@ -227,23 +171,9 @@ func (h *Handler) RefreshToken(c *fiber.Ctx) error {
 }
 
 func (h *Handler) ForgotPassword(c *fiber.Ctx) error {
-	var req forgotPasswordRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "invalid request body",
-			},
-		})
-	}
-
-	if req.Email == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "email is required",
-			},
-		})
+	req, err := httputil.BindAndValidate[forgotPasswordRequest](c)
+	if err != nil {
+		return nil
 	}
 
 	// Enumeration safety: always return 200 regardless of outcome.
@@ -258,23 +188,9 @@ func (h *Handler) ForgotPassword(c *fiber.Ctx) error {
 }
 
 func (h *Handler) ResetPassword(c *fiber.Ctx) error {
-	var req resetPasswordRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "invalid request body",
-			},
-		})
-	}
-
-	if req.Token == "" || req.NewPassword == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "token and new_password are required",
-			},
-		})
+	req, err := httputil.BindAndValidate[resetPasswordRequest](c)
+	if err != nil {
+		return nil
 	}
 
 	provErr := h.service.ResetPassword(c.Context(), req.Token, req.NewPassword)

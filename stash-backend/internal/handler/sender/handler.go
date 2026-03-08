@@ -28,25 +28,25 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 	senders.Post("/", h.Create)
 	senders.Post("/bulk", h.BulkCreate)
 	senders.Get("/:id", h.Get)
-	senders.Put("/:id", h.Update)
+	senders.Patch("/:id", h.Update)
 	senders.Delete("/:id", h.Delete)
 }
 
 // --- Request / Response DTOs ---
 
 type createRequest struct {
-	ProviderName string `json:"provider_name"`
-	EmailPattern string `json:"email_pattern"`
+	ProviderName string `json:"provider_name" validate:"required"`
+	EmailPattern string `json:"email_pattern" validate:"required"`
 }
 
 type updateRequest struct {
-	ProviderName *string `json:"provider_name"`
-	EmailPattern *string `json:"email_pattern"`
+	ProviderName *string `json:"provider_name" validate:"omitempty,min=1"`
+	EmailPattern *string `json:"email_pattern" validate:"omitempty,min=1"`
 	IsActive     *bool   `json:"is_active"`
 }
 
 type bulkCreateRequest struct {
-	Senders []createRequest `json:"senders"`
+	Senders []createRequest `json:"senders" validate:"required,min=1,dive"`
 }
 
 type senderResponse struct {
@@ -87,26 +87,9 @@ func toSenderResponse(sc *domain.SenderConfiguration) senderResponse {
 // --- Handlers ---
 
 func (h *Handler) Create(c *fiber.Ctx) error {
-	if c.Get("Idempotency-Key") == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "Idempotency-Key header is required",
-			},
-		})
-	}
-
-	var req createRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid request body"},
-		})
-	}
-
-	if req.ProviderName == "" || req.EmailPattern == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "provider_name and email_pattern are required"},
-		})
+	req, err := httputil.BindAndValidate[createRequest](c)
+	if err != nil {
+		return nil
 	}
 
 	user := c.Locals("user").(*domain.AuthUser)
@@ -167,11 +150,9 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	id := c.Params("id")
 
-	var req updateRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid request body"},
-		})
+	req, err := httputil.BindAndValidate[updateRequest](c)
+	if err != nil {
+		return nil
 	}
 
 	sc, provErr := h.service.Update(c.Context(), user.ID, id, req.ProviderName, req.EmailPattern, req.IsActive)
@@ -197,35 +178,13 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 }
 
 func (h *Handler) BulkCreate(c *fiber.Ctx) error {
-	if c.Get("Idempotency-Key") == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "Idempotency-Key header is required",
-			},
-		})
-	}
-
-	var req bulkCreateRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid request body"},
-		})
-	}
-
-	if len(req.Senders) == 0 {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "senders array is required and must not be empty"},
-		})
+	req, err := httputil.BindAndValidate[bulkCreateRequest](c)
+	if err != nil {
+		return nil
 	}
 
 	items := make([]senderconfig.BulkItem, len(req.Senders))
 	for i, s := range req.Senders {
-		if s.ProviderName == "" || s.EmailPattern == "" {
-			return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-				Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "each sender requires provider_name and email_pattern"},
-			})
-		}
 		items[i] = senderconfig.BulkItem{
 			ProviderName: s.ProviderName,
 			EmailPattern: s.EmailPattern,
