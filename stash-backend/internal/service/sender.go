@@ -31,6 +31,10 @@ func (s *SenderService) Create(ctx context.Context, userID, providerName, emailP
 
 	sc, err := s.repo.Create(ctx, userID, providerName, emailPattern)
 	if err != nil {
+		if errors.Is(err, senderconfig.ErrInvalidProvider) {
+			return nil, domain.NewValidationError("sender", "Create",
+				fmt.Sprintf("unsupported provider: %s", providerName), err)
+		}
 		// TOCTOU: a concurrent insert may have won the unique constraint race.
 		// Retry the lookup — if found, return it (idempotent); otherwise propagate.
 		if dup, lookupErr := s.repo.FindByUserAndEmail(ctx, userID, emailPattern); lookupErr == nil && dup != nil {
@@ -79,6 +83,10 @@ func (s *SenderService) Update(ctx context.Context, userID, id string, providerN
 
 	updated, err := s.repo.Update(ctx, id, providerName, emailPattern, isActive)
 	if err != nil {
+		if errors.Is(err, senderconfig.ErrInvalidProvider) {
+			return nil, domain.NewValidationError("sender", "Update",
+				"unsupported provider name", err)
+		}
 		return nil, domain.NewInternalError("sender", "Update", err)
 	}
 	if updated == nil {
@@ -111,6 +119,10 @@ func (s *SenderService) Delete(ctx context.Context, userID, id string) *domain.P
 func (s *SenderService) BulkCreate(ctx context.Context, userID string, items []senderconfig.BulkItem) ([]domain.SenderConfiguration, *domain.ProviderError) {
 	results, err := s.repo.BulkCreate(ctx, userID, items)
 	if err != nil {
+		if errors.Is(err, senderconfig.ErrInvalidProvider) {
+			return nil, domain.NewValidationError("sender", "BulkCreate",
+				"one or more senders have an unsupported provider name", err)
+		}
 		return nil, domain.NewInternalError("sender", "BulkCreate", err)
 	}
 	return results, nil

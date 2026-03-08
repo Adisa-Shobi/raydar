@@ -88,7 +88,7 @@ CREATE INDEX idx_template_current ON parsing_templates (sender_email)
 CREATE TABLE sender_configurations (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    provider_name    TEXT NOT NULL,
+    provider_name    TEXT NOT NULL REFERENCES email_providers(code),
     email_pattern    TEXT NOT NULL,
     is_active        BOOLEAN NOT NULL DEFAULT true,
     template_id      UUID REFERENCES parsing_templates(id),

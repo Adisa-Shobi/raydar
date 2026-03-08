@@ -37,8 +37,8 @@ CREATE TABLE email_providers (
 );
 
 INSERT INTO email_providers (code, name) VALUES
-    ('google',    'Gmail'),
-    ('microsoft', 'Microsoft Outlook');
+    ('gmail',    'Gmail'),
+    ('outlook', 'Microsoft Outlook');
 
 -- Parsing methods
 CREATE TABLE parsing_methods (

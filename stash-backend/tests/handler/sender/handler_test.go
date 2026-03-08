@@ -222,7 +222,7 @@ func TestCreateSuccess(t *testing.T) {
 
 	resp := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(map[string]string{
 		"provider_name": "gmail", "email_pattern": "receipts@shop.com",
-	}), "Idempotency-Key", "key-1")
+	}))
 
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
@@ -254,8 +254,7 @@ func TestCreateValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(tt.body),
-				"Idempotency-Key", "key-val")
+			resp := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(tt.body))
 			if resp.StatusCode != http.StatusBadRequest {
 				t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
 			}
@@ -272,16 +271,14 @@ func TestCreateIdempotency(t *testing.T) {
 	body := map[string]string{"provider_name": "gmail", "email_pattern": "a@b.com"}
 
 	// First create.
-	resp1 := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(body),
-		"Idempotency-Key", "key-1")
+	resp1 := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(body))
 	if resp1.StatusCode != http.StatusCreated {
 		t.Fatalf("first create status = %d, want %d", resp1.StatusCode, http.StatusCreated)
 	}
 	body1 := parseJSON(t, resp1)
 
 	// Second create with same email_pattern returns the existing record.
-	resp2 := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(body),
-		"Idempotency-Key", "key-2")
+	resp2 := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(body))
 	if resp2.StatusCode != http.StatusCreated {
 		t.Fatalf("second create status = %d, want %d", resp2.StatusCode, http.StatusCreated)
 	}
@@ -289,23 +286,6 @@ func TestCreateIdempotency(t *testing.T) {
 
 	if body1["id"] != body2["id"] {
 		t.Errorf("idempotent create returned different IDs: %v vs %v", body1["id"], body2["id"])
-	}
-}
-
-func TestCreateMissingIdempotencyKey(t *testing.T) {
-	app := setupApp(newMockRepo())
-
-	resp := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(map[string]string{
-		"provider_name": "gmail", "email_pattern": "a@b.com",
-	}))
-
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
-	}
-	body := parseJSON(t, resp)
-	errObj := body["error"].(map[string]any)
-	if errObj["message"] != "Idempotency-Key header is required" {
-		t.Errorf("message = %v", errObj["message"])
 	}
 }
 
@@ -473,7 +453,7 @@ func TestBulkCreateSuccess(t *testing.T) {
 			{"provider_name": "gmail", "email_pattern": "a@b.com"},
 			{"provider_name": "gmail", "email_pattern": "c@d.com"},
 		},
-	}), "Idempotency-Key", "bulk-1")
+	}))
 
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
@@ -489,19 +469,3 @@ func TestBulkCreateSuccess(t *testing.T) {
 	}
 }
 
-func TestBulkCreateMissingIdempotencyKey(t *testing.T) {
-	app := setupApp(newMockRepo())
-
-	resp := doRequest(app, http.MethodPost, "/api/v1/senders/bulk", jsonBody(map[string]any{
-		"senders": []map[string]string{
-			{"provider_name": "gmail", "email_pattern": "a@b.com"},
-		},
-	}))
-
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
-	}
-	if err := resp.Body.Close(); err != nil {
-		t.Errorf("failed to close response body: %v", err)
-	}
-}

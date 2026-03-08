@@ -3,6 +3,7 @@ package sender
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -87,21 +88,15 @@ func toSenderResponse(sc *domain.SenderConfiguration) senderResponse {
 // --- Handlers ---
 
 func (h *Handler) Create(c *fiber.Ctx) error {
-	if c.Get("Idempotency-Key") == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "Idempotency-Key header is required",
-			},
-		})
-	}
-
 	var req createRequest
 	if err := c.BodyParser(&req); err != nil {
 		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
 			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid request body"},
 		})
 	}
+
+	req.ProviderName = strings.TrimSpace(req.ProviderName)
+	req.EmailPattern = strings.TrimSpace(req.EmailPattern)
 
 	if req.ProviderName == "" || req.EmailPattern == "" {
 		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
@@ -197,15 +192,6 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 }
 
 func (h *Handler) BulkCreate(c *fiber.Ctx) error {
-	if c.Get("Idempotency-Key") == "" {
-		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
-			Error: httputil.ErrorBody{
-				Code:    "VALIDATION_ERROR",
-				Message: "Idempotency-Key header is required",
-			},
-		})
-	}
-
 	var req bulkCreateRequest
 	if err := c.BodyParser(&req); err != nil {
 		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{

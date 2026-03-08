@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shobi/stash-backend/internal/domain"
@@ -15,6 +16,15 @@ import (
 
 // ErrNotFound is returned when a sender configuration does not exist.
 var ErrNotFound = errors.New("sender configuration not found")
+
+// ErrInvalidProvider is returned when provider_name does not match an email_providers row.
+var ErrInvalidProvider = errors.New("invalid provider name")
+
+// isFKViolation checks whether err is a PostgreSQL foreign-key violation (23503).
+func isFKViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
 
 // BulkItem represents a single sender configuration to be created in bulk.
 type BulkItem struct {
@@ -76,6 +86,9 @@ func (r *pgRepository) Create(ctx context.Context, userID, providerName, emailPa
 	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailPattern, &sc.IsActive,
 		&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
 	if err != nil {
+		if isFKViolation(err) {
+			return nil, ErrInvalidProvider
+		}
 		return nil, fmt.Errorf("creating sender configuration: %w", err)
 	}
 	return &sc, nil
@@ -200,6 +213,9 @@ func (r *pgRepository) Update(ctx context.Context, id string, providerName, emai
 		return nil, nil
 	}
 	if err != nil {
+		if isFKViolation(err) {
+			return nil, ErrInvalidProvider
+		}
 		return nil, fmt.Errorf("updating sender configuration: %w", err)
 	}
 	return &sc, nil
@@ -236,6 +252,9 @@ func (r *pgRepository) BulkCreate(ctx context.Context, userID string, items []Bu
 		).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailPattern, &sc.IsActive,
 			&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
 		if err != nil {
+			if isFKViolation(err) {
+				return nil, ErrInvalidProvider
+			}
 			return nil, fmt.Errorf("bulk creating sender configuration: %w", err)
 		}
 		results = append(results, sc)
