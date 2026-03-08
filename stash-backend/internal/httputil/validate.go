@@ -103,15 +103,39 @@ func buildValidationMessage(err error) string {
 		return "validation failed"
 	}
 
-	fields := make([]string, 0, len(ve))
+	required := make([]string, 0, len(ve))
+	nonBlank := make([]string, 0, len(ve))
+
 	for _, fe := range ve {
-		fields = append(fields, fe.Field())
+		switch fe.Tag() {
+		case "required":
+			required = append(required, fe.Field())
+		case "min":
+			nonBlank = append(nonBlank, fe.Field())
+		default:
+			required = append(required, fe.Field())
+		}
 	}
 
-	switch len(fields) {
-	case 1:
-		return fmt.Sprintf("%s is required", fields[0])
-	default:
-		return fmt.Sprintf("%s are required", strings.Join(fields, " and "))
+	var parts []string
+	if len(required) > 0 {
+		parts = append(parts, fmt.Sprintf("%s %s required",
+			strings.Join(required, " and "), pluralVerb(len(required))))
 	}
+	if len(nonBlank) > 0 {
+		parts = append(parts, fmt.Sprintf("%s must not be blank",
+			strings.Join(nonBlank, " and ")))
+	}
+
+	if len(parts) == 0 {
+		return "validation failed"
+	}
+	return strings.Join(parts, "; ")
+}
+
+func pluralVerb(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
 }
