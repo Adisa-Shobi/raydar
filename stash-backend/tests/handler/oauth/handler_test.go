@@ -84,7 +84,11 @@ func (r *mockOAuthRepo) FindUserIDByConnectedEmail(_ context.Context, _ string) 
 }
 
 func (r *mockOAuthRepo) Delete(_ context.Context, userID, provider string) error {
-	delete(r.connections, userID+":"+provider)
+	key := userID + ":" + provider
+	if _, ok := r.connections[key]; !ok {
+		return oauthrepo.ErrNotFound
+	}
+	delete(r.connections, key)
 	return nil
 }
 

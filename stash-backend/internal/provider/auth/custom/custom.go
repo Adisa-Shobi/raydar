@@ -138,6 +138,11 @@ func (p *CustomAuthProvider) Signup(ctx context.Context, email, pw string) (*dom
 
 	userID, err := p.users.Insert(ctx, email, hash)
 	if err != nil {
+		// TOCTOU: a concurrent signup may have inserted the same email.
+		// Return the same opaque error to prevent email enumeration.
+		if dup, lookupErr := p.users.FindByEmail(ctx, email); lookupErr == nil && dup != nil {
+			return nil, nil, ErrSignupFailed(fmt.Errorf("duplicate email"))
+		}
 		return nil, nil, domain.NewInternalError(ProviderName, "Signup", err)
 	}
 
@@ -233,9 +238,16 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 			// 3. Create new user.
 			id, err := p.users.InsertSocialUser(ctx, identity.Email, providerStr, identity.Subject)
 			if err != nil {
-				return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
+				// TOCTOU: a concurrent social login may have created a user with the same email.
+				// Retry the lookup to find the winner and link to them.
+				if dup, lookupErr := p.users.FindByEmail(ctx, identity.Email); lookupErr == nil && dup != nil {
+					userID = dup.ID
+				} else {
+					return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
+				}
+			} else {
+				userID = id
 			}
-			userID = id
 		}
 
 		// Persist the social identity link.

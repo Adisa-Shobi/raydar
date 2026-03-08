@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -125,6 +126,10 @@ func (s *OAuthService) Disconnect(ctx context.Context, userID, providerName stri
 	}
 
 	if err := s.repo.Delete(ctx, userID, providerName); err != nil {
+		if errors.Is(err, oauthrepo.ErrNotFound) {
+			return domain.NewNotFoundError("oauth", "Disconnect",
+				fmt.Errorf("connection for provider %s was disconnected concurrently", providerName))
+		}
 		return domain.NewInternalError("oauth", "Disconnect", err)
 	}
 
