@@ -75,6 +75,10 @@ func (s *SenderService) Update(ctx context.Context, userID, id string, providerN
 	if err != nil {
 		return nil, domain.NewInternalError("sender", "Update", err)
 	}
+	if updated == nil {
+		return nil, domain.NewNotFoundError("sender", "Update",
+			fmt.Errorf("sender configuration %s was deleted concurrently", id))
+	}
 	return updated, nil
 }
 

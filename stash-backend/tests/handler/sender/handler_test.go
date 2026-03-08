@@ -105,7 +105,7 @@ func (m *mockRepo) Update(_ context.Context, id string, providerName, emailPatte
 	defer m.mu.Unlock()
 	sc, ok := m.configs[id]
 	if !ok {
-		return nil, fmt.Errorf("not found")
+		return nil, nil
 	}
 	if providerName != nil {
 		sc.ProviderName = *providerName
@@ -123,6 +123,9 @@ func (m *mockRepo) Update(_ context.Context, id string, providerName, emailPatte
 func (m *mockRepo) Delete(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, ok := m.configs[id]; !ok {
+		return fmt.Errorf("sender configuration not found")
+	}
 	delete(m.configs, id)
 	return nil
 }

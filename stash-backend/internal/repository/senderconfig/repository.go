@@ -192,6 +192,9 @@ func (r *pgRepository) Update(ctx context.Context, id string, providerName, emai
 		id, providerName, emailPattern, isActive,
 	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailPattern, &sc.IsActive,
 		&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("updating sender configuration: %w", err)
 	}
@@ -199,9 +202,12 @@ func (r *pgRepository) Update(ctx context.Context, id string, providerName, emai
 }
 
 func (r *pgRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.Exec(ctx, `DELETE FROM sender_configurations WHERE id = $1`, id)
+	result, err := r.db.Exec(ctx, `DELETE FROM sender_configurations WHERE id = $1`, id)
 	if err != nil {
 		return fmt.Errorf("deleting sender configuration: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return fmt.Errorf("sender configuration not found")
 	}
 	return nil
 }
