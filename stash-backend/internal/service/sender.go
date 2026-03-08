@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -30,6 +31,11 @@ func (s *SenderService) Create(ctx context.Context, userID, providerName, emailP
 
 	sc, err := s.repo.Create(ctx, userID, providerName, emailPattern)
 	if err != nil {
+		// TOCTOU: a concurrent insert may have won the unique constraint race.
+		// Retry the lookup — if found, return it (idempotent); otherwise propagate.
+		if dup, lookupErr := s.repo.FindByUserAndEmail(ctx, userID, emailPattern); lookupErr == nil && dup != nil {
+			return dup, nil
+		}
 		return nil, domain.NewInternalError("sender", "Create", err)
 	}
 	return sc, nil
@@ -93,6 +99,10 @@ func (s *SenderService) Delete(ctx context.Context, userID, id string) *domain.P
 	}
 
 	if err := s.repo.Delete(ctx, id); err != nil {
+		if errors.Is(err, senderconfig.ErrNotFound) {
+			return domain.NewNotFoundError("sender", "Delete",
+				fmt.Errorf("sender configuration %s was deleted concurrently", id))
+		}
 		return domain.NewInternalError("sender", "Delete", err)
 	}
 	return nil

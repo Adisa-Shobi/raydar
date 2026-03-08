@@ -124,7 +124,7 @@ func (m *mockRepo) Delete(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.configs[id]; !ok {
-		return fmt.Errorf("sender configuration not found")
+		return senderconfig.ErrNotFound
 	}
 	delete(m.configs, id)
 	return nil

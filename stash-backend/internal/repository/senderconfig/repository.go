@@ -2,6 +2,7 @@ package senderconfig
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,6 +12,9 @@ import (
 	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/httputil"
 )
+
+// ErrNotFound is returned when a sender configuration does not exist.
+var ErrNotFound = errors.New("sender configuration not found")
 
 // BulkItem represents a single sender configuration to be created in bulk.
 type BulkItem struct {
@@ -207,7 +211,7 @@ func (r *pgRepository) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("deleting sender configuration: %w", err)
 	}
 	if result.RowsAffected() == 0 {
-		return fmt.Errorf("sender configuration not found")
+		return ErrNotFound
 	}
 	return nil
 }

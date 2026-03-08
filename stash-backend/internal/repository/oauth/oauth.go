@@ -10,6 +10,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// ErrNotFound is returned when an oauth connection does not exist or is already disconnected.
+var ErrNotFound = errors.New("oauth connection not found")
+
 type Connection struct {
 	ID                 string
 	UserID             string
@@ -105,12 +108,15 @@ func (r *pgRepository) FindUserIDByConnectedEmail(ctx context.Context, email str
 }
 
 func (r *pgRepository) Delete(ctx context.Context, userID, provider string) error {
-	_, err := r.db.Exec(ctx, `
+	result, err := r.db.Exec(ctx, `
 		UPDATE user_oauth_connections
 		SET is_connected = false, access_token_enc = NULL, refresh_token_enc = NULL, updated_at = now()
-		WHERE user_id = $1 AND provider = $2`, userID, provider)
+		WHERE user_id = $1 AND provider = $2 AND is_connected = true`, userID, provider)
 	if err != nil {
 		return fmt.Errorf("deleting oauth connection: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
 	}
 	return nil
 }
