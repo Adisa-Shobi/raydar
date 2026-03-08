@@ -402,7 +402,7 @@ func TestUpdateSuccess(t *testing.T) {
 	sc, _ := repo.Create(context.Background(), "user-1", "gmail", "a@b.com")
 
 	newName := "outlook"
-	resp := doRequest(app, http.MethodPut, "/api/v1/senders/"+sc.ID, jsonBody(map[string]any{
+	resp := doRequest(app, http.MethodPatch, "/api/v1/senders/"+sc.ID, jsonBody(map[string]any{
 		"provider_name": newName,
 	}))
 
