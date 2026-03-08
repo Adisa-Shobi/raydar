@@ -58,6 +58,25 @@ type mockSenderRepo struct{}
 func (r *mockSenderRepo) ListActiveAddresses(_ context.Context, _, _ string) ([]string, error) {
 	return []string{"sender@example.com"}, nil
 }
+func (r *mockSenderRepo) Create(_ context.Context, _, _, _ string) (*domain.SenderConfiguration, error) {
+	return nil, nil
+}
+func (r *mockSenderRepo) FindByID(_ context.Context, _ string) (*domain.SenderConfiguration, error) {
+	return nil, nil
+}
+func (r *mockSenderRepo) FindByUserAndEmail(_ context.Context, _, _ string) (*domain.SenderConfiguration, error) {
+	return nil, nil
+}
+func (r *mockSenderRepo) List(_ context.Context, _, _ string, _ int) ([]domain.SenderConfiguration, error) {
+	return nil, nil
+}
+func (r *mockSenderRepo) Update(_ context.Context, _ string, _, _ *string, _ *bool) (*domain.SenderConfiguration, error) {
+	return nil, nil
+}
+func (r *mockSenderRepo) Delete(_ context.Context, _ string) error { return nil }
+func (r *mockSenderRepo) BulkCreate(_ context.Context, _ string, _ []senderrepo.BulkItem) ([]domain.SenderConfiguration, error) {
+	return nil, nil
+}
 
 var _ senderrepo.Repository = (*mockSenderRepo)(nil)
 
