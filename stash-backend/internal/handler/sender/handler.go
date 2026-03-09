@@ -35,14 +35,16 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 // --- Request / Response DTOs ---
 
 type createRequest struct {
-	ProviderName string `json:"provider_name" validate:"required"`
-	EmailPattern string `json:"email_pattern" validate:"required"`
+	ProviderName  string `json:"provider_name" validate:"required"`
+	EmailProvider string `json:"email_provider" validate:"required"`
+	EmailPattern  string `json:"email_pattern" validate:"required"`
 }
 
 type updateRequest struct {
-	ProviderName *string `json:"provider_name" validate:"omitempty,min=1"`
-	EmailPattern *string `json:"email_pattern" validate:"omitempty,min=1"`
-	IsActive     *bool   `json:"is_active"`
+	ProviderName  *string `json:"provider_name" validate:"omitempty,min=1"`
+	EmailProvider *string `json:"email_provider" validate:"omitempty,min=1"`
+	EmailPattern  *string `json:"email_pattern" validate:"omitempty,min=1"`
+	IsActive      *bool   `json:"is_active"`
 }
 
 type bulkCreateRequest struct {
@@ -53,6 +55,7 @@ type senderResponse struct {
 	ID              string  `json:"id"`
 	UserID          string  `json:"user_id"`
 	ProviderName    string  `json:"provider_name"`
+	EmailProvider   string  `json:"email_provider"`
 	EmailPattern    string  `json:"email_pattern"`
 	IsActive        bool    `json:"is_active"`
 	TemplateID      *string `json:"template_id,omitempty"`
@@ -75,6 +78,7 @@ func toSenderResponse(sc *domain.SenderConfiguration) senderResponse {
 		ID:              sc.ID,
 		UserID:          sc.UserID,
 		ProviderName:    sc.ProviderName,
+		EmailProvider:   sc.EmailProvider,
 		EmailPattern:    sc.EmailPattern,
 		IsActive:        sc.IsActive,
 		TemplateID:      sc.TemplateID,
@@ -93,7 +97,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	}
 
 	user := c.Locals("user").(*domain.AuthUser)
-	sc, provErr := h.service.Create(c.Context(), user.ID, req.ProviderName, req.EmailPattern)
+	sc, provErr := h.service.Create(c.Context(), user.ID, req.ProviderName, req.EmailProvider, req.EmailPattern)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)
@@ -155,7 +159,7 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		return nil
 	}
 
-	sc, provErr := h.service.Update(c.Context(), user.ID, id, req.ProviderName, req.EmailPattern, req.IsActive)
+	sc, provErr := h.service.Update(c.Context(), user.ID, id, req.ProviderName, req.EmailProvider, req.EmailPattern, req.IsActive)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)
@@ -186,8 +190,9 @@ func (h *Handler) BulkCreate(c *fiber.Ctx) error {
 	items := make([]senderconfig.BulkItem, len(req.Senders))
 	for i, s := range req.Senders {
 		items[i] = senderconfig.BulkItem{
-			ProviderName: s.ProviderName,
-			EmailPattern: s.EmailPattern,
+			ProviderName:  s.ProviderName,
+			EmailProvider: s.EmailProvider,
+			EmailPattern:  s.EmailPattern,
 		}
 	}
 
