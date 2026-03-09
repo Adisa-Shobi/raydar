@@ -78,15 +78,15 @@ func New(deps Deps) (*Server, error) {
 
 		oauthHandler.NewHandler(oauthSvc, emailSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
-		// --- Sender configuration CRUD ---
-		senderRepo := senderConfigRepo.NewPgRepository(deps.Pool)
-		senderSvc := service.NewSenderService(senderRepo, deps.Logger)
-		senderHandler.NewHandler(senderSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
-
 		// --- Template (read-only) ---
 		tplRepo := templateRepo.NewPgRepository(deps.Pool)
 		tplSvc := service.NewTemplateService(tplRepo, deps.Logger)
 		templateHandler.NewHandler(tplSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+
+		// --- Sender configuration CRUD ---
+		senderRepo := senderConfigRepo.NewPgRepository(deps.Pool)
+		senderSvc := service.NewSenderService(senderRepo, deps.Logger)
+		senderHandler.NewHandler(senderSvc, tplSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		if emailSvc != nil {
 			// --- Email ingestion pipeline ---

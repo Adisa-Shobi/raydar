@@ -18,6 +18,7 @@ import (
 	"github.com/shobi/stash-backend/internal/domain"
 	senderHandler "github.com/shobi/stash-backend/internal/handler/sender"
 	"github.com/shobi/stash-backend/internal/repository/senderconfig"
+	templateRepo "github.com/shobi/stash-backend/internal/repository/template"
 	"github.com/shobi/stash-backend/internal/service"
 )
 
@@ -169,15 +170,112 @@ func (m *mockRepo) BulkCreate(_ context.Context, userID string, items []senderco
 	return results, nil
 }
 
+func (m *mockRepo) CreateWithTemplate(_ context.Context, userID, providerName, emailProvider, emailPattern, templateID string, templateVersion int) (*domain.SenderConfiguration, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// Upsert: check for existing config with same user+email
+	for _, sc := range m.configs {
+		if sc.UserID == userID && sc.EmailPattern == emailPattern {
+			sc.ProviderName = providerName
+			sc.EmailProvider = emailProvider
+			sc.TemplateID = &templateID
+			sc.TemplateVersion = &templateVersion
+			sc.UpdatedAt = time.Now()
+			return sc, nil
+		}
+	}
+	m.nextID++
+	now := time.Now()
+	sc := &domain.SenderConfiguration{
+		ID:              fmt.Sprintf("sc-%d", m.nextID),
+		UserID:          userID,
+		ProviderName:    providerName,
+		EmailProvider:   emailProvider,
+		EmailPattern:    emailPattern,
+		IsActive:        true,
+		TemplateID:      &templateID,
+		TemplateVersion: &templateVersion,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	m.configs[sc.ID] = sc
+	return sc, nil
+}
+
+// --- Mock Template Repository ---
+
+type mockTemplateRepo struct {
+	mu        sync.Mutex
+	templates []domain.ParsingTemplate
+}
+
+func newMockTemplateRepo() *mockTemplateRepo {
+	return &mockTemplateRepo{}
+}
+
+func (m *mockTemplateRepo) FindByID(_ context.Context, id string) (*domain.ParsingTemplate, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.templates {
+		if m.templates[i].ID == id {
+			t := m.templates[i]
+			return &t, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *mockTemplateRepo) FindBySenderEmail(_ context.Context, senderEmail string) (*domain.ParsingTemplate, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.templates {
+		if m.templates[i].SenderEmail == senderEmail && m.templates[i].IsCurrent {
+			t := m.templates[i]
+			return &t, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *mockTemplateRepo) List(_ context.Context, _, _ string, limit int) ([]domain.ParsingTemplate, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	results := make([]domain.ParsingTemplate, len(m.templates))
+	copy(results, m.templates)
+	if len(results) > limit+1 {
+		results = results[:limit+1]
+	}
+	return results, nil
+}
+
+func (m *mockTemplateRepo) ListRegions(_ context.Context) ([]domain.Region, error) {
+	return nil, nil
+}
+
+func (m *mockTemplateRepo) seed(templates ...domain.ParsingTemplate) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.templates = append(m.templates, templates...)
+}
+
+// Verify interface compliance.
+var _ templateRepo.Repository = (*mockTemplateRepo)(nil)
+
 // --- Helpers ---
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-func setupApp(repo senderconfig.Repository) *fiber.App {
+func setupApp(repo senderconfig.Repository, tplRepo ...templateRepo.Repository) *fiber.App {
 	svc := service.NewSenderService(repo, discardLogger())
-	h := senderHandler.NewHandler(svc, discardLogger())
+
+	var tplSvc *service.TemplateService
+	if len(tplRepo) > 0 && tplRepo[0] != nil {
+		tplSvc = service.NewTemplateService(tplRepo[0], discardLogger())
+	}
+
+	h := senderHandler.NewHandler(svc, tplSvc, discardLogger())
 
 	app := fiber.New()
 
@@ -475,5 +573,146 @@ func TestBulkCreateSuccess(t *testing.T) {
 	}
 	if len(senders) != 2 {
 		t.Errorf("len(senders) = %d, want 2", len(senders))
+	}
+}
+
+// --- Import Tests ---
+
+func makeTemplate(id, providerName, senderEmail string, version int) domain.ParsingTemplate {
+	rules, _ := json.Marshal(domain.ParsingRules{
+		AmountPattern:      `KES[\d,]+\.\d{2}`,
+		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `from (.+)`},
+		DateFormats:        []string{"02/01/2006"},
+	})
+	return domain.ParsingTemplate{
+		ID:           id,
+		ProviderName: providerName,
+		SenderEmail:  senderEmail,
+		Version:      version,
+		IsCurrent:    true,
+		ParsingRules: rules,
+		Regions:      []string{"east_africa"},
+		CreatedAt:    time.Now(),
+	}
+}
+
+func TestImportFromTemplates_Success(t *testing.T) {
+	tplRepo := newMockTemplateRepo()
+	tplRepo.seed(
+		makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke", 1),
+		makeTemplate("tpl-2", "Airtel Money", "money@airtel.com", 1),
+	)
+
+	app := setupApp(newMockRepo(), tplRepo)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/senders/import", jsonBody(map[string]any{
+		"template_ids":   []string{"tpl-1", "tpl-2"},
+		"email_provider": "gmail",
+	}))
+
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+
+	body := parseJSON(t, resp)
+	senders, ok := body["senders"].([]any)
+	if !ok {
+		t.Fatal("response missing 'senders' array")
+	}
+	if len(senders) != 2 {
+		t.Errorf("len(senders) = %d, want 2", len(senders))
+	}
+
+	// Verify template linkage on first sender.
+	first := senders[0].(map[string]any)
+	if first["template_id"] != "tpl-1" {
+		t.Errorf("template_id = %v, want %q", first["template_id"], "tpl-1")
+	}
+	if first["template_version"] != float64(1) {
+		t.Errorf("template_version = %v, want 1", first["template_version"])
+	}
+	if first["email_pattern"] != "mpesa@safaricom.co.ke" {
+		t.Errorf("email_pattern = %v, want %q", first["email_pattern"], "mpesa@safaricom.co.ke")
+	}
+	if first["email_provider"] != "gmail" {
+		t.Errorf("email_provider = %v, want %q", first["email_provider"], "gmail")
+	}
+}
+
+func TestImportFromTemplates_Overwrite(t *testing.T) {
+	senderRepo := newMockRepo()
+	tplRepo := newMockTemplateRepo()
+	tplRepo.seed(makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke", 2))
+
+	// Pre-create a sender config without template linkage.
+	_, _ = senderRepo.Create(context.Background(), "user-1", "OldProvider", "gmail", "mpesa@safaricom.co.ke")
+
+	app := setupApp(senderRepo, tplRepo)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/senders/import", jsonBody(map[string]any{
+		"template_ids":   []string{"tpl-1"},
+		"email_provider": "gmail",
+	}))
+
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+
+	body := parseJSON(t, resp)
+	senders := body["senders"].([]any)
+	first := senders[0].(map[string]any)
+
+	// Should be overwritten with template data.
+	if first["provider_name"] != "M-Pesa" {
+		t.Errorf("provider_name = %v, want %q (overwritten by template)", first["provider_name"], "M-Pesa")
+	}
+	if first["template_id"] != "tpl-1" {
+		t.Errorf("template_id = %v, want %q", first["template_id"], "tpl-1")
+	}
+	if first["template_version"] != float64(2) {
+		t.Errorf("template_version = %v, want 2", first["template_version"])
+	}
+}
+
+func TestImportFromTemplates_InvalidTemplateID(t *testing.T) {
+	tplRepo := newMockTemplateRepo()
+	app := setupApp(newMockRepo(), tplRepo)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/senders/import", jsonBody(map[string]any{
+		"template_ids":   []string{"nonexistent"},
+		"email_provider": "gmail",
+	}))
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Errorf("failed to close response body: %v", err)
+	}
+}
+
+func TestImportFromTemplates_ValidationError(t *testing.T) {
+	app := setupApp(newMockRepo(), newMockTemplateRepo())
+
+	tests := []struct {
+		name string
+		body map[string]any
+	}{
+		{"empty template_ids", map[string]any{"template_ids": []string{}, "email_provider": "gmail"}},
+		{"missing template_ids", map[string]any{"email_provider": "gmail"}},
+		{"missing email_provider", map[string]any{"template_ids": []string{"tpl-1"}}},
+		{"empty body", map[string]any{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := doRequest(app, http.MethodPost, "/api/v1/senders/import", jsonBody(tt.body))
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
+			}
+			if err := resp.Body.Close(); err != nil {
+				t.Errorf("failed to close response body: %v", err)
+			}
+		})
 	}
 }

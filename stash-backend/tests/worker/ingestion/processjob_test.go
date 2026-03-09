@@ -77,6 +77,9 @@ func (r *mockSenderRepo) Delete(_ context.Context, _ string) error { return nil 
 func (r *mockSenderRepo) BulkCreate(_ context.Context, _ string, _ []senderrepo.BulkItem) ([]domain.SenderConfiguration, error) {
 	return nil, nil
 }
+func (r *mockSenderRepo) CreateWithTemplate(_ context.Context, _, _, _, _, _ string, _ int) (*domain.SenderConfiguration, error) {
+	return nil, nil
+}
 
 var _ senderrepo.Repository = (*mockSenderRepo)(nil)
 

@@ -42,6 +42,7 @@ type Repository interface {
 	Update(ctx context.Context, id string, providerName, emailProvider, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, error)
 	Delete(ctx context.Context, id string) error
 	BulkCreate(ctx context.Context, userID string, items []BulkItem) ([]domain.SenderConfiguration, error)
+	CreateWithTemplate(ctx context.Context, userID, providerName, emailProvider, emailPattern, templateID string, templateVersion int) (*domain.SenderConfiguration, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -246,4 +247,29 @@ func (r *pgRepository) BulkCreate(ctx context.Context, userID string, items []Bu
 		return nil, fmt.Errorf("committing bulk create: %w", err)
 	}
 	return results, nil
+}
+
+func (r *pgRepository) CreateWithTemplate(ctx context.Context, userID, providerName, emailProvider, emailPattern, templateID string, templateVersion int) (*domain.SenderConfiguration, error) {
+	var sc domain.SenderConfiguration
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO sender_configurations (user_id, provider_name, email_provider, email_pattern, template_id, template_version)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (user_id, email_pattern) DO UPDATE
+		SET provider_name    = EXCLUDED.provider_name,
+		    email_provider   = EXCLUDED.email_provider,
+		    template_id      = EXCLUDED.template_id,
+		    template_version = EXCLUDED.template_version,
+		    updated_at       = NOW()
+		RETURNING id, user_id, provider_name, email_provider, email_pattern, is_active,
+		          template_id, template_version, created_at, updated_at`,
+		userID, providerName, emailProvider, emailPattern, templateID, templateVersion,
+	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
+		&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
+	if err != nil {
+		if isFKViolation(err) {
+			return nil, ErrInvalidProvider
+		}
+		return nil, fmt.Errorf("creating sender configuration with template: %w", err)
+	}
+	return &sc, nil
 }
