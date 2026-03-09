@@ -99,21 +99,33 @@ func extractDate(body string, formats []string, fallback time.Time) time.Time {
 }
 
 func dateFormatToRegex(format string) *regexp.Regexp {
+	// Use placeholder tokens to avoid later replacements corrupting earlier ones.
+	// Longer tokens must be replaced first so "2006" is matched before "20" or "06".
+	type tokenRepl struct {
+		goToken     string
+		placeholder string
+		regex       string
+	}
+	tokens := []tokenRepl{
+		{"2006", "\x00YYYY\x00", `\d{4}`},
+		{"06", "\x00YY\x00", `\d{2}`},
+		{"01", "\x00MM\x00", `\d{1,2}`},
+		{"1", "\x00M\x00", `\d{1,2}`},
+		{"02", "\x00DD\x00", `\d{1,2}`},
+		{"2", "\x00D\x00", `\d{1,2}`},
+		{"15", "\x00HH\x00", `\d{1,2}`},
+		{"04", "\x00MI\x00", `\d{2}`},
+		{"05", "\x00SS\x00", `\d{2}`},
+	}
+
 	r := regexp.QuoteMeta(format)
-	replacements := []struct{ old, new string }{
-		{regexp.QuoteMeta("2006"), `\d{4}`},
-		{regexp.QuoteMeta("06"), `\d{2}`},
-		{regexp.QuoteMeta("01"), `\d{1,2}`},
-		{regexp.QuoteMeta("1"), `\d{1,2}`},
-		{regexp.QuoteMeta("02"), `\d{1,2}`},
-		{regexp.QuoteMeta("2"), `\d{1,2}`},
-		{regexp.QuoteMeta("15"), `\d{1,2}`},
-		{regexp.QuoteMeta("04"), `\d{2}`},
-		{regexp.QuoteMeta("05"), `\d{2}`},
+	for _, tok := range tokens {
+		r = strings.Replace(r, regexp.QuoteMeta(tok.goToken), tok.placeholder, 1)
 	}
-	for _, rep := range replacements {
-		r = strings.Replace(r, rep.old, rep.new, 1)
+	for _, tok := range tokens {
+		r = strings.Replace(r, tok.placeholder, tok.regex, 1)
 	}
+
 	re, err := regexp.Compile(r)
 	if err != nil {
 		return nil

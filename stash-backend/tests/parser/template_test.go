@@ -118,6 +118,28 @@ func TestParse_NoDateMatch_FallsBackToReceivedAt(t *testing.T) {
 	}
 }
 
+func TestParse_DateFormat_WithOverlappingTokens(t *testing.T) {
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern: `\$([\d,]+\.\d{2})`,
+		DateFormats:   []string{"01/02/2006"},
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID:  "msg-1",
+		Body:       "$75.00 charged on 03/05/2026.",
+		ReceivedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+
+	result, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	expected := time.Date(2026, 3, 5, 0, 0, 0, 0, time.UTC)
+	if !result.TransactionDate.Equal(expected) {
+		t.Errorf("date = %v, want %v", result.TransactionDate, expected)
+	}
+}
+
 func TestParse_NilCurrency_DefaultsToUSD(t *testing.T) {
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		AmountPattern: `\$([\d,]+\.\d{2})`,
