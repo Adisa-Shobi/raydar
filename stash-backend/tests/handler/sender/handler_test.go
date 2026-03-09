@@ -33,31 +33,32 @@ func newMockRepo() *mockRepo {
 	return &mockRepo{configs: make(map[string]*domain.SenderConfiguration)}
 }
 
-func (m *mockRepo) ListActiveAddresses(_ context.Context, userID, providerName string) ([]string, error) {
+func (m *mockRepo) ListActiveAddresses(_ context.Context, userID, emailProvider string) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var addrs []string
 	for _, sc := range m.configs {
-		if sc.UserID == userID && sc.ProviderName == providerName && sc.IsActive {
+		if sc.UserID == userID && sc.EmailProvider == emailProvider && sc.IsActive {
 			addrs = append(addrs, sc.EmailPattern)
 		}
 	}
 	return addrs, nil
 }
 
-func (m *mockRepo) Create(_ context.Context, userID, providerName, emailPattern string) (*domain.SenderConfiguration, error) {
+func (m *mockRepo) Create(_ context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.nextID++
 	now := time.Now()
 	sc := &domain.SenderConfiguration{
-		ID:           fmt.Sprintf("sc-%d", m.nextID),
-		UserID:       userID,
-		ProviderName: providerName,
-		EmailPattern: emailPattern,
-		IsActive:     true,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:            fmt.Sprintf("sc-%d", m.nextID),
+		UserID:        userID,
+		ProviderName:  providerName,
+		EmailProvider: emailProvider,
+		EmailPattern:  emailPattern,
+		IsActive:      true,
+		CreatedAt:     now,
+		UpdatedAt:     now,
 	}
 	m.configs[sc.ID] = sc
 	return sc, nil
@@ -100,7 +101,7 @@ func (m *mockRepo) List(_ context.Context, userID, _ string, limit int) ([]domai
 	return results, nil
 }
 
-func (m *mockRepo) Update(_ context.Context, id string, providerName, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, error) {
+func (m *mockRepo) Update(_ context.Context, id string, providerName, emailProvider, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sc, ok := m.configs[id]
@@ -109,6 +110,9 @@ func (m *mockRepo) Update(_ context.Context, id string, providerName, emailPatte
 	}
 	if providerName != nil {
 		sc.ProviderName = *providerName
+	}
+	if emailProvider != nil {
+		sc.EmailProvider = *emailProvider
 	}
 	if emailPattern != nil {
 		sc.EmailPattern = *emailPattern
@@ -150,13 +154,14 @@ func (m *mockRepo) BulkCreate(_ context.Context, userID string, items []senderco
 		m.nextID++
 		now := time.Now()
 		sc := &domain.SenderConfiguration{
-			ID:           fmt.Sprintf("sc-%d", m.nextID),
-			UserID:       userID,
-			ProviderName: item.ProviderName,
-			EmailPattern: item.EmailPattern,
-			IsActive:     true,
-			CreatedAt:    now,
-			UpdatedAt:    now,
+			ID:            fmt.Sprintf("sc-%d", m.nextID),
+			UserID:        userID,
+			ProviderName:  item.ProviderName,
+			EmailProvider: item.EmailProvider,
+			EmailPattern:  item.EmailPattern,
+			IsActive:      true,
+			CreatedAt:     now,
+			UpdatedAt:     now,
 		}
 		m.configs[sc.ID] = sc
 		results = append(results, *sc)
@@ -221,7 +226,7 @@ func TestCreateSuccess(t *testing.T) {
 	app := setupApp(newMockRepo())
 
 	resp := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(map[string]string{
-		"provider_name": "gmail", "email_pattern": "receipts@shop.com",
+		"provider_name": "M-Pesa", "email_provider": "gmail", "email_pattern": "receipts@shop.com",
 	}))
 
 	if resp.StatusCode != http.StatusCreated {
@@ -229,8 +234,11 @@ func TestCreateSuccess(t *testing.T) {
 	}
 
 	body := parseJSON(t, resp)
-	if body["provider_name"] != "gmail" {
-		t.Errorf("provider_name = %v, want %q", body["provider_name"], "gmail")
+	if body["provider_name"] != "M-Pesa" {
+		t.Errorf("provider_name = %v, want %q", body["provider_name"], "M-Pesa")
+	}
+	if body["email_provider"] != "gmail" {
+		t.Errorf("email_provider = %v, want %q", body["email_provider"], "gmail")
 	}
 	if body["email_pattern"] != "receipts@shop.com" {
 		t.Errorf("email_pattern = %v, want %q", body["email_pattern"], "receipts@shop.com")
@@ -247,8 +255,9 @@ func TestCreateValidation(t *testing.T) {
 		name string
 		body map[string]string
 	}{
-		{"missing provider_name", map[string]string{"email_pattern": "a@b.com"}},
-		{"missing email_pattern", map[string]string{"provider_name": "gmail"}},
+		{"missing provider_name", map[string]string{"email_provider": "gmail", "email_pattern": "a@b.com"}},
+		{"missing email_provider", map[string]string{"provider_name": "M-Pesa", "email_pattern": "a@b.com"}},
+		{"missing email_pattern", map[string]string{"provider_name": "M-Pesa", "email_provider": "gmail"}},
 		{"empty body", map[string]string{}},
 	}
 
@@ -268,7 +277,7 @@ func TestCreateValidation(t *testing.T) {
 func TestCreateIdempotency(t *testing.T) {
 	app := setupApp(newMockRepo())
 
-	body := map[string]string{"provider_name": "gmail", "email_pattern": "a@b.com"}
+	body := map[string]string{"provider_name": "M-Pesa", "email_provider": "gmail", "email_pattern": "a@b.com"}
 
 	// First create.
 	resp1 := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(body))
@@ -294,7 +303,7 @@ func TestGetSuccess(t *testing.T) {
 	app := setupApp(repo)
 
 	// Seed a config.
-	sc, _ := repo.Create(context.Background(), "user-1", "gmail", "a@b.com")
+	sc, _ := repo.Create(context.Background(), "user-1", "M-Pesa", "gmail", "a@b.com")
 
 	resp := doRequest(app, http.MethodGet, "/api/v1/senders/"+sc.ID, nil)
 	if resp.StatusCode != http.StatusOK {
@@ -324,7 +333,7 @@ func TestGetWrongUser(t *testing.T) {
 	app := setupApp(repo)
 
 	// Create config owned by a different user.
-	sc, _ := repo.Create(context.Background(), "user-other", "gmail", "a@b.com")
+	sc, _ := repo.Create(context.Background(), "user-other", "M-Pesa", "gmail", "a@b.com")
 
 	resp := doRequest(app, http.MethodGet, "/api/v1/senders/"+sc.ID, nil)
 	if resp.StatusCode != http.StatusNotFound {
@@ -339,8 +348,8 @@ func TestListSuccess(t *testing.T) {
 	repo := newMockRepo()
 	app := setupApp(repo)
 
-	_, _ = repo.Create(context.Background(), "user-1", "gmail", "a@b.com")
-	_, _ = repo.Create(context.Background(), "user-1", "gmail", "c@d.com")
+	_, _ = repo.Create(context.Background(), "user-1", "M-Pesa", "gmail", "a@b.com")
+	_, _ = repo.Create(context.Background(), "user-1", "M-Pesa", "gmail", "c@d.com")
 
 	resp := doRequest(app, http.MethodGet, "/api/v1/senders", nil)
 	if resp.StatusCode != http.StatusOK {
@@ -371,7 +380,7 @@ func TestListPagination(t *testing.T) {
 
 	// Create 3 configs.
 	for i := range 3 {
-		_, _ = repo.Create(context.Background(), "user-1", "gmail", fmt.Sprintf("sender%d@test.com", i))
+		_, _ = repo.Create(context.Background(), "user-1", "M-Pesa", "gmail", fmt.Sprintf("sender%d@test.com", i))
 	}
 
 	// Request with limit=2.
@@ -399,9 +408,9 @@ func TestUpdateSuccess(t *testing.T) {
 	repo := newMockRepo()
 	app := setupApp(repo)
 
-	sc, _ := repo.Create(context.Background(), "user-1", "gmail", "a@b.com")
+	sc, _ := repo.Create(context.Background(), "user-1", "M-Pesa", "gmail", "a@b.com")
 
-	newName := "outlook"
+	newName := "Venmo"
 	resp := doRequest(app, http.MethodPatch, "/api/v1/senders/"+sc.ID, jsonBody(map[string]any{
 		"provider_name": newName,
 	}))
@@ -411,8 +420,8 @@ func TestUpdateSuccess(t *testing.T) {
 	}
 
 	body := parseJSON(t, resp)
-	if body["provider_name"] != "outlook" {
-		t.Errorf("provider_name = %v, want %q", body["provider_name"], "outlook")
+	if body["provider_name"] != "Venmo" {
+		t.Errorf("provider_name = %v, want %q", body["provider_name"], "Venmo")
 	}
 }
 
@@ -420,7 +429,7 @@ func TestDeleteSuccess(t *testing.T) {
 	repo := newMockRepo()
 	app := setupApp(repo)
 
-	sc, _ := repo.Create(context.Background(), "user-1", "gmail", "a@b.com")
+	sc, _ := repo.Create(context.Background(), "user-1", "M-Pesa", "gmail", "a@b.com")
 
 	resp := doRequest(app, http.MethodDelete, "/api/v1/senders/"+sc.ID, nil)
 	if resp.StatusCode != http.StatusOK {
@@ -450,8 +459,8 @@ func TestBulkCreateSuccess(t *testing.T) {
 
 	resp := doRequest(app, http.MethodPost, "/api/v1/senders/bulk", jsonBody(map[string]any{
 		"senders": []map[string]string{
-			{"provider_name": "gmail", "email_pattern": "a@b.com"},
-			{"provider_name": "gmail", "email_pattern": "c@d.com"},
+			{"provider_name": "M-Pesa", "email_provider": "gmail", "email_pattern": "a@b.com"},
+			{"provider_name": "M-Pesa", "email_provider": "gmail", "email_pattern": "c@d.com"},
 		},
 	}))
 
@@ -468,4 +477,3 @@ func TestBulkCreateSuccess(t *testing.T) {
 		t.Errorf("len(senders) = %d, want 2", len(senders))
 	}
 }
-

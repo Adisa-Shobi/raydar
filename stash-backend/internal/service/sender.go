@@ -19,7 +19,7 @@ func NewSenderService(repo senderconfig.Repository, logger *slog.Logger) *Sender
 	return &SenderService{repo: repo, logger: logger}
 }
 
-func (s *SenderService) Create(ctx context.Context, userID, providerName, emailPattern string) (*domain.SenderConfiguration, *domain.ProviderError) {
+func (s *SenderService) Create(ctx context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, *domain.ProviderError) {
 	// Idempotency: if same user+email exists, return existing record.
 	existing, err := s.repo.FindByUserAndEmail(ctx, userID, emailPattern)
 	if err != nil {
@@ -29,13 +29,12 @@ func (s *SenderService) Create(ctx context.Context, userID, providerName, emailP
 		return existing, nil
 	}
 
-	sc, err := s.repo.Create(ctx, userID, providerName, emailPattern)
+	sc, err := s.repo.Create(ctx, userID, providerName, emailProvider, emailPattern)
 	if err != nil {
 		if errors.Is(err, senderconfig.ErrInvalidProvider) {
 			return nil, domain.NewValidationError("sender", "Create",
-				fmt.Sprintf("unsupported provider: %s", providerName), err)
+				fmt.Sprintf("unsupported email provider: %s", emailProvider), err)
 		}
-		// TOCTOU: a concurrent insert may have won the unique constraint race.
 		// Retry the lookup — if found, return it (idempotent); otherwise propagate.
 		if dup, lookupErr := s.repo.FindByUserAndEmail(ctx, userID, emailPattern); lookupErr == nil && dup != nil {
 			return dup, nil
@@ -71,7 +70,7 @@ func (s *SenderService) List(ctx context.Context, userID, cursor string, limit i
 	return items, hasMore, nil
 }
 
-func (s *SenderService) Update(ctx context.Context, userID, id string, providerName, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, *domain.ProviderError) {
+func (s *SenderService) Update(ctx context.Context, userID, id string, providerName, emailProvider, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, *domain.ProviderError) {
 	sc, err := s.repo.FindByID(ctx, id)
 	if err != nil {
 		return nil, domain.NewInternalError("sender", "Update", err)
@@ -81,11 +80,11 @@ func (s *SenderService) Update(ctx context.Context, userID, id string, providerN
 			fmt.Errorf("sender configuration %s not found", id))
 	}
 
-	updated, err := s.repo.Update(ctx, id, providerName, emailPattern, isActive)
+	updated, err := s.repo.Update(ctx, id, providerName, emailProvider, emailPattern, isActive)
 	if err != nil {
 		if errors.Is(err, senderconfig.ErrInvalidProvider) {
 			return nil, domain.NewValidationError("sender", "Update",
-				"unsupported provider name", err)
+				"unsupported email provider", err)
 		}
 		return nil, domain.NewInternalError("sender", "Update", err)
 	}

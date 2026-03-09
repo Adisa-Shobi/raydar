@@ -17,8 +17,8 @@ import (
 // ErrNotFound is returned when a sender configuration does not exist.
 var ErrNotFound = errors.New("sender configuration not found")
 
-// ErrInvalidProvider is returned when provider_name does not match an email_providers row.
-var ErrInvalidProvider = errors.New("invalid provider name")
+// ErrInvalidProvider is returned when email_provider does not match an email_providers row.
+var ErrInvalidProvider = errors.New("invalid email provider")
 
 // isFKViolation checks whether err is a PostgreSQL foreign-key violation (23503).
 func isFKViolation(err error) bool {
@@ -28,18 +28,19 @@ func isFKViolation(err error) bool {
 
 // BulkItem represents a single sender configuration to be created in bulk.
 type BulkItem struct {
-	ProviderName string
-	EmailPattern string
+	ProviderName  string
+	EmailProvider string
+	EmailPattern  string
 }
 
 // Repository owns the sender_configurations table.
 type Repository interface {
-	ListActiveAddresses(ctx context.Context, userID, providerName string) ([]string, error)
-	Create(ctx context.Context, userID, providerName, emailPattern string) (*domain.SenderConfiguration, error)
+	ListActiveAddresses(ctx context.Context, userID, emailProvider string) ([]string, error)
+	Create(ctx context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, error)
 	FindByID(ctx context.Context, id string) (*domain.SenderConfiguration, error)
 	FindByUserAndEmail(ctx context.Context, userID, emailPattern string) (*domain.SenderConfiguration, error)
 	List(ctx context.Context, userID, cursor string, limit int) ([]domain.SenderConfiguration, error)
-	Update(ctx context.Context, id string, providerName, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, error)
+	Update(ctx context.Context, id string, providerName, emailProvider, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, error)
 	Delete(ctx context.Context, id string) error
 	BulkCreate(ctx context.Context, userID string, items []BulkItem) ([]domain.SenderConfiguration, error)
 }
@@ -54,11 +55,11 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 	return &pgRepository{db: db}
 }
 
-func (r *pgRepository) ListActiveAddresses(ctx context.Context, userID, providerName string) ([]string, error) {
+func (r *pgRepository) ListActiveAddresses(ctx context.Context, userID, emailProvider string) ([]string, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT email_pattern FROM sender_configurations
-		WHERE user_id = $1 AND provider_name = $2 AND is_active = true
-		ORDER BY email_pattern`, userID, providerName)
+		WHERE user_id = $1 AND email_provider = $2 AND is_active = true
+		ORDER BY email_pattern`, userID, emailProvider)
 	if err != nil {
 		return nil, fmt.Errorf("listing sender addresses: %w", err)
 	}
@@ -75,15 +76,15 @@ func (r *pgRepository) ListActiveAddresses(ctx context.Context, userID, provider
 	return addresses, rows.Err()
 }
 
-func (r *pgRepository) Create(ctx context.Context, userID, providerName, emailPattern string) (*domain.SenderConfiguration, error) {
+func (r *pgRepository) Create(ctx context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, error) {
 	var sc domain.SenderConfiguration
 	err := r.db.QueryRow(ctx, `
-		INSERT INTO sender_configurations (user_id, provider_name, email_pattern)
-		VALUES ($1, $2, $3)
-		RETURNING id, user_id, provider_name, email_pattern, is_active,
+		INSERT INTO sender_configurations (user_id, provider_name, email_provider, email_pattern)
+		VALUES ($1, $2, $3, $4)
+		RETURNING id, user_id, provider_name, email_provider, email_pattern, is_active,
 		          template_id, template_version, created_at, updated_at`,
-		userID, providerName, emailPattern,
-	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailPattern, &sc.IsActive,
+		userID, providerName, emailProvider, emailPattern,
+	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
 		&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
 	if err != nil {
 		if isFKViolation(err) {
@@ -97,10 +98,10 @@ func (r *pgRepository) Create(ctx context.Context, userID, providerName, emailPa
 func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.SenderConfiguration, error) {
 	var sc domain.SenderConfiguration
 	err := r.db.QueryRow(ctx, `
-		SELECT id, user_id, provider_name, email_pattern, is_active,
+		SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
 		       template_id, template_version, created_at, updated_at
 		FROM sender_configurations WHERE id = $1`, id,
-	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailPattern, &sc.IsActive,
+	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
 		&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -114,11 +115,11 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.SenderC
 func (r *pgRepository) FindByUserAndEmail(ctx context.Context, userID, emailPattern string) (*domain.SenderConfiguration, error) {
 	var sc domain.SenderConfiguration
 	err := r.db.QueryRow(ctx, `
-		SELECT id, user_id, provider_name, email_pattern, is_active,
+		SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
 		       template_id, template_version, created_at, updated_at
 		FROM sender_configurations
 		WHERE user_id = $1 AND email_pattern = $2`, userID, emailPattern,
-	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailPattern, &sc.IsActive,
+	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
 		&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -161,7 +162,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 		}
 
 		rows, err = r.db.Query(ctx, `
-			SELECT id, user_id, provider_name, email_pattern, is_active,
+			SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
 			       template_id, template_version, created_at, updated_at
 			FROM sender_configurations
 			WHERE user_id = $1 AND (created_at, id) < ($2, $3)
@@ -170,7 +171,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 			userID, cursorTime, cursorID, limit+1)
 	} else {
 		rows, err = r.db.Query(ctx, `
-			SELECT id, user_id, provider_name, email_pattern, is_active,
+			SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
 			       template_id, template_version, created_at, updated_at
 			FROM sender_configurations
 			WHERE user_id = $1
@@ -186,7 +187,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 	var results []domain.SenderConfiguration
 	for rows.Next() {
 		var sc domain.SenderConfiguration
-		if err := rows.Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailPattern, &sc.IsActive,
+		if err := rows.Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
 			&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scanning sender configuration: %w", err)
 		}
@@ -195,19 +196,20 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 	return results, rows.Err()
 }
 
-func (r *pgRepository) Update(ctx context.Context, id string, providerName, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, error) {
+func (r *pgRepository) Update(ctx context.Context, id string, providerName, emailProvider, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, error) {
 	var sc domain.SenderConfiguration
 	err := r.db.QueryRow(ctx, `
 		UPDATE sender_configurations
 		SET provider_name  = COALESCE($2, provider_name),
-		    email_pattern  = COALESCE($3, email_pattern),
-		    is_active      = COALESCE($4, is_active),
+		    email_provider = COALESCE($3, email_provider),
+		    email_pattern  = COALESCE($4, email_pattern),
+		    is_active      = COALESCE($5, is_active),
 		    updated_at     = NOW()
 		WHERE id = $1
-		RETURNING id, user_id, provider_name, email_pattern, is_active,
+		RETURNING id, user_id, provider_name, email_provider, email_pattern, is_active,
 		          template_id, template_version, created_at, updated_at`,
-		id, providerName, emailPattern, isActive,
-	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailPattern, &sc.IsActive,
+		id, providerName, emailProvider, emailPattern, isActive,
+	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
 		&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -243,13 +245,13 @@ func (r *pgRepository) BulkCreate(ctx context.Context, userID string, items []Bu
 	for _, item := range items {
 		var sc domain.SenderConfiguration
 		err := tx.QueryRow(ctx, `
-			INSERT INTO sender_configurations (user_id, provider_name, email_pattern)
-			VALUES ($1, $2, $3)
+			INSERT INTO sender_configurations (user_id, provider_name, email_provider, email_pattern)
+			VALUES ($1, $2, $3, $4)
 			ON CONFLICT (user_id, email_pattern) DO UPDATE SET updated_at = sender_configurations.updated_at
-			RETURNING id, user_id, provider_name, email_pattern, is_active,
+			RETURNING id, user_id, provider_name, email_provider, email_pattern, is_active,
 			          template_id, template_version, created_at, updated_at`,
-			userID, item.ProviderName, item.EmailPattern,
-		).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailPattern, &sc.IsActive,
+			userID, item.ProviderName, item.EmailProvider, item.EmailPattern,
+		).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
 			&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
 		if err != nil {
 			if isFKViolation(err) {

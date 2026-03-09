@@ -6,6 +6,7 @@ type SenderConfiguration struct {
 	ID              string
 	UserID          string
 	ProviderName    string
+	EmailProvider   string
 	EmailPattern    string
 	IsActive        bool
 	TemplateID      *string
