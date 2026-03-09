@@ -46,6 +46,18 @@ func (m *mockRepo) ListActiveAddresses(_ context.Context, userID, emailProvider 
 	return addrs, nil
 }
 
+func (m *mockRepo) ListActiveConfigs(_ context.Context, userID, emailProvider string) ([]domain.SenderConfiguration, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var configs []domain.SenderConfiguration
+	for _, sc := range m.configs {
+		if sc.UserID == userID && sc.EmailProvider == emailProvider && sc.IsActive {
+			configs = append(configs, *sc)
+		}
+	}
+	return configs, nil
+}
+
 func (m *mockRepo) Create(_ context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/mail"
+	"strings"
 	"time"
 
 	"github.com/shobi/stash-backend/internal/domain"
+	"github.com/shobi/stash-backend/internal/parser"
 	"github.com/shobi/stash-backend/internal/provider"
 	"github.com/shobi/stash-backend/internal/provider/email"
 	oauthRepo "github.com/shobi/stash-backend/internal/repository/oauth"
@@ -17,8 +20,6 @@ import (
 
 const maxMessagesPerFetch = 20
 
-// Service orchestrates the email ingestion pipeline: parsing notifications,
-// enqueueing jobs, and processing fetched messages (deduplicate, extract, store).
 type Service struct {
 	providers       *provider.Registry[email.EmailProvider]
 	oauthSvc        *service.OAuthService
@@ -28,6 +29,7 @@ type Service struct {
 	queue           Queue
 	dirtyFlags      DirtyFlagger
 	mode            string
+	templateSvc     *service.TemplateService
 	logger          *slog.Logger
 }
 
@@ -40,6 +42,7 @@ func NewService(
 	queue Queue,
 	dirtyFlags DirtyFlagger,
 	mode string,
+	templateSvc *service.TemplateService,
 	logger *slog.Logger,
 ) *Service {
 	return &Service{
@@ -51,12 +54,11 @@ func NewService(
 		queue:           queue,
 		dirtyFlags:      dirtyFlags,
 		mode:            mode,
+		templateSvc:     templateSvc,
 		logger:          logger,
 	}
 }
 
-// HandleNotification parses a push notification and routes it based on mode:
-// immediate → enqueue job; sweep → set dirty flag.
 func (s *Service) HandleNotification(ctx context.Context, providerName string, data []byte) *domain.ProviderError {
 	p, err := s.providers.Get(providerName)
 	if err != nil {
@@ -101,15 +103,11 @@ func (s *Service) markDirty(ctx context.Context, providerName, emailAddr string)
 	return nil
 }
 
-// startOfTodayUTC returns the Unix epoch of midnight UTC today.
 func startOfTodayUTC() int64 {
 	now := time.Now().UTC()
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix()
 }
 
-// ProcessJob resolves the user, fetches new messages, deduplicates, and processes them.
-// Raw email bodies are discarded from memory after each message is handled.
-// Returns an error for retryable failures so callers can decide whether to clear state.
 func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 	log := s.logger.With("provider", job.ProviderName, "email", job.EmailAddress)
 
@@ -127,7 +125,7 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 	p, err := s.providers.Get(job.ProviderName)
 	if err != nil {
 		log.ErrorContext(ctx, "unknown provider in job", "error", err)
-		return nil // not retryable
+		return nil
 	}
 
 	accessToken, provErr := s.oauthSvc.GetAccessToken(ctx, userID, p.OAuthProvider(), false)
@@ -136,14 +134,21 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 		return fmt.Errorf("get access token: %s", provErr)
 	}
 
-	addresses, err := s.senderRepo.ListActiveAddresses(ctx, userID, job.ProviderName)
+	configs, err := s.senderRepo.ListActiveConfigs(ctx, userID, job.ProviderName)
 	if err != nil {
-		log.ErrorContext(ctx, "failed to list sender addresses", "error", err)
-		return fmt.Errorf("list sender addresses: %w", err)
+		log.ErrorContext(ctx, "failed to list sender configs", "error", err)
+		return fmt.Errorf("list sender configs: %w", err)
 	}
-	if len(addresses) == 0 {
+	if len(configs) == 0 {
 		log.InfoContext(ctx, "no active sender configurations, skipping")
 		return nil
+	}
+
+	configByEmail := make(map[string]domain.SenderConfiguration, len(configs))
+	addresses := make([]string, 0, len(configs))
+	for _, cfg := range configs {
+		configByEmail[strings.ToLower(cfg.EmailPattern)] = cfg
+		addresses = append(addresses, cfg.EmailPattern)
 	}
 
 	query := p.BuildSenderQuery(addresses)
@@ -189,12 +194,55 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 			continue
 		}
 
-		// TODO: pass msg to LLM extraction pipeline and persist transaction.
-		// Raw body is discarded when msg goes out of scope at end of iteration.
-		log.InfoContext(ctx, "message fetched for processing",
-			"message_id", msg.MessageID,
-			"from", msg.From,
-			"subject", msg.Subject)
+		normalizedFrom := extractEmailAddr(msg.From)
+		senderCfg, ok := configByEmail[normalizedFrom]
+		if !ok {
+			log.DebugContext(ctx, "no sender config for from address",
+				"message_id", msg.MessageID, "from", msg.From)
+			continue
+		}
+
+		if senderCfg.TemplateID == nil {
+			log.DebugContext(ctx, "sender config has no template",
+				"message_id", msg.MessageID, "sender_config_id", senderCfg.ID)
+			continue
+		}
+
+		tmpl, tplErr := s.templateSvc.Get(ctx, *senderCfg.TemplateID)
+		if tplErr != nil {
+			log.WarnContext(ctx, "failed to fetch template",
+				"message_id", msg.MessageID, "template_id", *senderCfg.TemplateID, "error", tplErr)
+			continue
+		}
+
+		extracted, parseErr := parser.Parse(msg, tmpl)
+		if parseErr != nil {
+			log.WarnContext(ctx, "template parse failed",
+				"message_id", msg.MessageID, "error", parseErr)
+			continue
+		}
+
+		_, createErr := s.transactionRepo.Create(ctx, domain.CreateTransactionParams{
+			UserID:                userID,
+			SenderConfigurationID: senderCfg.ID,
+			EmailMessageID:        msg.MessageID,
+			Amount:                extracted.Amount,
+			OriginalCurrency:      extracted.Currency,
+			RawMerchantName:       extracted.RawMerchantName,
+			MerchantName:          extracted.MerchantName,
+			Description:           extracted.Description,
+			TransactionDate:       extracted.TransactionDate,
+			PaymentMethod:         extracted.PaymentMethod,
+			IsRecurring:           extracted.IsRecurring,
+			ConfidenceScore:       extracted.Confidence,
+			ParsingMethod:         "template",
+			Category:              tmpl.CategoryDefault,
+		})
+		if createErr != nil {
+			log.ErrorContext(ctx, "failed to create transaction",
+				"message_id", msg.MessageID, "error", createErr)
+			continue
+		}
 
 		processed++
 	}
@@ -206,4 +254,12 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 		log.ErrorContext(ctx, "failed to update last sync", "error", err)
 	}
 	return nil
+}
+
+func extractEmailAddr(from string) string {
+	addr, err := mail.ParseAddress(from)
+	if err != nil {
+		return strings.ToLower(strings.TrimSpace(from))
+	}
+	return strings.ToLower(addr.Address)
 }

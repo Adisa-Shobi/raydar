@@ -13,28 +13,24 @@ import (
 	"github.com/shobi/stash-backend/internal/httputil"
 )
 
-// ErrNotFound is returned when a sender configuration does not exist.
 var ErrNotFound = errors.New("sender configuration not found")
 
-// ErrInvalidProvider is returned when email_provider does not match an email_providers row.
 var ErrInvalidProvider = errors.New("invalid email provider")
 
-// isFKViolation checks whether err is a PostgreSQL foreign-key violation (23503).
 func isFKViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
 
-// BulkItem represents a single sender configuration to be created in bulk.
 type BulkItem struct {
 	ProviderName  string
 	EmailProvider string
 	EmailPattern  string
 }
 
-// Repository owns the sender_configurations table.
 type Repository interface {
 	ListActiveAddresses(ctx context.Context, userID, emailProvider string) ([]string, error)
+	ListActiveConfigs(ctx context.Context, userID, emailProvider string) ([]domain.SenderConfiguration, error)
 	Create(ctx context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, error)
 	FindByID(ctx context.Context, id string) (*domain.SenderConfiguration, error)
 	FindByUserAndEmail(ctx context.Context, userID, emailPattern string) (*domain.SenderConfiguration, error)
@@ -74,6 +70,30 @@ func (r *pgRepository) ListActiveAddresses(ctx context.Context, userID, emailPro
 		addresses = append(addresses, addr)
 	}
 	return addresses, rows.Err()
+}
+
+func (r *pgRepository) ListActiveConfigs(ctx context.Context, userID, emailProvider string) ([]domain.SenderConfiguration, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
+		       template_id, template_version, created_at, updated_at
+		FROM sender_configurations
+		WHERE user_id = $1 AND email_provider = $2 AND is_active = true
+		ORDER BY email_pattern`, userID, emailProvider)
+	if err != nil {
+		return nil, fmt.Errorf("listing active sender configs: %w", err)
+	}
+	defer rows.Close()
+
+	var configs []domain.SenderConfiguration
+	for rows.Next() {
+		var sc domain.SenderConfiguration
+		if err := rows.Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
+			&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scanning sender config: %w", err)
+		}
+		configs = append(configs, sc)
+	}
+	return configs, rows.Err()
 }
 
 func (r *pgRepository) Create(ctx context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, error) {
@@ -130,8 +150,6 @@ func (r *pgRepository) FindByUserAndEmail(ctx context.Context, userID, emailPatt
 	return &sc, nil
 }
 
-// List returns up to limit+1 rows for keyset pagination. The caller checks
-// len(results) > limit to determine has_more.
 func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit int) ([]domain.SenderConfiguration, error) {
 	var rows pgx.Rows
 	var err error

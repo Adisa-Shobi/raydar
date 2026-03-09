@@ -1,0 +1,139 @@
+package parser_test
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/shobi/stash-backend/internal/domain"
+	"github.com/shobi/stash-backend/internal/parser"
+)
+
+func makeTemplate(t *testing.T, rules domain.ParsingRules) *domain.ParsingTemplate {
+	t.Helper()
+	b, err := json.Marshal(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &domain.ParsingTemplate{
+		ID:           "tpl-1",
+		ParsingRules: b,
+	}
+}
+
+func TestParse_MPesa_BasicTransaction(t *testing.T) {
+	currency := "KES"
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern:      `Ksh([\d,]+\.\d{2})`,
+		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
+		DateFormats:        []string{"2/1/06"},
+		Currency:           &currency,
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID:  "msg-1",
+		From:       "mpesa@safaricom.co.ke",
+		Subject:    "M-PESA Transaction",
+		Body:       "Ksh1,234.56 sent to JOHN DOE on 5/3/26 at 10:00 AM.",
+		ReceivedAt: time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC),
+	}
+
+	result, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Amount != 1234.56 {
+		t.Errorf("amount = %v, want 1234.56", result.Amount)
+	}
+	if result.Currency != "KES" {
+		t.Errorf("currency = %q, want KES", result.Currency)
+	}
+	if result.MerchantName != "JOHN DOE" {
+		t.Errorf("merchant = %q, want JOHN DOE", result.MerchantName)
+	}
+	if result.Confidence != 0.85 {
+		t.Errorf("confidence = %v, want 0.85", result.Confidence)
+	}
+	if result.Description != "M-PESA Transaction" {
+		t.Errorf("description = %q, want %q", result.Description, "M-PESA Transaction")
+	}
+}
+
+func TestParse_NoAmountMatch_ReturnsError(t *testing.T) {
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern: `Ksh([\d,]+\.\d{2})`,
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		Body:      "Your account balance is low.",
+	}
+
+	_, err := parser.Parse(msg, tmpl)
+	if err == nil {
+		t.Fatal("expected error for missing amount, got nil")
+	}
+}
+
+func TestParse_NoMerchantMatch_EmptyMerchant(t *testing.T) {
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern:      `Ksh([\d,]+\.\d{2})`,
+		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		Body:      "Ksh500.00 was deducted from your account.",
+	}
+
+	result, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.MerchantName != "" {
+		t.Errorf("merchant = %q, want empty", result.MerchantName)
+	}
+}
+
+func TestParse_NoDateMatch_FallsBackToReceivedAt(t *testing.T) {
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern: `\$([\d,]+\.\d{2})`,
+		DateFormats:   []string{"2006-01-02"},
+	})
+
+	receivedAt := time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC)
+	msg := &domain.EmailMessage{
+		MessageID:  "msg-1",
+		Body:       "$100.00 charged to your card.",
+		ReceivedAt: receivedAt,
+	}
+
+	result, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !result.TransactionDate.Equal(receivedAt) {
+		t.Errorf("date = %v, want %v", result.TransactionDate, receivedAt)
+	}
+}
+
+func TestParse_NilCurrency_DefaultsToUSD(t *testing.T) {
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern: `\$([\d,]+\.\d{2})`,
+		Currency:      nil,
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		Body:      "$50.00 payment received.",
+	}
+
+	result, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Currency != "USD" {
+		t.Errorf("currency = %q, want USD", result.Currency)
+	}
+}

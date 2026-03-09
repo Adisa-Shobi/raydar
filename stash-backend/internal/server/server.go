@@ -98,7 +98,9 @@ func New(deps Deps) (*Server, error) {
 				repo,
 				senderConfigRepo.NewPgRepository(deps.Pool),
 				transactionRepo.NewPgRepository(deps.Pool),
-				queue, dirtyFlags, ingestionMode, deps.Logger,
+				queue, dirtyFlags, ingestionMode,
+				tplSvc,
+				deps.Logger,
 			)
 
 			switch ingestionMode {
