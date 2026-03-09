@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -137,28 +136,9 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 	var err error
 
 	if cursor != "" {
-		decoded := httputil.DecodeCursor(cursor)
-		if decoded == "" {
-			return nil, fmt.Errorf("invalid cursor")
-		}
-		// Cursor format: "created_at|id" — keyset pagination
-		var cursorTime time.Time
-		var cursorID string
-		if _, parseErr := fmt.Sscanf(decoded, "%s %s", &cursorTime, &cursorID); parseErr != nil {
-			// Parse manually: cursor is "RFC3339Nano ID"
-			for i := len(decoded) - 1; i >= 0; i-- {
-				if decoded[i] == '|' {
-					cursorTime, parseErr = time.Parse(time.RFC3339Nano, decoded[:i])
-					if parseErr != nil {
-						return nil, fmt.Errorf("invalid cursor time: %w", parseErr)
-					}
-					cursorID = decoded[i+1:]
-					break
-				}
-			}
-			if cursorID == "" {
-				return nil, fmt.Errorf("invalid cursor format")
-			}
+		cursorTime, cursorID, parseErr := httputil.DecodeCursorFields(cursor)
+		if parseErr != nil {
+			return nil, parseErr
 		}
 
 		rows, err = r.db.Query(ctx, `
