@@ -83,6 +83,29 @@ CREATE INDEX idx_template_current ON parsing_templates (sender_email)
     WHERE is_current = true;
 
 -- ============================================================
+-- Parsing Template Regions (many-to-many)
+-- ============================================================
+CREATE TABLE parsing_template_regions (
+    template_id UUID NOT NULL REFERENCES parsing_templates(id) ON DELETE CASCADE,
+    region_code TEXT NOT NULL REFERENCES regions(code),
+    PRIMARY KEY (template_id, region_code)
+);
+
+CREATE INDEX idx_ptr_region ON parsing_template_regions (region_code);
+
+-- ============================================================
+-- Seed Parsing Templates (Phase 1: Africa-focused)
+-- ============================================================
+
+-- 1. M-Pesa (Safaricom)
+INSERT INTO parsing_templates (id, provider_name, sender_email, version, is_current, category_default, parsing_rules) VALUES
+    ('00000000-0000-0000-0000-000000000001', 'M-Pesa (Safaricom)', 'mpesa@safaricom.co.ke', 1, true, 'Transfers & Payments',
+     '{"amount_pattern": "Ksh([0-9,]+\\.?\\d*)", "merchant_extraction": {"type": "regex", "pattern": "(?:sent to|paid to|received from)\\s+(.+?)\\s+on"}, "date_formats": ["2/1/06", "2006-01-02"], "currency": "KES"}'::jsonb);
+
+INSERT INTO parsing_template_regions (template_id, region_code) VALUES
+    ('00000000-0000-0000-0000-000000000001', 'east_africa');
+
+-- ============================================================
 -- Sender Configurations
 -- ============================================================
 CREATE TABLE sender_configurations (

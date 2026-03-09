@@ -110,3 +110,23 @@ INSERT INTO transaction_categories (name) VALUES
     ('Subscriptions'),
     ('Housing & Rent'),
     ('Transfers & Payments');
+
+-- Regions
+CREATE TABLE regions (
+    code       TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO regions (code, name) VALUES
+    ('east_africa',     'East Africa'),
+    ('west_africa',     'West Africa'),
+    ('central_africa',  'Central Africa'),
+    ('southern_africa', 'Southern Africa'),
+    ('north_africa',    'North Africa'),
+    ('north_america',   'North America'),
+    ('europe',          'Europe'),
+    ('south_asia',      'South Asia'),
+    ('east_asia',       'East Asia'),
+    ('latin_america',   'Latin America'),
+    ('global',          'Global');
