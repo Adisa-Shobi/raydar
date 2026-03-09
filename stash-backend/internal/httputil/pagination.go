@@ -2,6 +2,9 @@ package httputil
 
 import (
 	"encoding/base64"
+	"fmt"
+	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -51,4 +54,24 @@ func DecodeCursor(encoded string) string {
 		return ""
 	}
 	return string(b)
+}
+
+// DecodeCursorFields decodes a base64 cursor and parses it into its
+// (time, id) components. The cursor format is "RFC3339Nano|id".
+func DecodeCursorFields(encoded string) (time.Time, string, error) {
+	decoded := DecodeCursor(encoded)
+	if decoded == "" {
+		return time.Time{}, "", fmt.Errorf("invalid cursor")
+	}
+
+	parts := strings.SplitN(decoded, "|", 2)
+	if len(parts) != 2 || parts[1] == "" {
+		return time.Time{}, "", fmt.Errorf("invalid cursor format")
+	}
+
+	t, err := time.Parse(time.RFC3339Nano, parts[0])
+	if err != nil {
+		return time.Time{}, "", fmt.Errorf("invalid cursor time: %w", err)
+	}
+	return t, parts[1], nil
 }

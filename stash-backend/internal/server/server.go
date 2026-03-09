@@ -12,10 +12,12 @@ import (
 	authHandler "github.com/shobi/stash-backend/internal/handler/auth"
 	oauthHandler "github.com/shobi/stash-backend/internal/handler/oauth"
 	senderHandler "github.com/shobi/stash-backend/internal/handler/sender"
+	templateHandler "github.com/shobi/stash-backend/internal/handler/template"
 	webhookHandler "github.com/shobi/stash-backend/internal/handler/webhook"
 	"github.com/shobi/stash-backend/internal/middleware/ratelimit"
 	oauthRepo "github.com/shobi/stash-backend/internal/repository/oauth"
 	senderConfigRepo "github.com/shobi/stash-backend/internal/repository/senderconfig"
+	templateRepo "github.com/shobi/stash-backend/internal/repository/template"
 	transactionRepo "github.com/shobi/stash-backend/internal/repository/transaction"
 	"github.com/shobi/stash-backend/internal/service"
 	emailIngestion "github.com/shobi/stash-backend/internal/worker/ingestion"
@@ -76,10 +78,15 @@ func New(deps Deps) (*Server, error) {
 
 		oauthHandler.NewHandler(oauthSvc, emailSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
+		// --- Template (read-only) ---
+		tplRepo := templateRepo.NewPgRepository(deps.Pool)
+		tplSvc := service.NewTemplateService(tplRepo, deps.Logger)
+		templateHandler.NewHandler(tplSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+
 		// --- Sender configuration CRUD ---
 		senderRepo := senderConfigRepo.NewPgRepository(deps.Pool)
 		senderSvc := service.NewSenderService(senderRepo, deps.Logger)
-		senderHandler.NewHandler(senderSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		senderHandler.NewHandler(senderSvc, tplSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		if emailSvc != nil {
 			// --- Email ingestion pipeline ---
@@ -91,7 +98,9 @@ func New(deps Deps) (*Server, error) {
 				repo,
 				senderConfigRepo.NewPgRepository(deps.Pool),
 				transactionRepo.NewPgRepository(deps.Pool),
-				queue, dirtyFlags, ingestionMode, deps.Logger,
+				queue, dirtyFlags, ingestionMode,
+				tplSvc,
+				deps.Logger,
 			)
 
 			switch ingestionMode {

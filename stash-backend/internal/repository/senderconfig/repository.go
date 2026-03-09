@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -14,28 +13,24 @@ import (
 	"github.com/shobi/stash-backend/internal/httputil"
 )
 
-// ErrNotFound is returned when a sender configuration does not exist.
 var ErrNotFound = errors.New("sender configuration not found")
 
-// ErrInvalidProvider is returned when email_provider does not match an email_providers row.
 var ErrInvalidProvider = errors.New("invalid email provider")
 
-// isFKViolation checks whether err is a PostgreSQL foreign-key violation (23503).
 func isFKViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
 
-// BulkItem represents a single sender configuration to be created in bulk.
 type BulkItem struct {
 	ProviderName  string
 	EmailProvider string
 	EmailPattern  string
 }
 
-// Repository owns the sender_configurations table.
 type Repository interface {
 	ListActiveAddresses(ctx context.Context, userID, emailProvider string) ([]string, error)
+	ListActiveConfigs(ctx context.Context, userID, emailProvider string) ([]domain.SenderConfiguration, error)
 	Create(ctx context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, error)
 	FindByID(ctx context.Context, id string) (*domain.SenderConfiguration, error)
 	FindByUserAndEmail(ctx context.Context, userID, emailPattern string) (*domain.SenderConfiguration, error)
@@ -43,6 +38,7 @@ type Repository interface {
 	Update(ctx context.Context, id string, providerName, emailProvider, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, error)
 	Delete(ctx context.Context, id string) error
 	BulkCreate(ctx context.Context, userID string, items []BulkItem) ([]domain.SenderConfiguration, error)
+	CreateWithTemplate(ctx context.Context, userID, providerName, emailProvider, emailPattern, templateID string, templateVersion int) (*domain.SenderConfiguration, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -74,6 +70,30 @@ func (r *pgRepository) ListActiveAddresses(ctx context.Context, userID, emailPro
 		addresses = append(addresses, addr)
 	}
 	return addresses, rows.Err()
+}
+
+func (r *pgRepository) ListActiveConfigs(ctx context.Context, userID, emailProvider string) ([]domain.SenderConfiguration, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
+		       template_id, template_version, created_at, updated_at
+		FROM sender_configurations
+		WHERE user_id = $1 AND email_provider = $2 AND is_active = true
+		ORDER BY email_pattern`, userID, emailProvider)
+	if err != nil {
+		return nil, fmt.Errorf("listing active sender configs: %w", err)
+	}
+	defer rows.Close()
+
+	var configs []domain.SenderConfiguration
+	for rows.Next() {
+		var sc domain.SenderConfiguration
+		if err := rows.Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
+			&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scanning sender config: %w", err)
+		}
+		configs = append(configs, sc)
+	}
+	return configs, rows.Err()
 }
 
 func (r *pgRepository) Create(ctx context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, error) {
@@ -130,35 +150,14 @@ func (r *pgRepository) FindByUserAndEmail(ctx context.Context, userID, emailPatt
 	return &sc, nil
 }
 
-// List returns up to limit+1 rows for keyset pagination. The caller checks
-// len(results) > limit to determine has_more.
 func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit int) ([]domain.SenderConfiguration, error) {
 	var rows pgx.Rows
 	var err error
 
 	if cursor != "" {
-		decoded := httputil.DecodeCursor(cursor)
-		if decoded == "" {
-			return nil, fmt.Errorf("invalid cursor")
-		}
-		// Cursor format: "created_at|id" — keyset pagination
-		var cursorTime time.Time
-		var cursorID string
-		if _, parseErr := fmt.Sscanf(decoded, "%s %s", &cursorTime, &cursorID); parseErr != nil {
-			// Parse manually: cursor is "RFC3339Nano ID"
-			for i := len(decoded) - 1; i >= 0; i-- {
-				if decoded[i] == '|' {
-					cursorTime, parseErr = time.Parse(time.RFC3339Nano, decoded[:i])
-					if parseErr != nil {
-						return nil, fmt.Errorf("invalid cursor time: %w", parseErr)
-					}
-					cursorID = decoded[i+1:]
-					break
-				}
-			}
-			if cursorID == "" {
-				return nil, fmt.Errorf("invalid cursor format")
-			}
+		cursorTime, cursorID, parseErr := httputil.DecodeCursorFields(cursor)
+		if parseErr != nil {
+			return nil, parseErr
 		}
 
 		rows, err = r.db.Query(ctx, `
@@ -266,4 +265,29 @@ func (r *pgRepository) BulkCreate(ctx context.Context, userID string, items []Bu
 		return nil, fmt.Errorf("committing bulk create: %w", err)
 	}
 	return results, nil
+}
+
+func (r *pgRepository) CreateWithTemplate(ctx context.Context, userID, providerName, emailProvider, emailPattern, templateID string, templateVersion int) (*domain.SenderConfiguration, error) {
+	var sc domain.SenderConfiguration
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO sender_configurations (user_id, provider_name, email_provider, email_pattern, template_id, template_version)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (user_id, email_pattern) DO UPDATE
+		SET provider_name    = EXCLUDED.provider_name,
+		    email_provider   = EXCLUDED.email_provider,
+		    template_id      = EXCLUDED.template_id,
+		    template_version = EXCLUDED.template_version,
+		    updated_at       = NOW()
+		RETURNING id, user_id, provider_name, email_provider, email_pattern, is_active,
+		          template_id, template_version, created_at, updated_at`,
+		userID, providerName, emailProvider, emailPattern, templateID, templateVersion,
+	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
+		&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
+	if err != nil {
+		if isFKViolation(err) {
+			return nil, ErrInvalidProvider
+		}
+		return nil, fmt.Errorf("creating sender configuration with template: %w", err)
+	}
+	return &sc, nil
 }

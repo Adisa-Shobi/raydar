@@ -1,0 +1,160 @@
+package template
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shobi/stash-backend/internal/domain"
+	"github.com/shobi/stash-backend/internal/httputil"
+)
+
+// ErrNotFound is returned when a parsing template does not exist.
+var ErrNotFound = errors.New("parsing template not found")
+
+// Repository owns read access to the parsing_templates table.
+type Repository interface {
+	FindByID(ctx context.Context, id string) (*domain.ParsingTemplate, error)
+	FindBySenderEmail(ctx context.Context, senderEmail string) (*domain.ParsingTemplate, error)
+	List(ctx context.Context, regionCode, cursor string, limit int) ([]domain.ParsingTemplate, error)
+	ListRegions(ctx context.Context) ([]domain.Region, error)
+}
+
+var _ Repository = (*pgRepository)(nil)
+
+type pgRepository struct {
+	db *pgxpool.Pool
+}
+
+func NewPgRepository(db *pgxpool.Pool) Repository {
+	return &pgRepository{db: db}
+}
+
+func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.ParsingTemplate, error) {
+	var t domain.ParsingTemplate
+	err := r.db.QueryRow(ctx, `
+		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
+		       t.category_default, t.parsing_rules, t.created_at,
+		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
+		FROM parsing_templates t
+		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = t.id
+		WHERE t.id = $1
+		GROUP BY t.id`, id,
+	).Scan(&t.ID, &t.ProviderName, &t.SenderEmail, &t.Version, &t.IsCurrent,
+		&t.CategoryDefault, &t.ParsingRules, &t.CreatedAt, &t.Regions)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("finding parsing template: %w", err)
+	}
+	return &t, nil
+}
+
+func (r *pgRepository) FindBySenderEmail(ctx context.Context, senderEmail string) (*domain.ParsingTemplate, error) {
+	var t domain.ParsingTemplate
+	err := r.db.QueryRow(ctx, `
+		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
+		       t.category_default, t.parsing_rules, t.created_at,
+		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
+		FROM parsing_templates t
+		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = t.id
+		WHERE t.sender_email = $1 AND t.is_current = true
+		GROUP BY t.id`, senderEmail,
+	).Scan(&t.ID, &t.ProviderName, &t.SenderEmail, &t.Version, &t.IsCurrent,
+		&t.CategoryDefault, &t.ParsingRules, &t.CreatedAt, &t.Regions)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("finding parsing template by sender email: %w", err)
+	}
+	return &t, nil
+}
+
+func (r *pgRepository) List(ctx context.Context, regionCode, cursor string, limit int) ([]domain.ParsingTemplate, error) {
+	// Build the query dynamically based on optional region filter and cursor.
+	var args []any
+	argIdx := 0
+
+	nextArg := func(v any) string {
+		argIdx++
+		args = append(args, v)
+		return fmt.Sprintf("$%d", argIdx)
+	}
+
+	// Base SELECT with region aggregation.
+	// When filtering by region, use INNER JOIN to filter + LEFT JOIN to aggregate all regions.
+	var query string
+	if regionCode != "" {
+		regionArg := nextArg(regionCode)
+		query = `
+		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
+		       t.category_default, t.parsing_rules, t.created_at,
+		       COALESCE(array_agg(all_ptr.region_code) FILTER (WHERE all_ptr.region_code IS NOT NULL), '{}')
+		FROM parsing_templates t
+		INNER JOIN parsing_template_regions ptr ON ptr.template_id = t.id AND ptr.region_code = ` + regionArg + `
+		LEFT JOIN parsing_template_regions all_ptr ON all_ptr.template_id = t.id
+		WHERE t.is_current = true`
+	} else {
+		query = `
+		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
+		       t.category_default, t.parsing_rules, t.created_at,
+		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
+		FROM parsing_templates t
+		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = t.id
+		WHERE t.is_current = true`
+	}
+
+	// Keyset cursor.
+	if cursor != "" {
+		cursorTime, cursorID, err := httputil.DecodeCursorFields(cursor)
+		if err != nil {
+			return nil, err
+		}
+
+		timeArg := nextArg(cursorTime)
+		idArg := nextArg(cursorID)
+		query += ` AND (t.created_at, t.id) < (` + timeArg + `, ` + idArg + `)`
+	}
+
+	query += ` GROUP BY t.id ORDER BY t.created_at DESC, t.id DESC LIMIT ` + nextArg(limit+1)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("listing parsing templates: %w", err)
+	}
+	defer rows.Close()
+
+	var results []domain.ParsingTemplate
+	for rows.Next() {
+		var t domain.ParsingTemplate
+		if err := rows.Scan(&t.ID, &t.ProviderName, &t.SenderEmail, &t.Version, &t.IsCurrent,
+			&t.CategoryDefault, &t.ParsingRules, &t.CreatedAt, &t.Regions); err != nil {
+			return nil, fmt.Errorf("scanning parsing template: %w", err)
+		}
+		results = append(results, t)
+	}
+	return results, rows.Err()
+}
+
+func (r *pgRepository) ListRegions(ctx context.Context) ([]domain.Region, error) {
+	rows, err := r.db.Query(ctx, `SELECT code, name FROM regions ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("listing regions: %w", err)
+	}
+	defer rows.Close()
+
+	var results []domain.Region
+	for rows.Next() {
+		var reg domain.Region
+		if err := rows.Scan(&reg.Code, &reg.Name); err != nil {
+			return nil, fmt.Errorf("scanning region: %w", err)
+		}
+		results = append(results, reg)
+	}
+	return results, rows.Err()
+}

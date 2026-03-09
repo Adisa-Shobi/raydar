@@ -14,12 +14,13 @@ import (
 )
 
 type Handler struct {
-	service *service.SenderService
-	logger  *slog.Logger
+	service     *service.SenderService
+	templateSvc *service.TemplateService
+	logger      *slog.Logger
 }
 
-func NewHandler(svc *service.SenderService, logger *slog.Logger) *Handler {
-	return &Handler{service: svc, logger: logger}
+func NewHandler(svc *service.SenderService, tplSvc *service.TemplateService, logger *slog.Logger) *Handler {
+	return &Handler{service: svc, templateSvc: tplSvc, logger: logger}
 }
 
 func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler) {
@@ -27,6 +28,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 	senders.Get("/", h.List)
 	senders.Post("/", h.Create)
 	senders.Post("/bulk", h.BulkCreate)
+	senders.Post("/import", h.ImportFromTemplates)
 	senders.Get("/:id", h.Get)
 	senders.Patch("/:id", h.Update)
 	senders.Delete("/:id", h.Delete)
@@ -49,6 +51,11 @@ type updateRequest struct {
 
 type bulkCreateRequest struct {
 	Senders []createRequest `json:"senders" validate:"required,min=1,dive"`
+}
+
+type importRequest struct {
+	TemplateIDs   []string `json:"template_ids" validate:"required,min=1"`
+	EmailProvider string   `json:"email_provider" validate:"required"`
 }
 
 type senderResponse struct {
@@ -198,6 +205,37 @@ func (h *Handler) BulkCreate(c *fiber.Ctx) error {
 
 	user := c.Locals("user").(*domain.AuthUser)
 	results, provErr := h.service.BulkCreate(c.Context(), user.ID, items)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	senders := make([]senderResponse, len(results))
+	for i := range results {
+		senders[i] = toSenderResponse(&results[i])
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusCreated, bulkResponse{Senders: senders})
+}
+
+func (h *Handler) ImportFromTemplates(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[importRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	var templates []domain.ParsingTemplate
+	for _, id := range req.TemplateIDs {
+		tpl, provErr := h.templateSvc.Get(c.Context(), id)
+		if provErr != nil {
+			status, body := httputil.MapProviderError(provErr)
+			return httputil.NoCacheJSON(c, status, body)
+		}
+		templates = append(templates, *tpl)
+	}
+
+	user := c.Locals("user").(*domain.AuthUser)
+	results, provErr := h.service.ImportFromTemplates(c.Context(), user.ID, req.EmailProvider, templates)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)

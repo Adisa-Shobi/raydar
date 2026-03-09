@@ -1,0 +1,30 @@
+package domain
+
+import (
+	"encoding/json"
+	"time"
+)
+
+type ParsingTemplate struct {
+	ID              string
+	ProviderName    string
+	SenderEmail     string
+	Version         int
+	IsCurrent       bool
+	CategoryDefault *string
+	ParsingRules    json.RawMessage
+	Regions         []string // populated by JOIN, not stored on template
+	CreatedAt       time.Time
+}
+
+type ParsingRules struct {
+	AmountPattern      string             `json:"amount_pattern"`
+	MerchantExtraction MerchantExtraction `json:"merchant_extraction"`
+	DateFormats        []string           `json:"date_formats"`
+	Currency           *string            `json:"currency"`
+}
+
+type MerchantExtraction struct {
+	Type    string `json:"type"`
+	Pattern string `json:"pattern"`
+}

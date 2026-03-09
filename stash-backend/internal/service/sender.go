@@ -115,6 +115,22 @@ func (s *SenderService) Delete(ctx context.Context, userID, id string) *domain.P
 	return nil
 }
 
+func (s *SenderService) ImportFromTemplates(ctx context.Context, userID, emailProvider string, templates []domain.ParsingTemplate) ([]domain.SenderConfiguration, *domain.ProviderError) {
+	var results []domain.SenderConfiguration
+	for _, tpl := range templates {
+		sc, err := s.repo.CreateWithTemplate(ctx, userID, tpl.ProviderName, emailProvider, tpl.SenderEmail, tpl.ID, tpl.Version)
+		if err != nil {
+			if errors.Is(err, senderconfig.ErrInvalidProvider) {
+				return nil, domain.NewValidationError("sender", "ImportFromTemplates",
+					fmt.Sprintf("unsupported email provider: %s", emailProvider), err)
+			}
+			return nil, domain.NewInternalError("sender", "ImportFromTemplates", err)
+		}
+		results = append(results, *sc)
+	}
+	return results, nil
+}
+
 func (s *SenderService) BulkCreate(ctx context.Context, userID string, items []senderconfig.BulkItem) ([]domain.SenderConfiguration, *domain.ProviderError) {
 	results, err := s.repo.BulkCreate(ctx, userID, items)
 	if err != nil {
