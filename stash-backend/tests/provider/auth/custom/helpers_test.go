@@ -285,6 +285,14 @@ func (r *memUserRepo) InsertSocialUser(_ context.Context, email, provider, provi
 	return id, nil
 }
 
+func (r *memUserRepo) GetSettings(_ context.Context, _ string) (*domain.UserSettings, error) {
+	return nil, nil
+}
+
+func (r *memUserRepo) UpdateSettings(_ context.Context, _ string, _ domain.UpdateSettingsParams) (*domain.UserSettings, error) {
+	return nil, nil
+}
+
 // addSocialUser adds a user without a password hash (social-only account).
 func (r *memUserRepo) addSocialUser(email string) string {
 	r.mu.Lock()

@@ -11,6 +11,7 @@ import (
 	"github.com/shobi/stash-backend/internal/core/logging"
 	authHandler "github.com/shobi/stash-backend/internal/handler/auth"
 	oauthHandler "github.com/shobi/stash-backend/internal/handler/oauth"
+	userHandler "github.com/shobi/stash-backend/internal/handler/user"
 	senderHandler "github.com/shobi/stash-backend/internal/handler/sender"
 	templateHandler "github.com/shobi/stash-backend/internal/handler/template"
 	transactionHandler "github.com/shobi/stash-backend/internal/handler/transaction"
@@ -20,6 +21,7 @@ import (
 	senderConfigRepo "github.com/shobi/stash-backend/internal/repository/senderconfig"
 	templateRepo "github.com/shobi/stash-backend/internal/repository/template"
 	transactionRepo "github.com/shobi/stash-backend/internal/repository/transaction"
+	userRepo "github.com/shobi/stash-backend/internal/repository/user"
 	"github.com/shobi/stash-backend/internal/service"
 	emailIngestion "github.com/shobi/stash-backend/internal/worker/ingestion"
 )
@@ -57,6 +59,11 @@ func New(deps Deps) (*Server, error) {
 
 		authH = authHandler.NewHandler(authSvc, deps.Logger)
 		authH.RegisterRoutes(api, authRL)
+
+		// --- User settings ---
+		uRepo := userRepo.NewPgRepository(deps.Pool)
+		uSettingsSvc := service.NewUserSettingsService(uRepo, deps.Logger)
+		userHandler.NewHandler(uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 	}
 
 	// --- OAuth + Email domain ---
