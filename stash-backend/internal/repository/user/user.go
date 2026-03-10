@@ -152,13 +152,18 @@ func (r *pgRepository) GetSettings(ctx context.Context, userID string) (*domain.
 }
 
 func (r *pgRepository) UpdateSettings(ctx context.Context, userID string, params domain.UpdateSettingsParams) (*domain.UserSettings, error) {
-	var notifJSON []byte
+	// Encode notification_preferences as a *string so pgx sends it as text,
+	// which PostgreSQL accepts for JSONB columns. A nil *string lets COALESCE
+	// preserve the existing value. (pgx v5 encodes []byte as bytea, which
+	// would cause a type mismatch against the JSONB column.)
+	var notifStr *string
 	if params.NotificationPreferences != nil {
-		var err error
-		notifJSON, err = json.Marshal(params.NotificationPreferences)
+		b, err := json.Marshal(params.NotificationPreferences)
 		if err != nil {
 			return nil, fmt.Errorf("marshalling notification preferences: %w", err)
 		}
+		s := string(b)
+		notifStr = &s
 	}
 
 	var timezone, dateFormat, baseCurrency string
@@ -172,7 +177,7 @@ func (r *pgRepository) UpdateSettings(ctx context.Context, userID string, params
 		    notification_preferences = COALESCE($5, notification_preferences)
 		WHERE id = $1
 		RETURNING timezone, date_format, base_currency, notification_preferences`,
-		userID, params.Timezone, params.DateFormat, params.BaseCurrency, notifJSON,
+		userID, params.Timezone, params.DateFormat, params.BaseCurrency, notifStr,
 	).Scan(&timezone, &dateFormat, &baseCurrency, &resultNotifJSON)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
