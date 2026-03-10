@@ -13,6 +13,7 @@ import (
 	oauthHandler "github.com/shobi/stash-backend/internal/handler/oauth"
 	senderHandler "github.com/shobi/stash-backend/internal/handler/sender"
 	templateHandler "github.com/shobi/stash-backend/internal/handler/template"
+	transactionHandler "github.com/shobi/stash-backend/internal/handler/transaction"
 	webhookHandler "github.com/shobi/stash-backend/internal/handler/webhook"
 	"github.com/shobi/stash-backend/internal/middleware/ratelimit"
 	oauthRepo "github.com/shobi/stash-backend/internal/repository/oauth"
@@ -87,6 +88,11 @@ func New(deps Deps) (*Server, error) {
 		senderRepo := senderConfigRepo.NewPgRepository(deps.Pool)
 		senderSvc := service.NewSenderService(senderRepo, deps.Logger)
 		senderHandler.NewHandler(senderSvc, tplSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+
+		// --- Transaction read endpoints ---
+		txnRepo := transactionRepo.NewPgRepository(deps.Pool)
+		txnSvc := service.NewTransactionService(txnRepo, deps.Logger)
+		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		if emailSvc != nil {
 			// --- Email ingestion pipeline ---

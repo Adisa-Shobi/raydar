@@ -79,6 +79,11 @@ func toTemplateResponse(t *domain.ParsingTemplate) templateResponse {
 
 func (h *Handler) List(c *fiber.Ctx) error {
 	pp := httputil.ParsePagination(c)
+
+	if err := httputil.ValidateCursor(pp.Cursor); err != nil {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid cursor"}})
+	}
+
 	regionCode := c.Query("region")
 
 	items, hasMore, provErr := h.service.List(c.Context(), regionCode, pp.Cursor, pp.Limit)
@@ -95,7 +100,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	var cursor string
 	if hasMore && len(items) > 0 {
 		last := items[len(items)-1]
-		cursor = httputil.EncodeCursor(last.CreatedAt.Format(time.RFC3339Nano) + "|" + last.ID)
+		cursor = httputil.EncodeCursorFields(last.CreatedAt, last.ID)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, listTemplatesResponse{

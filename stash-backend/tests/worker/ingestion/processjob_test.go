@@ -140,6 +140,14 @@ func (r *mockTransactionRepo) Create(_ context.Context, params domain.CreateTran
 	return &domain.Transaction{ID: "txn-1"}, nil
 }
 
+func (r *mockTransactionRepo) FindByID(_ context.Context, _ string) (*domain.Transaction, error) {
+	return nil, nil
+}
+
+func (r *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
+	return nil, nil
+}
+
 var _ txnrepo.Repository = (*mockTransactionRepo)(nil)
 
 // --- Mock template repo ---
