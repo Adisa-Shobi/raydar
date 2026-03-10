@@ -52,6 +52,16 @@ func EncodeCursorFields(t time.Time, id string) string {
 	return EncodeCursor(t.Format(time.RFC3339Nano) + "|" + id)
 }
 
+// ValidateCursor checks that a non-empty cursor can be decoded. Returns an error
+// suitable for returning as an HTTP 400 response if the cursor is malformed.
+func ValidateCursor(cursor string) error {
+	if cursor == "" {
+		return nil
+	}
+	_, _, err := DecodeCursorFields(cursor)
+	return err
+}
+
 // DecodeCursor base64-decodes a cursor value. Returns "" on invalid input.
 func DecodeCursor(encoded string) string {
 	b, err := base64.URLEncoding.DecodeString(encoded)

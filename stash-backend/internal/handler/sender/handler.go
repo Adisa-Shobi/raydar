@@ -130,6 +130,10 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	pp := httputil.ParsePagination(c)
 
+	if err := httputil.ValidateCursor(pp.Cursor); err != nil {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid cursor"}})
+	}
+
 	items, hasMore, provErr := h.service.List(c.Context(), user.ID, pp.Cursor, pp.Limit)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
