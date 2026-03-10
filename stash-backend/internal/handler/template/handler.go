@@ -95,7 +95,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	var cursor string
 	if hasMore && len(items) > 0 {
 		last := items[len(items)-1]
-		cursor = httputil.EncodeCursor(last.CreatedAt.Format(time.RFC3339Nano) + "|" + last.ID)
+		cursor = httputil.EncodeCursorFields(last.CreatedAt, last.ID)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, listTemplatesResponse{

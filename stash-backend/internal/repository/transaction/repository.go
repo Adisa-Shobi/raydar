@@ -4,14 +4,18 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shobi/stash-backend/internal/domain"
+	"github.com/shobi/stash-backend/internal/httputil"
 )
 
 type Repository interface {
 	ExistsByMessageID(ctx context.Context, userID, emailMessageID string) (bool, error)
 	Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error)
+	FindByID(ctx context.Context, id string) (*domain.Transaction, error)
+	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -22,6 +26,41 @@ type pgRepository struct {
 
 func NewPgRepository(db *pgxpool.Pool) Repository {
 	return &pgRepository{db: db}
+}
+
+const txnColumns = `
+	id, user_id, sender_configuration_id, email_message_id,
+	amount, original_currency,
+	converted_amount, converted_currency, exchange_rate, exchange_rate_source, rate_timestamp,
+	raw_merchant_name, merchant_name, description,
+	transaction_date, category, subcategory,
+	payment_method, is_recurring,
+	confidence_score, parsing_method,
+	review_status, corrected_category, corrected_amount, reviewed_at,
+	created_at, updated_at`
+
+// scanner is satisfied by both pgx.Row and pgx.Rows.
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanTransaction(s scanner) (*domain.Transaction, error) {
+	var txn domain.Transaction
+	err := s.Scan(
+		&txn.ID, &txn.UserID, &txn.SenderConfigurationID, &txn.EmailMessageID,
+		&txn.Amount, &txn.OriginalCurrency,
+		&txn.ConvertedAmount, &txn.ConvertedCurrency, &txn.ExchangeRate, &txn.ExchangeRateSource, &txn.RateTimestamp,
+		&txn.RawMerchantName, &txn.MerchantName, &txn.Description,
+		&txn.TransactionDate, &txn.Category, &txn.Subcategory,
+		&txn.PaymentMethod, &txn.IsRecurring,
+		&txn.ConfidenceScore, &txn.ParsingMethod,
+		&txn.ReviewStatus, &txn.CorrectedCategory, &txn.CorrectedAmount, &txn.ReviewedAt,
+		&txn.CreatedAt, &txn.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &txn, nil
 }
 
 func (r *pgRepository) ExistsByMessageID(ctx context.Context, userID, emailMessageID string) (bool, error) {
@@ -38,8 +77,7 @@ func (r *pgRepository) ExistsByMessageID(ctx context.Context, userID, emailMessa
 }
 
 func (r *pgRepository) Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error) {
-	var txn domain.Transaction
-	err := r.db.QueryRow(ctx, `
+	row := r.db.QueryRow(ctx, `
 		INSERT INTO transactions (
 			user_id, sender_configuration_id, email_message_id,
 			amount, original_currency,
@@ -48,27 +86,15 @@ func (r *pgRepository) Create(ctx context.Context, params domain.CreateTransacti
 			confidence_score, parsing_method, category
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		ON CONFLICT (user_id, email_message_id) DO NOTHING
-		RETURNING id, user_id, sender_configuration_id, email_message_id,
-		          amount, original_currency,
-		          raw_merchant_name, merchant_name, description,
-		          transaction_date, category, subcategory,
-		          payment_method, is_recurring,
-		          confidence_score, parsing_method, review_status,
-		          created_at, updated_at`,
+		RETURNING `+txnColumns,
 		params.UserID, params.SenderConfigurationID, params.EmailMessageID,
 		params.Amount, params.OriginalCurrency,
 		params.RawMerchantName, params.MerchantName, params.Description,
 		params.TransactionDate, params.PaymentMethod, params.IsRecurring,
 		params.ConfidenceScore, params.ParsingMethod, params.Category,
-	).Scan(
-		&txn.ID, &txn.UserID, &txn.SenderConfigurationID, &txn.EmailMessageID,
-		&txn.Amount, &txn.OriginalCurrency,
-		&txn.RawMerchantName, &txn.MerchantName, &txn.Description,
-		&txn.TransactionDate, &txn.Category, &txn.Subcategory,
-		&txn.PaymentMethod, &txn.IsRecurring,
-		&txn.ConfidenceScore, &txn.ParsingMethod, &txn.ReviewStatus,
-		&txn.CreatedAt, &txn.UpdatedAt,
 	)
+
+	txn, err := scanTransaction(row)
 	if err != nil {
 		// ON CONFLICT DO NOTHING returns no rows — pgx returns ErrNoRows
 		if err.Error() == "no rows in result set" {
@@ -76,5 +102,77 @@ func (r *pgRepository) Create(ctx context.Context, params domain.CreateTransacti
 		}
 		return nil, fmt.Errorf("creating transaction: %w", err)
 	}
-	return &txn, nil
+	return txn, nil
+}
+
+func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.Transaction, error) {
+	row := r.db.QueryRow(ctx, `SELECT `+txnColumns+` FROM transactions WHERE id = $1`, id)
+	txn, err := scanTransaction(row)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("finding transaction: %w", err)
+	}
+	return txn, nil
+}
+
+func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error) {
+	var args []any
+	argIdx := 0
+
+	nextArg := func(v any) string {
+		argIdx++
+		args = append(args, v)
+		return fmt.Sprintf("$%d", argIdx)
+	}
+
+	query := `SELECT ` + txnColumns + ` FROM transactions WHERE user_id = ` + nextArg(userID)
+
+	if filters.SenderConfigurationID != "" {
+		query += ` AND sender_configuration_id = ` + nextArg(filters.SenderConfigurationID)
+	}
+	if filters.Category != "" {
+		query += ` AND category = ` + nextArg(filters.Category)
+	}
+	if filters.DateFrom != nil {
+		query += ` AND transaction_date >= ` + nextArg(*filters.DateFrom)
+	}
+	if filters.DateTo != nil {
+		query += ` AND transaction_date <= ` + nextArg(*filters.DateTo)
+	}
+	if filters.MinAmount != nil {
+		query += ` AND amount >= ` + nextArg(*filters.MinAmount)
+	}
+	if filters.MaxAmount != nil {
+		query += ` AND amount <= ` + nextArg(*filters.MaxAmount)
+	}
+
+	if cursor != "" {
+		cursorTime, cursorID, err := httputil.DecodeCursorFields(cursor)
+		if err != nil {
+			return nil, err
+		}
+		timeArg := nextArg(cursorTime)
+		idArg := nextArg(cursorID)
+		query += ` AND (transaction_date, id) < (` + timeArg + `, ` + idArg + `)`
+	}
+
+	query += ` ORDER BY transaction_date DESC, id DESC LIMIT ` + nextArg(limit+1)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("listing transactions: %w", err)
+	}
+	defer rows.Close()
+
+	var results []domain.Transaction
+	for rows.Next() {
+		txn, err := scanTransaction(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scanning transaction: %w", err)
+		}
+		results = append(results, *txn)
+	}
+	return results, rows.Err()
 }

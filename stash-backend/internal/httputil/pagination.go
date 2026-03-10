@@ -47,6 +47,11 @@ func EncodeCursor(raw string) string {
 	return base64.URLEncoding.EncodeToString([]byte(raw))
 }
 
+// EncodeCursorFields encodes a (time, id) pair into a base64 cursor.
+func EncodeCursorFields(t time.Time, id string) string {
+	return EncodeCursor(t.Format(time.RFC3339Nano) + "|" + id)
+}
+
 // DecodeCursor base64-decodes a cursor value. Returns "" on invalid input.
 func DecodeCursor(encoded string) string {
 	b, err := base64.URLEncoding.DecodeString(encoded)
