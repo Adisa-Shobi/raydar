@@ -150,12 +150,14 @@ func makeTemplate(id, providerName, senderEmail string, version int, regions []s
 		},
 		DateFormats: []string{"02/01/2006"},
 	})
+	logoURL := "https://example.com/logos/" + providerName + ".png"
 	return domain.ParsingTemplate{
 		ID:           id,
 		ProviderName: providerName,
 		SenderEmail:  senderEmail,
 		Version:      version,
 		IsCurrent:    true,
+		LogoURL:      &logoURL,
 		ParsingRules: rules,
 		Regions:      regions,
 		CreatedAt:    time.Now(),
@@ -271,6 +273,12 @@ func TestGetTemplate(t *testing.T) {
 	}
 	if body["is_current"] != true {
 		t.Errorf("is_current = %v, want true", body["is_current"])
+	}
+	if body["logo_url"] != "https://example.com/logos/M-Pesa.png" {
+		t.Errorf("logo_url = %v, want %q", body["logo_url"], "https://example.com/logos/M-Pesa.png")
+	}
+	if _, exists := body["parsing_rules"]; exists {
+		t.Error("parsing_rules should not be in the response")
 	}
 
 	regions, ok := body["regions"].([]any)
