@@ -37,14 +37,14 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.Parsing
 	var t domain.ParsingTemplate
 	err := r.db.QueryRow(ctx, `
 		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
-		       t.category_default, t.parsing_rules, t.created_at,
+		       t.category_default, t.logo_url, t.parsing_rules, t.created_at,
 		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
 		FROM parsing_templates t
 		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = t.id
 		WHERE t.id = $1
 		GROUP BY t.id`, id,
 	).Scan(&t.ID, &t.ProviderName, &t.SenderEmail, &t.Version, &t.IsCurrent,
-		&t.CategoryDefault, &t.ParsingRules, &t.CreatedAt, &t.Regions)
+		&t.CategoryDefault, &t.LogoURL, &t.ParsingRules, &t.CreatedAt, &t.Regions)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
@@ -58,14 +58,14 @@ func (r *pgRepository) FindBySenderEmail(ctx context.Context, senderEmail string
 	var t domain.ParsingTemplate
 	err := r.db.QueryRow(ctx, `
 		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
-		       t.category_default, t.parsing_rules, t.created_at,
+		       t.category_default, t.logo_url, t.parsing_rules, t.created_at,
 		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
 		FROM parsing_templates t
 		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = t.id
 		WHERE t.sender_email = $1 AND t.is_current = true
 		GROUP BY t.id`, senderEmail,
 	).Scan(&t.ID, &t.ProviderName, &t.SenderEmail, &t.Version, &t.IsCurrent,
-		&t.CategoryDefault, &t.ParsingRules, &t.CreatedAt, &t.Regions)
+		&t.CategoryDefault, &t.LogoURL, &t.ParsingRules, &t.CreatedAt, &t.Regions)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
@@ -93,7 +93,7 @@ func (r *pgRepository) List(ctx context.Context, regionCode, cursor string, limi
 		regionArg := nextArg(regionCode)
 		query = `
 		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
-		       t.category_default, t.parsing_rules, t.created_at,
+		       t.category_default, t.logo_url, t.parsing_rules, t.created_at,
 		       COALESCE(array_agg(all_ptr.region_code) FILTER (WHERE all_ptr.region_code IS NOT NULL), '{}')
 		FROM parsing_templates t
 		INNER JOIN parsing_template_regions ptr ON ptr.template_id = t.id AND ptr.region_code = ` + regionArg + `
@@ -102,7 +102,7 @@ func (r *pgRepository) List(ctx context.Context, regionCode, cursor string, limi
 	} else {
 		query = `
 		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
-		       t.category_default, t.parsing_rules, t.created_at,
+		       t.category_default, t.logo_url, t.parsing_rules, t.created_at,
 		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
 		FROM parsing_templates t
 		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = t.id
@@ -133,7 +133,7 @@ func (r *pgRepository) List(ctx context.Context, regionCode, cursor string, limi
 	for rows.Next() {
 		var t domain.ParsingTemplate
 		if err := rows.Scan(&t.ID, &t.ProviderName, &t.SenderEmail, &t.Version, &t.IsCurrent,
-			&t.CategoryDefault, &t.ParsingRules, &t.CreatedAt, &t.Regions); err != nil {
+			&t.CategoryDefault, &t.LogoURL, &t.ParsingRules, &t.CreatedAt, &t.Regions); err != nil {
 			return nil, fmt.Errorf("scanning parsing template: %w", err)
 		}
 		results = append(results, t)

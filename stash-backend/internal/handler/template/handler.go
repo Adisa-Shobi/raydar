@@ -1,7 +1,6 @@
 package template
 
 import (
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"time"
@@ -32,15 +31,15 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 // --- Response DTOs ---
 
 type templateResponse struct {
-	ID              string          `json:"id"`
-	ProviderName    string          `json:"provider_name"`
-	SenderEmail     string          `json:"sender_email"`
-	Version         int             `json:"version"`
-	IsCurrent       bool            `json:"is_current"`
-	CategoryDefault *string         `json:"category_default,omitempty"`
-	ParsingRules    json.RawMessage `json:"parsing_rules"`
-	Regions         []string        `json:"regions"`
-	CreatedAt       string          `json:"created_at"`
+	ID              string   `json:"id"`
+	ProviderName    string   `json:"provider_name"`
+	SenderEmail     string   `json:"sender_email"`
+	Version         int      `json:"version"`
+	IsCurrent       bool     `json:"is_current"`
+	CategoryDefault *string  `json:"category_default,omitempty"`
+	LogoURL         *string  `json:"logo_url,omitempty"`
+	Regions         []string `json:"regions"`
+	CreatedAt       string   `json:"created_at"`
 }
 
 type listTemplatesResponse struct {
@@ -69,7 +68,7 @@ func toTemplateResponse(t *domain.ParsingTemplate) templateResponse {
 		Version:         t.Version,
 		IsCurrent:       t.IsCurrent,
 		CategoryDefault: t.CategoryDefault,
-		ParsingRules:    t.ParsingRules,
+		LogoURL:         t.LogoURL,
 		Regions:         regions,
 		CreatedAt:       t.CreatedAt.Format(time.RFC3339),
 	}

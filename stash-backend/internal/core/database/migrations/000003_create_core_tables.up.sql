@@ -72,6 +72,7 @@ CREATE TABLE parsing_templates (
     version          INTEGER NOT NULL,
     is_current       BOOLEAN NOT NULL DEFAULT true,
     category_default TEXT,
+    logo_url         TEXT,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     parsing_rules    JSONB NOT NULL,

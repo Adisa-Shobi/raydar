@@ -12,6 +12,7 @@ type ParsingTemplate struct {
 	Version         int
 	IsCurrent       bool
 	CategoryDefault *string
+	LogoURL         *string
 	ParsingRules    json.RawMessage
 	Regions         []string // populated by JOIN, not stored on template
 	CreatedAt       time.Time
