@@ -77,9 +77,11 @@ func TestParse_NoAmountMatch_ReturnsError(t *testing.T) {
 }
 
 func TestParse_NoMerchantMatch_EmptyMerchant(t *testing.T) {
+	currency := "KES"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		AmountPattern:      `Ksh([\d,]+\.\d{2})`,
 		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
+		Currency:           &currency,
 	})
 
 	msg := &domain.EmailMessage{
@@ -97,9 +99,11 @@ func TestParse_NoMerchantMatch_EmptyMerchant(t *testing.T) {
 }
 
 func TestParse_NoDateMatch_FallsBackToReceivedAt(t *testing.T) {
+	currency := "USD"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		AmountPattern: `\$([\d,]+\.\d{2})`,
 		DateFormats:   []string{"2006-01-02"},
+		Currency:      &currency,
 	})
 
 	receivedAt := time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC)
@@ -119,9 +123,11 @@ func TestParse_NoDateMatch_FallsBackToReceivedAt(t *testing.T) {
 }
 
 func TestParse_DateFormat_WithOverlappingTokens(t *testing.T) {
+	currency := "USD"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		AmountPattern: `\$([\d,]+\.\d{2})`,
 		DateFormats:   []string{"01/02/2006"},
+		Currency:      &currency,
 	})
 
 	msg := &domain.EmailMessage{
@@ -141,9 +147,11 @@ func TestParse_DateFormat_WithOverlappingTokens(t *testing.T) {
 }
 
 func TestParse_DateFormat_With24HourTime(t *testing.T) {
+	currency := "USD"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		AmountPattern: `\$([\d,]+\.\d{2})`,
 		DateFormats:   []string{"2006-01-02 15:04:05"},
+		Currency:      &currency,
 	})
 
 	msg := &domain.EmailMessage{
@@ -162,7 +170,7 @@ func TestParse_DateFormat_With24HourTime(t *testing.T) {
 	}
 }
 
-func TestParse_NilCurrency_DefaultsToUSD(t *testing.T) {
+func TestParse_NoCurrency_ReturnsError(t *testing.T) {
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		AmountPattern: `\$([\d,]+\.\d{2})`,
 		Currency:      nil,
@@ -173,11 +181,105 @@ func TestParse_NilCurrency_DefaultsToUSD(t *testing.T) {
 		Body:      "$50.00 payment received.",
 	}
 
+	_, err := parser.Parse(msg, tmpl)
+	if err == nil {
+		t.Fatal("expected error when no currency or currency_pattern is set, got nil")
+	}
+}
+
+func TestParse_UBA_CreditAlert(t *testing.T) {
+	currencyPattern := `Transaction Currency</td>\s*<td[^>]*>([A-Z]{3})</td>`
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern:      `Transaction Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`,
+		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `Transaction Narration</td>\s*<td[^>]*>(.+?)</td>`},
+		DateFormats:        []string{"02-Jan-2006 15:04"},
+		CurrencyPattern:    &currencyPattern,
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-uba-1",
+		From:      "UBA.Alert@ubagroup.com",
+		Subject:   "UBA Transaction Alert",
+		Body: `<table>
+<tr><td>Transaction Amount</td><td style="font-weight:bold">300,000.00</td></tr>
+<tr><td>Transaction Currency</td><td style="font-weight:bold">NGN</td></tr>
+<tr><td>Transaction Narration</td><td style="font-weight:bold">TRANSFER FROM ADISA SHOBI</td></tr>
+<tr><td>Transaction Date</td><td style="font-weight:bold">02-Mar-2026 17:46</td></tr>
+</table>`,
+		ReceivedAt: time.Date(2026, 3, 2, 17, 50, 0, 0, time.UTC),
+	}
+
 	result, err := parser.Parse(msg, tmpl)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
+	if result.Amount != 300000.00 {
+		t.Errorf("amount = %v, want 300000.00", result.Amount)
+	}
+	if result.Currency != "NGN" {
+		t.Errorf("currency = %q, want NGN", result.Currency)
+	}
+	if result.MerchantName != "TRANSFER FROM ADISA SHOBI" {
+		t.Errorf("merchant = %q, want TRANSFER FROM ADISA SHOBI", result.MerchantName)
+	}
+	expected := time.Date(2026, 3, 2, 17, 46, 0, 0, time.UTC)
+	if !result.TransactionDate.Equal(expected) {
+		t.Errorf("date = %v, want %v", result.TransactionDate, expected)
+	}
+}
+
+func TestParse_UBA_USDTransaction(t *testing.T) {
+	currencyPattern := `Transaction Currency</td>\s*<td[^>]*>([A-Z]{3})</td>`
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern:      `Transaction Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`,
+		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `Transaction Narration</td>\s*<td[^>]*>(.+?)</td>`},
+		DateFormats:        []string{"02-Jan-2006 15:04"},
+		CurrencyPattern:    &currencyPattern,
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-uba-2",
+		From:      "UBA.Alert@ubagroup.com",
+		Subject:   "UBA Transaction Alert",
+		Body: `<table>
+<tr><td>Transaction Amount</td><td style="font-weight:bold">1,500.00</td></tr>
+<tr><td>Transaction Currency</td><td style="font-weight:bold">USD</td></tr>
+<tr><td>Transaction Narration</td><td style="font-weight:bold">POS PURCHASE</td></tr>
+<tr><td>Transaction Date</td><td style="font-weight:bold">05-Mar-2026 09:15</td></tr>
+</table>`,
+		ReceivedAt: time.Date(2026, 3, 5, 9, 20, 0, 0, time.UTC),
+	}
+
+	result, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
 	if result.Currency != "USD" {
 		t.Errorf("currency = %q, want USD", result.Currency)
+	}
+}
+
+func TestParse_CurrencyPattern_FallbackToStatic(t *testing.T) {
+	currencyPattern := `WONT_MATCH_ANYTHING_([A-Z]{3})`
+	staticCurrency := "GBP"
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern:   `\$([\d,]+\.\d{2})`,
+		CurrencyPattern: &currencyPattern,
+		Currency:        &staticCurrency,
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-fallback",
+		Body:      "$250.00 payment received.",
+	}
+
+	result, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Currency != "GBP" {
+		t.Errorf("currency = %q, want GBP", result.Currency)
 	}
 }

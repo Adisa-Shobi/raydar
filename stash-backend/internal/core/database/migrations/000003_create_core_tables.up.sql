@@ -106,6 +106,14 @@ INSERT INTO parsing_templates (id, provider_name, sender_email, version, is_curr
 INSERT INTO parsing_template_regions (template_id, region_code) VALUES
     ('00000000-0000-0000-0000-000000000001', 'east_africa');
 
+-- 2. UBA
+INSERT INTO parsing_templates (id, provider_name, sender_email, version, is_current, category_default, parsing_rules) VALUES
+    ('00000000-0000-0000-0000-000000000002', 'UBA', 'UBA.Alert@ubagroup.com', 1, true, 'Transfers & Payments',
+     '{"amount_pattern": "Transaction Amount</td>\\s*<td[^>]*>([\\d,]+\\.\\d{2})</td>", "currency_pattern": "Transaction Currency</td>\\s*<td[^>]*>([A-Z]{3})</td>", "merchant_extraction": {"type": "regex", "pattern": "Transaction Narration</td>\\s*<td[^>]*>(.+?)</td>"}, "date_formats": ["02-Jan-2006 15:04"]}'::jsonb);
+
+INSERT INTO parsing_template_regions (template_id, region_code) VALUES
+    ('00000000-0000-0000-0000-000000000002', 'west_africa');
+
 -- ============================================================
 -- Sender Configurations
 -- ============================================================

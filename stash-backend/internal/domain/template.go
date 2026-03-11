@@ -23,6 +23,7 @@ type ParsingRules struct {
 	MerchantExtraction MerchantExtraction `json:"merchant_extraction"`
 	DateFormats        []string           `json:"date_formats"`
 	Currency           *string            `json:"currency"`
+	CurrencyPattern    *string            `json:"currency_pattern,omitempty"`
 }
 
 type MerchantExtraction struct {

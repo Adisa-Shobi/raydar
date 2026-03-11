@@ -25,9 +25,9 @@ func Parse(msg *domain.EmailMessage, tmpl *domain.ParsingTemplate) (*domain.Extr
 	merchant := extractMerchant(msg.Body, rules.MerchantExtraction)
 	txnDate := extractDate(msg.Body, rules.DateFormats, msg.ReceivedAt)
 
-	currency := "USD"
-	if rules.Currency != nil {
-		currency = *rules.Currency
+	currency, err := resolveCurrency(msg.Body, rules)
+	if err != nil {
+		return nil, fmt.Errorf("resolve currency: %w", err)
 	}
 
 	return &domain.ExtractedTransaction{
@@ -41,6 +41,30 @@ func Parse(msg *domain.EmailMessage, tmpl *domain.ParsingTemplate) (*domain.Extr
 		IsRecurring:     false,
 		Confidence:      0.85,
 	}, nil
+}
+
+func resolveCurrency(body string, rules domain.ParsingRules) (string, error) {
+	if rules.CurrencyPattern != nil {
+		if extracted := extractCurrency(body, *rules.CurrencyPattern); extracted != "" {
+			return extracted, nil
+		}
+	}
+	if rules.Currency != nil {
+		return *rules.Currency, nil
+	}
+	return "", fmt.Errorf("no currency resolved: template must specify currency or currency_pattern")
+}
+
+func extractCurrency(body, pattern string) string {
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return ""
+	}
+	matches := re.FindStringSubmatch(body)
+	if len(matches) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(matches[1])
 }
 
 func extractAmount(body, pattern string) (float64, error) {
@@ -107,6 +131,8 @@ func dateFormatToRegex(format string) *regexp.Regexp {
 		regex       string
 	}
 	tokens := []tokenRepl{
+		{"January", "\x00MLONG\x00", `[A-Za-z]+`},
+		{"Jan", "\x00MSHORT\x00", `[A-Za-z]{3}`},
 		{"2006", "\x00YYYY\x00", `\d{4}`},
 		{"06", "\x00YY\x00", `\d{2}`},
 		{"15", "\x00HH\x00", `\d{1,2}`},
