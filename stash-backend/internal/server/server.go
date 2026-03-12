@@ -20,6 +20,7 @@ import (
 	oauthRepo "github.com/shobi/stash-backend/internal/repository/oauth"
 	senderConfigRepo "github.com/shobi/stash-backend/internal/repository/senderconfig"
 	templateRepo "github.com/shobi/stash-backend/internal/repository/template"
+	merchantRepo "github.com/shobi/stash-backend/internal/repository/merchant"
 	transactionRepo "github.com/shobi/stash-backend/internal/repository/transaction"
 	userRepo "github.com/shobi/stash-backend/internal/repository/user"
 	"github.com/shobi/stash-backend/internal/service"
@@ -98,7 +99,8 @@ func New(deps Deps) (*Server, error) {
 
 		// --- Transaction read endpoints ---
 		txnRepo := transactionRepo.NewPgRepository(deps.Pool)
-		txnSvc := service.NewTransactionService(txnRepo, deps.Logger)
+		mRepo := merchantRepo.NewPgRepository(deps.Pool)
+		txnSvc := service.NewTransactionService(txnRepo, mRepo, deps.Logger)
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		if emailSvc != nil {

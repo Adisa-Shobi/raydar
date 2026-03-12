@@ -148,6 +148,14 @@ func (r *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ doma
 	return nil, nil
 }
 
+func (r *mockTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64) (*domain.Transaction, error) {
+	return nil, nil
+}
+
+func (r *mockTransactionRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
+	return nil, nil
+}
+
 var _ txnrepo.Repository = (*mockTransactionRepo)(nil)
 
 // --- Mock template repo ---

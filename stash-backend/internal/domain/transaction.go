@@ -59,3 +59,54 @@ type CreateTransactionParams struct {
 	ParsingMethod         string
 	Category              *string
 }
+
+type ReviewStatus string
+
+const (
+	ReviewStatusPending   ReviewStatus = "pending"
+	ReviewStatusApproved  ReviewStatus = "approved"
+	ReviewStatusCorrected ReviewStatus = "corrected"
+	ReviewStatusRejected  ReviewStatus = "rejected"
+)
+
+type ReviewAction string
+
+const (
+	ReviewActionApprove ReviewAction = "approve"
+	ReviewActionCorrect ReviewAction = "correct"
+	ReviewActionReject  ReviewAction = "reject"
+)
+
+var actionToStatus = map[ReviewAction]ReviewStatus{
+	ReviewActionApprove: ReviewStatusApproved,
+	ReviewActionCorrect: ReviewStatusCorrected,
+	ReviewActionReject:  ReviewStatusRejected,
+}
+
+func (a ReviewAction) IsValid() bool {
+	_, ok := actionToStatus[a]
+	return ok
+}
+
+func (a ReviewAction) ReviewStatus() ReviewStatus {
+	return actionToStatus[a]
+}
+
+type ReviewTransactionParams struct {
+	Action            ReviewAction
+	CorrectedCategory *string
+	CorrectedAmount   *float64
+	CorrectedMerchant *string
+}
+
+type MerchantCategoryLookup struct {
+	ID                     string
+	MerchantNameNormalized string
+	Category               string
+	Subcategory            *string
+	Source                 string
+	CorrectionCount        int
+	Confidence             float64
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+}
