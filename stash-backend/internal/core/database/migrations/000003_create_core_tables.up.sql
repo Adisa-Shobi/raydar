@@ -238,25 +238,3 @@ CREATE TRIGGER trg_merchant_updated_at
     BEFORE UPDATE ON merchant_category_lookup
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- ============================================================
--- Exchange Rates
--- ============================================================
-CREATE TABLE exchange_rates (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    source_currency TEXT NOT NULL,
-    target_currency TEXT NOT NULL,
-    rate            NUMERIC(15, 6) NOT NULL,
-    source          TEXT NOT NULL,
-    fetched_at      TIMESTAMPTZ NOT NULL,
-    valid_until     TIMESTAMPTZ NOT NULL,
-
-    CONSTRAINT uq_rate_pair_time UNIQUE (source_currency, target_currency, fetched_at),
-    CONSTRAINT chk_rate_positive CHECK (rate > 0),
-
-    CONSTRAINT fk_rate_source_currency
-        FOREIGN KEY (source_currency) REFERENCES supported_currencies(code),
-    CONSTRAINT fk_rate_target_currency
-        FOREIGN KEY (target_currency) REFERENCES supported_currencies(code)
-);
-
-CREATE INDEX idx_rate_pair_valid ON exchange_rates (source_currency, target_currency, valid_until DESC);

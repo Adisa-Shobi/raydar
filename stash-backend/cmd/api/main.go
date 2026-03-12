@@ -16,6 +16,8 @@ import (
 	"github.com/shobi/stash-backend/internal/provider/auth/custom"
 	"github.com/shobi/stash-backend/internal/provider/email"
 	"github.com/shobi/stash-backend/internal/provider/email/gmail"
+	"github.com/shobi/stash-backend/internal/provider/exchangerate"
+	oxr "github.com/shobi/stash-backend/internal/provider/exchangerate/openexchangerates"
 	"github.com/shobi/stash-backend/internal/provider/oauth"
 	googleOAuth "github.com/shobi/stash-backend/internal/provider/oauth/google"
 	"github.com/shobi/stash-backend/internal/server"
@@ -92,6 +94,13 @@ func run() error {
 		return fmt.Errorf("registering email provider: %w", err)
 	}
 
+	// OpenExchangeRates exchange rate provider
+	oxrProvider := oxr.New(cfg.OpenExchangeRates)
+	exchangeRateProviders := provider.NewRegistry[exchangerate.ExchangeRateProvider]()
+	if err := exchangeRateProviders.Register(oxr.ProviderName, oxrProvider); err != nil {
+		return fmt.Errorf("registering exchange rate provider: %w", err)
+	}
+
 	srv, err := server.New(server.Deps{
 		Config:         cfg,
 		Logger:         logger,
@@ -99,7 +108,8 @@ func run() error {
 		RDB:            rdb,
 		AuthProvider:   authProvider,
 		OAuthProviders: oauthProviders,
-		EmailProviders: emailProviders,
+		EmailProviders:        emailProviders,
+		ExchangeRateProviders: exchangeRateProviders,
 	})
 	if err != nil {
 		return fmt.Errorf("creating server: %w", err)
