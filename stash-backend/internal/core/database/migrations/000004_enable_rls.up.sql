@@ -35,8 +35,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
     sender_configurations,
     parsing_templates,
     transactions,
-    merchant_category_lookup,
-    exchange_rates
+    merchant_category_lookup
 TO stash_app;
 
 -- Reference tables: read-only for the app role
@@ -58,7 +57,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 -- Enable RLS on user-scoped tables
 -- ============================================================
 -- (Shared tables like parsing_templates, merchant_category_lookup,
---  exchange_rates, and all reference tables do NOT use RLS.)
+--  and all reference tables do NOT use RLS.)
 
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_oauth_connections ENABLE ROW LEVEL SECURITY;

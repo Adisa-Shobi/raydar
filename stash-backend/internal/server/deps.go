@@ -10,6 +10,7 @@ import (
 	"github.com/shobi/stash-backend/internal/provider"
 	auth "github.com/shobi/stash-backend/internal/provider/auth"
 	"github.com/shobi/stash-backend/internal/provider/email"
+	"github.com/shobi/stash-backend/internal/provider/exchangerate"
 	"github.com/shobi/stash-backend/internal/provider/oauth"
 )
 
@@ -25,6 +26,7 @@ type Deps struct {
 
 	AuthProvider auth.AuthProvider
 
-	OAuthProviders *provider.Registry[oauth.OAuthProvider]
-	EmailProviders *provider.Registry[email.EmailProvider]
+	OAuthProviders        *provider.Registry[oauth.OAuthProvider]
+	EmailProviders        *provider.Registry[email.EmailProvider]
+	ExchangeRateProviders *provider.Registry[exchangerate.ExchangeRateProvider]
 }
