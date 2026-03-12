@@ -101,6 +101,29 @@ func (p *Provider) GetCurrentRate(ctx context.Context, from, to string) (*domain
 	}, nil
 }
 
+func (p *Provider) FetchAllRates(ctx context.Context) ([]domain.ExchangeRate, *domain.ProviderError) {
+	data, provErr := p.fetchLatest(ctx)
+	if provErr != nil {
+		return nil, provErr
+	}
+
+	now := time.Now()
+	rates := make([]domain.ExchangeRate, 0, len(data.Rates))
+
+	for currency, rate := range data.Rates {
+		rates = append(rates, domain.ExchangeRate{
+			From:       data.Base,
+			To:         currency,
+			Rate:       rate,
+			Source:     ProviderName,
+			FetchedAt:  now,
+			ValidUntil: now.Add(1 * time.Hour),
+		})
+	}
+
+	return rates, nil
+}
+
 func (p *Provider) GetBatchRates(ctx context.Context, pairs [][2]string) ([]domain.ExchangeRate, *domain.ProviderError) {
 	if len(pairs) == 0 {
 		return nil, nil
