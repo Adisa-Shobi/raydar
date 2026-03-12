@@ -48,6 +48,7 @@ func New(deps Deps) (*Server, error) {
 
 	// --- Auth domain ---
 	var authH *authHandler.Handler
+	var uSettingsSvc *service.UserSettingsService
 	if deps.AuthProvider != nil {
 		authSvc := service.NewAuthService(deps.AuthProvider, deps.Logger)
 
@@ -64,7 +65,7 @@ func New(deps Deps) (*Server, error) {
 
 		// --- User settings ---
 		uRepo := userRepo.NewPgRepository(deps.Pool)
-		uSettingsSvc := service.NewUserSettingsService(uRepo, deps.Logger)
+		uSettingsSvc = service.NewUserSettingsService(uRepo, deps.Logger)
 		userHandler.NewHandler(uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 	}
 
@@ -112,7 +113,7 @@ func New(deps Deps) (*Server, error) {
 		// --- Transaction read endpoints ---
 		txnRepo := transactionRepo.NewPgRepository(deps.Pool)
 		mRepo := merchantRepo.NewPgRepository(deps.Pool)
-		txnSvc := service.NewTransactionService(txnRepo, mRepo, deps.Logger)
+		txnSvc := service.NewTransactionService(txnRepo, mRepo, exchangeRateSvc, uSettingsSvc, deps.Logger)
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		if emailSvc != nil {
