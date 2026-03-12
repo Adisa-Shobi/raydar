@@ -22,13 +22,44 @@ func normalizeMerchantName(name string) string {
 }
 
 type TransactionService struct {
-	repo         transaction.Repository
-	merchantRepo merchant.Repository
-	logger       *slog.Logger
+	repo            transaction.Repository
+	merchantRepo    merchant.Repository
+	exchangeRateSvc *ExchangeRateService
+	userSettingsSvc *UserSettingsService
+	logger          *slog.Logger
 }
 
-func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, logger *slog.Logger) *TransactionService {
-	return &TransactionService{repo: repo, merchantRepo: merchantRepo, logger: logger}
+func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, logger *slog.Logger) *TransactionService {
+	return &TransactionService{repo: repo, merchantRepo: merchantRepo, exchangeRateSvc: erSvc, userSettingsSvc: usSvc, logger: logger}
+}
+
+func (s *TransactionService) applyConversion(ctx context.Context, userID string, txns []domain.Transaction) {
+	if s.exchangeRateSvc == nil || s.userSettingsSvc == nil {
+		return
+	}
+
+	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+	if provErr != nil {
+		s.logger.Warn("failed to fetch user settings for conversion", "user_id", userID, "error", provErr.Message)
+		return
+	}
+	if settings.BaseCurrency == "" {
+		return
+	}
+
+	items := make([]ConvertBatchItem, len(txns))
+	for i := range txns {
+		items[i] = ConvertBatchItem{Amount: txns[i].Amount, Currency: txns[i].OriginalCurrency}
+	}
+
+	results := s.exchangeRateSvc.ConvertBatch(ctx, items, settings.BaseCurrency)
+	for i, r := range results {
+		if r != nil {
+			txns[i].ConvertedAmount = &r.ConvertedAmount
+			txns[i].ConvertedCurrency = &settings.BaseCurrency
+			txns[i].ExchangeRate = &r.Rate
+		}
+	}
 }
 
 func (s *TransactionService) Get(ctx context.Context, userID, id string) (*domain.Transaction, *domain.ProviderError) {
@@ -40,6 +71,11 @@ func (s *TransactionService) Get(ctx context.Context, userID, id string) (*domai
 		return nil, domain.NewNotFoundError("transaction", "Get",
 			fmt.Errorf("transaction %s not found", id))
 	}
+
+	batch := []domain.Transaction{*txn}
+	s.applyConversion(ctx, userID, batch)
+	*txn = batch[0]
+
 	return txn, nil
 }
 
@@ -53,6 +89,8 @@ func (s *TransactionService) List(ctx context.Context, userID, cursor string, li
 	if hasMore {
 		items = items[:limit]
 	}
+
+	s.applyConversion(ctx, userID, items)
 
 	return items, hasMore, nil
 }
@@ -110,6 +148,8 @@ func (s *TransactionService) ListReviewQueue(ctx context.Context, userID, cursor
 	if hasMore {
 		items = items[:limit]
 	}
+
+	s.applyConversion(ctx, userID, items)
 
 	return items, hasMore, nil
 }

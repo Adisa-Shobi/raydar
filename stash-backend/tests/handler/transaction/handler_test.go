@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -19,6 +20,7 @@ import (
 	transactionHandler "github.com/shobi/stash-backend/internal/handler/transaction"
 	"github.com/shobi/stash-backend/internal/httputil"
 	"github.com/shobi/stash-backend/internal/repository/merchant"
+	"github.com/shobi/stash-backend/internal/repository/user"
 	"github.com/shobi/stash-backend/internal/service"
 )
 
@@ -259,7 +261,7 @@ func setupApp(repo *mockTransactionRepo) *fiber.App {
 }
 
 func setupAppWithMerchantRepo(repo *mockTransactionRepo, mRepo merchant.Repository) *fiber.App {
-	svc := service.NewTransactionService(repo, mRepo, discardLogger())
+	svc := service.NewTransactionService(repo, mRepo, nil, nil, discardLogger())
 	h := transactionHandler.NewHandler(svc, discardLogger())
 
 	app := fiber.New()
@@ -860,3 +862,293 @@ func TestReviewTransaction_CorrectedMerchantOverride(t *testing.T) {
 		t.Errorf("merchant = %q, want %q", mRepo.lookups[0].MerchantNameNormalized, "spotify")
 	}
 }
+
+// --- Currency Conversion Mocks ---
+
+// mockUserRepo implements user.Repository with a configurable GetSettings return.
+type mockUserRepo struct {
+	settings *domain.UserSettings
+}
+
+func (m *mockUserRepo) FindByEmail(_ context.Context, _ string) (*user.User, error) {
+	return nil, nil
+}
+func (m *mockUserRepo) FindByID(_ context.Context, _ string) (*user.User, error) {
+	return nil, nil
+}
+func (m *mockUserRepo) Insert(_ context.Context, _, _ string) (string, error) {
+	return "", nil
+}
+func (m *mockUserRepo) InsertSocialUser(_ context.Context, _, _, _ string) (string, error) {
+	return "", nil
+}
+func (m *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error { return nil }
+func (m *mockUserRepo) GetSettings(_ context.Context, _ string) (*domain.UserSettings, error) {
+	return m.settings, nil
+}
+func (m *mockUserRepo) UpdateSettings(_ context.Context, _ string, _ domain.UpdateSettingsParams) (*domain.UserSettings, error) {
+	return m.settings, nil
+}
+
+var _ user.Repository = (*mockUserRepo)(nil)
+
+// mockExchangeRateProvider returns configurable rates from FetchAllRates.
+type mockExchangeRateProvider struct {
+	rates []domain.ExchangeRate
+	err   *domain.ProviderError
+}
+
+func (m *mockExchangeRateProvider) Name() string { return "mock" }
+func (m *mockExchangeRateProvider) GetCurrentRate(_ context.Context, _, _ string) (*domain.ExchangeRate, *domain.ProviderError) {
+	return nil, nil
+}
+func (m *mockExchangeRateProvider) GetBatchRates(_ context.Context, _ [][2]string) ([]domain.ExchangeRate, *domain.ProviderError) {
+	return nil, nil
+}
+func (m *mockExchangeRateProvider) FetchAllRates(_ context.Context) ([]domain.ExchangeRate, *domain.ProviderError) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.rates, nil
+}
+
+// mockRateCache is an in-memory RateCache.
+type mockRateCache struct {
+	mu    sync.Mutex
+	rates map[string]*domain.ExchangeRate
+}
+
+func newMockRateCache() *mockRateCache {
+	return &mockRateCache{rates: map[string]*domain.ExchangeRate{}}
+}
+
+func (m *mockRateCache) Get(_ context.Context, from, to string) (*domain.ExchangeRate, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := from + ":" + to
+	return m.rates[key], nil
+}
+
+func (m *mockRateCache) SetBatch(_ context.Context, rates []domain.ExchangeRate, _ time.Duration) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range rates {
+		r := r
+		key := r.From + ":" + r.To
+		m.rates[key] = &r
+	}
+	return nil
+}
+
+func (m *mockRateCache) seed(rates ...domain.ExchangeRate) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range rates {
+		r := r
+		key := r.From + ":" + r.To
+		m.rates[key] = &r
+	}
+}
+
+var _ service.RateCache = (*mockRateCache)(nil)
+
+func setupAppWithConversion(repo *mockTransactionRepo, uRepo *mockUserRepo, cache *mockRateCache, erProv *mockExchangeRateProvider) *fiber.App {
+	usSvc := service.NewUserSettingsService(uRepo, discardLogger())
+	erSvc := service.NewExchangeRateService(erProv, cache, 10*time.Minute, discardLogger())
+	txnSvc := service.NewTransactionService(repo, &mockMerchantRepo{}, erSvc, usSvc, discardLogger())
+	h := transactionHandler.NewHandler(txnSvc, discardLogger())
+
+	app := fiber.New()
+	fakeAuth := func(c *fiber.Ctx) error {
+		c.Locals("user", &domain.AuthUser{ID: "user-1", Email: "test@example.com"})
+		return c.Next()
+	}
+	h.RegisterRoutes(app.Group("/api/v1"), fakeAuth)
+	return app
+}
+
+func almostEqual(a, b, tolerance float64) bool {
+	return math.Abs(a-b) < tolerance
+}
+
+// --- Conversion Tests ---
+
+func TestListTransactions_WithConversion(t *testing.T) {
+	repo := newMockRepo()
+	now := time.Now()
+	repo.seed(
+		makeTransaction("txn-1", "user-1", "sc-1", 1000, "food", now.Add(-1*time.Hour)),
+		makeTransaction("txn-2", "user-1", "sc-1", 2000, "transport", now),
+	)
+
+	cache := newMockRateCache()
+	cache.seed(domain.ExchangeRate{From: "USD", To: "KES", Rate: 130.0})
+
+	uRepo := &mockUserRepo{settings: &domain.UserSettings{BaseCurrency: "USD"}}
+	erProv := &mockExchangeRateProvider{}
+	app := setupAppWithConversion(repo, uRepo, cache, erProv)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	txns := body["transactions"].([]any)
+	if len(txns) != 2 {
+		t.Fatalf("len(transactions) = %d, want 2", len(txns))
+	}
+
+	// KES→USD: rate = 1/130 ≈ 0.007692, so 2000 KES ≈ 15.38 USD
+	first := txns[0].(map[string]any) // txn-2 (newest first)
+	if first["converted_currency"] != "USD" {
+		t.Errorf("converted_currency = %v, want USD", first["converted_currency"])
+	}
+	convertedAmt := first["converted_amount"].(float64)
+	expectedAmt := 2000.0 / 130.0
+	if !almostEqual(convertedAmt, expectedAmt, 0.01) {
+		t.Errorf("converted_amount = %f, want ~%f", convertedAmt, expectedAmt)
+	}
+	exchangeRate := first["exchange_rate"].(float64)
+	expectedRate := 1.0 / 130.0
+	if !almostEqual(exchangeRate, expectedRate, 0.0001) {
+		t.Errorf("exchange_rate = %f, want ~%f", exchangeRate, expectedRate)
+	}
+}
+
+func TestGetTransaction_WithConversion(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed(makeTransaction("txn-1", "user-1", "sc-1", 5000, "food", time.Now()))
+
+	cache := newMockRateCache()
+	cache.seed(domain.ExchangeRate{From: "USD", To: "KES", Rate: 130.0})
+
+	uRepo := &mockUserRepo{settings: &domain.UserSettings{BaseCurrency: "USD"}}
+	erProv := &mockExchangeRateProvider{}
+	app := setupAppWithConversion(repo, uRepo, cache, erProv)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/txn-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	if body["converted_currency"] != "USD" {
+		t.Errorf("converted_currency = %v, want USD", body["converted_currency"])
+	}
+	convertedAmt := body["converted_amount"].(float64)
+	expectedAmt := 5000.0 / 130.0
+	if !almostEqual(convertedAmt, expectedAmt, 0.01) {
+		t.Errorf("converted_amount = %f, want ~%f", convertedAmt, expectedAmt)
+	}
+	exchangeRate := body["exchange_rate"].(float64)
+	expectedRate := 1.0 / 130.0
+	if !almostEqual(exchangeRate, expectedRate, 0.0001) {
+		t.Errorf("exchange_rate = %f, want ~%f", exchangeRate, expectedRate)
+	}
+}
+
+func TestListReviewQueue_WithConversion(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed(
+		makeReviewQueueTransaction("txn-1", "user-1", 0.30),
+		makeReviewQueueTransaction("txn-2", "user-1", 0.50),
+	)
+
+	cache := newMockRateCache()
+	cache.seed(domain.ExchangeRate{From: "USD", To: "KES", Rate: 130.0})
+
+	uRepo := &mockUserRepo{settings: &domain.UserSettings{BaseCurrency: "USD"}}
+	erProv := &mockExchangeRateProvider{}
+	app := setupAppWithConversion(repo, uRepo, cache, erProv)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/review-queue")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	txns := body["transactions"].([]any)
+	if len(txns) != 2 {
+		t.Fatalf("len(transactions) = %d, want 2", len(txns))
+	}
+
+	first := txns[0].(map[string]any)
+	if first["converted_currency"] != "USD" {
+		t.Errorf("converted_currency = %v, want USD", first["converted_currency"])
+	}
+	if _, ok := first["converted_amount"]; !ok {
+		t.Error("converted_amount should be present")
+	}
+	if _, ok := first["exchange_rate"]; !ok {
+		t.Error("exchange_rate should be present")
+	}
+}
+
+func TestListTransactions_ConversionRateUnavailable(t *testing.T) {
+	repo := newMockRepo()
+	now := time.Now()
+	repo.seed(makeTransaction("txn-1", "user-1", "sc-1", 1000, "food", now))
+
+	cache := newMockRateCache() // empty — no cached rates
+	uRepo := &mockUserRepo{settings: &domain.UserSettings{BaseCurrency: "USD"}}
+	erProv := &mockExchangeRateProvider{
+		err: &domain.ProviderError{Kind: domain.ErrInternal, Message: "unavailable"},
+	}
+	app := setupAppWithConversion(repo, uRepo, cache, erProv)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	txns := body["transactions"].([]any)
+	if len(txns) != 1 {
+		t.Fatalf("len(transactions) = %d, want 1", len(txns))
+	}
+
+	first := txns[0].(map[string]any)
+	// Original fields must still be present
+	if first["amount"] != 1000.0 {
+		t.Errorf("amount = %v, want 1000", first["amount"])
+	}
+	// Conversion fields should be absent (omitempty)
+	if _, ok := first["converted_amount"]; ok {
+		t.Errorf("converted_amount should be absent when rate unavailable, got %v", first["converted_amount"])
+	}
+}
+
+func TestListTransactions_SameCurrency(t *testing.T) {
+	repo := newMockRepo()
+	now := time.Now()
+	repo.seed(makeTransaction("txn-1", "user-1", "sc-1", 500, "food", now))
+
+	cache := newMockRateCache()
+	uRepo := &mockUserRepo{settings: &domain.UserSettings{BaseCurrency: "KES"}} // same as OriginalCurrency
+	erProv := &mockExchangeRateProvider{}
+	app := setupAppWithConversion(repo, uRepo, cache, erProv)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	txns := body["transactions"].([]any)
+	if len(txns) != 1 {
+		t.Fatalf("len(transactions) = %d, want 1", len(txns))
+	}
+
+	first := txns[0].(map[string]any)
+	if first["converted_amount"] != 500.0 {
+		t.Errorf("converted_amount = %v, want 500 (same currency)", first["converted_amount"])
+	}
+	if first["converted_currency"] != "KES" {
+		t.Errorf("converted_currency = %v, want KES", first["converted_currency"])
+	}
+	if first["exchange_rate"] != 1.0 {
+		t.Errorf("exchange_rate = %v, want 1.0", first["exchange_rate"])
+	}
+}
+
