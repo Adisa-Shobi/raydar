@@ -19,6 +19,7 @@ type ExtractedTransaction struct {
 	PaymentMethod   string
 	IsRecurring     bool
 	Confidence      float64
+	TransactionType string
 }
 
 type CategorizationRequest struct {

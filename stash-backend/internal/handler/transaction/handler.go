@@ -50,6 +50,7 @@ type transactionResponse struct {
 	Subcategory           *string  `json:"subcategory,omitempty"`
 	PaymentMethod         string   `json:"payment_method"`
 	IsRecurring           bool     `json:"is_recurring"`
+	TransactionType       string   `json:"transaction_type"`
 	ConfidenceScore       float64  `json:"confidence_score"`
 	ParsingMethod         string   `json:"parsing_method"`
 	ReviewStatus          string   `json:"review_status"`
@@ -94,6 +95,7 @@ func toTransactionResponse(txn *domain.Transaction) transactionResponse {
 		Subcategory:           txn.Subcategory,
 		PaymentMethod:         txn.PaymentMethod,
 		IsRecurring:           txn.IsRecurring,
+		TransactionType:       txn.TransactionType,
 		ConfidenceScore:       txn.ConfidenceScore,
 		ParsingMethod:         txn.ParsingMethod,
 		ReviewStatus:          txn.ReviewStatus,

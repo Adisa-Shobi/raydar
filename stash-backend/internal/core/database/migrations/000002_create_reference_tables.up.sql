@@ -66,6 +66,17 @@ INSERT INTO payment_methods (code, name) VALUES
     ('payment',  'Direct Payment'),
     ('unknown',  'Unknown');
 
+-- Transaction types
+CREATE TABLE transaction_types (
+    code       TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO transaction_types (code, name) VALUES
+    ('debit',  'Debit'),
+    ('credit', 'Credit');
+
 -- Review statuses
 CREATE TABLE review_statuses (
     code       TEXT PRIMARY KEY,

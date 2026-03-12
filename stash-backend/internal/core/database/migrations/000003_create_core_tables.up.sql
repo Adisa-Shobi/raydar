@@ -109,7 +109,7 @@ INSERT INTO parsing_template_regions (template_id, region_code) VALUES
 -- 2. UBA
 INSERT INTO parsing_templates (id, provider_name, sender_email, version, is_current, category_default, parsing_rules) VALUES
     ('00000000-0000-0000-0000-000000000002', 'UBA', 'UBA.Alert@ubagroup.com', 1, true, 'Transfers & Payments',
-     '{"amount_pattern": "Transaction Amount</td>\\s*<td[^>]*>([\\d,]+\\.\\d{2})</td>", "currency_pattern": "Transaction Currency</td>\\s*<td[^>]*>([A-Z]{3})</td>", "merchant_extraction": {"type": "regex", "pattern": "Transaction Narration</td>\\s*<td[^>]*>(.+?)</td>"}, "date_formats": ["02-Jan-2006 15:04"]}'::jsonb);
+     '{"amount_pattern": "Transaction Amount</td>\\s*<td[^>]*>([\\d,]+\\.\\d{2})</td>", "currency_pattern": "Transaction Currency</td>\\s*<td[^>]*>([A-Z]{3})</td>", "merchant_extraction": {"type": "regex", "pattern": "Transaction Narration</td>\\s*<td[^>]*>(.+?)</td>"}, "date_formats": ["02-Jan-2006 15:04"], "type_pattern": "(?i)(credit|debit)"}'::jsonb);
 
 INSERT INTO parsing_template_regions (template_id, region_code) VALUES
     ('00000000-0000-0000-0000-000000000002', 'west_africa');
@@ -166,6 +166,7 @@ CREATE TABLE transactions (
     subcategory             TEXT,
     payment_method          TEXT NOT NULL DEFAULT 'unknown',
     is_recurring            BOOLEAN NOT NULL DEFAULT false,
+    transaction_type        TEXT NOT NULL DEFAULT 'debit',
 
     -- Parsing metadata
     confidence_score        NUMERIC(3, 2) NOT NULL,
@@ -197,7 +198,9 @@ CREATE TABLE transactions (
     CONSTRAINT fk_txn_payment_method
         FOREIGN KEY (payment_method) REFERENCES payment_methods(code),
     CONSTRAINT fk_txn_review_status
-        FOREIGN KEY (review_status) REFERENCES review_statuses(code)
+        FOREIGN KEY (review_status) REFERENCES review_statuses(code),
+    CONSTRAINT fk_txn_transaction_type
+        FOREIGN KEY (transaction_type) REFERENCES transaction_types(code)
 );
 
 CREATE INDEX idx_txn_user_date     ON transactions (user_id, transaction_date DESC);

@@ -34,7 +34,7 @@ const txnColumns = `
 	converted_amount, converted_currency, exchange_rate, exchange_rate_source, rate_timestamp,
 	raw_merchant_name, merchant_name, description,
 	transaction_date, category, subcategory,
-	payment_method, is_recurring,
+	payment_method, is_recurring, transaction_type,
 	confidence_score, parsing_method,
 	review_status, corrected_category, corrected_amount, reviewed_at,
 	created_at, updated_at`
@@ -52,7 +52,7 @@ func scanTransaction(s scanner) (*domain.Transaction, error) {
 		&txn.ConvertedAmount, &txn.ConvertedCurrency, &txn.ExchangeRate, &txn.ExchangeRateSource, &txn.RateTimestamp,
 		&txn.RawMerchantName, &txn.MerchantName, &txn.Description,
 		&txn.TransactionDate, &txn.Category, &txn.Subcategory,
-		&txn.PaymentMethod, &txn.IsRecurring,
+		&txn.PaymentMethod, &txn.IsRecurring, &txn.TransactionType,
 		&txn.ConfidenceScore, &txn.ParsingMethod,
 		&txn.ReviewStatus, &txn.CorrectedCategory, &txn.CorrectedAmount, &txn.ReviewedAt,
 		&txn.CreatedAt, &txn.UpdatedAt,
@@ -82,15 +82,15 @@ func (r *pgRepository) Create(ctx context.Context, params domain.CreateTransacti
 			user_id, sender_configuration_id, email_message_id,
 			amount, original_currency,
 			raw_merchant_name, merchant_name, description,
-			transaction_date, payment_method, is_recurring,
+			transaction_date, payment_method, is_recurring, transaction_type,
 			confidence_score, parsing_method, category
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		ON CONFLICT (user_id, email_message_id) DO NOTHING
 		RETURNING `+txnColumns,
 		params.UserID, params.SenderConfigurationID, params.EmailMessageID,
 		params.Amount, params.OriginalCurrency,
 		params.RawMerchantName, params.MerchantName, params.Description,
-		params.TransactionDate, params.PaymentMethod, params.IsRecurring,
+		params.TransactionDate, params.PaymentMethod, params.IsRecurring, params.TransactionType,
 		params.ConfidenceScore, params.ParsingMethod, params.Category,
 	)
 
