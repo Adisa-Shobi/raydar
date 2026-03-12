@@ -30,6 +30,8 @@ func Parse(msg *domain.EmailMessage, tmpl *domain.ParsingTemplate) (*domain.Extr
 		return nil, fmt.Errorf("resolve currency: %w", err)
 	}
 
+	txnType := resolveTransactionType(msg.Body, rules)
+
 	return &domain.ExtractedTransaction{
 		Amount:          amount,
 		Currency:        currency,
@@ -40,7 +42,24 @@ func Parse(msg *domain.EmailMessage, tmpl *domain.ParsingTemplate) (*domain.Extr
 		PaymentMethod:   "unknown",
 		IsRecurring:     false,
 		Confidence:      0.85,
+		TransactionType: txnType,
 	}, nil
+}
+
+func resolveTransactionType(body string, rules domain.ParsingRules) string {
+	if rules.TypePattern != nil {
+		re, err := regexp.Compile(*rules.TypePattern)
+		if err == nil {
+			matches := re.FindStringSubmatch(body)
+			if len(matches) >= 2 {
+				return strings.ToLower(strings.TrimSpace(matches[1]))
+			}
+		}
+	}
+	if rules.TypeDefault != nil {
+		return *rules.TypeDefault
+	}
+	return "debit"
 }
 
 func resolveCurrency(body string, rules domain.ParsingRules) (string, error) {

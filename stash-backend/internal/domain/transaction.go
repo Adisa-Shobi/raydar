@@ -22,6 +22,7 @@ type Transaction struct {
 	Subcategory           *string
 	PaymentMethod         string
 	IsRecurring           bool
+	TransactionType       string
 	ConfidenceScore       float64
 	ParsingMethod         string
 	ReviewStatus          string
@@ -53,6 +54,7 @@ type CreateTransactionParams struct {
 	TransactionDate       time.Time
 	PaymentMethod         string
 	IsRecurring           bool
+	TransactionType       string
 	ConfidenceScore       float64
 	ParsingMethod         string
 	Category              *string

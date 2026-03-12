@@ -234,6 +234,7 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 			TransactionDate:       extracted.TransactionDate,
 			PaymentMethod:         extracted.PaymentMethod,
 			IsRecurring:           extracted.IsRecurring,
+			TransactionType:       extracted.TransactionType,
 			ConfidenceScore:       extracted.Confidence,
 			ParsingMethod:         "template",
 			Category:              tmpl.CategoryDefault,

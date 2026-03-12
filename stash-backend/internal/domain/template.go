@@ -24,6 +24,8 @@ type ParsingRules struct {
 	DateFormats        []string           `json:"date_formats"`
 	Currency           *string            `json:"currency"`
 	CurrencyPattern    *string            `json:"currency_pattern,omitempty"`
+	TypePattern        *string            `json:"type_pattern,omitempty"`
+	TypeDefault        *string            `json:"type_default,omitempty"`
 }
 
 type MerchantExtraction struct {
