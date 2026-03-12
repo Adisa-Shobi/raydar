@@ -13,6 +13,7 @@ import (
 	"github.com/shobi/stash-backend/internal/provider"
 	"github.com/shobi/stash-backend/internal/provider/oauth"
 	oauthrepo "github.com/shobi/stash-backend/internal/repository/oauth"
+	"golang.org/x/sync/singleflight"
 )
 
 type OAuthService struct {
@@ -20,6 +21,7 @@ type OAuthService struct {
 	repo      oauthrepo.Repository
 	enc       crypto.Encryptor
 	logger    *slog.Logger
+	sf        singleflight.Group
 }
 
 func NewOAuthService(
@@ -174,22 +176,28 @@ func (s *OAuthService) GetAccessToken(ctx context.Context, userID, providerName 
 			return "", domain.NewInternalError("oauth", "GetAccessToken", err)
 		}
 
-		newToken, provErr := p.RefreshToken(ctx, string(refreshPlain))
-		if provErr != nil {
-			return "", provErr
+		sfKey := userID + ":" + providerName
+		v, sfErr, _ := s.sf.Do(sfKey, func() (any, error) {
+			freshCtx := context.WithoutCancel(ctx)
+			newToken, provErr := p.RefreshToken(freshCtx, string(refreshPlain))
+			if provErr != nil {
+				return nil, provErr
+			}
+			if newToken.RefreshToken == "" {
+				newToken.RefreshToken = string(refreshPlain)
+			}
+			if err := s.storeTokens(freshCtx, userID, providerName, newToken, nil); err != nil {
+				return nil, err
+			}
+			return newToken.AccessToken, nil
+		})
+		if sfErr != nil {
+			if provErr, ok := sfErr.(*domain.ProviderError); ok {
+				return "", provErr
+			}
+			return "", domain.NewInternalError("oauth", "GetAccessToken", sfErr)
 		}
-
-		// Some providers (e.g. Google) omit the refresh token on refresh
-		// responses. Preserve the existing one so we don't overwrite it.
-		if newToken.RefreshToken == "" {
-			newToken.RefreshToken = string(refreshPlain)
-		}
-
-		if err := s.storeTokens(ctx, userID, providerName, newToken, nil); err != nil {
-			return "", err
-		}
-
-		return newToken.AccessToken, nil
+		return v.(string), nil
 	}
 
 	accessPlain, err := s.enc.Decrypt(conn.AccessToken)

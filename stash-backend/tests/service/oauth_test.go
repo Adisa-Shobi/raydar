@@ -3,6 +3,8 @@ package service_test
 import (
 	"context"
 	"log/slog"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,8 +21,10 @@ const oauthTestKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456
 // --- Mock OAuthProvider ---
 
 type mockOAuthProvider struct {
-	refreshTok *domain.OAuthToken
-	refreshErr *domain.ProviderError
+	refreshTok   *domain.OAuthToken
+	refreshErr   *domain.ProviderError
+	refreshCount atomic.Int32
+	refreshDelay time.Duration
 }
 
 func (m *mockOAuthProvider) Name() string                  { return "gmail" }
@@ -29,6 +33,10 @@ func (m *mockOAuthProvider) ExchangeCode(_ context.Context, _ string) (*domain.O
 	return nil, nil
 }
 func (m *mockOAuthProvider) RefreshToken(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
+	m.refreshCount.Add(1)
+	if m.refreshDelay > 0 {
+		time.Sleep(m.refreshDelay)
+	}
 	return m.refreshTok, m.refreshErr
 }
 func (m *mockOAuthProvider) RevokeToken(_ context.Context, _ string) *domain.ProviderError {
@@ -46,6 +54,7 @@ type oauthStoredConn struct {
 }
 
 type mockOAuthRepo struct {
+	mu          sync.Mutex
 	connections map[string]oauthStoredConn
 }
 
@@ -54,11 +63,15 @@ func newOAuthMockRepo() *mockOAuthRepo {
 }
 
 func (r *mockOAuthRepo) Upsert(_ context.Context, userID, provider string, accessToken, refreshToken []byte, expiresAt *time.Time, _ *string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.connections[userID+":"+provider] = oauthStoredConn{accessToken, refreshToken, expiresAt}
 	return nil
 }
 
 func (r *mockOAuthRepo) FindByUserAndProvider(_ context.Context, userID, provider string) (*oauthrepo.Connection, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	c, ok := r.connections[userID+":"+provider]
 	if !ok {
 		return nil, nil
@@ -77,6 +90,8 @@ func (r *mockOAuthRepo) FindUserIDByConnectedEmail(_ context.Context, _ string) 
 }
 
 func (r *mockOAuthRepo) Delete(_ context.Context, userID, provider string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	key := userID + ":" + provider
 	if _, ok := r.connections[key]; !ok {
 		return oauthrepo.ErrNotFound
@@ -86,6 +101,8 @@ func (r *mockOAuthRepo) Delete(_ context.Context, userID, provider string) error
 }
 
 func (r *mockOAuthRepo) ListProviders(_ context.Context, userID string) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var providers []string
 	prefix := userID + ":"
 	for k := range r.connections {
@@ -403,5 +420,58 @@ func TestGetAccessToken_RefreshPreservesExistingRefreshToken(t *testing.T) {
 	}
 	if string(decrypted) != "original-refresh-token" {
 		t.Errorf("stored refresh token = %q, want %q", decrypted, "original-refresh-token")
+	}
+}
+
+func TestGetAccessToken_ConcurrentRefresh_SingleFlight(t *testing.T) {
+	enc := newTestEncryptor(t)
+	repo := newOAuthMockRepo()
+
+	prov := &mockOAuthProvider{
+		refreshTok: &domain.OAuthToken{
+			AccessToken:  "sf-refreshed-token",
+			RefreshToken: "sf-new-refresh",
+			ExpiresAt:    time.Now().Add(time.Hour),
+		},
+		refreshDelay: 50 * time.Millisecond,
+	}
+
+	expired := time.Now().Add(-time.Hour)
+	seedConnection(t, repo, enc, "user-1", "gmail", "old-token", "my-refresh-token", &expired)
+
+	svc := service.NewOAuthService(
+		newOAuthRegistry("gmail", prov),
+		repo, enc, slog.New(slog.DiscardHandler),
+	)
+
+	const n = 50
+	tokens := make([]string, n)
+	errs := make([]*domain.ProviderError, n)
+	var wg sync.WaitGroup
+	wg.Add(n)
+	start := make(chan struct{})
+
+	for i := range n {
+		go func() {
+			defer wg.Done()
+			<-start
+			tokens[i], errs[i] = svc.GetAccessToken(context.Background(), "user-1", "gmail", false)
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if got := prov.refreshCount.Load(); got != 1 {
+		t.Errorf("RefreshToken called %d times, want 1", got)
+	}
+
+	for i := range n {
+		if errs[i] != nil {
+			t.Errorf("goroutine %d got error: %v", i, errs[i])
+			continue
+		}
+		if tokens[i] != "sf-refreshed-token" {
+			t.Errorf("goroutine %d got token %q, want %q", i, tokens[i], "sf-refreshed-token")
+		}
 	}
 }

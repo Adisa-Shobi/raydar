@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,7 +18,9 @@ import (
 type mockExchangeRateProvider struct {
 	fetchAllRates []domain.ExchangeRate
 	fetchAllErr   *domain.ProviderError
-	fetchAllCount int
+	fetchAllCount atomic.Int32
+	fetchAllDelay time.Duration
+	fetchAllFunc  func(ctx context.Context) ([]domain.ExchangeRate, *domain.ProviderError)
 }
 
 func (m *mockExchangeRateProvider) Name() string { return "mock" }
@@ -29,8 +33,14 @@ func (m *mockExchangeRateProvider) GetBatchRates(_ context.Context, _ [][2]strin
 	return nil, nil
 }
 
-func (m *mockExchangeRateProvider) FetchAllRates(_ context.Context) ([]domain.ExchangeRate, *domain.ProviderError) {
-	m.fetchAllCount++
+func (m *mockExchangeRateProvider) FetchAllRates(ctx context.Context) ([]domain.ExchangeRate, *domain.ProviderError) {
+	m.fetchAllCount.Add(1)
+	if m.fetchAllDelay > 0 {
+		time.Sleep(m.fetchAllDelay)
+	}
+	if m.fetchAllFunc != nil {
+		return m.fetchAllFunc(ctx)
+	}
 	if m.fetchAllErr != nil {
 		return nil, m.fetchAllErr
 	}
@@ -40,6 +50,7 @@ func (m *mockExchangeRateProvider) FetchAllRates(_ context.Context) ([]domain.Ex
 // --- Mock RateCache ---
 
 type mockRateCache struct {
+	mu     sync.RWMutex
 	store  map[string]*domain.ExchangeRate
 	getErr error
 	setErr error
@@ -50,6 +61,8 @@ func newMockRateCache() *mockRateCache {
 }
 
 func (c *mockRateCache) Get(_ context.Context, from, to string) (*domain.ExchangeRate, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	if c.getErr != nil {
 		return nil, c.getErr
 	}
@@ -58,6 +71,8 @@ func (c *mockRateCache) Get(_ context.Context, from, to string) (*domain.Exchang
 }
 
 func (c *mockRateCache) SetBatch(_ context.Context, rates []domain.ExchangeRate, _ time.Duration) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.setErr != nil {
 		return c.setErr
 	}
@@ -101,8 +116,8 @@ func TestConvert_SameCurrency(t *testing.T) {
 	if result.Rate != 1.0 {
 		t.Errorf("Rate = %v, want 1.0", result.Rate)
 	}
-	if prov.fetchAllCount != 0 {
-		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount)
+	if prov.fetchAllCount.Load() != 0 {
+		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount.Load())
 	}
 }
 
@@ -122,8 +137,8 @@ func TestConvert_CacheHit(t *testing.T) {
 	if result.Rate != 0.85 {
 		t.Errorf("Rate = %v, want 0.85", result.Rate)
 	}
-	if prov.fetchAllCount != 0 {
-		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount)
+	if prov.fetchAllCount.Load() != 0 {
+		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount.Load())
 	}
 }
 
@@ -148,8 +163,8 @@ func TestConvert_CacheHit_CrossRate(t *testing.T) {
 	if math.Abs(result.ConvertedAmount-expectedAmount) > 1e-6 {
 		t.Errorf("ConvertedAmount = %v, want %v", result.ConvertedAmount, expectedAmount)
 	}
-	if prov.fetchAllCount != 0 {
-		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount)
+	if prov.fetchAllCount.Load() != 0 {
+		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount.Load())
 	}
 }
 
@@ -165,8 +180,8 @@ func TestConvert_CacheMiss(t *testing.T) {
 	if result.ConvertedAmount != 85.0 {
 		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
 	}
-	if prov.fetchAllCount != 1 {
-		t.Errorf("FetchAllRates called %d times, want 1", prov.fetchAllCount)
+	if prov.fetchAllCount.Load() != 1 {
+		t.Errorf("FetchAllRates called %d times, want 1", prov.fetchAllCount.Load())
 	}
 }
 
@@ -198,8 +213,8 @@ func TestConvert_CacheError_FallsToProvider(t *testing.T) {
 	if result.ConvertedAmount != 85.0 {
 		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
 	}
-	if prov.fetchAllCount != 1 {
-		t.Errorf("FetchAllRates called %d times, want 1", prov.fetchAllCount)
+	if prov.fetchAllCount.Load() != 1 {
+		t.Errorf("FetchAllRates called %d times, want 1", prov.fetchAllCount.Load())
 	}
 }
 
@@ -261,8 +276,8 @@ func TestConvert_CacheSetFails_UsesInMemoryRates(t *testing.T) {
 	if math.Abs(result.ConvertedAmount-expectedAmount) > 1e-6 {
 		t.Errorf("ConvertedAmount = %v, want %v", result.ConvertedAmount, expectedAmount)
 	}
-	if prov.fetchAllCount != 1 {
-		t.Errorf("FetchAllRates called %d times, want 1", prov.fetchAllCount)
+	if prov.fetchAllCount.Load() != 1 {
+		t.Errorf("FetchAllRates called %d times, want 1", prov.fetchAllCount.Load())
 	}
 }
 
@@ -292,8 +307,8 @@ func TestConvertBatch_GroupsBySourceCurrency(t *testing.T) {
 	}
 
 	// Provider should be called at most once (first cache miss triggers FetchAllRates)
-	if prov.fetchAllCount != 1 {
-		t.Errorf("FetchAllRates called %d times, want 1", prov.fetchAllCount)
+	if prov.fetchAllCount.Load() != 1 {
+		t.Errorf("FetchAllRates called %d times, want 1", prov.fetchAllCount.Load())
 	}
 
 	// Verify KES→EUR rate is consistent
@@ -342,8 +357,8 @@ func TestConvertBatch_Empty(t *testing.T) {
 	if len(results) != 0 {
 		t.Errorf("got %d results, want 0", len(results))
 	}
-	if prov.fetchAllCount != 0 {
-		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount)
+	if prov.fetchAllCount.Load() != 0 {
+		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount.Load())
 	}
 }
 
@@ -367,7 +382,68 @@ func TestConvertBatch_SameCurrencySkipsProvider(t *testing.T) {
 	if results[1].ConvertedAmount != 200.0 {
 		t.Errorf("results[1].ConvertedAmount = %v, want 200.0", results[1].ConvertedAmount)
 	}
-	if prov.fetchAllCount != 0 {
-		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount)
+	if prov.fetchAllCount.Load() != 0 {
+		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount.Load())
+	}
+}
+
+func TestConcurrentConvert_SingleFlight(t *testing.T) {
+	prov := &mockExchangeRateProvider{
+		fetchAllRates: defaultRates(),
+		fetchAllDelay: 50 * time.Millisecond,
+	}
+	cache := newMockRateCache()
+	svc := newTestService(prov, cache)
+
+	const n = 50
+	results := make([]*service.ConvertResult, n)
+	var wg sync.WaitGroup
+	wg.Add(n)
+	start := make(chan struct{})
+
+	for i := range n {
+		go func() {
+			defer wg.Done()
+			<-start
+			results[i] = svc.Convert(context.Background(), 100, "KES", "EUR")
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if got := prov.fetchAllCount.Load(); got != 1 {
+		t.Errorf("FetchAllRates called %d times, want 1", got)
+	}
+
+	expectedRate := 0.85 / 153.50
+	for i, r := range results {
+		if r == nil {
+			t.Errorf("results[%d] is nil", i)
+			continue
+		}
+		if math.Abs(r.Rate-expectedRate) > 1e-10 {
+			t.Errorf("results[%d].Rate = %v, want %v", i, r.Rate, expectedRate)
+		}
+	}
+}
+
+func TestConcurrentConvert_CallerCancelledDoesNotBreakOthers(t *testing.T) {
+	prov := &mockExchangeRateProvider{
+		fetchAllFunc: func(ctx context.Context) ([]domain.ExchangeRate, *domain.ProviderError) {
+			if ctx.Err() != nil {
+				return nil, domain.NewUnavailableError("mock", "FetchAllRates", ctx.Err())
+			}
+			return defaultRates(), nil
+		},
+	}
+	cache := newMockRateCache()
+	svc := newTestService(prov, cache)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // cancel immediately
+
+	result := svc.Convert(ctx, 100, "KES", "EUR")
+	if result == nil {
+		t.Fatal("expected result even with cancelled caller context, got nil")
 	}
 }
