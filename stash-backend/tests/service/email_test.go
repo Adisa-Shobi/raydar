@@ -29,14 +29,18 @@ type mockEmailProvider struct {
 	parseErr       *domain.ProviderError
 	subscribeCount atomic.Int32
 	subscribeDelay time.Duration
+	subscribeFunc  func(ctx context.Context, token string) (*domain.EmailSubscription, *domain.ProviderError)
 }
 
 func (m *mockEmailProvider) Name() string          { return "gmail" }
 func (m *mockEmailProvider) OAuthProvider() string { return "google" }
-func (m *mockEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
+func (m *mockEmailProvider) Subscribe(ctx context.Context, token string) (*domain.EmailSubscription, *domain.ProviderError) {
 	m.subscribeCount.Add(1)
 	if m.subscribeDelay > 0 {
 		time.Sleep(m.subscribeDelay)
+	}
+	if m.subscribeFunc != nil {
+		return m.subscribeFunc(ctx, token)
 	}
 	return m.subscribeSub, m.subscribeErr
 }
@@ -396,5 +400,38 @@ func TestRenewWatches_ConcurrentCalls_SingleFlight(t *testing.T) {
 
 	if got := emailProv.subscribeCount.Load(); got != 1 {
 		t.Errorf("Subscribe called %d times, want 1", got)
+	}
+}
+
+func TestRenewWatches_CallerCancelledDoesNotBreakOthers(t *testing.T) {
+	enc := emailEncryptor(t)
+	repo := newEmailMockRepo()
+	seedEmailConn(t, repo, enc, "user-1", "google")
+
+	emailProv := &mockEmailProvider{
+		subscribeFunc: func(ctx context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
+			if ctx.Err() != nil {
+				return nil, domain.NewUnavailableError("gmail", "Subscribe", ctx.Err())
+			}
+			return &domain.EmailSubscription{
+				SubscriptionID: "ctx-ok",
+				ExpiresAt:      time.Now().Add(7 * 24 * time.Hour),
+			}, nil
+		},
+	}
+
+	oauthSvc := service.NewOAuthService(newEmailOAuthRegistry(), repo, enc, emailLogger())
+	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // cancel immediately
+
+	emailSvc.RenewWatches(ctx)
+
+	if got := emailProv.subscribeCount.Load(); got != 1 {
+		t.Errorf("Subscribe called %d times, want 1", got)
+	}
+	if _, ok := repo.subscriptions["user-1:google"]; !ok {
+		t.Fatal("subscription not stored despite cancelled caller context")
 	}
 }

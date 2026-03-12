@@ -118,9 +118,10 @@ func (s *EmailService) UnsubscribeWatch(ctx context.Context, userID, oauthProvid
 // by scanning the registry for a provider whose OAuthProvider() matches.
 func (s *EmailService) RenewWatches(ctx context.Context) {
 	_, _, _ = s.sf.Do("renew", func() (any, error) {
-		connections, err := s.repo.ListConnected(ctx)
+		freshCtx := context.WithoutCancel(ctx)
+		connections, err := s.repo.ListConnected(freshCtx)
 		if err != nil {
-			s.logger.ErrorContext(ctx, "renew watches: failed to list connections", "error", err)
+			s.logger.ErrorContext(freshCtx, "renew watches: failed to list connections", "error", err)
 			return nil, nil
 		}
 
@@ -130,8 +131,8 @@ func (s *EmailService) RenewWatches(ctx context.Context) {
 				continue
 			}
 
-			if provErr := s.SubscribeWatch(ctx, conn.UserID, conn.Provider); provErr != nil {
-				s.logger.WarnContext(ctx, "renew watches: subscription failed",
+			if provErr := s.SubscribeWatch(freshCtx, conn.UserID, conn.Provider); provErr != nil {
+				s.logger.WarnContext(freshCtx, "renew watches: subscription failed",
 					"user_id", conn.UserID, "provider", conn.Provider, "error", provErr)
 			}
 		}

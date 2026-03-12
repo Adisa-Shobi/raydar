@@ -107,7 +107,7 @@ func (s *ExchangeRateService) getRate(ctx context.Context, from, to string) *dom
 
 	// Cache miss — refresh from provider and retry.
 	v, err, _ := s.sf.Do("refresh", func() (any, error) {
-		return s.refreshCache(ctx)
+		return s.refreshCache(context.WithoutCancel(ctx))
 	})
 	if err != nil {
 		s.logger.WarnContext(ctx, "exchange rate cache refresh failed", "error", err)

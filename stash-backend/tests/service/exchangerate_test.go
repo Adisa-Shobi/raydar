@@ -20,6 +20,7 @@ type mockExchangeRateProvider struct {
 	fetchAllErr   *domain.ProviderError
 	fetchAllCount atomic.Int32
 	fetchAllDelay time.Duration
+	fetchAllFunc  func(ctx context.Context) ([]domain.ExchangeRate, *domain.ProviderError)
 }
 
 func (m *mockExchangeRateProvider) Name() string { return "mock" }
@@ -32,10 +33,13 @@ func (m *mockExchangeRateProvider) GetBatchRates(_ context.Context, _ [][2]strin
 	return nil, nil
 }
 
-func (m *mockExchangeRateProvider) FetchAllRates(_ context.Context) ([]domain.ExchangeRate, *domain.ProviderError) {
+func (m *mockExchangeRateProvider) FetchAllRates(ctx context.Context) ([]domain.ExchangeRate, *domain.ProviderError) {
 	m.fetchAllCount.Add(1)
 	if m.fetchAllDelay > 0 {
 		time.Sleep(m.fetchAllDelay)
+	}
+	if m.fetchAllFunc != nil {
+		return m.fetchAllFunc(ctx)
 	}
 	if m.fetchAllErr != nil {
 		return nil, m.fetchAllErr
@@ -420,5 +424,26 @@ func TestConcurrentConvert_SingleFlight(t *testing.T) {
 		if math.Abs(r.Rate-expectedRate) > 1e-10 {
 			t.Errorf("results[%d].Rate = %v, want %v", i, r.Rate, expectedRate)
 		}
+	}
+}
+
+func TestConcurrentConvert_CallerCancelledDoesNotBreakOthers(t *testing.T) {
+	prov := &mockExchangeRateProvider{
+		fetchAllFunc: func(ctx context.Context) ([]domain.ExchangeRate, *domain.ProviderError) {
+			if ctx.Err() != nil {
+				return nil, domain.NewUnavailableError("mock", "FetchAllRates", ctx.Err())
+			}
+			return defaultRates(), nil
+		},
+	}
+	cache := newMockRateCache()
+	svc := newTestService(prov, cache)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // cancel immediately
+
+	result := svc.Convert(ctx, 100, "KES", "EUR")
+	if result == nil {
+		t.Fatal("expected result even with cancelled caller context, got nil")
 	}
 }
