@@ -7,6 +7,7 @@ import (
 
 	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/provider/exchangerate"
+	"golang.org/x/sync/singleflight"
 )
 
 // RateCache abstracts rate storage so implementations can be swapped (e.g. Redis vs in-memory for tests).
@@ -30,6 +31,7 @@ type ExchangeRateService struct {
 	cache    RateCache
 	ttl      time.Duration
 	logger   *slog.Logger
+	sf       singleflight.Group
 }
 
 func NewExchangeRateService(provider exchangerate.ExchangeRateProvider, cache RateCache, ttl time.Duration, logger *slog.Logger) *ExchangeRateService {
@@ -104,11 +106,14 @@ func (s *ExchangeRateService) getRate(ctx context.Context, from, to string) *dom
 	}
 
 	// Cache miss — refresh from provider and retry.
-	rates, err := s.refreshCache(ctx)
+	v, err, _ := s.sf.Do("refresh", func() (any, error) {
+		return s.refreshCache(ctx)
+	})
 	if err != nil {
 		s.logger.WarnContext(ctx, "exchange rate cache refresh failed", "error", err)
 		return nil
 	}
+	rates := v.([]domain.ExchangeRate)
 
 	// Try cache again (works when SetBatch succeeded).
 	if rate := s.lookupCrossRate(ctx, from, to); rate != nil {

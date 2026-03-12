@@ -8,6 +8,7 @@ import (
 	"github.com/shobi/stash-backend/internal/provider"
 	"github.com/shobi/stash-backend/internal/provider/email"
 	oauthRepo "github.com/shobi/stash-backend/internal/repository/oauth"
+	"golang.org/x/sync/singleflight"
 )
 
 type EmailService struct {
@@ -15,6 +16,7 @@ type EmailService struct {
 	oauthSvc  *OAuthService
 	repo      oauthRepo.Repository
 	logger    *slog.Logger
+	sf        singleflight.Group
 }
 
 func NewEmailService(
@@ -115,21 +117,25 @@ func (s *EmailService) UnsubscribeWatch(ctx context.Context, userID, oauthProvid
 // DB connections store the OAuth provider name; this resolves to the email provider
 // by scanning the registry for a provider whose OAuthProvider() matches.
 func (s *EmailService) RenewWatches(ctx context.Context) {
-	connections, err := s.repo.ListConnected(ctx)
-	if err != nil {
-		s.logger.ErrorContext(ctx, "renew watches: failed to list connections", "error", err)
-		return
-	}
-
-	for _, conn := range connections {
-		emailProvider := s.resolveEmailProvider(conn.Provider)
-		if _, err := s.providers.Get(emailProvider); err != nil {
-			continue
+	_, _, _ = s.sf.Do("renew", func() (any, error) {
+		connections, err := s.repo.ListConnected(ctx)
+		if err != nil {
+			s.logger.ErrorContext(ctx, "renew watches: failed to list connections", "error", err)
+			return nil, nil
 		}
 
-		if provErr := s.SubscribeWatch(ctx, conn.UserID, conn.Provider); provErr != nil {
-			s.logger.WarnContext(ctx, "renew watches: subscription failed",
-				"user_id", conn.UserID, "provider", conn.Provider, "error", provErr)
+		for _, conn := range connections {
+			emailProvider := s.resolveEmailProvider(conn.Provider)
+			if _, err := s.providers.Get(emailProvider); err != nil {
+				continue
+			}
+
+			if provErr := s.SubscribeWatch(ctx, conn.UserID, conn.Provider); provErr != nil {
+				s.logger.WarnContext(ctx, "renew watches: subscription failed",
+					"user_id", conn.UserID, "provider", conn.Provider, "error", provErr)
+			}
 		}
-	}
+
+		return nil, nil
+	})
 }

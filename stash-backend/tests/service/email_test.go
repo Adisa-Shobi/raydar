@@ -3,6 +3,8 @@ package service_test
 import (
 	"context"
 	"log/slog"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,16 +22,22 @@ const emailTestKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456
 // --- Mock EmailProvider ---
 
 type mockEmailProvider struct {
-	subscribeSub *domain.EmailSubscription
-	subscribeErr *domain.ProviderError
-	unsubErr     *domain.ProviderError
-	parseNotif   *domain.PushNotification
-	parseErr     *domain.ProviderError
+	subscribeSub   *domain.EmailSubscription
+	subscribeErr   *domain.ProviderError
+	unsubErr       *domain.ProviderError
+	parseNotif     *domain.PushNotification
+	parseErr       *domain.ProviderError
+	subscribeCount atomic.Int32
+	subscribeDelay time.Duration
 }
 
 func (m *mockEmailProvider) Name() string          { return "gmail" }
 func (m *mockEmailProvider) OAuthProvider() string { return "google" }
 func (m *mockEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
+	m.subscribeCount.Add(1)
+	if m.subscribeDelay > 0 {
+		time.Sleep(m.subscribeDelay)
+	}
 	return m.subscribeSub, m.subscribeErr
 }
 func (m *mockEmailProvider) Unsubscribe(_ context.Context, _ string) *domain.ProviderError {
@@ -76,6 +84,7 @@ type emailStoredConn struct {
 }
 
 type mockEmailRepo struct {
+	mu            sync.Mutex
 	connections   map[string]emailStoredConn
 	subscriptions map[string]string // key -> subscriptionID
 }
@@ -88,11 +97,15 @@ func newEmailMockRepo() *mockEmailRepo {
 }
 
 func (r *mockEmailRepo) Upsert(_ context.Context, userID, prov string, accessToken, refreshToken []byte, expiresAt *time.Time, _ *string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.connections[userID+":"+prov] = emailStoredConn{accessToken, refreshToken, expiresAt, ""}
 	return nil
 }
 
 func (r *mockEmailRepo) FindByUserAndProvider(_ context.Context, userID, prov string) (*oauthrepo.Connection, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	c, ok := r.connections[userID+":"+prov]
 	if !ok {
 		return nil, nil
@@ -111,11 +124,15 @@ func (r *mockEmailRepo) FindUserIDByConnectedEmail(_ context.Context, _ string) 
 }
 
 func (r *mockEmailRepo) Delete(_ context.Context, userID, prov string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	delete(r.connections, userID+":"+prov)
 	return nil
 }
 
 func (r *mockEmailRepo) ListProviders(_ context.Context, userID string) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var providers []string
 	prefix := userID + ":"
 	for k := range r.connections {
@@ -127,6 +144,8 @@ func (r *mockEmailRepo) ListProviders(_ context.Context, userID string) ([]strin
 }
 
 func (r *mockEmailRepo) UpdateSubscription(_ context.Context, userID, prov, subscriptionID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.subscriptions[userID+":"+prov] = subscriptionID
 	return nil
 }
@@ -144,6 +163,8 @@ func (r *mockEmailRepo) ListConnectedEmails(_ context.Context) ([]oauthrepo.Conn
 }
 
 func (r *mockEmailRepo) ListConnected(_ context.Context) ([]oauthrepo.Connection, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var conns []oauthrepo.Connection
 	for k, c := range r.connections {
 		for i, ch := range k {
@@ -339,5 +360,41 @@ func TestSubscribeWatch_ResolvesEmailProviderFromOAuth(t *testing.T) {
 	// Verify subscription stored under the OAuth provider name.
 	if _, ok := repo.subscriptions["user-1:google"]; !ok {
 		t.Fatal("subscription not stored under OAuth provider name")
+	}
+}
+
+func TestRenewWatches_ConcurrentCalls_SingleFlight(t *testing.T) {
+	enc := emailEncryptor(t)
+	repo := newEmailMockRepo()
+	seedEmailConn(t, repo, enc, "user-1", "google")
+
+	emailProv := &mockEmailProvider{
+		subscribeSub: &domain.EmailSubscription{
+			SubscriptionID: "sf-renewed",
+			ExpiresAt:      time.Now().Add(7 * 24 * time.Hour),
+		},
+		subscribeDelay: 50 * time.Millisecond,
+	}
+
+	oauthSvc := service.NewOAuthService(newEmailOAuthRegistry(), repo, enc, emailLogger())
+	emailSvc := service.NewEmailService(newEmailProviderRegistry(emailProv), oauthSvc, repo, emailLogger())
+
+	const n = 50
+	var wg sync.WaitGroup
+	wg.Add(n)
+	start := make(chan struct{})
+
+	for range n {
+		go func() {
+			defer wg.Done()
+			<-start
+			emailSvc.RenewWatches(context.Background())
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if got := emailProv.subscribeCount.Load(); got != 1 {
+		t.Errorf("Subscribe called %d times, want 1", got)
 	}
 }
