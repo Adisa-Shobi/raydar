@@ -52,14 +52,26 @@ func resolveTransactionType(body string, rules domain.ParsingRules) string {
 		if err == nil {
 			matches := re.FindStringSubmatch(body)
 			if len(matches) >= 2 {
-				return strings.ToLower(strings.TrimSpace(matches[1]))
+				if v := normalizeTransactionType(matches[1]); v != "" {
+					return v
+				}
 			}
 		}
 	}
 	if rules.TypeDefault != nil {
-		return *rules.TypeDefault
+		if v := normalizeTransactionType(*rules.TypeDefault); v != "" {
+			return v
+		}
 	}
 	return "debit"
+}
+
+func normalizeTransactionType(raw string) string {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "debit" || v == "credit" {
+		return v
+	}
+	return ""
 }
 
 func resolveCurrency(body string, rules domain.ParsingRules) (string, error) {
