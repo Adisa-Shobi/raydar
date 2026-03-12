@@ -189,11 +189,14 @@ func TestConvert_CacheError_FallsToProvider(t *testing.T) {
 	cache.getErr = fmt.Errorf("redis connection refused")
 	svc := newTestService(prov, cache)
 
-	// Cache GET fails → lookupCrossRate returns nil → refreshCache called → but cache GET still fails on retry.
-	// So the result will be nil because the cache is broken.
+	// Cache GET fails → lookupCrossRate returns nil → refreshCache called → cache GET still fails on retry
+	// → in-memory fallback computes the rate from fetched provider data.
 	result := svc.Convert(t.Context(), 100.0, "USD", "EUR")
-	if result != nil {
-		t.Errorf("expected nil when cache is broken, got %+v", result)
+	if result == nil {
+		t.Fatal("expected result from in-memory fallback, got nil")
+	}
+	if result.ConvertedAmount != 85.0 {
+		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
 	}
 	if prov.fetchAllCount != 1 {
 		t.Errorf("FetchAllRates called %d times, want 1", prov.fetchAllCount)
@@ -235,6 +238,32 @@ func (c *failOnceThenSucceedCache) Get(ctx context.Context, from, to string) (*d
 
 func (c *failOnceThenSucceedCache) SetBatch(ctx context.Context, rates []domain.ExchangeRate, ttl time.Duration) error {
 	return c.inner.SetBatch(ctx, rates, ttl)
+}
+
+func TestConvert_CacheSetFails_UsesInMemoryRates(t *testing.T) {
+	prov := &mockExchangeRateProvider{fetchAllRates: defaultRates()}
+	cache := newMockRateCache()
+	cache.setErr = fmt.Errorf("redis write error")
+	svc := newTestService(prov, cache)
+
+	// Cache is empty, SetBatch fails → in-memory fallback computes the cross-rate.
+	result := svc.Convert(t.Context(), 1000.0, "KES", "EUR")
+	if result == nil {
+		t.Fatal("expected result from in-memory fallback, got nil")
+	}
+
+	expectedRate := 0.85 / 153.50
+	if math.Abs(result.Rate-expectedRate) > 1e-10 {
+		t.Errorf("Rate = %v, want %v", result.Rate, expectedRate)
+	}
+
+	expectedAmount := 1000.0 * expectedRate
+	if math.Abs(result.ConvertedAmount-expectedAmount) > 1e-6 {
+		t.Errorf("ConvertedAmount = %v, want %v", result.ConvertedAmount, expectedAmount)
+	}
+	if prov.fetchAllCount != 1 {
+		t.Errorf("FetchAllRates called %d times, want 1", prov.fetchAllCount)
+	}
 }
 
 func TestConvertBatch_GroupsBySourceCurrency(t *testing.T) {

@@ -104,12 +104,19 @@ func (s *ExchangeRateService) getRate(ctx context.Context, from, to string) *dom
 	}
 
 	// Cache miss — refresh from provider and retry.
-	if err := s.refreshCache(ctx); err != nil {
+	rates, err := s.refreshCache(ctx)
+	if err != nil {
 		s.logger.WarnContext(ctx, "exchange rate cache refresh failed", "error", err)
 		return nil
 	}
 
-	return s.lookupCrossRate(ctx, from, to)
+	// Try cache again (works when SetBatch succeeded).
+	if rate := s.lookupCrossRate(ctx, from, to); rate != nil {
+		return rate
+	}
+
+	// Fallback: compute from in-memory rates (handles cache write failure).
+	return crossRateFromMemory(rates, from, to)
 }
 
 // lookupCrossRate computes from→to using two USD-base rates from the cache.
@@ -153,15 +160,55 @@ func (s *ExchangeRateService) getUSDRate(ctx context.Context, currency string) *
 }
 
 // refreshCache fetches all USD-base rates from the provider and writes them to the cache.
-func (s *ExchangeRateService) refreshCache(ctx context.Context) error {
+// Returns the fetched rates so callers can fall back to in-memory lookup if the cache write fails.
+func (s *ExchangeRateService) refreshCache(ctx context.Context) ([]domain.ExchangeRate, error) {
 	rates, provErr := s.provider.FetchAllRates(ctx)
 	if provErr != nil {
-		return provErr
+		return nil, provErr
 	}
 
 	if err := s.cache.SetBatch(ctx, rates, s.ttl); err != nil {
 		s.logger.WarnContext(ctx, "cache set failed (non-fatal)", "error", err)
 	}
 
-	return nil
+	return rates, nil
+}
+
+// crossRateFromMemory computes a from→to cross-rate using USD-base rates from an in-memory slice.
+func crossRateFromMemory(rates []domain.ExchangeRate, from, to string) *domain.ExchangeRate {
+	var fromRate, toRate float64
+	var foundFrom, foundTo bool
+
+	if from == "USD" {
+		fromRate = 1.0
+		foundFrom = true
+	}
+	if to == "USD" {
+		toRate = 1.0
+		foundTo = true
+	}
+
+	for i := range rates {
+		if rates[i].From == "USD" && rates[i].To == from {
+			fromRate = rates[i].Rate
+			foundFrom = true
+		}
+		if rates[i].From == "USD" && rates[i].To == to {
+			toRate = rates[i].Rate
+			foundTo = true
+		}
+		if foundFrom && foundTo {
+			break
+		}
+	}
+
+	if !foundFrom || !foundTo || fromRate == 0 {
+		return nil
+	}
+
+	return &domain.ExchangeRate{
+		From: from,
+		To:   to,
+		Rate: toRate / fromRate,
+	}
 }
