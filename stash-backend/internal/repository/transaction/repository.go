@@ -16,6 +16,8 @@ type Repository interface {
 	Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error)
 	FindByID(ctx context.Context, id string) (*domain.Transaction, error)
 	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
+	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64) (*domain.Transaction, error)
+	ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -171,6 +173,69 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 		txn, err := scanTransaction(rows)
 		if err != nil {
 			return nil, fmt.Errorf("scanning transaction: %w", err)
+		}
+		results = append(results, *txn)
+	}
+	return results, rows.Err()
+}
+
+func (r *pgRepository) UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64) (*domain.Transaction, error) {
+	row := r.db.QueryRow(ctx, `
+		UPDATE transactions
+		SET review_status = $2, corrected_category = $3, corrected_amount = $4, reviewed_at = NOW()
+		WHERE id = $1
+		RETURNING `+txnColumns,
+		id, reviewStatus, correctedCategory, correctedAmount,
+	)
+	txn, err := scanTransaction(row)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("updating transaction review: %w", err)
+	}
+	return txn, nil
+}
+
+const reviewQueueThreshold = 0.70
+
+func (r *pgRepository) ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error) {
+	var args []any
+	argIdx := 0
+
+	nextArg := func(v any) string {
+		argIdx++
+		args = append(args, v)
+		return fmt.Sprintf("$%d", argIdx)
+	}
+
+	query := `SELECT ` + txnColumns + ` FROM transactions WHERE user_id = ` + nextArg(userID) +
+		` AND review_status = ` + nextArg(string(domain.ReviewStatusPending)) +
+		` AND confidence_score < ` + nextArg(reviewQueueThreshold)
+
+	if cursor != "" {
+		cursorScore, cursorID, err := httputil.DecodeCursorScoreFields(cursor)
+		if err != nil {
+			return nil, err
+		}
+		scoreArg := nextArg(cursorScore)
+		idArg := nextArg(cursorID)
+		query += ` AND (confidence_score, id) > (` + scoreArg + `, ` + idArg + `)`
+	}
+
+	query += ` ORDER BY confidence_score ASC, id ASC LIMIT ` + nextArg(limit+1)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("listing review queue: %w", err)
+	}
+	defer rows.Close()
+
+	var results []domain.Transaction
+	for rows.Next() {
+		txn, err := scanTransaction(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scanning review queue transaction: %w", err)
 		}
 		results = append(results, *txn)
 	}

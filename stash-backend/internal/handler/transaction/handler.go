@@ -25,7 +25,9 @@ func NewHandler(svc *service.TransactionService, logger *slog.Logger) *Handler {
 func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler) {
 	txns := router.Group("/transactions", requireAuth)
 	txns.Get("/", h.List)
+	txns.Get("/review-queue", h.ListReviewQueue)
 	txns.Get("/:id", h.Get)
+	txns.Post("/:id/review", h.Review)
 }
 
 // --- Response DTOs ---
@@ -105,6 +107,13 @@ func toTransactionResponse(txn *domain.Transaction) transactionResponse {
 		CreatedAt:             txn.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:             txn.UpdatedAt.Format(time.RFC3339),
 	}
+}
+
+type reviewRequest struct {
+	Action            string   `json:"action" validate:"required"`
+	CorrectedCategory *string  `json:"corrected_category" validate:"omitempty,min=1"`
+	CorrectedAmount   *float64 `json:"corrected_amount" validate:"omitempty,gt=0"`
+	CorrectedMerchant *string  `json:"corrected_merchant" validate:"omitempty,min=1"`
 }
 
 // --- Handlers ---
@@ -188,4 +197,73 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, toTransactionResponse(txn))
+}
+
+func (h *Handler) Review(c *fiber.Ctx) error {
+	user := c.Locals("user").(*domain.AuthUser)
+	id := c.Params("id")
+
+	req, err := httputil.BindAndValidate[reviewRequest](c)
+	if err != nil {
+		return nil // response already written
+	}
+
+	action := domain.ReviewAction(req.Action)
+	if !action.IsValid() {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
+			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: req.Action + " is not a valid action"},
+		})
+	}
+
+	params := domain.ReviewTransactionParams{
+		Action:            action,
+		CorrectedCategory: req.CorrectedCategory,
+		CorrectedAmount:   req.CorrectedAmount,
+		CorrectedMerchant: req.CorrectedMerchant,
+	}
+
+	txn, provErr := h.service.Review(c.Context(), user.ID, id, params)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, toTransactionResponse(txn))
+}
+
+func (h *Handler) ListReviewQueue(c *fiber.Ctx) error {
+	user := c.Locals("user").(*domain.AuthUser)
+	pp := httputil.ParsePagination(c)
+
+	if err := httputil.ValidateScoreCursor(pp.Cursor); err != nil {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
+			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid cursor"},
+		})
+	}
+
+	items, hasMore, provErr := h.service.ListReviewQueue(c.Context(), user.ID, pp.Cursor, pp.Limit)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	transactions := make([]transactionResponse, len(items))
+	for i := range items {
+		transactions[i] = toTransactionResponse(&items[i])
+	}
+
+	var cursor string
+	if hasMore && len(items) > 0 {
+		last := items[len(items)-1]
+		cursor = httputil.EncodeCursorScoreFields(last.ConfidenceScore, last.ID)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, listResponse{
+		Transactions: transactions,
+		Pagination: httputil.Pagination{
+			Cursor:  cursor,
+			HasMore: hasMore,
+			Limit:   pp.Limit,
+		},
+	})
 }

@@ -3,6 +3,7 @@ package httputil
 import (
 	"encoding/base64"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,4 +90,38 @@ func DecodeCursorFields(encoded string) (time.Time, string, error) {
 		return time.Time{}, "", fmt.Errorf("invalid cursor time: %w", err)
 	}
 	return t, parts[1], nil
+}
+
+// EncodeCursorScoreFields encodes a (score, id) pair into a base64 cursor.
+func EncodeCursorScoreFields(score float64, id string) string {
+	return EncodeCursor(strconv.FormatFloat(score, 'f', -1, 64) + "|" + id)
+}
+
+// DecodeCursorScoreFields decodes a base64 cursor into its (score, id)
+// components. The cursor format is "score|id".
+func DecodeCursorScoreFields(encoded string) (float64, string, error) {
+	decoded := DecodeCursor(encoded)
+	if decoded == "" {
+		return 0, "", fmt.Errorf("invalid cursor")
+	}
+
+	parts := strings.SplitN(decoded, "|", 2)
+	if len(parts) != 2 || parts[1] == "" {
+		return 0, "", fmt.Errorf("invalid cursor format")
+	}
+
+	score, err := strconv.ParseFloat(parts[0], 64)
+	if err != nil {
+		return 0, "", fmt.Errorf("invalid cursor score: %w", err)
+	}
+	return score, parts[1], nil
+}
+
+// ValidateScoreCursor checks that a non-empty score cursor can be decoded.
+func ValidateScoreCursor(cursor string) error {
+	if cursor == "" {
+		return nil
+	}
+	_, _, err := DecodeCursorScoreFields(cursor)
+	return err
 }
