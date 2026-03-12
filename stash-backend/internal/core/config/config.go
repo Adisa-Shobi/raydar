@@ -19,6 +19,7 @@ type Config struct {
 	OpenAI            OpenAIConfig
 	OpenExchangeRates OpenExchangeRatesConfig
 	FCM               FCMConfig
+	ExchangeRateCache ExchangeRateCacheConfig
 }
 
 type IngestionConfig struct {
@@ -98,6 +99,10 @@ type OpenAIConfig struct {
 type OpenExchangeRatesConfig struct {
 	AppID   string `env:"OPENEXCHANGERATES_APP_ID"`
 	BaseURL string `env:"OPENEXCHANGERATES_BASE_URL" envDefault:"https://openexchangerates.org/api"`
+}
+
+type ExchangeRateCacheConfig struct {
+	TTL time.Duration `env:"EXCHANGE_RATE_CACHE_TTL" envDefault:"24h"`
 }
 
 type FCMConfig struct {

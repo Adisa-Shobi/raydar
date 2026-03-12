@@ -31,6 +31,7 @@ import (
 type Server struct {
 	app                  *fiber.App
 	emailSvc             *service.EmailService
+	exchangeRateSvc      *service.ExchangeRateService
 	ingestionWorker      *emailIngestion.Worker
 	sweepWorker          *emailIngestion.SweepWorker
 	fallbackSweepWorker  *emailIngestion.FallbackSweepWorker
@@ -65,6 +66,17 @@ func New(deps Deps) (*Server, error) {
 		uRepo := userRepo.NewPgRepository(deps.Pool)
 		uSettingsSvc := service.NewUserSettingsService(uRepo, deps.Logger)
 		userHandler.NewHandler(uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+	}
+
+	// --- Exchange Rate Service ---
+	var exchangeRateSvc *service.ExchangeRateService
+	if len(deps.ExchangeRateProviders.List()) > 0 {
+		erProv, err := deps.ExchangeRateProviders.Get(deps.Config.Providers.ExchangeRate)
+		if err == nil {
+			rateCache := service.NewRedisRateCache(deps.RDB)
+			exchangeRateSvc = service.NewExchangeRateService(erProv, rateCache,
+				deps.Config.ExchangeRateCache.TTL, deps.Logger)
+		}
 	}
 
 	// --- OAuth + Email domain ---
@@ -139,6 +151,7 @@ func New(deps Deps) (*Server, error) {
 	return &Server{
 		app:                  app,
 		emailSvc:             emailSvc,
+		exchangeRateSvc:      exchangeRateSvc,
 		ingestionWorker:      ingestionWorker,
 		sweepWorker:          sweepWorker,
 		fallbackSweepWorker:  fallbackSweepWorker,

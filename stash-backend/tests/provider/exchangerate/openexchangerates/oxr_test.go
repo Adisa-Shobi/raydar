@@ -177,6 +177,74 @@ func TestGetCurrentRateSameCurrency(t *testing.T) {
 	}
 }
 
+// --- FetchAllRates ---
+
+func TestFetchAllRates(t *testing.T) {
+	var callCount atomic.Int32
+	srv, p := newTestServer(func(w http.ResponseWriter, _ *http.Request) {
+		callCount.Add(1)
+		writeJSON(w, oxrResponse())
+	})
+	defer srv.Close()
+
+	rates, provErr := p.FetchAllRates(t.Context())
+	if provErr != nil {
+		t.Fatalf("unexpected error: %v", provErr)
+	}
+
+	// oxrResponse has 5 currencies
+	if len(rates) != 5 {
+		t.Fatalf("got %d rates, want 5", len(rates))
+	}
+
+	// Verify single HTTP call
+	if got := callCount.Load(); got != 1 {
+		t.Errorf("HTTP calls = %d, want 1", got)
+	}
+
+	// All rates should have From = "USD"
+	for _, r := range rates {
+		if r.From != "USD" {
+			t.Errorf("From = %q, want %q", r.From, "USD")
+		}
+		if r.Source != "openexchangerates" {
+			t.Errorf("Source = %q, want %q", r.Source, "openexchangerates")
+		}
+		if r.FetchedAt.IsZero() {
+			t.Error("FetchedAt should not be zero")
+		}
+	}
+
+	// Spot-check: find EUR rate
+	found := false
+	for _, r := range rates {
+		if r.To == "EUR" {
+			found = true
+			if r.Rate != 0.85 {
+				t.Errorf("USD→EUR rate = %v, want 0.85", r.Rate)
+			}
+		}
+	}
+	if !found {
+		t.Error("EUR rate not found in results")
+	}
+}
+
+func TestFetchAllRatesAPIError(t *testing.T) {
+	srv, p := newTestServer(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	defer srv.Close()
+
+	_, provErr := p.FetchAllRates(t.Context())
+	if provErr == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if provErr.Kind != domain.ErrAuthentication {
+		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
+	}
+}
+
 // --- GetBatchRates ---
 
 func TestGetBatchRates(t *testing.T) {
