@@ -146,6 +146,9 @@ func TestSignupSuccess(t *testing.T) {
 	if user["id"] != "u1" {
 		t.Errorf("user.id = %v, want %q", user["id"], "u1")
 	}
+	if user["notification_topic"] != "user-u1-alerts" {
+		t.Errorf("user.notification_topic = %v, want %q", user["notification_topic"], "user-u1-alerts")
+	}
 
 	token, ok := body["token"].(map[string]any)
 	if !ok {
@@ -225,6 +228,9 @@ func TestLoginSuccess(t *testing.T) {
 	}
 	if user["email"] != "a@b.com" {
 		t.Errorf("user.email = %v, want %q", user["email"], "a@b.com")
+	}
+	if user["notification_topic"] != "user-u1-alerts" {
+		t.Errorf("user.notification_topic = %v, want %q", user["notification_topic"], "user-u1-alerts")
 	}
 }
 

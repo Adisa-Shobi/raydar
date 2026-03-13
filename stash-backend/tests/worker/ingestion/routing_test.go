@@ -89,7 +89,7 @@ func TestHandleNotification_ImmediateMode(t *testing.T) {
 
 	svc := ingestion.NewService(
 		newTestProviderRegistry(prov), nil, nil, nil, nil,
-		q, df, "immediate", nil, discardLogger(),
+		q, df, "immediate", nil, nil, discardLogger(),
 	)
 
 	err := svc.HandleNotification(context.Background(), "gmail", []byte(`{}`))
@@ -116,7 +116,7 @@ func TestHandleNotification_SweepMode(t *testing.T) {
 
 	svc := ingestion.NewService(
 		newTestProviderRegistry(prov), nil, nil, nil, nil,
-		q, df, "sweep", nil, discardLogger(),
+		q, df, "sweep", nil, nil, discardLogger(),
 	)
 
 	err := svc.HandleNotification(context.Background(), "gmail", []byte(`{}`))
@@ -151,7 +151,7 @@ func TestHandleNotification_SweepWithZeroInterval_FallsBackToImmediate(t *testin
 
 	svc := ingestion.NewService(
 		newTestProviderRegistry(prov), nil, nil, nil, nil,
-		q, df, cfg.Mode, nil, discardLogger(),
+		q, df, cfg.Mode, nil, nil, discardLogger(),
 	)
 
 	err := svc.HandleNotification(context.Background(), "gmail", []byte(`{}`))
@@ -175,7 +175,7 @@ func TestHandleNotification_UnknownModeFallsBackToImmediate(t *testing.T) {
 
 	svc := ingestion.NewService(
 		newTestProviderRegistry(prov), nil, nil, nil, nil,
-		q, df, "bogus", nil, discardLogger(),
+		q, df, "bogus", nil, nil, discardLogger(),
 	)
 
 	err := svc.HandleNotification(context.Background(), "gmail", []byte(`{}`))

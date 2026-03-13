@@ -206,6 +206,10 @@ func (m *mockTransactionRepo) ListReviewQueue(_ context.Context, userID, cursor 
 	return results, nil
 }
 
+func (m *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
+	return nil, nil
+}
+
 func (m *mockTransactionRepo) seed(txns ...domain.Transaction) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

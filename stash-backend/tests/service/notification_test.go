@@ -1,0 +1,597 @@
+package service_test
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/shobi/stash-backend/internal/domain"
+	userRepo "github.com/shobi/stash-backend/internal/repository/user"
+	"github.com/shobi/stash-backend/internal/service"
+)
+
+// --- Mock NotificationProvider ---
+
+type mockNotificationProvider struct {
+	mu       sync.Mutex
+	sent     []domain.Notification
+	sendErr  *domain.ProviderError
+}
+
+func (m *mockNotificationProvider) Name() string { return "mock" }
+
+func (m *mockNotificationProvider) SupportsType(_ domain.NotificationType) bool { return true }
+
+func (m *mockNotificationProvider) Send(_ context.Context, n domain.Notification) (*domain.DeliveryReceipt, *domain.ProviderError) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sendErr != nil {
+		return nil, m.sendErr
+	}
+	m.sent = append(m.sent, n)
+	return &domain.DeliveryReceipt{ReceiptID: "msg-1", Provider: "mock", SentAt: time.Now()}, nil
+}
+
+func (m *mockNotificationProvider) CheckStatus(_ context.Context, _ string) (*domain.DeliveryStatus, *domain.ProviderError) {
+	return nil, nil
+}
+
+func (m *mockNotificationProvider) sentCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.sent)
+}
+
+func (m *mockNotificationProvider) lastSent() domain.Notification {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sent[len(m.sent)-1]
+}
+
+// --- Mock SpendingTracker ---
+
+type mockSpendingTracker struct {
+	mu     sync.Mutex
+	totals map[string]float64
+	found  map[string]bool
+	addErr error
+	getErr error
+	setErr error
+}
+
+func newMockSpendingTracker() *mockSpendingTracker {
+	return &mockSpendingTracker{
+		totals: make(map[string]float64),
+		found:  make(map[string]bool),
+	}
+}
+
+func spendKey(userID, baseCurrency, month string) string {
+	return userID + ":" + baseCurrency + ":" + month
+}
+
+func (t *mockSpendingTracker) Add(_ context.Context, userID, baseCurrency, month string, amount float64) (float64, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.addErr != nil {
+		return 0, t.addErr
+	}
+	key := spendKey(userID, baseCurrency, month)
+	t.totals[key] += amount
+	return t.totals[key], nil
+}
+
+func (t *mockSpendingTracker) Get(_ context.Context, userID, baseCurrency, month string) (float64, bool, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.getErr != nil {
+		return 0, false, t.getErr
+	}
+	key := spendKey(userID, baseCurrency, month)
+	total, ok := t.totals[key], t.found[key]
+	return total, ok, nil
+}
+
+func (t *mockSpendingTracker) Set(_ context.Context, userID, baseCurrency, month string, total float64, _ time.Duration) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.setErr != nil {
+		return t.setErr
+	}
+	key := spendKey(userID, baseCurrency, month)
+	t.totals[key] = total
+	t.found[key] = true
+	return nil
+}
+
+// --- Mock AlertDedup ---
+
+type mockAlertDedup struct {
+	mu   sync.Mutex
+	keys map[string]bool
+}
+
+func newMockAlertDedup() *mockAlertDedup {
+	return &mockAlertDedup{keys: make(map[string]bool)}
+}
+
+func (d *mockAlertDedup) AlreadySent(_ context.Context, key string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.keys[key]
+}
+
+func (d *mockAlertDedup) MarkSent(_ context.Context, key string, _ time.Duration) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.keys[key] = true
+	return nil
+}
+
+// --- Mock UserSettingsService (via mock user repo) ---
+
+type notifMockUserRepo struct {
+	settings *domain.UserSettings
+}
+
+func (r *notifMockUserRepo) FindByEmail(_ context.Context, _ string) (*userRepo.User, error) {
+	return nil, nil
+}
+func (r *notifMockUserRepo) FindByID(_ context.Context, _ string) (*userRepo.User, error) {
+	return nil, nil
+}
+func (r *notifMockUserRepo) Insert(_ context.Context, _, _ string) (string, error) {
+	return "", nil
+}
+func (r *notifMockUserRepo) InsertSocialUser(_ context.Context, _, _, _ string) (string, error) {
+	return "", nil
+}
+func (r *notifMockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error {
+	return nil
+}
+func (r *notifMockUserRepo) GetSettings(_ context.Context, _ string) (*domain.UserSettings, error) {
+	if r.settings == nil {
+		return nil, nil
+	}
+	return r.settings, nil
+}
+func (r *notifMockUserRepo) UpdateSettings(_ context.Context, _ string, _ domain.UpdateSettingsParams) (*domain.UserSettings, error) {
+	return r.settings, nil
+}
+
+// --- Mock TransactionRepo ---
+
+type mockTxnRepo struct {
+	sumByCurrency    map[string]float64
+	sumByCurrencyErr error
+}
+
+func (r *mockTxnRepo) ExistsByMessageID(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
+func (r *mockTxnRepo) Create(_ context.Context, _ domain.CreateTransactionParams) (*domain.Transaction, error) {
+	return nil, nil
+}
+func (r *mockTxnRepo) FindByID(_ context.Context, _ string) (*domain.Transaction, error) {
+	return nil, nil
+}
+func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
+	return nil, nil
+}
+func (r *mockTxnRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64) (*domain.Transaction, error) {
+	return nil, nil
+}
+func (r *mockTxnRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
+	return nil, nil
+}
+func (r *mockTxnRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
+	if r.sumByCurrencyErr != nil {
+		return nil, r.sumByCurrencyErr
+	}
+	return r.sumByCurrency, nil
+}
+
+// --- Helpers ---
+
+func defaultSettings() *domain.UserSettings {
+	return &domain.UserSettings{
+		Timezone:     "UTC",
+		DateFormat:   "yyyy-MM-dd",
+		BaseCurrency: "USD",
+		NotificationPreferences: domain.NotificationPreferences{
+			SpendingAlerts:            true,
+			LargeTransactionThreshold: 100.0,
+			MonthlySpendingLimit:      1000.0,
+		},
+	}
+}
+
+func newTestNotificationService(
+	prov *mockNotificationProvider,
+	settings *domain.UserSettings,
+	erProv *mockExchangeRateProvider,
+	cache *mockRateCache,
+	txnRepo *mockTxnRepo,
+	tracker *mockSpendingTracker,
+	dedup *mockAlertDedup,
+) *service.NotificationService {
+	uRepo := &notifMockUserRepo{settings: settings}
+	uSettingsSvc := service.NewUserSettingsService(uRepo, slog.New(slog.DiscardHandler))
+
+	var erSvc *service.ExchangeRateService
+	if erProv != nil && cache != nil {
+		erSvc = service.NewExchangeRateService(erProv, cache, 24*time.Hour, slog.New(slog.DiscardHandler))
+	}
+
+	return service.NewNotificationService(
+		prov, uSettingsSvc, erSvc,
+		txnRepo, tracker, dedup,
+		slog.New(slog.DiscardHandler),
+	)
+}
+
+func baseTxn() *domain.Transaction {
+	merchant := "Test Store"
+	return &domain.Transaction{
+		ID:               "txn-1",
+		UserID:           "user-1",
+		Amount:           150.0,
+		OriginalCurrency: "USD",
+		MerchantName:     &merchant,
+		TransactionDate:  time.Now(),
+	}
+}
+
+// ============================================================
+// Large Transaction Tests
+// ============================================================
+
+func TestCheckLargeTransaction_BelowThreshold(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.Amount = 50.0 // below 100 threshold
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alerts, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_AtThreshold(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.Amount = 100.0 // exactly at threshold
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_AlertsDisabled(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	settings := defaultSettings()
+	settings.NotificationPreferences.SpendingAlerts = false
+	txn := baseTxn()
+
+	svc := newTestNotificationService(prov, settings, nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alerts when disabled, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_ZeroThreshold(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	settings := defaultSettings()
+	settings.NotificationPreferences.LargeTransactionThreshold = 0
+	txn := baseTxn()
+
+	svc := newTestNotificationService(prov, settings, nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alerts with zero threshold, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_DedupPreventsRepeat(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	dedup := newMockAlertDedup()
+	dedup.keys["stash:txn_alert:user-1:txn-1"] = true // already sent
+	txn := baseTxn()
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), dedup)
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no duplicate alert, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_ConvertsCurrency(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	erProv := &mockExchangeRateProvider{fetchAllRates: defaultRates()}
+	cache := newMockRateCache()
+
+	txn := baseTxn()
+	txn.Amount = 20000         // 20000 KES
+	txn.OriginalCurrency = "KES" // ~130 USD at 153.50
+
+	svc := newTestNotificationService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert after currency conversion, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_ConversionFails_NoAlert(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	erProv := &mockExchangeRateProvider{
+		fetchAllErr: domain.NewUnavailableError("mock", "FetchAllRates", fmt.Errorf("timeout")),
+	}
+	cache := newMockRateCache()
+
+	txn := baseTxn()
+	txn.Amount = 20000
+	txn.OriginalCurrency = "KES"
+
+	svc := newTestNotificationService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert when conversion fails, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_SameCurrency(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.Amount = 150.0
+	txn.OriginalCurrency = "USD" // same as base
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert for same-currency txn, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_TopicFormat(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert, got %d", prov.sentCount())
+	}
+	if prov.lastSent().Topic != "user-user-1-alerts" {
+		t.Errorf("topic = %q, want %q", prov.lastSent().Topic, "user-user-1-alerts")
+	}
+}
+
+func TestCheckLargeTransaction_IncludesMerchant(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	merchant := "Naivas Supermarket"
+	txn.MerchantName = &merchant
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert, got %d", prov.sentCount())
+	}
+	body := prov.lastSent().Body
+	if !strings.Contains(body, "Naivas Supermarket") {
+		t.Errorf("body should include merchant name, got: %q", body)
+	}
+}
+
+// ============================================================
+// Monthly Spending Tests
+// ============================================================
+
+func TestCheckMonthlySpending_BelowThreshold(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	// Pre-seed: warm hit at 500 of 1000 limit
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+	tracker.totals[spendKey("user-1", "USD", month)] = 500.0
+	tracker.found[spendKey("user-1", "USD", month)] = true
+
+	txn := baseTxn()
+	txn.Amount = 50.0 // total becomes 550, well below 80% (800)
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker, newMockAlertDedup())
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert below 80%%, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckMonthlySpending_Approaching(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+	tracker.totals[spendKey("user-1", "USD", month)] = 750.0
+	tracker.found[spendKey("user-1", "USD", month)] = true
+
+	txn := baseTxn()
+	txn.Amount = 100.0 // total becomes 850, >= 80% (800) but < 100% (1000)
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker, newMockAlertDedup())
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 approaching alert, got %d", prov.sentCount())
+	}
+	n := prov.lastSent()
+	if n.Data["level"] != "approaching" {
+		t.Errorf("level = %q, want %q", n.Data["level"], "approaching")
+	}
+}
+
+func TestCheckMonthlySpending_Exceeded(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+	tracker.totals[spendKey("user-1", "USD", month)] = 900.0
+	tracker.found[spendKey("user-1", "USD", month)] = true
+
+	txn := baseTxn()
+	txn.Amount = 150.0 // total becomes 1050, >= 100% (1000)
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker, newMockAlertDedup())
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 exceeded alert, got %d", prov.sentCount())
+	}
+	n := prov.lastSent()
+	if n.Data["level"] != "exceeded" {
+		t.Errorf("level = %q, want %q", n.Data["level"], "exceeded")
+	}
+}
+
+func TestCheckMonthlySpending_ZeroLimit(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	settings := defaultSettings()
+	settings.NotificationPreferences.MonthlySpendingLimit = 0
+	txn := baseTxn()
+
+	svc := newTestNotificationService(prov, settings, nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert with zero limit, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckMonthlySpending_ColdStart_SeedsFromSQL(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	// tracker has no data — cold start
+
+	txnRepo := &mockTxnRepo{
+		sumByCurrency: map[string]float64{"USD": 900.0},
+	}
+
+	txn := baseTxn()
+	txn.Amount = 150.0 // seed=900 + 150 = 1050, exceeded
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert after cold start seed, got %d", prov.sentCount())
+	}
+	if prov.lastSent().Data["level"] != "exceeded" {
+		t.Errorf("level = %q, want %q", prov.lastSent().Data["level"], "exceeded")
+	}
+}
+
+func TestCheckMonthlySpending_ColdStart_ConvertsBatch(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	erProv := &mockExchangeRateProvider{fetchAllRates: defaultRates()}
+	cache := newMockRateCache()
+	tracker := newMockSpendingTracker()
+
+	txnRepo := &mockTxnRepo{
+		sumByCurrency: map[string]float64{
+			"KES": 15350.0, // ~100 USD at 153.50
+			"USD": 850.0,
+		},
+	}
+
+	txn := baseTxn()
+	txn.Amount = 50.0 // seed~950 + 50 = ~1000, should trigger exceeded
+
+	svc := newTestNotificationService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert after batch conversion seed, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckMonthlySpending_WarmHit(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+	tracker.totals[spendKey("user-1", "USD", month)] = 850.0
+	tracker.found[spendKey("user-1", "USD", month)] = true
+
+	txnRepo := &mockTxnRepo{
+		sumByCurrency: map[string]float64{"USD": 9999.0}, // should NOT be used
+	}
+
+	txn := baseTxn()
+	txn.Amount = 100.0 // total becomes 950, >= 80%
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert from warm cache, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckMonthlySpending_DedupPreventsRepeat(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+	tracker.totals[spendKey("user-1", "USD", month)] = 900.0
+	tracker.found[spendKey("user-1", "USD", month)] = true
+
+	dedup := newMockAlertDedup()
+	dedup.keys[fmt.Sprintf("stash:monthly_alert:user-1:%s:exceeded", month)] = true
+
+	txn := baseTxn()
+	txn.Amount = 150.0
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker, dedup)
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no duplicate monthly alert, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckMonthlySpending_ConversionFails_NoAlert(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	erProv := &mockExchangeRateProvider{
+		fetchAllErr: domain.NewUnavailableError("mock", "FetchAllRates", fmt.Errorf("timeout")),
+	}
+	cache := newMockRateCache()
+
+	txn := baseTxn()
+	txn.OriginalCurrency = "KES"
+
+	svc := newTestNotificationService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert when conversion fails, got %d", prov.sentCount())
+	}
+}
+

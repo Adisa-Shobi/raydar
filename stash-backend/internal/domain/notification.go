@@ -13,6 +13,7 @@ const (
 type Notification struct {
 	Type      NotificationType
 	Recipient string
+	Topic     string
 	Title     string
 	Body      string
 	Data      map[string]string

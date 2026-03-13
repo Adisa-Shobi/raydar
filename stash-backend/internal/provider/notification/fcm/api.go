@@ -11,12 +11,21 @@ import (
 
 func (p *Provider) Send(ctx context.Context, n domain.Notification) (*domain.DeliveryReceipt, *domain.ProviderError) {
 	msg := &messaging.Message{
-		Token: n.Recipient,
 		Notification: &messaging.Notification{
 			Title: n.Title,
 			Body:  n.Body,
 		},
 		Data: n.Data,
+	}
+
+	switch {
+	case n.Topic != "":
+		msg.Topic = n.Topic
+	case n.Recipient != "":
+		msg.Token = n.Recipient
+	default:
+		return nil, domain.NewValidationError(ProviderName, "Send",
+			"either recipient or topic must be set", nil)
 	}
 
 	messageID, err := p.client.Send(ctx, msg)

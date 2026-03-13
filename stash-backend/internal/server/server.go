@@ -116,6 +116,20 @@ func New(deps Deps) (*Server, error) {
 		txnSvc := service.NewTransactionService(txnRepo, mRepo, exchangeRateSvc, uSettingsSvc, deps.Logger)
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
+		// --- Notification service ---
+		var notificationSvc *service.NotificationService
+		if len(deps.NotificationProviders.List()) > 0 {
+			notifProv, notifErr := deps.NotificationProviders.Get(deps.Config.Providers.Notification)
+			if notifErr == nil {
+				spendingTracker := service.NewRedisSpendingTracker(deps.RDB)
+				alertDedup := service.NewRedisAlertDedup(deps.RDB)
+				notificationSvc = service.NewNotificationService(
+					notifProv, uSettingsSvc, exchangeRateSvc,
+					txnRepo, spendingTracker, alertDedup, deps.Logger,
+				)
+			}
+		}
+
 		if emailSvc != nil {
 			// --- Email ingestion pipeline ---
 			ingestionMode := deps.Config.Ingestion.Mode
@@ -128,6 +142,7 @@ func New(deps Deps) (*Server, error) {
 				transactionRepo.NewPgRepository(deps.Pool),
 				queue, dirtyFlags, ingestionMode,
 				tplSvc,
+				notificationSvc,
 				deps.Logger,
 			)
 
