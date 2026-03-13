@@ -1,9 +1,11 @@
 package transaction
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -25,6 +27,7 @@ func NewHandler(svc *service.TransactionService, logger *slog.Logger) *Handler {
 func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler) {
 	txns := router.Group("/transactions", requireAuth)
 	txns.Get("/", h.List)
+	txns.Get("/search", h.Search)
 	txns.Get("/review-queue", h.ListReviewQueue)
 	txns.Get("/:id", h.Get)
 	txns.Post("/:id/review", h.Review)
@@ -118,6 +121,43 @@ type reviewRequest struct {
 
 // --- Handlers ---
 
+func parseTransactionFilters(c *fiber.Ctx) (domain.TransactionFilters, error) {
+	var filters domain.TransactionFilters
+	filters.SenderConfigurationID = c.Query("sender_id")
+	filters.Category = c.Query("category")
+
+	if v := c.Query("date_from"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return filters, fmt.Errorf("invalid date_from format, expected RFC3339")
+		}
+		filters.DateFrom = &t
+	}
+	if v := c.Query("date_to"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return filters, fmt.Errorf("invalid date_to format, expected RFC3339")
+		}
+		filters.DateTo = &t
+	}
+	if v := c.Query("min_amount"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return filters, fmt.Errorf("invalid min_amount")
+		}
+		filters.MinAmount = &f
+	}
+	if v := c.Query("max_amount"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return filters, fmt.Errorf("invalid max_amount")
+		}
+		filters.MaxAmount = &f
+	}
+
+	return filters, nil
+}
+
 func (h *Handler) List(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	pp := httputil.ParsePagination(c)
@@ -126,38 +166,58 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid cursor"}})
 	}
 
-	var filters domain.TransactionFilters
-	filters.SenderConfigurationID = c.Query("sender_id")
-	filters.Category = c.Query("category")
+	filters, err := parseTransactionFilters(c)
+	if err != nil {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: err.Error()}})
+	}
 
-	if v := c.Query("date_from"); v != "" {
-		t, err := time.Parse(time.RFC3339, v)
-		if err != nil {
-			return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid date_from format, expected RFC3339"}})
-		}
-		filters.DateFrom = &t
+	items, hasMore, provErr := h.service.List(c.Context(), user.ID, pp.Cursor, pp.Limit, filters)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
 	}
-	if v := c.Query("date_to"); v != "" {
-		t, err := time.Parse(time.RFC3339, v)
-		if err != nil {
-			return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid date_to format, expected RFC3339"}})
-		}
-		filters.DateTo = &t
+
+	transactions := make([]transactionResponse, len(items))
+	for i := range items {
+		transactions[i] = toTransactionResponse(&items[i])
 	}
-	if v := c.Query("min_amount"); v != "" {
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil {
-			return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid min_amount"}})
-		}
-		filters.MinAmount = &f
+
+	var cursor string
+	if hasMore && len(items) > 0 {
+		last := items[len(items)-1]
+		cursor = httputil.EncodeCursorFields(last.TransactionDate, last.ID)
 	}
-	if v := c.Query("max_amount"); v != "" {
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil {
-			return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid max_amount"}})
-		}
-		filters.MaxAmount = &f
+
+	return httputil.NoCacheJSON(c, http.StatusOK, listResponse{
+		Transactions: transactions,
+		Pagination: httputil.Pagination{
+			Cursor:  cursor,
+			HasMore: hasMore,
+			Limit:   pp.Limit,
+		},
+	})
+}
+
+func (h *Handler) Search(c *fiber.Ctx) error {
+	q := strings.TrimSpace(c.Query("q"))
+	if q == "" {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
+			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "q query parameter is required"},
+		})
 	}
+
+	user := c.Locals("user").(*domain.AuthUser)
+	pp := httputil.ParsePagination(c)
+
+	if err := httputil.ValidateCursor(pp.Cursor); err != nil {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid cursor"}})
+	}
+
+	filters, err := parseTransactionFilters(c)
+	if err != nil {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: err.Error()}})
+	}
+	filters.Query = q
 
 	items, hasMore, provErr := h.service.List(c.Context(), user.ID, pp.Cursor, pp.Limit, filters)
 	if provErr != nil {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -108,6 +109,14 @@ func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, lim
 		}
 		if filters.MaxAmount != nil && txn.Amount > *filters.MaxAmount {
 			continue
+		}
+		if filters.Query != "" {
+			q := strings.ToLower(filters.Query)
+			merchantMatch := txn.MerchantName != nil && strings.Contains(strings.ToLower(*txn.MerchantName), q)
+			descMatch := txn.Description != nil && strings.Contains(strings.ToLower(*txn.Description), q)
+			if !merchantMatch && !descMatch {
+				continue
+			}
 		}
 		results = append(results, txn)
 	}
@@ -1153,6 +1162,172 @@ func TestListTransactions_SameCurrency(t *testing.T) {
 	}
 	if first["exchange_rate"] != 1.0 {
 		t.Errorf("exchange_rate = %v, want 1.0", first["exchange_rate"])
+	}
+}
+
+// --- Search Tests ---
+
+func makeSearchableTransaction(id, userID, merchantName, description, category string, amount float64, txnDate time.Time) domain.Transaction {
+	txn := makeTransaction(id, userID, "sc-1", amount, category, txnDate)
+	txn.MerchantName = &merchantName
+	txn.Description = &description
+	return txn
+}
+
+func TestSearchTransactions_BasicQuery(t *testing.T) {
+	repo := newMockRepo()
+	now := time.Now()
+	repo.seed(
+		makeSearchableTransaction("txn-1", "user-1", "Starbucks", "Coffee purchase", "food", 500, now.Add(-3*time.Hour)),
+		makeSearchableTransaction("txn-2", "user-1", "Uber", "Ride to airport", "transport", 1200, now.Add(-2*time.Hour)),
+		makeSearchableTransaction("txn-3", "user-1", "Amazon", "Starbucks mug from store", "shopping", 800, now.Add(-1*time.Hour)),
+	)
+	app := setupApp(repo)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/search?q=starbucks")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	txns := body["transactions"].([]any)
+	if len(txns) != 2 {
+		t.Errorf("len(transactions) = %d, want 2 (merchant match + description match)", len(txns))
+	}
+}
+
+func TestSearchTransactions_RequiresQueryParam(t *testing.T) {
+	app := setupApp(newMockRepo())
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/search")
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
+	}
+
+	body := parseJSON(t, resp)
+	errBody := body["error"].(map[string]any)
+	if errBody["message"] != "q query parameter is required" {
+		t.Errorf("message = %v, want %q", errBody["message"], "q query parameter is required")
+	}
+}
+
+func TestSearchTransactions_EmptyQueryParam(t *testing.T) {
+	app := setupApp(newMockRepo())
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/search?q=")
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
+	}
+
+	body := parseJSON(t, resp)
+	errBody := body["error"].(map[string]any)
+	if errBody["message"] != "q query parameter is required" {
+		t.Errorf("message = %v, want %q", errBody["message"], "q query parameter is required")
+	}
+}
+
+func TestSearchTransactions_WithFilters(t *testing.T) {
+	repo := newMockRepo()
+	now := time.Now()
+	repo.seed(
+		makeSearchableTransaction("txn-1", "user-1", "Starbucks", "Coffee purchase", "food", 500, now.Add(-3*time.Hour)),
+		makeSearchableTransaction("txn-2", "user-1", "Starbucks Reserve", "Premium coffee", "drinks", 1200, now.Add(-2*time.Hour)),
+		makeSearchableTransaction("txn-3", "user-1", "Uber", "Ride to airport", "transport", 800, now.Add(-1*time.Hour)),
+	)
+	app := setupApp(repo)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/search?q=starbucks&category=food")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	txns := body["transactions"].([]any)
+	if len(txns) != 1 {
+		t.Errorf("len(transactions) = %d, want 1 (starbucks + food only)", len(txns))
+	}
+	first := txns[0].(map[string]any)
+	if first["id"] != "txn-1" {
+		t.Errorf("id = %v, want txn-1", first["id"])
+	}
+}
+
+func TestSearchTransactions_Pagination(t *testing.T) {
+	repo := newMockRepo()
+	now := time.Now()
+	repo.seed(
+		makeSearchableTransaction("txn-1", "user-1", "Starbucks Downtown", "Coffee", "food", 300, now.Add(-3*time.Hour)),
+		makeSearchableTransaction("txn-2", "user-1", "Starbucks Mall", "Latte", "food", 400, now.Add(-2*time.Hour)),
+		makeSearchableTransaction("txn-3", "user-1", "Starbucks Airport", "Espresso", "food", 500, now.Add(-1*time.Hour)),
+	)
+	app := setupApp(repo)
+
+	// Page 1
+	resp1 := doRequest(app, http.MethodGet, "/api/v1/transactions/search?q=starbucks&limit=2")
+	body1 := parseJSON(t, resp1)
+	txns1 := body1["transactions"].([]any)
+	if len(txns1) != 2 {
+		t.Fatalf("page 1 len = %d, want 2", len(txns1))
+	}
+	pagination1 := body1["pagination"].(map[string]any)
+	if pagination1["has_more"] != true {
+		t.Fatalf("page 1 has_more = %v, want true", pagination1["has_more"])
+	}
+	cursor := pagination1["cursor"].(string)
+
+	// Page 2
+	resp2 := doRequest(app, http.MethodGet, "/api/v1/transactions/search?q=starbucks&limit=2&cursor="+cursor)
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp2.StatusCode, http.StatusOK)
+	}
+	body2 := parseJSON(t, resp2)
+	txns2 := body2["transactions"].([]any)
+	if len(txns2) != 1 {
+		t.Errorf("page 2 len = %d, want 1", len(txns2))
+	}
+	pagination2 := body2["pagination"].(map[string]any)
+	if pagination2["has_more"] != false {
+		t.Errorf("page 2 has_more = %v, want false", pagination2["has_more"])
+	}
+}
+
+func TestSearchTransactions_CaseInsensitive(t *testing.T) {
+	repo := newMockRepo()
+	now := time.Now()
+	repo.seed(
+		makeSearchableTransaction("txn-1", "user-1", "STARBUCKS", "COFFEE PURCHASE", "food", 500, now),
+	)
+	app := setupApp(repo)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/search?q=starbucks")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	txns := body["transactions"].([]any)
+	if len(txns) != 1 {
+		t.Errorf("len(transactions) = %d, want 1 (case-insensitive match)", len(txns))
+	}
+}
+
+func TestSearchTransactions_NoResults(t *testing.T) {
+	repo := newMockRepo()
+	now := time.Now()
+	repo.seed(
+		makeSearchableTransaction("txn-1", "user-1", "Starbucks", "Coffee", "food", 500, now),
+	)
+	app := setupApp(repo)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/search?q=nonexistent")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	txns := body["transactions"].([]any)
+	if len(txns) != 0 {
+		t.Errorf("len(transactions) = %d, want 0", len(txns))
 	}
 }
 

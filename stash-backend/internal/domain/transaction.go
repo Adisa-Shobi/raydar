@@ -34,6 +34,7 @@ type Transaction struct {
 }
 
 type TransactionFilters struct {
+	Query                 string
 	SenderConfigurationID string
 	Category              string
 	DateFrom              *time.Time

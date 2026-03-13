@@ -151,6 +151,11 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 	if filters.MaxAmount != nil {
 		query += ` AND amount <= ` + nextArg(*filters.MaxAmount)
 	}
+	if filters.Query != "" {
+		pattern := "%" + filters.Query + "%"
+		arg := nextArg(pattern)
+		query += ` AND (merchant_name ILIKE ` + arg + ` OR description ILIKE ` + arg + `)`
+	}
 
 	if cursor != "" {
 		cursorTime, cursorID, err := httputil.DecodeCursorFields(cursor)
