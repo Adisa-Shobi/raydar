@@ -257,7 +257,7 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		}
 	}
 
-	_, found, getErr := s.spendingTracker.Get(ctx, userID, baseCurrency, month)
+	cachedTotal, found, getErr := s.spendingTracker.Get(ctx, userID, baseCurrency, month)
 	if getErr != nil {
 		log.WarnContext(ctx, "failed to get spending total", "error", getErr)
 		return
@@ -301,6 +301,9 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 			return
 		}
 		newTotal = result.(float64)
+	} else if forceColdStart {
+		// Concurrent process re-seeded after our Delete — use fresh total directly.
+		newTotal = cachedTotal
 	} else {
 		var addErr error
 		newTotal, addErr = s.spendingTracker.Add(ctx, userID, baseCurrency, month, *convertedAmount)

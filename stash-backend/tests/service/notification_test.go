@@ -56,12 +56,13 @@ func (m *mockNotificationProvider) lastSent() domain.Notification {
 // --- Mock SpendingTracker ---
 
 type mockSpendingTracker struct {
-	mu     sync.Mutex
-	totals map[string]float64
-	found  map[string]bool
-	addErr error
-	getErr error
-	setErr error
+	mu         sync.Mutex
+	totals     map[string]float64
+	found      map[string]bool
+	addErr     error
+	getErr     error
+	setErr     error
+	deleteNoop bool // when true, Delete is a no-op (simulates concurrent reseed)
 }
 
 func newMockSpendingTracker() *mockSpendingTracker {
@@ -112,6 +113,9 @@ func (t *mockSpendingTracker) Set(_ context.Context, userID, baseCurrency, month
 func (t *mockSpendingTracker) Delete(_ context.Context, userID, baseCurrency, month string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.deleteNoop {
+		return nil
+	}
 	key := spendKey(userID, baseCurrency, month)
 	delete(t.totals, key)
 	delete(t.found, key)
@@ -753,5 +757,40 @@ func TestCheckMonthlySpending_ForceColdStart_DedupPreventsRepeat(t *testing.T) {
 
 	if prov.sentCount() != 0 {
 		t.Errorf("expected no duplicate alert on force cold start, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckMonthlySpending_ForceColdStart_ConcurrentReseed(t *testing.T) {
+	// Regression: when forceColdStart=true, Delete removes the cache key, but a
+	// concurrent ingestion goroutine re-seeds it before our Get. The old code
+	// would enter the else branch and dereference *convertedAmount (nil) → panic.
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+
+	// Simulate a concurrent process re-populating the cache between Delete and Get.
+	// The tracker already has data, so Get returns found=true after Delete would have
+	// cleared it — but since we're calling with forceColdStart, Delete runs first,
+	// and we pre-seed here to mimic the race window.
+	tracker.totals[spendKey("user-1", "USD", month)] = 1050.0
+	tracker.found[spendKey("user-1", "USD", month)] = true
+
+	// Override Delete to be a no-op so the pre-seeded data survives, simulating
+	// a concurrent process repopulating between Delete and Get.
+	tracker.deleteNoop = true
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker, newMockAlertDedup())
+
+	// txn=nil with forceColdStart=true — convertedAmount stays nil.
+	// Must not panic.
+	svc.CheckMonthlySpending(t.Context(), "user-1", nil, true)
+
+	// The cached total (1050) exceeds the 1000 limit → should fire an exceeded alert.
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert from concurrent reseed, got %d", prov.sentCount())
+	}
+	if prov.lastSent().Data["level"] != "exceeded" {
+		t.Errorf("level = %q, want %q", prov.lastSent().Data["level"], "exceeded")
 	}
 }
