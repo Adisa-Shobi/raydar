@@ -490,12 +490,13 @@ func TestCheckMonthlySpending_ColdStart_SeedsFromSQL(t *testing.T) {
 	tracker := newMockSpendingTracker()
 	// tracker has no data — cold start
 
+	// SQL sum already includes the current txn (persisted before CheckMonthlySpending runs)
 	txnRepo := &mockTxnRepo{
-		sumByCurrency: map[string]float64{"USD": 900.0},
+		sumByCurrency: map[string]float64{"USD": 1050.0},
 	}
 
 	txn := baseTxn()
-	txn.Amount = 150.0 // seed=900 + 150 = 1050, exceeded
+	txn.Amount = 150.0 // not added again on cold start; seed total (1050) used directly
 
 	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
@@ -514,21 +515,48 @@ func TestCheckMonthlySpending_ColdStart_ConvertsBatch(t *testing.T) {
 	cache := newMockRateCache()
 	tracker := newMockSpendingTracker()
 
+	// SQL sum already includes the current txn; ~100 + 900 = ~1000 USD total
 	txnRepo := &mockTxnRepo{
 		sumByCurrency: map[string]float64{
 			"KES": 15350.0, // ~100 USD at 153.50
-			"USD": 850.0,
+			"USD": 900.0,
 		},
 	}
 
 	txn := baseTxn()
-	txn.Amount = 50.0 // seed~950 + 50 = ~1000, should trigger exceeded
+	txn.Amount = 50.0 // not added again on cold start; seed total (~1000) used directly
 
 	svc := newTestNotificationService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 1 {
 		t.Fatalf("expected 1 alert after batch conversion seed, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckMonthlySpending_ColdStart_NoDoubleCount(t *testing.T) {
+	// Regression: on cold start the SQL sum already includes the current txn.
+	// If the code incorrectly calls Add after seeding, the txn amount is counted
+	// twice, pushing the total over the 80% threshold and firing a spurious alert.
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	// tracker has no data — cold start
+
+	// SQL sum is 799 (includes the current 50 txn).
+	// 799 < 800 (80% of 1000 limit) → no alert expected.
+	// But if Add is called: 799 + 50 = 849 >= 800 → spurious alert.
+	txnRepo := &mockTxnRepo{
+		sumByCurrency: map[string]float64{"USD": 799.0},
+	}
+
+	txn := baseTxn()
+	txn.Amount = 50.0
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert (seed=799 < 80%% of 1000), got %d — double-counting bug?", prov.sentCount())
 	}
 }
 

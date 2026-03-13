@@ -148,8 +148,12 @@ func (s *NotificationService) CheckMonthlySpending(ctx context.Context, userID s
 		return
 	}
 
+	var newTotal float64
+
 	if !found {
-		// Cold start: seed from SQL
+		// Cold start: seed from SQL.
+		// The SQL sum already includes the current transaction (persisted before this check),
+		// so we use it directly — no Add call needed.
 		sums, sumErr := s.transactionRepo.SumByCurrency(ctx, userID, monthStart, monthEnd)
 		if sumErr != nil {
 			log.WarnContext(ctx, "failed to seed monthly spending from SQL", "error", sumErr)
@@ -174,12 +178,15 @@ func (s *NotificationService) CheckMonthlySpending(ctx context.Context, userID s
 			log.WarnContext(ctx, "failed to set seeded spending total", "error", setErr)
 			return
 		}
-	}
-
-	newTotal, addErr := s.spendingTracker.Add(ctx, userID, baseCurrency, month, *convertedAmount)
-	if addErr != nil {
-		log.WarnContext(ctx, "failed to add to spending total", "error", addErr)
-		return
+		newTotal = seedTotal
+	} else {
+		// Warm hit: add current transaction amount
+		var addErr error
+		newTotal, addErr = s.spendingTracker.Add(ctx, userID, baseCurrency, month, *convertedAmount)
+		if addErr != nil {
+			log.WarnContext(ctx, "failed to add to spending total", "error", addErr)
+			return
+		}
 	}
 
 	limit := prefs.MonthlySpendingLimit
