@@ -1311,6 +1311,52 @@ func TestSearchTransactions_CaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestSearchTransactions_SpecialCharacters(t *testing.T) {
+	repo := newMockRepo()
+	now := time.Now()
+	repo.seed(
+		makeSearchableTransaction("txn-1", "user-1", "100% Fresh Juice", "Organic juice", "food", 500, now.Add(-4*time.Hour)),
+		makeSearchableTransaction("txn-2", "user-1", "1000 Fresh Juice", "Bulk juice order", "food", 5000, now.Add(-3*time.Hour)),
+		makeSearchableTransaction("txn-3", "user-1", "Juice_Bar", "Smoothie bar", "food", 300, now.Add(-2*time.Hour)),
+		makeSearchableTransaction("txn-4", "user-1", "JuiceXBar", "Another bar", "food", 400, now.Add(-1*time.Hour)),
+	)
+	app := setupApp(repo)
+
+	// % in query should be treated literally, matching only "100% Fresh Juice"
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/search?q=100%25")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	body := parseJSON(t, resp)
+	txns := body["transactions"].([]any)
+	if len(txns) != 1 {
+		t.Errorf("search '100%%': len(transactions) = %d, want 1", len(txns))
+	}
+	if len(txns) == 1 {
+		first := txns[0].(map[string]any)
+		if first["id"] != "txn-1" {
+			t.Errorf("search '100%%': id = %v, want txn-1", first["id"])
+		}
+	}
+
+	// _ in query should be treated literally, matching only "Juice_Bar"
+	resp2 := doRequest(app, http.MethodGet, "/api/v1/transactions/search?q=_Bar")
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp2.StatusCode, http.StatusOK)
+	}
+	body2 := parseJSON(t, resp2)
+	txns2 := body2["transactions"].([]any)
+	if len(txns2) != 1 {
+		t.Errorf("search '_Bar': len(transactions) = %d, want 1", len(txns2))
+	}
+	if len(txns2) == 1 {
+		first := txns2[0].(map[string]any)
+		if first["id"] != "txn-3" {
+			t.Errorf("search '_Bar': id = %v, want txn-3", first["id"])
+		}
+	}
+}
+
 func TestSearchTransactions_NoResults(t *testing.T) {
 	repo := newMockRepo()
 	now := time.Now()

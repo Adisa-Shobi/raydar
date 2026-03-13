@@ -3,6 +3,7 @@ package transaction
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -121,6 +122,13 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.Transac
 	return txn, nil
 }
 
+func escapeLike(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	s = strings.ReplaceAll(s, `_`, `\_`)
+	return s
+}
+
 func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error) {
 	var args []any
 	argIdx := 0
@@ -152,9 +160,9 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 		query += ` AND amount <= ` + nextArg(*filters.MaxAmount)
 	}
 	if filters.Query != "" {
-		pattern := "%" + filters.Query + "%"
+		pattern := "%" + escapeLike(filters.Query) + "%"
 		arg := nextArg(pattern)
-		query += ` AND (merchant_name ILIKE ` + arg + ` OR description ILIKE ` + arg + `)`
+		query += ` AND (merchant_name ILIKE ` + arg + ` ESCAPE '\' OR description ILIKE ` + arg + ` ESCAPE '\')`
 	}
 
 	if cursor != "" {
