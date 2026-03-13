@@ -156,6 +156,10 @@ func (r *mockTransactionRepo) ListReviewQueue(_ context.Context, _, _ string, _ 
 	return nil, nil
 }
 
+func (r *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
+	return nil, nil
+}
+
 var _ txnrepo.Repository = (*mockTransactionRepo)(nil)
 
 // --- Mock template repo ---
@@ -287,7 +291,7 @@ func TestProcessJob_UsesLastSyncInQuery(t *testing.T) {
 		emailReg, oauthSvc,
 		oauthRepo, &mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
-		&mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, discardLogger(),
+		&mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
 	)
 
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
@@ -315,7 +319,7 @@ func TestProcessJob_NoLastSync_DefaultsToToday(t *testing.T) {
 		emailReg, oauthSvc,
 		oauthRepo, &mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
-		&mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, discardLogger(),
+		&mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
 	)
 
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
@@ -381,7 +385,7 @@ func TestProcessJob_TemplateParseAndPersist(t *testing.T) {
 
 	svc := ingestion.NewService(
 		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
-		&mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, discardLogger(),
+		&mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, nil, discardLogger(),
 	)
 
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
@@ -444,7 +448,7 @@ func TestProcessJob_NoTemplate_SkipsMessage(t *testing.T) {
 
 	svc := ingestion.NewService(
 		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
-		&mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, discardLogger(),
+		&mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
 	)
 
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
@@ -508,7 +512,7 @@ func TestProcessJob_ParseFailure_ContinuesToNext(t *testing.T) {
 
 	svc := ingestion.NewService(
 		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
-		&mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, discardLogger(),
+		&mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, nil, discardLogger(),
 	)
 
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{

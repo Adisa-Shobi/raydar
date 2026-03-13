@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/repository/merchant"
 	"github.com/shobi/stash-backend/internal/repository/transaction"
+	"golang.org/x/sync/singleflight"
 )
 
 var spaceCollapser = regexp.MustCompile(`\s+`)
@@ -26,11 +28,22 @@ type TransactionService struct {
 	merchantRepo    merchant.Repository
 	exchangeRateSvc *ExchangeRateService
 	userSettingsSvc *UserSettingsService
+	notificationSvc *NotificationService
+	spendingTracker SpendingTracker
 	logger          *slog.Logger
+	seedSF          singleflight.Group
 }
 
-func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, logger *slog.Logger) *TransactionService {
-	return &TransactionService{repo: repo, merchantRepo: merchantRepo, exchangeRateSvc: erSvc, userSettingsSvc: usSvc, logger: logger}
+func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, notificationSvc *NotificationService, spendingTracker SpendingTracker, logger *slog.Logger) *TransactionService {
+	return &TransactionService{
+		repo:            repo,
+		merchantRepo:    merchantRepo,
+		exchangeRateSvc: erSvc,
+		userSettingsSvc: usSvc,
+		notificationSvc: notificationSvc,
+		spendingTracker: spendingTracker,
+		logger:          logger,
+	}
 }
 
 func (s *TransactionService) applyConversion(ctx context.Context, userID string, txns []domain.Transaction) {
@@ -115,6 +128,11 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 		return nil, domain.NewInternalError("transaction", "Review", err)
 	}
 
+	// Re-check spending alerts after amount correction
+	if params.CorrectedAmount != nil && s.notificationSvc != nil {
+		go s.CheckMonthlySpending(context.WithoutCancel(ctx), userID, nil, true)
+	}
+
 	// Best-effort merchant category lookup upsert on correction with category
 	if params.Action == domain.ReviewActionCorrect && params.CorrectedCategory != nil && s.merchantRepo != nil {
 		merchantName := ""
@@ -152,4 +170,178 @@ func (s *TransactionService) ListReviewQueue(ctx context.Context, userID, cursor
 	s.applyConversion(ctx, userID, items)
 
 	return items, hasMore, nil
+}
+
+// CheckLargeTransaction sends a push notification if the transaction amount
+// exceeds the user's configured threshold. Best-effort: errors are logged, never returned.
+func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID string, txn *domain.Transaction) {
+	if s.notificationSvc == nil {
+		return
+	}
+	log := s.logger.With("user_id", userID, "txn_id", txn.ID)
+
+	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+	if provErr != nil {
+		log.WarnContext(ctx, "failed to get user settings for large txn check", "error", provErr)
+		return
+	}
+
+	prefs := settings.NotificationPreferences
+	if !prefs.SpendingAlerts {
+		return
+	}
+	if prefs.LargeTransactionThreshold <= 0 {
+		return
+	}
+
+	convertedAmount := s.convertToBase(ctx, txn.Amount, txn.OriginalCurrency, settings.BaseCurrency)
+	if convertedAmount == nil {
+		return
+	}
+
+	if *convertedAmount < prefs.LargeTransactionThreshold {
+		return
+	}
+
+	s.notificationSvc.SendLargeTransactionAlert(ctx, userID, txn.ID, *convertedAmount, settings.BaseCurrency, txn.MerchantName)
+}
+
+// CheckMonthlySpending sends a push notification if the user's monthly spending
+// approaches (80%) or exceeds their configured limit. Best-effort.
+func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID string, txn *domain.Transaction, forceColdStart bool) {
+	if s.notificationSvc == nil || s.spendingTracker == nil {
+		return
+	}
+	log := s.logger.With("user_id", userID)
+	if txn != nil {
+		log = log.With("txn_id", txn.ID)
+	}
+
+	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+	if provErr != nil {
+		log.WarnContext(ctx, "failed to get user settings for monthly spending check", "error", provErr)
+		return
+	}
+
+	prefs := settings.NotificationPreferences
+	if !prefs.SpendingAlerts {
+		return
+	}
+	if prefs.MonthlySpendingLimit <= 0 {
+		return
+	}
+
+	var convertedAmount *float64
+	if !forceColdStart {
+		convertedAmount = s.convertToBase(ctx, txn.Amount, txn.OriginalCurrency, settings.BaseCurrency)
+		if convertedAmount == nil {
+			return
+		}
+	}
+
+	loc, err := time.LoadLocation(settings.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	now := time.Now().In(loc)
+	month := now.Format("2006-01")
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc)
+	monthEnd := monthStart.AddDate(0, 1, 0)
+	ttlToEndOfMonth := time.Until(monthEnd.Add(24 * time.Hour))
+
+	baseCurrency := settings.BaseCurrency
+
+	if forceColdStart {
+		if delErr := s.spendingTracker.Delete(ctx, userID, baseCurrency, month); delErr != nil {
+			log.WarnContext(ctx, "failed to delete spending cache for recheck", "error", delErr)
+		}
+	}
+
+	cachedTotal, found, getErr := s.spendingTracker.Get(ctx, userID, baseCurrency, month)
+	if getErr != nil {
+		log.WarnContext(ctx, "failed to get spending total", "error", getErr)
+		return
+	}
+
+	var newTotal float64
+
+	if !found {
+		sfKey := fmt.Sprintf("seed_spend:%s:%s:%s", userID, baseCurrency, month)
+		result, sfErr, _ := s.seedSF.Do(sfKey, func() (interface{}, error) {
+			if cachedTotal, ok, err := s.spendingTracker.Get(ctx, userID, baseCurrency, month); err == nil && ok {
+				return cachedTotal, nil
+			}
+
+			sums, sumErr := s.repo.SumByCurrency(ctx, userID, monthStart, monthEnd)
+			if sumErr != nil {
+				return nil, sumErr
+			}
+
+			var seedTotal float64
+			if len(sums) > 0 {
+				items := make([]ConvertBatchItem, 0, len(sums))
+				for currency, amount := range sums {
+					items = append(items, ConvertBatchItem{Amount: amount, Currency: currency})
+				}
+				if s.exchangeRateSvc == nil {
+					return nil, fmt.Errorf("exchange rate service unavailable")
+				}
+				results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency)
+				for _, r := range results {
+					if r != nil {
+						seedTotal += r.ConvertedAmount
+					}
+				}
+			}
+
+			if setErr := s.spendingTracker.Set(ctx, userID, baseCurrency, month, seedTotal, ttlToEndOfMonth); setErr != nil {
+				log.WarnContext(ctx, "failed to cache seeded spending total", "error", setErr)
+			}
+			return seedTotal, nil
+		})
+		if sfErr != nil {
+			log.WarnContext(ctx, "failed to seed monthly spending", "error", sfErr)
+			return
+		}
+		newTotal = result.(float64)
+	} else if forceColdStart {
+		// Concurrent process re-seeded after our Delete — use fresh total directly.
+		newTotal = cachedTotal
+	} else {
+		var addErr error
+		newTotal, addErr = s.spendingTracker.Add(ctx, userID, baseCurrency, month, *convertedAmount)
+		if addErr != nil {
+			log.WarnContext(ctx, "failed to add to spending total", "error", addErr)
+			return
+		}
+	}
+
+	limit := prefs.MonthlySpendingLimit
+	var level string
+	switch {
+	case newTotal >= limit:
+		level = "exceeded"
+	case newTotal >= limit*0.80:
+		level = "approaching"
+	default:
+		return
+	}
+
+	s.notificationSvc.SendMonthlySpendingAlert(ctx, userID, month, newTotal, limit, baseCurrency, level, ttlToEndOfMonth)
+}
+
+// convertToBase converts an amount to the user's base currency.
+// Returns nil if conversion is unavailable.
+func (s *TransactionService) convertToBase(ctx context.Context, amount float64, from, to string) *float64 {
+	if from == to {
+		return &amount
+	}
+	if s.exchangeRateSvc == nil {
+		return nil
+	}
+	result := s.exchangeRateSvc.Convert(ctx, amount, from, to)
+	if result == nil {
+		return nil
+	}
+	return &result.ConvertedAmount
 }

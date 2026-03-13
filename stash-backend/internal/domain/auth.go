@@ -10,6 +10,10 @@ type AuthUser struct {
 	CreatedAt     time.Time
 }
 
+func (u *AuthUser) AlertTopic() string {
+	return "user-" + u.ID + "-alerts"
+}
+
 type AuthToken struct {
 	AccessToken  string
 	RefreshToken string

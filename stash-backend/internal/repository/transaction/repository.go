@@ -3,6 +3,7 @@ package transaction
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +19,7 @@ type Repository interface {
 	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
 	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64) (*domain.Transaction, error)
 	ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
+	SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -240,4 +242,30 @@ func (r *pgRepository) ListReviewQueue(ctx context.Context, userID, cursor strin
 		results = append(results, *txn)
 	}
 	return results, rows.Err()
+}
+
+func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT original_currency, COALESCE(SUM(COALESCE(corrected_amount, amount)), 0)
+		FROM transactions
+		WHERE user_id = $1
+		  AND transaction_date >= $2
+		  AND transaction_date < $3
+		  AND review_status != 'rejected'
+		GROUP BY original_currency`, userID, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("summing transactions by currency: %w", err)
+	}
+	defer rows.Close()
+
+	result := make(map[string]float64)
+	for rows.Next() {
+		var currency string
+		var total float64
+		if err := rows.Scan(&currency, &total); err != nil {
+			return nil, fmt.Errorf("scanning currency sum: %w", err)
+		}
+		result[currency] = total
+	}
+	return result, rows.Err()
 }

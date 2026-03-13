@@ -73,6 +73,17 @@ func (h *Handler) UpdateSettings(c *fiber.Ctx) error {
 
 	user := c.Locals("user").(*domain.AuthUser)
 
+	if req.NotificationPreferences != nil {
+		if err := req.NotificationPreferences.Validate(); err != nil {
+			return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
+				Error: httputil.ErrorBody{
+					Code:    "VALIDATION_ERROR",
+					Message: err.Error(),
+				},
+			})
+		}
+	}
+
 	params := domain.UpdateSettingsParams{
 		Timezone:                req.Timezone,
 		DateFormat:              req.DateFormat,

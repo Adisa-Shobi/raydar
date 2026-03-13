@@ -29,8 +29,9 @@ type Service struct {
 	queue           Queue
 	dirtyFlags      DirtyFlagger
 	mode            string
-	templateSvc     *service.TemplateService
-	logger          *slog.Logger
+	templateSvc *service.TemplateService
+	txnSvc      *service.TransactionService
+	logger      *slog.Logger
 }
 
 func NewService(
@@ -43,6 +44,7 @@ func NewService(
 	dirtyFlags DirtyFlagger,
 	mode string,
 	templateSvc *service.TemplateService,
+	txnSvc *service.TransactionService,
 	logger *slog.Logger,
 ) *Service {
 	return &Service{
@@ -55,6 +57,7 @@ func NewService(
 		dirtyFlags:      dirtyFlags,
 		mode:            mode,
 		templateSvc:     templateSvc,
+		txnSvc:          txnSvc,
 		logger:          logger,
 	}
 }
@@ -222,7 +225,7 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 			continue
 		}
 
-		_, createErr := s.transactionRepo.Create(ctx, domain.CreateTransactionParams{
+		txn, createErr := s.transactionRepo.Create(ctx, domain.CreateTransactionParams{
 			UserID:                userID,
 			SenderConfigurationID: senderCfg.ID,
 			EmailMessageID:        msg.MessageID,
@@ -243,6 +246,11 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 			log.ErrorContext(ctx, "failed to create transaction",
 				"message_id", msg.MessageID, "error", createErr)
 			continue
+		}
+
+		if txn != nil && s.txnSvc != nil {
+			go s.txnSvc.CheckLargeTransaction(context.WithoutCancel(ctx), userID, txn)
+			go s.txnSvc.CheckMonthlySpending(context.WithoutCancel(ctx), userID, txn, false)
 		}
 
 		processed++

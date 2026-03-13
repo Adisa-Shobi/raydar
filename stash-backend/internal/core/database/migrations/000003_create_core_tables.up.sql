@@ -19,6 +19,7 @@ CREATE TABLE users (
         "weekly_brief": true,
         "spending_alerts": true,
         "large_transaction_threshold": 100,
+        "monthly_spending_limit": 0,
         "review_needed": false
     }'::jsonb,
 
