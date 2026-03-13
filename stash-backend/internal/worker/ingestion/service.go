@@ -29,9 +29,9 @@ type Service struct {
 	queue           Queue
 	dirtyFlags      DirtyFlagger
 	mode            string
-	templateSvc     *service.TemplateService
-	notificationSvc *service.NotificationService
-	logger          *slog.Logger
+	templateSvc *service.TemplateService
+	txnSvc      *service.TransactionService
+	logger      *slog.Logger
 }
 
 func NewService(
@@ -44,7 +44,7 @@ func NewService(
 	dirtyFlags DirtyFlagger,
 	mode string,
 	templateSvc *service.TemplateService,
-	notificationSvc *service.NotificationService,
+	txnSvc *service.TransactionService,
 	logger *slog.Logger,
 ) *Service {
 	return &Service{
@@ -57,7 +57,7 @@ func NewService(
 		dirtyFlags:      dirtyFlags,
 		mode:            mode,
 		templateSvc:     templateSvc,
-		notificationSvc: notificationSvc,
+		txnSvc:          txnSvc,
 		logger:          logger,
 	}
 }
@@ -248,9 +248,9 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 			continue
 		}
 
-		if txn != nil && s.notificationSvc != nil {
-			go s.notificationSvc.CheckLargeTransaction(context.WithoutCancel(ctx), userID, txn)
-			go s.notificationSvc.CheckMonthlySpending(context.WithoutCancel(ctx), userID, txn)
+		if txn != nil && s.txnSvc != nil {
+			go s.txnSvc.CheckLargeTransaction(context.WithoutCancel(ctx), userID, txn)
+			go s.txnSvc.CheckMonthlySpending(context.WithoutCancel(ctx), userID, txn, false)
 		}
 
 		processed++

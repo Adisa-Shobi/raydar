@@ -265,7 +265,7 @@ func setupApp(repo *mockTransactionRepo) *fiber.App {
 }
 
 func setupAppWithMerchantRepo(repo *mockTransactionRepo, mRepo merchant.Repository) *fiber.App {
-	svc := service.NewTransactionService(repo, mRepo, nil, nil, discardLogger())
+	svc := service.NewTransactionService(repo, mRepo, nil, nil, nil, nil, discardLogger())
 	h := transactionHandler.NewHandler(svc, discardLogger())
 
 	app := fiber.New()
@@ -959,7 +959,7 @@ var _ service.RateCache = (*mockRateCache)(nil)
 func setupAppWithConversion(repo *mockTransactionRepo, uRepo *mockUserRepo, cache *mockRateCache, erProv *mockExchangeRateProvider) *fiber.App {
 	usSvc := service.NewUserSettingsService(uRepo, discardLogger())
 	erSvc := service.NewExchangeRateService(erProv, cache, 10*time.Minute, discardLogger())
-	txnSvc := service.NewTransactionService(repo, &mockMerchantRepo{}, erSvc, usSvc, discardLogger())
+	txnSvc := service.NewTransactionService(repo, &mockMerchantRepo{}, erSvc, usSvc, nil, nil, discardLogger())
 	h := transactionHandler.NewHandler(txnSvc, discardLogger())
 
 	app := fiber.New()

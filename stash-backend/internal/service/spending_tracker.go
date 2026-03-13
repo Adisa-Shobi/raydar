@@ -17,6 +17,8 @@ type SpendingTracker interface {
 	Get(ctx context.Context, userID, baseCurrency, month string) (float64, bool, error)
 	// Set initializes the monthly total (used for seeding from SQL).
 	Set(ctx context.Context, userID, baseCurrency, month string, total float64, ttl time.Duration) error
+	// Delete removes the cached monthly total so the next check re-seeds from SQL.
+	Delete(ctx context.Context, userID, baseCurrency, month string) error
 }
 
 var _ SpendingTracker = (*RedisSpendingTracker)(nil)
@@ -70,4 +72,8 @@ func (t *RedisSpendingTracker) Get(ctx context.Context, userID, baseCurrency, mo
 func (t *RedisSpendingTracker) Set(ctx context.Context, userID, baseCurrency, month string, total float64, ttl time.Duration) error {
 	key := spendingKey(userID, baseCurrency, month)
 	return t.rdb.Set(ctx, key, strconv.FormatFloat(total, 'f', -1, 64), ttl).Err()
+}
+
+func (t *RedisSpendingTracker) Delete(ctx context.Context, userID, baseCurrency, month string) error {
+	return t.rdb.Del(ctx, spendingKey(userID, baseCurrency, month)).Err()
 }

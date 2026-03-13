@@ -246,7 +246,7 @@ func (r *pgRepository) ListReviewQueue(ctx context.Context, userID, cursor strin
 
 func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT original_currency, COALESCE(SUM(amount), 0)
+		SELECT original_currency, COALESCE(SUM(COALESCE(corrected_amount, amount)), 0)
 		FROM transactions
 		WHERE user_id = $1
 		  AND transaction_date >= $2
