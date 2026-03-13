@@ -18,6 +18,8 @@ import (
 	"github.com/shobi/stash-backend/internal/provider/email/gmail"
 	"github.com/shobi/stash-backend/internal/provider/exchangerate"
 	oxr "github.com/shobi/stash-backend/internal/provider/exchangerate/openexchangerates"
+	"github.com/shobi/stash-backend/internal/provider/notification"
+	"github.com/shobi/stash-backend/internal/provider/notification/fcm"
 	"github.com/shobi/stash-backend/internal/provider/oauth"
 	googleOAuth "github.com/shobi/stash-backend/internal/provider/oauth/google"
 	"github.com/shobi/stash-backend/internal/server"
@@ -101,6 +103,18 @@ func run() error {
 		return fmt.Errorf("registering exchange rate provider: %w", err)
 	}
 
+	// Notification providers
+	notificationProviders := provider.NewRegistry[notification.NotificationProvider]()
+	if cfg.FCM.CredentialsFile != "" {
+		fcmProvider, err := fcm.New(ctx, cfg.FCM)
+		if err != nil {
+			return fmt.Errorf("creating fcm provider: %w", err)
+		}
+		if err := notificationProviders.Register(fcm.ProviderName, fcmProvider); err != nil {
+			return fmt.Errorf("registering notification provider: %w", err)
+		}
+	}
+
 	srv, err := server.New(server.Deps{
 		Config:         cfg,
 		Logger:         logger,
@@ -110,6 +124,7 @@ func run() error {
 		OAuthProviders: oauthProviders,
 		EmailProviders:        emailProviders,
 		ExchangeRateProviders: exchangeRateProviders,
+		NotificationProviders: notificationProviders,
 	})
 	if err != nil {
 		return fmt.Errorf("creating server: %w", err)
