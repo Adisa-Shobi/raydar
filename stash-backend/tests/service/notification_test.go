@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,6 +169,7 @@ func (r *notifMockUserRepo) UpdateSettings(_ context.Context, _ string, _ domain
 type mockTxnRepo struct {
 	sumByCurrency    map[string]float64
 	sumByCurrencyErr error
+	sumCalls         atomic.Int32
 }
 
 func (r *mockTxnRepo) ExistsByMessageID(_ context.Context, _, _ string) (bool, error) {
@@ -189,6 +191,7 @@ func (r *mockTxnRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]
 	return nil, nil
 }
 func (r *mockTxnRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
+	r.sumCalls.Add(1)
 	if r.sumByCurrencyErr != nil {
 		return nil, r.sumByCurrencyErr
 	}
@@ -620,6 +623,52 @@ func TestCheckMonthlySpending_ConversionFails_NoAlert(t *testing.T) {
 
 	if prov.sentCount() != 0 {
 		t.Errorf("expected no alert when conversion fails, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckMonthlySpending_ColdStart_ConcurrentNoRace(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	txnRepo := &mockTxnRepo{
+		sumByCurrency: map[string]float64{"USD": 1050.0},
+	}
+
+	svc := newTestNotificationService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
+
+	const N = 5
+	var wg sync.WaitGroup
+	wg.Add(N)
+
+	barrier := make(chan struct{})
+	for i := 0; i < N; i++ {
+		go func() {
+			defer wg.Done()
+			<-barrier
+			txn := baseTxn()
+			txn.ID = fmt.Sprintf("txn-%d", i)
+			svc.CheckMonthlySpending(t.Context(), "user-1", txn)
+		}()
+	}
+
+	close(barrier)
+	wg.Wait()
+
+	calls := txnRepo.sumCalls.Load()
+	if calls != 1 {
+		t.Errorf("expected 1 SumByCurrency call (singleflight dedup), got %d", calls)
+	}
+
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+	total, found, err := tracker.Get(context.Background(), "user-1", "USD", month)
+	if err != nil {
+		t.Fatalf("tracker.Get error: %v", err)
+	}
+	if !found {
+		t.Fatal("expected tracker to have seeded data")
+	}
+	if total < 1050.0 {
+		t.Errorf("expected seeded total >= 1050, got %.2f (stale undercount)", total)
 	}
 }
 

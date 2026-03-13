@@ -9,6 +9,7 @@ import (
 	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/provider/notification"
 	"github.com/shobi/stash-backend/internal/repository/transaction"
+	"golang.org/x/sync/singleflight"
 )
 
 type NotificationService struct {
@@ -19,6 +20,7 @@ type NotificationService struct {
 	spendingTracker SpendingTracker
 	alertDedup      AlertDedup
 	logger          *slog.Logger
+	seedSF          singleflight.Group
 }
 
 func NewNotificationService(
@@ -141,7 +143,6 @@ func (s *NotificationService) CheckMonthlySpending(ctx context.Context, userID s
 
 	baseCurrency := settings.BaseCurrency
 
-	// Check if spending tracker has data for this month/currency
 	_, found, getErr := s.spendingTracker.Get(ctx, userID, baseCurrency, month)
 	if getErr != nil {
 		log.WarnContext(ctx, "failed to get spending total", "error", getErr)
@@ -151,36 +152,42 @@ func (s *NotificationService) CheckMonthlySpending(ctx context.Context, userID s
 	var newTotal float64
 
 	if !found {
-		// Cold start: seed from SQL.
-		// The SQL sum already includes the current transaction (persisted before this check),
-		// so we use it directly — no Add call needed.
-		sums, sumErr := s.transactionRepo.SumByCurrency(ctx, userID, monthStart, monthEnd)
-		if sumErr != nil {
-			log.WarnContext(ctx, "failed to seed monthly spending from SQL", "error", sumErr)
-			return
-		}
-
-		var seedTotal float64
-		if len(sums) > 0 {
-			items := make([]ConvertBatchItem, 0, len(sums))
-			for currency, amount := range sums {
-				items = append(items, ConvertBatchItem{Amount: amount, Currency: currency})
+		sfKey := fmt.Sprintf("seed_spend:%s:%s:%s", userID, baseCurrency, month)
+		result, sfErr, _ := s.seedSF.Do(sfKey, func() (interface{}, error) {
+			if cachedTotal, ok, err := s.spendingTracker.Get(ctx, userID, baseCurrency, month); err == nil && ok {
+				return cachedTotal, nil
 			}
-			results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency)
-			for _, r := range results {
-				if r != nil {
-					seedTotal += r.ConvertedAmount
+
+			sums, sumErr := s.transactionRepo.SumByCurrency(ctx, userID, monthStart, monthEnd)
+			if sumErr != nil {
+				return nil, sumErr
+			}
+
+			var seedTotal float64
+			if len(sums) > 0 {
+				items := make([]ConvertBatchItem, 0, len(sums))
+				for currency, amount := range sums {
+					items = append(items, ConvertBatchItem{Amount: amount, Currency: currency})
+				}
+				results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency)
+				for _, r := range results {
+					if r != nil {
+						seedTotal += r.ConvertedAmount
+					}
 				}
 			}
-		}
 
-		if setErr := s.spendingTracker.Set(ctx, userID, baseCurrency, month, seedTotal, ttlToEndOfMonth); setErr != nil {
-			log.WarnContext(ctx, "failed to set seeded spending total", "error", setErr)
+			if setErr := s.spendingTracker.Set(ctx, userID, baseCurrency, month, seedTotal, ttlToEndOfMonth); setErr != nil {
+				log.WarnContext(ctx, "failed to cache seeded spending total", "error", setErr)
+			}
+			return seedTotal, nil
+		})
+		if sfErr != nil {
+			log.WarnContext(ctx, "failed to seed monthly spending", "error", sfErr)
 			return
 		}
-		newTotal = seedTotal
+		newTotal = result.(float64)
 	} else {
-		// Warm hit: add current transaction amount
 		var addErr error
 		newTotal, addErr = s.spendingTracker.Add(ctx, userID, baseCurrency, month, *convertedAmount)
 		if addErr != nil {
