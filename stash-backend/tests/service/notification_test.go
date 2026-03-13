@@ -504,6 +504,8 @@ func TestCheckMonthlySpending_ZeroLimit(t *testing.T) {
 
 func TestCheckMonthlySpending_ColdStart_SeedsFromSQL(t *testing.T) {
 	prov := &mockNotificationProvider{}
+	erProv := &mockExchangeRateProvider{fetchAllRates: defaultRates()}
+	cache := newMockRateCache()
 	tracker := newMockSpendingTracker()
 	// tracker has no data — cold start
 
@@ -515,7 +517,7 @@ func TestCheckMonthlySpending_ColdStart_SeedsFromSQL(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 150.0 // not added again on cold start; seed total (1050) used directly
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 1 {
@@ -556,6 +558,8 @@ func TestCheckMonthlySpending_ColdStart_NoDoubleCount(t *testing.T) {
 	// If the code incorrectly calls Add after seeding, the txn amount is counted
 	// twice, pushing the total over the 80% threshold and firing a spurious alert.
 	prov := &mockNotificationProvider{}
+	erProv := &mockExchangeRateProvider{fetchAllRates: defaultRates()}
+	cache := newMockRateCache()
 	tracker := newMockSpendingTracker()
 	// tracker has no data — cold start
 
@@ -569,7 +573,7 @@ func TestCheckMonthlySpending_ColdStart_NoDoubleCount(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 50.0
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 0 {
@@ -642,12 +646,14 @@ func TestCheckMonthlySpending_ConversionFails_NoAlert(t *testing.T) {
 
 func TestCheckMonthlySpending_ColdStart_ConcurrentNoRace(t *testing.T) {
 	prov := &mockNotificationProvider{}
+	erProv := &mockExchangeRateProvider{fetchAllRates: defaultRates()}
+	cache := newMockRateCache()
 	tracker := newMockSpendingTracker()
 	txnRepo := &mockTxnRepo{
 		sumByCurrency: map[string]float64{"USD": 1050.0},
 	}
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
 
 	const N = 5
 	var wg sync.WaitGroup
@@ -692,6 +698,8 @@ func TestCheckMonthlySpending_ColdStart_ConcurrentNoRace(t *testing.T) {
 
 func TestCheckMonthlySpending_ForceColdStart_ReseedsAndAlerts(t *testing.T) {
 	prov := &mockNotificationProvider{}
+	erProv := &mockExchangeRateProvider{fetchAllRates: defaultRates()}
+	cache := newMockRateCache()
 	tracker := newMockSpendingTracker()
 	now := time.Now().UTC()
 	month := now.Format("2006-01")
@@ -705,7 +713,7 @@ func TestCheckMonthlySpending_ForceColdStart_ReseedsAndAlerts(t *testing.T) {
 		sumByCurrency: map[string]float64{"USD": 1050.0},
 	}
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
 	svc.CheckMonthlySpending(t.Context(), "user-1", nil, true)
 
 	if prov.sentCount() != 1 {
@@ -718,6 +726,8 @@ func TestCheckMonthlySpending_ForceColdStart_ReseedsAndAlerts(t *testing.T) {
 
 func TestCheckMonthlySpending_ForceColdStart_BelowThreshold(t *testing.T) {
 	prov := &mockNotificationProvider{}
+	erProv := &mockExchangeRateProvider{fetchAllRates: defaultRates()}
+	cache := newMockRateCache()
 	tracker := newMockSpendingTracker()
 	now := time.Now().UTC()
 	month := now.Format("2006-01")
@@ -731,7 +741,7 @@ func TestCheckMonthlySpending_ForceColdStart_BelowThreshold(t *testing.T) {
 		sumByCurrency: map[string]float64{"USD": 400.0},
 	}
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
 	svc.CheckMonthlySpending(t.Context(), "user-1", nil, true)
 
 	if prov.sentCount() != 0 {
@@ -741,6 +751,8 @@ func TestCheckMonthlySpending_ForceColdStart_BelowThreshold(t *testing.T) {
 
 func TestCheckMonthlySpending_ForceColdStart_DedupPreventsRepeat(t *testing.T) {
 	prov := &mockNotificationProvider{}
+	erProv := &mockExchangeRateProvider{fetchAllRates: defaultRates()}
+	cache := newMockRateCache()
 	tracker := newMockSpendingTracker()
 	now := time.Now().UTC()
 	month := now.Format("2006-01")
@@ -752,7 +764,7 @@ func TestCheckMonthlySpending_ForceColdStart_DedupPreventsRepeat(t *testing.T) {
 		sumByCurrency: map[string]float64{"USD": 1050.0},
 	}
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, txnRepo, tracker, dedup)
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, dedup)
 	svc.CheckMonthlySpending(t.Context(), "user-1", nil, true)
 
 	if prov.sentCount() != 0 {

@@ -283,6 +283,9 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 				for currency, amount := range sums {
 					items = append(items, ConvertBatchItem{Amount: amount, Currency: currency})
 				}
+				if s.exchangeRateSvc == nil {
+					return nil, fmt.Errorf("exchange rate service unavailable")
+				}
 				results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency)
 				for _, r := range results {
 					if r != nil {
