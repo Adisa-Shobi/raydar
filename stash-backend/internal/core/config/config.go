@@ -107,7 +107,6 @@ type ExchangeRateCacheConfig struct {
 
 type FCMConfig struct {
 	CredentialsFile string `env:"FCM_CREDENTIALS_FILE"`
-	ProjectID       string `env:"FCM_PROJECT_ID"`
 }
 
 type ServerConfig struct {
