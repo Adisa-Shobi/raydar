@@ -106,10 +106,18 @@ func (h *Handler) Signup(c *fiber.Ctx) error {
 		return nil
 	}
 
-	_, _, provErr := h.service.Signup(c.Context(), req.Email, req.Password)
+	user, _, provErr := h.service.Signup(c.Context(), req.Email, req.Password)
 	if provErr != nil {
 		if provErr.Kind == domain.ErrInternal && provErr.Message == domain.MsgSignupSuccess {
 			// Duplicate email — return identical response to prevent enumeration.
+			return httputil.NoCacheJSON(c, http.StatusCreated, httputil.MessageResponse{
+				Message: domain.MsgVerificationSent,
+			})
+		}
+		if user != nil {
+			// Account created but verification dispatch failed — mask the error
+			// and let the client retry via POST /auth/resend-verification.
+			h.logger.ErrorContext(c.Context(), "signup verification dispatch failed", "error", provErr)
 			return httputil.NoCacheJSON(c, http.StatusCreated, httputil.MessageResponse{
 				Message: domain.MsgVerificationSent,
 			})

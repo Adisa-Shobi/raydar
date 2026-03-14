@@ -195,6 +195,28 @@ func TestSignupDuplicateEmailReturns201(t *testing.T) {
 	}
 }
 
+func TestSignupVerificationFailReturns201(t *testing.T) {
+	mock := &mockAuthProvider{
+		signupUser:             &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"},
+		requestVerificationErr: domain.NewInternalError("custom", "RequestEmailVerification", nil),
+	}
+	app := setupApp(mock)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/auth/signup", jsonBody(map[string]string{
+		"email": "a@b.com", "password": "strongpass123",
+	}))
+
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+
+	body := parseJSON(t, resp)
+	msg, _ := body["message"].(string)
+	if msg != domain.MsgVerificationSent {
+		t.Errorf("message = %q, want %q", msg, domain.MsgVerificationSent)
+	}
+}
+
 func TestSignupMissingFields(t *testing.T) {
 	app := setupApp(&mockAuthProvider{})
 

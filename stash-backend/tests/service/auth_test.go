@@ -307,6 +307,30 @@ func TestSignupSucceedsWhenMailerFails(t *testing.T) {
 	mailerMock.waitSend(t)
 }
 
+func TestSignupReturnsUserWhenVerificationFails(t *testing.T) {
+	want := &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"}
+
+	mock := &mockAuthProvider{
+		signupUser:             want,
+		requestVerificationErr: domain.NewInternalError("custom", "RequestEmailVerification", nil),
+	}
+	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+
+	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	if provErr == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if user == nil {
+		t.Fatal("expected user to be returned alongside verification error")
+	}
+	if user.ID != want.ID {
+		t.Errorf("user.ID = %q, want %q", user.ID, want.ID)
+	}
+	if tok != nil {
+		t.Errorf("token should be nil, got %+v", tok)
+	}
+}
+
 func TestVerifyEmailDelegates(t *testing.T) {
 	mock := &mockAuthProvider{}
 	svc := service.NewAuthService(mock, nil, nil, discardLogger())

@@ -36,7 +36,7 @@ func (s *AuthService) Signup(ctx context.Context, email, password string) (*doma
 	code, verifyErr := s.provider.RequestEmailVerification(ctx, user.ID)
 	if verifyErr != nil {
 		s.logger.ErrorContext(ctx, "request email verification failed", "error", verifyErr)
-		return nil, nil, verifyErr
+		return user, nil, verifyErr
 	} else if code != "" {
 		go s.sendVerificationEmail(context.WithoutCancel(ctx), email, code)
 	}
