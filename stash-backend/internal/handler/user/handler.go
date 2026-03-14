@@ -1,7 +1,6 @@
 package user
 
 import (
-	"log/slog"
 	"net/http"
 
 	"github.com/gofiber/fiber/v2"
@@ -13,11 +12,10 @@ import (
 
 type Handler struct {
 	service *service.UserSettingsService
-	logger  *slog.Logger
 }
 
-func NewHandler(svc *service.UserSettingsService, logger *slog.Logger) *Handler {
-	return &Handler{service: svc, logger: logger}
+func NewHandler(svc *service.UserSettingsService) *Handler {
+	return &Handler{service: svc}
 }
 
 func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler) {

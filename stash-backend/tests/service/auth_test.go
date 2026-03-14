@@ -41,6 +41,14 @@ type mockAuthProvider struct {
 	forgotErr   *domain.ProviderError
 
 	resetErr *domain.ProviderError
+
+	requestVerificationCode string
+	requestVerificationErr  *domain.ProviderError
+
+	verifyEmailErr *domain.ProviderError
+
+	resendVerificationCode string
+	resendVerificationErr  *domain.ProviderError
 }
 
 func (m *mockAuthProvider) Name() string { return m.name }
@@ -73,8 +81,20 @@ func (m *mockAuthProvider) ForgotPassword(_ context.Context, _ string) (string, 
 	return m.forgotToken, m.forgotErr
 }
 
-func (m *mockAuthProvider) ResetPassword(_ context.Context, _, _ string) *domain.ProviderError {
+func (m *mockAuthProvider) ResetPassword(_ context.Context, _, _, _ string) *domain.ProviderError {
 	return m.resetErr
+}
+
+func (m *mockAuthProvider) RequestEmailVerification(_ context.Context, _ string) (string, *domain.ProviderError) {
+	return m.requestVerificationCode, m.requestVerificationErr
+}
+
+func (m *mockAuthProvider) VerifyEmail(_ context.Context, _, _ string) *domain.ProviderError {
+	return m.verifyEmailErr
+}
+
+func (m *mockAuthProvider) ResendEmailVerification(_ context.Context, _ string) (string, *domain.ProviderError) {
+	return m.resendVerificationCode, m.resendVerificationErr
 }
 
 // --- Mock MailerProvider ---
@@ -121,9 +141,11 @@ func discardLogger() *slog.Logger {
 
 func TestSignupDelegates(t *testing.T) {
 	want := &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"}
-	wantTok := &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now(), TokenType: "Bearer"}
 
-	mock := &mockAuthProvider{signupUser: want, signupToken: wantTok}
+	mock := &mockAuthProvider{
+		signupUser:              want,
+		requestVerificationCode: "123456",
+	}
 	svc := service.NewAuthService(mock, nil, nil, discardLogger())
 
 	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
@@ -133,8 +155,8 @@ func TestSignupDelegates(t *testing.T) {
 	if user.ID != want.ID {
 		t.Errorf("user.ID = %q, want %q", user.ID, want.ID)
 	}
-	if tok.AccessToken != wantTok.AccessToken {
-		t.Errorf("token.AccessToken = %q, want %q", tok.AccessToken, wantTok.AccessToken)
+	if tok != nil {
+		t.Errorf("token should be nil, got %+v", tok)
 	}
 }
 
@@ -201,11 +223,13 @@ func TestRefreshTokenDelegates(t *testing.T) {
 	}
 }
 
-func TestSignupSendsWelcomeEmail(t *testing.T) {
+func TestSignupSendsVerificationEmail(t *testing.T) {
 	want := &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"}
-	wantTok := &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now(), TokenType: "Bearer"}
 
-	authMock := &mockAuthProvider{signupUser: want, signupToken: wantTok}
+	authMock := &mockAuthProvider{
+		signupUser:              want,
+		requestVerificationCode: "654321",
+	}
 	mailerMock := newMockMailerProvider(
 		&domain.MailReceipt{ID: "msg-1", Provider: "mock-mailer"}, nil,
 	)
@@ -219,27 +243,29 @@ func TestSignupSendsWelcomeEmail(t *testing.T) {
 	if user.ID != want.ID {
 		t.Errorf("user.ID = %q, want %q", user.ID, want.ID)
 	}
-	if tok.AccessToken != wantTok.AccessToken {
-		t.Errorf("token.AccessToken = %q, want %q", tok.AccessToken, wantTok.AccessToken)
+	if tok != nil {
+		t.Errorf("token should be nil, got %+v", tok)
 	}
 
 	mailerMock.waitSend(t)
 	if mailerMock.lastMsg.To != "a@b.com" {
 		t.Errorf("To = %q, want %q", mailerMock.lastMsg.To, "a@b.com")
 	}
-	if mailerMock.lastMsg.Subject != "Welcome to Stash" {
-		t.Errorf("Subject = %q, want %q", mailerMock.lastMsg.Subject, "Welcome to Stash")
+	if mailerMock.lastMsg.Subject != "Verify your Stash email" {
+		t.Errorf("Subject = %q, want %q", mailerMock.lastMsg.Subject, "Verify your Stash email")
 	}
-	if !strings.Contains(mailerMock.lastMsg.HTMLBody, "a@b.com") {
-		t.Error("HTML body should contain the email address")
+	if !strings.Contains(mailerMock.lastMsg.HTMLBody, "654321") {
+		t.Error("HTML body should contain the verification code")
 	}
 }
 
 func TestSignupSucceedsWhenMailerNil(t *testing.T) {
 	want := &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"}
-	wantTok := &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now(), TokenType: "Bearer"}
 
-	authMock := &mockAuthProvider{signupUser: want, signupToken: wantTok}
+	authMock := &mockAuthProvider{
+		signupUser:              want,
+		requestVerificationCode: "123456",
+	}
 	svc := service.NewAuthService(authMock, nil, nil, discardLogger())
 
 	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
@@ -249,16 +275,18 @@ func TestSignupSucceedsWhenMailerNil(t *testing.T) {
 	if user.ID != want.ID {
 		t.Errorf("user.ID = %q, want %q", user.ID, want.ID)
 	}
-	if tok.AccessToken != wantTok.AccessToken {
-		t.Errorf("token.AccessToken = %q, want %q", tok.AccessToken, wantTok.AccessToken)
+	if tok != nil {
+		t.Errorf("token should be nil, got %+v", tok)
 	}
 }
 
 func TestSignupSucceedsWhenMailerFails(t *testing.T) {
 	want := &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"}
-	wantTok := &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now(), TokenType: "Bearer"}
 
-	authMock := &mockAuthProvider{signupUser: want, signupToken: wantTok}
+	authMock := &mockAuthProvider{
+		signupUser:              want,
+		requestVerificationCode: "123456",
+	}
 	mailerMock := newMockMailerProvider(
 		nil, domain.NewUnavailableError("mock-mailer", "Send", nil),
 	)
@@ -272,11 +300,89 @@ func TestSignupSucceedsWhenMailerFails(t *testing.T) {
 	if user.ID != want.ID {
 		t.Errorf("user.ID = %q, want %q", user.ID, want.ID)
 	}
-	if tok.AccessToken != wantTok.AccessToken {
-		t.Errorf("token.AccessToken = %q, want %q", tok.AccessToken, wantTok.AccessToken)
+	if tok != nil {
+		t.Errorf("token should be nil, got %+v", tok)
 	}
 
 	mailerMock.waitSend(t)
+}
+
+func TestSignupReturnsUserWhenVerificationFails(t *testing.T) {
+	want := &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"}
+
+	mock := &mockAuthProvider{
+		signupUser:             want,
+		requestVerificationErr: domain.NewInternalError("custom", "RequestEmailVerification", nil),
+	}
+	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+
+	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	if provErr == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if user == nil {
+		t.Fatal("expected user to be returned alongside verification error")
+	}
+	if user.ID != want.ID {
+		t.Errorf("user.ID = %q, want %q", user.ID, want.ID)
+	}
+	if tok != nil {
+		t.Errorf("token should be nil, got %+v", tok)
+	}
+}
+
+func TestVerifyEmailDelegates(t *testing.T) {
+	mock := &mockAuthProvider{}
+	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+
+	provErr := svc.VerifyEmail(context.Background(), "a@b.com", "123456")
+	if provErr != nil {
+		t.Fatalf("unexpected error: %v", provErr)
+	}
+}
+
+func TestResendVerificationSendsEmail(t *testing.T) {
+	authMock := &mockAuthProvider{resendVerificationCode: "999888"}
+	mailerMock := newMockMailerProvider(
+		&domain.MailReceipt{ID: "msg-v", Provider: "mock-mailer"}, nil,
+	)
+	renderer := mailer.NewRenderer()
+	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
+
+	provErr := svc.ResendEmailVerification(context.Background(), "a@b.com")
+	if provErr != nil {
+		t.Fatalf("unexpected error: %v", provErr)
+	}
+
+	mailerMock.waitSend(t)
+	if mailerMock.lastMsg.To != "a@b.com" {
+		t.Errorf("To = %q, want %q", mailerMock.lastMsg.To, "a@b.com")
+	}
+	if !strings.Contains(mailerMock.lastMsg.Subject, "Verify") {
+		t.Errorf("Subject = %q, want it to contain 'Verify'", mailerMock.lastMsg.Subject)
+	}
+	if !strings.Contains(mailerMock.lastMsg.HTMLBody, "999888") {
+		t.Error("HTML body should contain the verification code")
+	}
+}
+
+func TestResendVerificationNoEmailWhenNotFound(t *testing.T) {
+	authMock := &mockAuthProvider{resendVerificationCode: ""}
+	mailerMock := newMockMailerProvider(
+		&domain.MailReceipt{ID: "msg-3", Provider: "mock-mailer"}, nil,
+	)
+	renderer := mailer.NewRenderer()
+	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
+
+	provErr := svc.ResendEmailVerification(context.Background(), "unknown@b.com")
+	if provErr != nil {
+		t.Fatalf("unexpected error: %v", provErr)
+	}
+
+	time.Sleep(100 * time.Millisecond)
+	if mailerMock.sendCalled {
+		t.Error("mailer.Send should not be called when code is empty")
+	}
 }
 
 func TestForgotPasswordSendsResetEmail(t *testing.T) {

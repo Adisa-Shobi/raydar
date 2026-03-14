@@ -6,9 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"sync"
@@ -17,6 +15,7 @@ import (
 
 	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/provider/auth/custom"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/otp"
 	"github.com/shobi/stash-backend/internal/provider/auth/custom/password"
 	"github.com/shobi/stash-backend/internal/provider/auth/custom/social"
 	"github.com/shobi/stash-backend/internal/provider/auth/custom/token"
@@ -268,6 +267,17 @@ func (r *memUserRepo) UpdatePasswordHash(_ context.Context, userID, hash string)
 	return nil
 }
 
+func (r *memUserRepo) SetEmailVerified(_ context.Context, userID string, verified bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, ok := r.users[userID]
+	if !ok {
+		return fmt.Errorf("user not found")
+	}
+	u.EmailVerified = verified
+	return nil
+}
+
 func (r *memUserRepo) InsertSocialUser(_ context.Context, email, provider, providerID string) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -277,9 +287,10 @@ func (r *memUserRepo) InsertSocialUser(_ context.Context, email, provider, provi
 	r.nextID++
 	id := fmt.Sprintf("user-%d", r.nextID)
 	r.users[id] = &user.User{
-		ID:        id,
-		Email:     email,
-		CreatedAt: time.Now(),
+		ID:            id,
+		Email:         email,
+		EmailVerified: true,
+		CreatedAt:     time.Now(),
 	}
 	r.byEmail[email] = id
 	return id, nil
@@ -309,98 +320,116 @@ func (r *memUserRepo) addSocialUser(email string) string {
 }
 
 // ---------------------------------------------------------------------------
-// In-memory password.ResetStore
+// In-memory otp.Store
 // ---------------------------------------------------------------------------
 
-type memResetStore struct {
-	mu        sync.Mutex
-	records   map[string]*memResetRecord
-	rawTokens map[string]string
-}
-
-type memResetRecord struct {
+type memOTPRecord struct {
 	userID    string
+	purpose   string
+	codeHash  []byte
+	rawCode   string
 	expiresAt time.Time
 	usedAt    *time.Time
+	attempts  int
 }
 
-func newMemResetStore() *memResetStore {
-	return &memResetStore{
-		records:   make(map[string]*memResetRecord),
-		rawTokens: make(map[string]string),
-	}
+type memOTPStore struct {
+	mu      sync.Mutex
+	records []*memOTPRecord
 }
 
-func (s *memResetStore) Issue(_ context.Context, userID string, expiry time.Duration) (string, error) {
+func newMemOTPStore() *memOTPStore {
+	return &memOTPStore{}
+}
+
+func (s *memOTPStore) Issue(_ context.Context, userID string, purpose string, expiry time.Duration) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	now := time.Now()
 	for _, r := range s.records {
-		if r.userID == userID && r.usedAt == nil {
+		if r.userID == userID && r.purpose == purpose && r.usedAt == nil {
 			r.usedAt = &now
 		}
 	}
 
-	raw, err := genMemResetToken()
+	code, err := otp.Generate()
 	if err != nil {
 		return "", err
 	}
 
-	key := memResetHashKey(raw)
-	s.records[key] = &memResetRecord{
+	s.records = append(s.records, &memOTPRecord{
 		userID:    userID,
+		purpose:   purpose,
+		codeHash:  otp.Hash(code),
+		rawCode:   code,
 		expiresAt: now.Add(expiry),
-	}
-	s.rawTokens[key] = raw
+	})
 
-	return raw, nil
+	return code, nil
 }
 
-func (s *memResetStore) Consume(_ context.Context, rawToken string) (string, error) {
+func (s *memOTPStore) Consume(_ context.Context, userID, code, purpose string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := memResetHashKey(rawToken)
-	rec, ok := s.records[key]
-	if !ok || rec.usedAt != nil {
-		return "", fmt.Errorf("invalid or already used reset token")
+	hash := otp.Hash(code)
+
+	// Find the user's active code for this purpose (most recent first).
+	var target *memOTPRecord
+	for i := len(s.records) - 1; i >= 0; i-- {
+		r := s.records[i]
+		if r.userID == userID && r.purpose == purpose && r.usedAt == nil {
+			target = r
+			break
+		}
 	}
-	if time.Now().After(rec.expiresAt) {
-		return "", fmt.Errorf("reset token expired")
+
+	if target == nil {
+		return otp.ErrInvalidCode
 	}
-	now := time.Now()
-	rec.usedAt = &now
-	return rec.userID, nil
+
+	target.attempts++
+
+	matched := bytes.Equal(target.codeHash, hash)
+	expired := time.Now().After(target.expiresAt)
+
+	// Mark used if hash matches or attempts hit max.
+	if matched || target.attempts >= otp.MaxAttempts {
+		now := time.Now()
+		target.usedAt = &now
+	}
+
+	if !matched || expired {
+		return otp.ErrInvalidCode
+	}
+
+	return nil
 }
 
-func (s *memResetStore) extractUnusedResetToken(t *testing.T) string {
+func (s *memOTPStore) extractUnusedCode(t *testing.T, purpose string) string {
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for key, rec := range s.records {
-		if rec.usedAt == nil {
-			raw, ok := s.rawTokens[key]
-			if ok {
-				return raw
-			}
+	for _, r := range s.records {
+		if r.purpose == purpose && r.usedAt == nil {
+			return r.rawCode
 		}
 	}
-	t.Fatal("no unused reset token found")
+	t.Fatalf("no unused OTP code found for purpose %q", purpose)
 	return ""
 }
 
-func genMemResetToken() (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
+func (s *memOTPStore) countByPurpose(purpose string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, r := range s.records {
+		if r.purpose == purpose {
+			n++
+		}
 	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-
-func memResetHashKey(raw string) string {
-	h := sha256.Sum256([]byte(raw))
-	return fmt.Sprintf("%x", h)
+	return n
 }
 
 // ---------------------------------------------------------------------------
@@ -480,7 +509,7 @@ type testEnv struct {
 	provider     *custom.CustomAuthProvider
 	clock        *testClock
 	users        *memUserRepo
-	resets       *memResetStore
+	otpStore     *memOTPStore
 	tokenStore   *memTokenStore
 	refreshStore *memRefreshStore
 }
@@ -519,12 +548,12 @@ func newTestEnv(t *testing.T) *testEnv {
 	}, rs)
 
 	users := newMemUserRepo()
-	resets := newMemResetStore()
+	otpStore := newMemOTPStore()
 
 	return &testEnv{
 		clock:        clock,
 		users:        users,
-		resets:       resets,
+		otpStore:     otpStore,
 		tokenStore:   ts,
 		refreshStore: rs,
 		provider: custom.NewWithDeps(custom.Deps{
@@ -532,7 +561,7 @@ func newTestEnv(t *testing.T) *testEnv {
 			Tokens:          tokens,
 			Refresh:         refresh,
 			Users:           users,
-			Resets:          resets,
+			OTP:             otpStore,
 			SocialVerifiers: make(map[domain.SocialProvider]social.Verifier),
 			SocialIDs:       newMemSocialIdentityStore(),
 		}),

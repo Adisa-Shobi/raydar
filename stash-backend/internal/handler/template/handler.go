@@ -1,7 +1,6 @@
 package template
 
 import (
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -14,11 +13,10 @@ import (
 
 type Handler struct {
 	service *service.TemplateService
-	logger  *slog.Logger
 }
 
-func NewHandler(svc *service.TemplateService, logger *slog.Logger) *Handler {
-	return &Handler{service: svc, logger: logger}
+func NewHandler(svc *service.TemplateService) *Handler {
+	return &Handler{service: svc}
 }
 
 func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler) {

@@ -287,7 +287,7 @@ func setupApp(repo senderconfig.Repository, tplRepo ...templateRepo.Repository) 
 		tplSvc = service.NewTemplateService(tplRepo[0], discardLogger())
 	}
 
-	h := senderHandler.NewHandler(svc, tplSvc, discardLogger())
+	h := senderHandler.NewHandler(svc, tplSvc)
 
 	app := fiber.New()
 

@@ -45,6 +45,14 @@ type mockAuthProvider struct {
 	forgotErr *domain.ProviderError
 
 	resetErr *domain.ProviderError
+
+	requestVerificationCode string
+	requestVerificationErr  *domain.ProviderError
+
+	verifyEmailErr *domain.ProviderError
+
+	resendVerificationCode string
+	resendVerificationErr  *domain.ProviderError
 }
 
 func (m *mockAuthProvider) Name() string { return "mock" }
@@ -77,8 +85,20 @@ func (m *mockAuthProvider) ForgotPassword(_ context.Context, _ string) (string, 
 	return "", m.forgotErr
 }
 
-func (m *mockAuthProvider) ResetPassword(_ context.Context, _, _ string) *domain.ProviderError {
+func (m *mockAuthProvider) ResetPassword(_ context.Context, _, _, _ string) *domain.ProviderError {
 	return m.resetErr
+}
+
+func (m *mockAuthProvider) RequestEmailVerification(_ context.Context, _ string) (string, *domain.ProviderError) {
+	return m.requestVerificationCode, m.requestVerificationErr
+}
+
+func (m *mockAuthProvider) VerifyEmail(_ context.Context, _, _ string) *domain.ProviderError {
+	return m.verifyEmailErr
+}
+
+func (m *mockAuthProvider) ResendEmailVerification(_ context.Context, _ string) (string, *domain.ProviderError) {
+	return m.resendVerificationCode, m.resendVerificationErr
 }
 
 // --- Helpers ---
@@ -125,8 +145,8 @@ func parseJSON(t *testing.T, resp *http.Response) map[string]any {
 
 func TestSignupSuccess(t *testing.T) {
 	mock := &mockAuthProvider{
-		signupUser:  &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"},
-		signupToken: &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"},
+		signupUser:              &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"},
+		requestVerificationCode: "123456",
 	}
 	app := setupApp(mock)
 
@@ -139,28 +159,22 @@ func TestSignupSuccess(t *testing.T) {
 	}
 
 	body := parseJSON(t, resp)
-	user, ok := body["user"].(map[string]any)
-	if !ok {
-		t.Fatal("response missing 'user' object")
+
+	// Enumeration safety: response must NOT contain user details.
+	if _, ok := body["user"]; ok {
+		t.Error("response should not contain 'user' object (enumeration protection)")
 	}
-	if user["id"] != "u1" {
-		t.Errorf("user.id = %v, want %q", user["id"], "u1")
-	}
-	if user["notification_topic"] != "user-u1-alerts" {
-		t.Errorf("user.notification_topic = %v, want %q", user["notification_topic"], "user-u1-alerts")
+	if _, ok := body["token"]; ok {
+		t.Error("response should not contain 'token' object")
 	}
 
-	token, ok := body["token"].(map[string]any)
-	if !ok {
-		t.Fatal("response missing 'token' object")
-	}
-	if token["access_token"] != "at" {
-		t.Errorf("token.access_token = %v, want %q", token["access_token"], "at")
+	msg, _ := body["message"].(string)
+	if msg != domain.MsgVerificationSent {
+		t.Errorf("message = %q, want %q", msg, domain.MsgVerificationSent)
 	}
 }
 
 func TestSignupDuplicateEmailReturns201(t *testing.T) {
-	// ErrSignupFailed returns ErrInternal with Message == MsgSignupSuccess
 	mock := &mockAuthProvider{
 		signupErr: custom.ErrSignupFailed(nil),
 	}
@@ -176,8 +190,30 @@ func TestSignupDuplicateEmailReturns201(t *testing.T) {
 
 	body := parseJSON(t, resp)
 	msg, _ := body["message"].(string)
-	if msg != domain.MsgSignupSuccess {
-		t.Errorf("message = %q, want %q", msg, domain.MsgSignupSuccess)
+	if msg != domain.MsgVerificationSent {
+		t.Errorf("message = %q, want %q", msg, domain.MsgVerificationSent)
+	}
+}
+
+func TestSignupVerificationFailReturns201(t *testing.T) {
+	mock := &mockAuthProvider{
+		signupUser:             &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"},
+		requestVerificationErr: domain.NewInternalError("custom", "RequestEmailVerification", nil),
+	}
+	app := setupApp(mock)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/auth/signup", jsonBody(map[string]string{
+		"email": "a@b.com", "password": "strongpass123",
+	}))
+
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+
+	body := parseJSON(t, resp)
+	msg, _ := body["message"].(string)
+	if msg != domain.MsgVerificationSent {
+		t.Errorf("message = %q, want %q", msg, domain.MsgVerificationSent)
 	}
 }
 
@@ -252,6 +288,83 @@ func TestLoginInvalidCredentials(t *testing.T) {
 	}
 }
 
+func TestLoginEmailNotVerified(t *testing.T) {
+	mock := &mockAuthProvider{
+		loginErr: custom.ErrEmailNotVerified(nil),
+	}
+	app := setupApp(mock)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/auth/login", jsonBody(map[string]string{
+		"email": "a@b.com", "password": "strongpass123",
+	}))
+
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
+	}
+
+	body := parseJSON(t, resp)
+	errObj, ok := body["error"].(map[string]any)
+	if !ok {
+		t.Fatal("response missing 'error' object")
+	}
+	if errObj["message"] != domain.MsgEmailNotVerified {
+		t.Errorf("error.message = %v, want %q", errObj["message"], domain.MsgEmailNotVerified)
+	}
+}
+
+func TestVerifyEmailSuccess(t *testing.T) {
+	mock := &mockAuthProvider{}
+	app := setupApp(mock)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/auth/verify-email", jsonBody(map[string]string{
+		"email": "a@b.com", "code": "123456",
+	}))
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Errorf("failed to close response body: %v", err)
+	}
+}
+
+func TestVerifyEmailInvalidCode(t *testing.T) {
+	mock := &mockAuthProvider{
+		verifyEmailErr: domain.NewAuthenticationError("custom", "VerifyEmail", nil),
+	}
+	app := setupApp(mock)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/auth/verify-email", jsonBody(map[string]string{
+		"email": "a@b.com", "code": "000000",
+	}))
+
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusUnauthorized)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Errorf("failed to close response body: %v", err)
+	}
+}
+
+func TestResendVerificationAlways200(t *testing.T) {
+	mock := &mockAuthProvider{}
+	app := setupApp(mock)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/auth/resend-verification", jsonBody(map[string]string{
+		"email": "a@b.com",
+	}))
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	msg, _ := body["message"].(string)
+	if msg != domain.MsgVerificationSent {
+		t.Errorf("message = %q, want %q", msg, domain.MsgVerificationSent)
+	}
+}
+
 func TestRefreshTokenSuccess(t *testing.T) {
 	mock := &mockAuthProvider{
 		refreshToken: &domain.AuthToken{AccessToken: "new-at", RefreshToken: "new-rt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"},
@@ -307,7 +420,7 @@ func TestResetPasswordSuccess(t *testing.T) {
 	app := setupApp(&mockAuthProvider{})
 
 	resp := doRequest(app, http.MethodPost, "/api/v1/auth/reset-password", jsonBody(map[string]string{
-		"token": "reset-tok", "new_password": "newstrongpass",
+		"email": "a@b.com", "token": "reset-tok", "new_password": "newstrongpass",
 	}))
 
 	if resp.StatusCode != http.StatusOK {
@@ -320,9 +433,9 @@ func TestResetPasswordSuccess(t *testing.T) {
 
 func TestCacheControlHeader(t *testing.T) {
 	mock := &mockAuthProvider{
-		signupUser:  &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"},
-		signupToken: &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now(), TokenType: "Bearer"},
-		loginErr:    custom.ErrInvalidCredentials(nil),
+		signupUser:              &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"},
+		requestVerificationCode: "123456",
+		loginErr:                custom.ErrInvalidCredentials(nil),
 	}
 	app := setupApp(mock)
 

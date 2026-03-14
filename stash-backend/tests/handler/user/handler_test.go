@@ -49,6 +49,7 @@ func (m *mockUserRepo) InsertSocialUser(_ context.Context, _, _, _ string) (stri
 	return "", nil
 }
 func (m *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error { return nil }
+func (m *mockUserRepo) SetEmailVerified(_ context.Context, _ string, _ bool) error { return nil }
 
 func (m *mockUserRepo) GetSettings(_ context.Context, userID string) (*domain.UserSettings, error) {
 	m.mu.Lock()
@@ -108,7 +109,7 @@ func defaultSettings() domain.UserSettings {
 
 func setupApp(repo *mockUserRepo) *fiber.App {
 	svc := service.NewUserSettingsService(repo, discardLogger())
-	h := userHandler.NewHandler(svc, discardLogger())
+	h := userHandler.NewHandler(svc)
 
 	app := fiber.New()
 

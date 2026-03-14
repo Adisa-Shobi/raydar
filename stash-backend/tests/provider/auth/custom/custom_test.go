@@ -7,7 +7,26 @@ import (
 
 	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/provider/auth/custom"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/otp"
 )
+
+// signupAndVerify creates a user and verifies their email, returning the signup user.
+func signupAndVerify(t *testing.T, env *testEnv, ctx context.Context, email, password string) *domain.AuthUser {
+	t.Helper()
+	user, _, provErr := env.provider.Signup(ctx, email, password)
+	if provErr != nil {
+		t.Fatalf("Signup: %v", provErr)
+	}
+	_, provErr = env.provider.RequestEmailVerification(ctx, user.ID)
+	if provErr != nil {
+		t.Fatalf("RequestEmailVerification: %v", provErr)
+	}
+	code := env.otpStore.extractUnusedCode(t, otp.PurposeEmailVerification)
+	if provErr := env.provider.VerifyEmail(ctx, email, code); provErr != nil {
+		t.Fatalf("VerifyEmail: %v", provErr)
+	}
+	return user
+}
 
 func TestNameReturnsCustom(t *testing.T) {
 	env := newTestEnv(t)
@@ -34,14 +53,11 @@ func TestSignupSuccess(t *testing.T) {
 	if user.ID == "" {
 		t.Error("user ID should not be empty")
 	}
-	if tok.AccessToken == "" {
-		t.Error("AccessToken should not be empty")
+	if user.EmailVerified {
+		t.Error("EmailVerified should be false after signup")
 	}
-	if tok.RefreshToken == "" {
-		t.Error("RefreshToken should not be empty")
-	}
-	if tok.TokenType != "Bearer" {
-		t.Errorf("TokenType = %q, want %q", tok.TokenType, "Bearer")
+	if tok != nil {
+		t.Errorf("token should be nil after signup, got %+v", tok)
 	}
 }
 
@@ -80,10 +96,7 @@ func TestLoginSuccess(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
-	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
-	}
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
 
 	user, tok, provErr := env.provider.Login(ctx, "alice@example.com", "strongpass123")
 	if provErr != nil {
@@ -105,12 +118,9 @@ func TestLoginWrongPassword(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
-	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
-	}
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
 
-	_, _, provErr = env.provider.Login(ctx, "alice@example.com", "wrongpassword")
+	_, _, provErr := env.provider.Login(ctx, "alice@example.com", "wrongpassword")
 	if provErr == nil {
 		t.Fatal("wrong password should fail")
 	}
@@ -126,10 +136,7 @@ func TestLoginUnknownEmailSameError(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
-	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
-	}
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
 
 	_, _, wrongPass := env.provider.Login(ctx, "alice@example.com", "wrongpassword")
 	_, _, unknownEmail := env.provider.Login(ctx, "nobody@example.com", "anypassword")
@@ -142,6 +149,27 @@ func TestLoginUnknownEmailSameError(t *testing.T) {
 	}
 	if wrongPass.Message != unknownEmail.Message {
 		t.Errorf("Message mismatch: wrong=%q unknown=%q", wrongPass.Message, unknownEmail.Message)
+	}
+}
+
+func TestLoginEmailNotVerified(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	if provErr != nil {
+		t.Fatalf("Signup: %v", provErr)
+	}
+
+	_, _, provErr = env.provider.Login(ctx, "alice@example.com", "strongpass123")
+	if provErr == nil {
+		t.Fatal("login without verified email should fail")
+	}
+	if provErr.Kind != domain.ErrAuthorization {
+		t.Errorf("Kind = %v, want ErrAuthorization", provErr.Kind)
+	}
+	if provErr.Message != custom.MsgEmailNotVerified {
+		t.Errorf("Message = %q, want %q", provErr.Message, custom.MsgEmailNotVerified)
 	}
 }
 
@@ -167,12 +195,14 @@ func TestValidateToken(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	signupUser, signupToken, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	signupUser := signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
+
+	_, loginToken, provErr := env.provider.Login(ctx, "alice@example.com", "strongpass123")
 	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
+		t.Fatalf("Login: %v", provErr)
 	}
 
-	validatedUser, provErr := env.provider.ValidateToken(ctx, signupToken.AccessToken)
+	validatedUser, provErr := env.provider.ValidateToken(ctx, loginToken.AccessToken)
 	if provErr != nil {
 		t.Fatalf("ValidateToken: %v", provErr)
 	}
@@ -189,14 +219,16 @@ func TestValidateExpiredToken(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, signupToken, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
+
+	_, loginToken, provErr := env.provider.Login(ctx, "alice@example.com", "strongpass123")
 	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
+		t.Fatalf("Login: %v", provErr)
 	}
 
 	env.clock.Advance(20 * time.Minute)
 
-	_, provErr = env.provider.ValidateToken(ctx, signupToken.AccessToken)
+	_, provErr = env.provider.ValidateToken(ctx, loginToken.AccessToken)
 	if provErr == nil {
 		t.Fatal("expired token should be rejected")
 	}
@@ -209,16 +241,18 @@ func TestValidateRevokedToken(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, signupToken, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
+
+	_, loginToken, provErr := env.provider.Login(ctx, "alice@example.com", "strongpass123")
 	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
+		t.Fatalf("Login: %v", provErr)
 	}
 
-	if err := env.provider.Logout(ctx, signupToken.AccessToken); err != nil {
+	if err := env.provider.Logout(ctx, loginToken.AccessToken); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
 
-	_, provErr = env.provider.ValidateToken(ctx, signupToken.AccessToken)
+	_, provErr = env.provider.ValidateToken(ctx, loginToken.AccessToken)
 	if provErr == nil {
 		t.Fatal("revoked token should be rejected")
 	}
@@ -231,14 +265,16 @@ func TestRefreshTokenRotation(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, signupToken, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
+
+	_, loginToken, provErr := env.provider.Login(ctx, "alice@example.com", "strongpass123")
 	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
+		t.Fatalf("Login: %v", provErr)
 	}
 
 	env.clock.Advance(time.Minute)
 
-	newToken, provErr := env.provider.RefreshToken(ctx, signupToken.RefreshToken)
+	newToken, provErr := env.provider.RefreshToken(ctx, loginToken.RefreshToken)
 	if provErr != nil {
 		t.Fatalf("RefreshToken: %v", provErr)
 	}
@@ -249,7 +285,7 @@ func TestRefreshTokenRotation(t *testing.T) {
 	if newToken.RefreshToken == "" {
 		t.Error("new RefreshToken should not be empty")
 	}
-	if newToken.RefreshToken == signupToken.RefreshToken {
+	if newToken.RefreshToken == loginToken.RefreshToken {
 		t.Error("new RefreshToken should differ from original")
 	}
 	if newToken.TokenType != "Bearer" {
@@ -261,21 +297,23 @@ func TestRefreshTokenReuseDetection(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, signupToken, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
+
+	_, loginToken, provErr := env.provider.Login(ctx, "alice@example.com", "strongpass123")
 	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
+		t.Fatalf("Login: %v", provErr)
 	}
 
 	env.clock.Advance(time.Minute)
 
-	_, provErr = env.provider.RefreshToken(ctx, signupToken.RefreshToken)
+	_, provErr = env.provider.RefreshToken(ctx, loginToken.RefreshToken)
 	if provErr != nil {
 		t.Fatalf("first RefreshToken: %v", provErr)
 	}
 
 	env.clock.Advance(time.Minute)
 
-	_, provErr = env.provider.RefreshToken(ctx, signupToken.RefreshToken)
+	_, provErr = env.provider.RefreshToken(ctx, loginToken.RefreshToken)
 	if provErr == nil {
 		t.Fatal("reuse of old refresh token should fail")
 	}
@@ -288,21 +326,23 @@ func TestLogoutRevokesTokens(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, signupToken, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
+
+	_, loginToken, provErr := env.provider.Login(ctx, "alice@example.com", "strongpass123")
 	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
+		t.Fatalf("Login: %v", provErr)
 	}
 
-	if err := env.provider.Logout(ctx, signupToken.AccessToken); err != nil {
+	if err := env.provider.Logout(ctx, loginToken.AccessToken); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
 
-	_, provErr = env.provider.ValidateToken(ctx, signupToken.AccessToken)
+	_, provErr = env.provider.ValidateToken(ctx, loginToken.AccessToken)
 	if provErr == nil {
 		t.Error("access token should be revoked after logout")
 	}
 
-	_, provErr = env.provider.RefreshToken(ctx, signupToken.RefreshToken)
+	_, provErr = env.provider.RefreshToken(ctx, loginToken.RefreshToken)
 	if provErr == nil {
 		t.Error("refresh token should be revoked after logout")
 	}
@@ -325,24 +365,19 @@ func TestForgotPasswordKnownEmail(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
-	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
-	}
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
 
-	token, provErr := env.provider.ForgotPassword(ctx, "alice@example.com")
+	resetCode, provErr := env.provider.ForgotPassword(ctx, "alice@example.com")
 	if provErr != nil {
 		t.Fatalf("ForgotPassword: %v", provErr)
 	}
-	if token == "" {
-		t.Error("token should not be empty for known email")
+	if resetCode == "" {
+		t.Error("code should not be empty for known email")
 	}
 
-	env.resets.mu.Lock()
-	count := len(env.resets.records)
-	env.resets.mu.Unlock()
+	count := env.otpStore.countByPurpose(otp.PurposePasswordReset)
 	if count == 0 {
-		t.Error("expected a reset token to be created")
+		t.Error("expected an OTP code to be created")
 	}
 }
 
@@ -350,9 +385,11 @@ func TestResetPassword(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, signupToken, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
+
+	_, loginToken, provErr := env.provider.Login(ctx, "alice@example.com", "strongpass123")
 	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
+		t.Fatalf("Login: %v", provErr)
 	}
 
 	_, provErr = env.provider.ForgotPassword(ctx, "alice@example.com")
@@ -360,31 +397,27 @@ func TestResetPassword(t *testing.T) {
 		t.Fatalf("ForgotPassword: %v", provErr)
 	}
 
-	rawToken := env.resets.extractUnusedResetToken(t)
+	resetCode := env.otpStore.extractUnusedCode(t, otp.PurposePasswordReset)
 
-	// Advance clock so the revocation timestamp is strictly after the token's issuedAt.
 	env.clock.Advance(time.Second)
 
-	provErr = env.provider.ResetPassword(ctx, rawToken, "newstrongpass456")
+	provErr = env.provider.ResetPassword(ctx, "alice@example.com", resetCode, "newstrongpass456")
 	if provErr != nil {
 		t.Fatalf("ResetPassword: %v", provErr)
 	}
 
-	// Old access token should be revoked.
 	env.clock.Advance(time.Second)
-	_, provErr = env.provider.ValidateToken(ctx, signupToken.AccessToken)
+	_, provErr = env.provider.ValidateToken(ctx, loginToken.AccessToken)
 	if provErr == nil {
 		t.Error("old access token should be revoked after password reset")
 	}
 
-	// Login with new password should work.
 	env.clock.Advance(time.Second)
 	_, _, provErr = env.provider.Login(ctx, "alice@example.com", "newstrongpass456")
 	if provErr != nil {
 		t.Fatalf("Login with new password: %v", provErr)
 	}
 
-	// Login with old password should fail.
 	_, _, provErr = env.provider.Login(ctx, "alice@example.com", "strongpass123")
 	if provErr == nil {
 		t.Error("login with old password should fail after reset")
@@ -395,26 +428,24 @@ func TestResetPasswordExpiredToken(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
-	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
-	}
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
 
-	_, provErr = env.provider.ForgotPassword(ctx, "alice@example.com")
+	_, provErr := env.provider.ForgotPassword(ctx, "alice@example.com")
 	if provErr != nil {
 		t.Fatalf("ForgotPassword: %v", provErr)
 	}
 
-	rawToken := env.resets.extractUnusedResetToken(t)
+	resetCode := env.otpStore.extractUnusedCode(t, otp.PurposePasswordReset)
 
-	// Expire the token.
-	env.resets.mu.Lock()
-	for _, rec := range env.resets.records {
-		rec.expiresAt = time.Now().Add(-time.Hour)
+	env.otpStore.mu.Lock()
+	for _, r := range env.otpStore.records {
+		if r.purpose == otp.PurposePasswordReset {
+			r.expiresAt = time.Now().Add(-time.Hour)
+		}
 	}
-	env.resets.mu.Unlock()
+	env.otpStore.mu.Unlock()
 
-	provErr = env.provider.ResetPassword(ctx, rawToken, "newstrongpass456")
+	provErr = env.provider.ResetPassword(ctx, "alice@example.com", resetCode, "newstrongpass456")
 	if provErr == nil {
 		t.Fatal("expired reset token should fail")
 	}
@@ -427,24 +458,106 @@ func TestResetPasswordWeakNewPassword(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
-	if provErr != nil {
-		t.Fatalf("Signup: %v", provErr)
-	}
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
 
-	_, provErr = env.provider.ForgotPassword(ctx, "alice@example.com")
+	_, provErr := env.provider.ForgotPassword(ctx, "alice@example.com")
 	if provErr != nil {
 		t.Fatalf("ForgotPassword: %v", provErr)
 	}
 
-	rawToken := env.resets.extractUnusedResetToken(t)
+	resetCode := env.otpStore.extractUnusedCode(t, otp.PurposePasswordReset)
 
-	provErr = env.provider.ResetPassword(ctx, rawToken, "short")
+	provErr = env.provider.ResetPassword(ctx, "alice@example.com", resetCode, "short")
 	if provErr == nil {
 		t.Fatal("weak new password should fail")
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("Kind = %v, want ErrValidation", provErr.Kind)
+	}
+}
+
+func TestVerifyEmailSuccess(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	user, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	if provErr != nil {
+		t.Fatalf("Signup: %v", provErr)
+	}
+
+	_, provErr = env.provider.RequestEmailVerification(ctx, user.ID)
+	if provErr != nil {
+		t.Fatalf("RequestEmailVerification: %v", provErr)
+	}
+
+	code := env.otpStore.extractUnusedCode(t, otp.PurposeEmailVerification)
+	provErr = env.provider.VerifyEmail(ctx, "alice@example.com", code)
+	if provErr != nil {
+		t.Fatalf("VerifyEmail: %v", provErr)
+	}
+
+	_, _, provErr = env.provider.Login(ctx, "alice@example.com", "strongpass123")
+	if provErr != nil {
+		t.Fatalf("Login after verification should succeed: %v", provErr)
+	}
+}
+
+func TestVerifyEmailInvalidCode(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	provErr := env.provider.VerifyEmail(ctx, "nobody@example.com", "000000")
+	if provErr == nil {
+		t.Fatal("invalid code should fail")
+	}
+	if provErr.Kind != domain.ErrAuthentication {
+		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
+	}
+}
+
+func TestResendEmailVerification(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	if provErr != nil {
+		t.Fatalf("Signup: %v", provErr)
+	}
+
+	code, provErr := env.provider.ResendEmailVerification(ctx, "alice@example.com")
+	if provErr != nil {
+		t.Fatalf("ResendEmailVerification: %v", provErr)
+	}
+	if code == "" {
+		t.Error("expected a new verification code")
+	}
+}
+
+func TestResendEmailVerificationUnknownEmail(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	code, provErr := env.provider.ResendEmailVerification(ctx, "nobody@example.com")
+	if provErr != nil {
+		t.Fatalf("should not error: %v", provErr)
+	}
+	if code != "" {
+		t.Errorf("code should be empty for unknown email, got %q", code)
+	}
+}
+
+func TestResendEmailVerificationAlreadyVerified(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	signupAndVerify(t, env, ctx, "alice@example.com", "strongpass123")
+
+	code, provErr := env.provider.ResendEmailVerification(ctx, "alice@example.com")
+	if provErr != nil {
+		t.Fatalf("should not error: %v", provErr)
+	}
+	if code != "" {
+		t.Errorf("code should be empty for already verified email, got %q", code)
 	}
 }
 
@@ -484,5 +597,53 @@ func TestSocialLoginUnconfiguredProvider(t *testing.T) {
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("Kind = %v, want ErrValidation", provErr.Kind)
+	}
+}
+
+func TestVerifyEmailBruteForceLocksOut(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	user, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	if provErr != nil {
+		t.Fatalf("Signup: %v", provErr)
+	}
+
+	_, provErr = env.provider.RequestEmailVerification(ctx, user.ID)
+	if provErr != nil {
+		t.Fatalf("RequestEmailVerification: %v", provErr)
+	}
+
+	correctCode := env.otpStore.extractUnusedCode(t, otp.PurposeEmailVerification)
+
+	// Exhaust all attempts with wrong codes.
+	for i := 0; i < otp.MaxAttempts; i++ {
+		provErr = env.provider.VerifyEmail(ctx, "alice@example.com", "000000")
+		if provErr == nil {
+			t.Fatalf("attempt %d: wrong code should fail", i+1)
+		}
+	}
+
+	// Correct code should also fail — code was auto-invalidated after max attempts.
+	provErr = env.provider.VerifyEmail(ctx, "alice@example.com", correctCode)
+	if provErr == nil {
+		t.Fatal("correct code after lockout should fail")
+	}
+	if provErr.Kind != domain.ErrAuthentication {
+		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
+	}
+
+	// Resend gives a new code that works.
+	newCode, provErr := env.provider.ResendEmailVerification(ctx, "alice@example.com")
+	if provErr != nil {
+		t.Fatalf("ResendEmailVerification: %v", provErr)
+	}
+	if newCode == "" {
+		t.Fatal("expected a new verification code")
+	}
+
+	provErr = env.provider.VerifyEmail(ctx, "alice@example.com", newCode)
+	if provErr != nil {
+		t.Fatalf("VerifyEmail with new code should succeed: %v", provErr)
 	}
 }

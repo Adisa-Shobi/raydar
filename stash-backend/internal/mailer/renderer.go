@@ -49,7 +49,7 @@ func (r *Renderer) RenderPasswordReset(data PasswordResetData) (html string, tex
 	if err != nil {
 		return "", "", err
 	}
-	text = fmt.Sprintf("Your password reset code is: %s\n\nThis code will expire in 1 hour. If you did not request a password reset, you can safely ignore this email.", data.Code)
+	text = fmt.Sprintf("Your password reset code is: %s\n\nThis code will expire in 10 minutes. If you did not request a password reset, you can safely ignore this email.", data.Code)
 	return html, text, nil
 }
 

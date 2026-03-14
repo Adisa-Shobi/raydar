@@ -21,7 +21,7 @@ type socialTestEnv struct {
 	provider     *custom.CustomAuthProvider
 	clock        *testClock
 	users        *memUserRepo
-	resets       *memResetStore
+	otpStore     *memOTPStore
 	tokenStore   *memTokenStore
 	refreshStore *memRefreshStore
 	socialIDs    *memSocialIdentityStore
@@ -61,13 +61,13 @@ func newSocialTestEnv(t *testing.T, verifiers map[domain.SocialProvider]social.V
 	}, rs)
 
 	users := newMemUserRepo()
-	resets := newMemResetStore()
+	otpStore := newMemOTPStore()
 	socialIDs := newMemSocialIdentityStore()
 
 	return &socialTestEnv{
 		clock:        clock,
 		users:        users,
-		resets:       resets,
+		otpStore:     otpStore,
 		tokenStore:   ts,
 		refreshStore: rs,
 		socialIDs:    socialIDs,
@@ -76,7 +76,7 @@ func newSocialTestEnv(t *testing.T, verifiers map[domain.SocialProvider]social.V
 			Tokens:          tokens,
 			Refresh:         refresh,
 			Users:           users,
-			Resets:          resets,
+			OTP:             otpStore,
 			SocialVerifiers: verifiers,
 			SocialIDs:       socialIDs,
 		}),
@@ -141,13 +141,12 @@ func TestSocialLogin_AccountLinking(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	// Create a password-based user first.
 	signupUser, _, provErr := env.provider.Signup(ctx, "bob@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Signup: %v", provErr)
 	}
 
-	// Social login with same email should link to existing user.
+	// Social login with same email should link to existing user and set email verified.
 	socialUser, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
 	if provErr != nil {
 		t.Fatalf("SocialLogin: %v", provErr)
@@ -157,7 +156,7 @@ func TestSocialLogin_AccountLinking(t *testing.T) {
 		t.Errorf("user ID = %q, want %q (same user)", socialUser.ID, signupUser.ID)
 	}
 
-	// Password login should still work.
+	// Password login should work because SocialLogin called SetEmailVerified.
 	_, _, provErr = env.provider.Login(ctx, "bob@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Login after linking: %v", provErr)
@@ -177,13 +176,11 @@ func TestSocialLogin_ReturningUser(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	// First login creates user + identity.
 	first, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code-1")
 	if provErr != nil {
 		t.Fatalf("first SocialLogin: %v", provErr)
 	}
 
-	// Second login with same (provider, subject) should reuse existing identity.
 	second, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code-2")
 	if provErr != nil {
 		t.Fatalf("second SocialLogin: %v", provErr)
@@ -217,7 +214,6 @@ func TestSocialLogin_EmailNotVerified(t *testing.T) {
 }
 
 func TestSocialLogin_ProviderNotConfigured(t *testing.T) {
-	// Empty verifiers map.
 	env := newSocialTestEnv(t, map[domain.SocialProvider]social.Verifier{})
 	ctx := context.Background()
 
@@ -268,13 +264,11 @@ func TestSocialLogin_MultipleProviders(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	// Google login first.
 	googleUser, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "google-code")
 	if provErr != nil {
 		t.Fatalf("Google SocialLogin: %v", provErr)
 	}
 
-	// Apple login with same email should link to same user.
 	appleUser, _, provErr := env.provider.SocialLogin(ctx, domain.SocialApple, "apple-code")
 	if provErr != nil {
 		t.Fatalf("Apple SocialLogin: %v", provErr)
@@ -284,7 +278,6 @@ func TestSocialLogin_MultipleProviders(t *testing.T) {
 		t.Errorf("user ID = %q, want %q (same user, different providers)", appleUser.ID, googleUser.ID)
 	}
 
-	// Should have two social identities for this user.
 	count := env.socialIDs.countForUser(googleUser.ID)
 	if count != 2 {
 		t.Errorf("social identity count = %d, want 2", count)
@@ -310,7 +303,6 @@ func TestSocialLogin_DifferentEmails(t *testing.T) {
 		t.Fatalf("first SocialLogin: %v", provErr)
 	}
 
-	// Swap verifier identity to return different user.
 	verifier.identity = &social.Identity{
 		Subject:       "google-sub-b",
 		Email:         "userb@example.com",
@@ -345,7 +337,6 @@ func TestSocialLogin_TokensAreValid(t *testing.T) {
 		t.Fatalf("SocialLogin: %v", provErr)
 	}
 
-	// Access token should pass validation and return the same user.
 	validated, provErr := env.provider.ValidateToken(ctx, tok.AccessToken)
 	if provErr != nil {
 		t.Fatalf("ValidateToken: %v", provErr)
@@ -354,7 +345,6 @@ func TestSocialLogin_TokensAreValid(t *testing.T) {
 		t.Errorf("validated user ID = %q, want %q", validated.ID, user.ID)
 	}
 
-	// Refresh token should produce a new valid token pair.
 	env.clock.Advance(time.Minute)
 	newToken, provErr := env.provider.RefreshToken(ctx, tok.RefreshToken)
 	if provErr != nil {
