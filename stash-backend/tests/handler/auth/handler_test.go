@@ -73,8 +73,8 @@ func (m *mockAuthProvider) Logout(_ context.Context, _ string) *domain.ProviderE
 	return m.logoutErr
 }
 
-func (m *mockAuthProvider) ForgotPassword(_ context.Context, _ string) *domain.ProviderError {
-	return m.forgotErr
+func (m *mockAuthProvider) ForgotPassword(_ context.Context, _ string) (string, *domain.ProviderError) {
+	return "", m.forgotErr
 }
 
 func (m *mockAuthProvider) ResetPassword(_ context.Context, _, _ string) *domain.ProviderError {
@@ -88,7 +88,7 @@ func discardLogger() *slog.Logger {
 }
 
 func setupApp(mock *mockAuthProvider) *fiber.App {
-	svc := service.NewAuthService(mock, discardLogger())
+	svc := service.NewAuthService(mock, nil, nil, discardLogger())
 	h := authhandler.NewHandler(svc, discardLogger())
 	app := fiber.New()
 	h.RegisterRoutes(app.Group("/api/v1"))

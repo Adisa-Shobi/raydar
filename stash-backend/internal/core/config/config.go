@@ -20,6 +20,7 @@ type Config struct {
 	OpenExchangeRates OpenExchangeRatesConfig
 	FCM               FCMConfig
 	ExchangeRateCache ExchangeRateCacheConfig
+	Resend            ResendConfig
 }
 
 type IngestionConfig struct {
@@ -63,6 +64,7 @@ type ProviderConfig struct {
 	LLM          string `env:"LLM_PROVIDER"           envDefault:"openai"`
 	ExchangeRate string `env:"EXCHANGE_RATE_PROVIDER"  envDefault:"openexchangerates"`
 	Notification string `env:"NOTIFICATION_PROVIDER"   envDefault:"fcm"`
+	Mailer       string `env:"MAILER_PROVIDER"         envDefault:"resend"`
 }
 
 type GmailConfig struct {
@@ -107,6 +109,11 @@ type ExchangeRateCacheConfig struct {
 
 type FCMConfig struct {
 	CredentialsFile string `env:"FCM_CREDENTIALS_FILE"`
+}
+
+type ResendConfig struct {
+	APIKey      string `env:"RESEND_API_KEY"`
+	FromAddress string `env:"RESEND_FROM_ADDRESS" envDefault:"noreply@stash.app"`
 }
 
 type ServerConfig struct {

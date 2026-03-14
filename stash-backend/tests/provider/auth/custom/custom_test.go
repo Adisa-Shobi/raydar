@@ -312,9 +312,12 @@ func TestForgotPasswordUnknownEmail(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	provErr := env.provider.ForgotPassword(ctx, "nobody@example.com")
+	token, provErr := env.provider.ForgotPassword(ctx, "nobody@example.com")
 	if provErr != nil {
 		t.Fatalf("ForgotPassword should silently succeed for unknown email: %v", provErr)
+	}
+	if token != "" {
+		t.Errorf("token should be empty for unknown email, got %q", token)
 	}
 }
 
@@ -327,9 +330,12 @@ func TestForgotPasswordKnownEmail(t *testing.T) {
 		t.Fatalf("Signup: %v", provErr)
 	}
 
-	provErr = env.provider.ForgotPassword(ctx, "alice@example.com")
+	token, provErr := env.provider.ForgotPassword(ctx, "alice@example.com")
 	if provErr != nil {
 		t.Fatalf("ForgotPassword: %v", provErr)
+	}
+	if token == "" {
+		t.Error("token should not be empty for known email")
 	}
 
 	env.resets.mu.Lock()
@@ -349,7 +355,7 @@ func TestResetPassword(t *testing.T) {
 		t.Fatalf("Signup: %v", provErr)
 	}
 
-	provErr = env.provider.ForgotPassword(ctx, "alice@example.com")
+	_, provErr = env.provider.ForgotPassword(ctx, "alice@example.com")
 	if provErr != nil {
 		t.Fatalf("ForgotPassword: %v", provErr)
 	}
@@ -394,7 +400,7 @@ func TestResetPasswordExpiredToken(t *testing.T) {
 		t.Fatalf("Signup: %v", provErr)
 	}
 
-	provErr = env.provider.ForgotPassword(ctx, "alice@example.com")
+	_, provErr = env.provider.ForgotPassword(ctx, "alice@example.com")
 	if provErr != nil {
 		t.Fatalf("ForgotPassword: %v", provErr)
 	}
@@ -426,7 +432,7 @@ func TestResetPasswordWeakNewPassword(t *testing.T) {
 		t.Fatalf("Signup: %v", provErr)
 	}
 
-	provErr = env.provider.ForgotPassword(ctx, "alice@example.com")
+	_, provErr = env.provider.ForgotPassword(ctx, "alice@example.com")
 	if provErr != nil {
 		t.Fatalf("ForgotPassword: %v", provErr)
 	}

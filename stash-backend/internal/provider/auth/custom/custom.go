@@ -327,23 +327,23 @@ func (p *CustomAuthProvider) Logout(ctx context.Context, token string) *domain.P
 	return nil
 }
 
-func (p *CustomAuthProvider) ForgotPassword(ctx context.Context, email string) *domain.ProviderError {
+func (p *CustomAuthProvider) ForgotPassword(ctx context.Context, email string) (string, *domain.ProviderError) {
 	u, err := p.users.FindByEmail(ctx, email)
 	if err != nil {
-		return domain.NewInternalError(ProviderName, "ForgotPassword", err)
+		return "", domain.NewInternalError(ProviderName, "ForgotPassword", err)
 	}
 
 	// Enumeration protection.
 	if u == nil {
-		return nil
+		return "", nil
 	}
 
-	_, err = p.resets.Issue(ctx, u.ID, resetTokenExpiry)
+	rawToken, err := p.resets.Issue(ctx, u.ID, resetTokenExpiry)
 	if err != nil {
-		return domain.NewInternalError(ProviderName, "ForgotPassword", err)
+		return "", domain.NewInternalError(ProviderName, "ForgotPassword", err)
 	}
 
-	return nil
+	return rawToken, nil
 }
 
 func (p *CustomAuthProvider) ResetPassword(ctx context.Context, resetToken, newPassword string) *domain.ProviderError {

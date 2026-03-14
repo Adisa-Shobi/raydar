@@ -10,6 +10,8 @@ import (
 	"github.com/shobi/stash-backend/internal/core/crypto"
 	"github.com/shobi/stash-backend/internal/core/logging"
 	authHandler "github.com/shobi/stash-backend/internal/handler/auth"
+	mailerPkg "github.com/shobi/stash-backend/internal/mailer"
+	"github.com/shobi/stash-backend/internal/provider/mailer"
 	oauthHandler "github.com/shobi/stash-backend/internal/handler/oauth"
 	userHandler "github.com/shobi/stash-backend/internal/handler/user"
 	senderHandler "github.com/shobi/stash-backend/internal/handler/sender"
@@ -50,7 +52,17 @@ func New(deps Deps) (*Server, error) {
 	var authH *authHandler.Handler
 	var uSettingsSvc *service.UserSettingsService
 	if deps.AuthProvider != nil {
-		authSvc := service.NewAuthService(deps.AuthProvider, deps.Logger)
+		var mailerProv mailer.MailerProvider
+		var renderer *mailerPkg.Renderer
+		if deps.MailerProviders != nil && len(deps.MailerProviders.List()) > 0 {
+			mp, err := deps.MailerProviders.Get(deps.Config.Providers.Mailer)
+			if err == nil {
+				mailerProv = mp
+				renderer = mailerPkg.NewRenderer()
+			}
+		}
+
+		authSvc := service.NewAuthService(deps.AuthProvider, mailerProv, renderer, deps.Logger)
 
 		authRL := ratelimit.Middleware(ratelimit.Config{
 			Group:  "auth",
