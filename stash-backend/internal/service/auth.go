@@ -27,37 +27,20 @@ func NewAuthService(provider auth.AuthProvider, mailerProv mailer.MailerProvider
 }
 
 func (s *AuthService) Signup(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
-	user, token, provErr := s.provider.Signup(ctx, email, password)
+	user, _, provErr := s.provider.Signup(ctx, email, password)
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "signup failed", "error", provErr)
 		return nil, nil, provErr
 	}
 
-	go s.sendWelcomeEmail(context.WithoutCancel(ctx), email)
-
-	return user, token, nil
-}
-
-func (s *AuthService) sendWelcomeEmail(ctx context.Context, email string) {
-	if s.mailer == nil || s.renderer == nil {
-		return
+	code, verifyErr := s.provider.RequestEmailVerification(ctx, user.ID)
+	if verifyErr != nil {
+		s.logger.ErrorContext(ctx, "request email verification failed", "error", verifyErr)
+	} else if code != "" {
+		go s.sendVerificationEmail(context.WithoutCancel(ctx), email, code)
 	}
 
-	html, text, err := s.renderer.RenderWelcome(mailerPkg.WelcomeData{Email: email})
-	if err != nil {
-		s.logger.ErrorContext(ctx, "failed to render welcome email", "error", err)
-		return
-	}
-
-	_, provErr := s.mailer.Send(ctx, domain.MailMessage{
-		To:       email,
-		Subject:  "Welcome to Stash",
-		HTMLBody: html,
-		TextBody: text,
-	})
-	if provErr != nil {
-		s.logger.ErrorContext(ctx, "failed to send welcome email", "error", provErr)
-	}
+	return user, nil, nil
 }
 
 func (s *AuthService) Login(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
@@ -141,11 +124,56 @@ func (s *AuthService) sendPasswordResetEmail(ctx context.Context, email, code st
 	}
 }
 
-func (s *AuthService) ResetPassword(ctx context.Context, resetToken, newPassword string) *domain.ProviderError {
-	provErr := s.provider.ResetPassword(ctx, resetToken, newPassword)
+func (s *AuthService) ResetPassword(ctx context.Context, email, resetToken, newPassword string) *domain.ProviderError {
+	provErr := s.provider.ResetPassword(ctx, email, resetToken, newPassword)
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "reset password failed", "error", provErr)
 		return provErr
 	}
 	return nil
+}
+
+func (s *AuthService) VerifyEmail(ctx context.Context, email, code string) *domain.ProviderError {
+	provErr := s.provider.VerifyEmail(ctx, email, code)
+	if provErr != nil {
+		s.logger.ErrorContext(ctx, "verify email failed", "error", provErr)
+		return provErr
+	}
+	return nil
+}
+
+func (s *AuthService) ResendEmailVerification(ctx context.Context, email string) *domain.ProviderError {
+	code, provErr := s.provider.ResendEmailVerification(ctx, email)
+	if provErr != nil {
+		s.logger.ErrorContext(ctx, "resend verification failed", "error", provErr)
+		return provErr
+	}
+
+	if code != "" {
+		go s.sendVerificationEmail(context.WithoutCancel(ctx), email, code)
+	}
+
+	return nil
+}
+
+func (s *AuthService) sendVerificationEmail(ctx context.Context, email, code string) {
+	if s.mailer == nil || s.renderer == nil {
+		return
+	}
+
+	html, text, err := s.renderer.RenderEmailVerification(mailerPkg.EmailVerificationData{Code: code})
+	if err != nil {
+		s.logger.ErrorContext(ctx, "failed to render verification email", "error", err)
+		return
+	}
+
+	_, provErr := s.mailer.Send(ctx, domain.MailMessage{
+		To:       email,
+		Subject:  "Verify your Stash email",
+		HTMLBody: html,
+		TextBody: text,
+	})
+	if provErr != nil {
+		s.logger.ErrorContext(ctx, "failed to send verification email", "error", provErr)
+	}
 }

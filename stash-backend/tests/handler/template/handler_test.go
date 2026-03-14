@@ -107,7 +107,7 @@ func discardLogger() *slog.Logger {
 
 func setupApp(repo *mockTemplateRepo) *fiber.App {
 	svc := service.NewTemplateService(repo, discardLogger())
-	h := templateHandler.NewHandler(svc, discardLogger())
+	h := templateHandler.NewHandler(svc)
 
 	app := fiber.New()
 

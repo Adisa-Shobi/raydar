@@ -34,4 +34,6 @@ const (
 	MsgPasswordResetSent  = "If that email exists, we've sent a reset link"
 	MsgInvalidCredentials = "Invalid email or password"
 	MsgSocialLoginFailed  = "Social login failed"
+	MsgEmailNotVerified   = "Email not verified"
+	MsgVerificationSent   = "If that email exists, we've sent a verification code"
 )

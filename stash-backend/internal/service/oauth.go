@@ -42,7 +42,7 @@ func (s *OAuthService) GetProvider(name string) (oauth.OAuthProvider, *domain.Pr
 	p, err := s.providers.Get(name)
 	if err != nil {
 		return nil, domain.NewValidationError("oauth", "GetProvider",
-			fmt.Sprintf("unsupported email provider: %s", name), nil)
+			fmt.Sprintf("unsupported oauth provider: %s", name), nil)
 	}
 	return p, nil
 }

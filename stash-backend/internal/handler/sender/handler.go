@@ -1,7 +1,6 @@
 package sender
 
 import (
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -16,11 +15,10 @@ import (
 type Handler struct {
 	service     *service.SenderService
 	templateSvc *service.TemplateService
-	logger      *slog.Logger
 }
 
-func NewHandler(svc *service.SenderService, tplSvc *service.TemplateService, logger *slog.Logger) *Handler {
-	return &Handler{service: svc, templateSvc: tplSvc, logger: logger}
+func NewHandler(svc *service.SenderService, tplSvc *service.TemplateService) *Handler {
+	return &Handler{service: svc, templateSvc: tplSvc}
 }
 
 func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler) {

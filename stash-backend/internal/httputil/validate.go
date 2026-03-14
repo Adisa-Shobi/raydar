@@ -61,7 +61,8 @@ func BindAndValidate[T any](c *fiber.Ctx) (T, error) {
 }
 
 // trimStrings walks a struct via reflection and TrimSpaces all string and
-// *string fields, recursing into struct slices.
+// *string fields, recursing into struct slices. Fields tagged `notrim:"true"`
+// are left unchanged (e.g. passwords where whitespace is intentional).
 func trimStrings(v any) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() == reflect.Ptr {
@@ -71,9 +72,13 @@ func trimStrings(v any) {
 		return
 	}
 
+	rt := rv.Type()
 	for i := range rv.NumField() {
 		fv := rv.Field(i)
 		if !fv.CanSet() {
+			continue
+		}
+		if rt.Field(i).Tag.Get("notrim") == "true" {
 			continue
 		}
 		switch fv.Kind() {

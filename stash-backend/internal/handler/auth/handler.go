@@ -31,19 +31,21 @@ func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handle
 	auth.Post("/refresh", h.RefreshToken)
 	auth.Post("/forgot-password", h.ForgotPassword)
 	auth.Post("/reset-password", h.ResetPassword)
+	auth.Post("/verify-email", h.VerifyEmail)
+	auth.Post("/resend-verification", h.ResendVerification)
 	auth.Post("/logout", h.RequireAuth(), h.Logout)
 }
 
 // --- Request DTOs ---
 
 type signupRequest struct {
-	Email    string `json:"email" validate:"required"`
-	Password string `json:"password" validate:"required"`
+	Email    string `json:"email" validate:"required,email"`
+	Password string `json:"password" validate:"required" notrim:"true"`
 }
 
 type loginRequest struct {
-	Email    string `json:"email" validate:"required"`
-	Password string `json:"password" validate:"required"`
+	Email    string `json:"email" validate:"required,email"`
+	Password string `json:"password" validate:"required" notrim:"true"`
 }
 
 type socialLoginRequest struct {
@@ -56,12 +58,22 @@ type refreshRequest struct {
 }
 
 type forgotPasswordRequest struct {
-	Email string `json:"email" validate:"required"`
+	Email string `json:"email" validate:"required,email"`
 }
 
 type resetPasswordRequest struct {
+	Email       string `json:"email" validate:"required,email"`
 	Token       string `json:"token" validate:"required"`
-	NewPassword string `json:"new_password" validate:"required"`
+	NewPassword string `json:"new_password" validate:"required" notrim:"true"`
+}
+
+type verifyEmailRequest struct {
+	Email string `json:"email" validate:"required,email"`
+	Code  string `json:"code" validate:"required"`
+}
+
+type resendVerificationRequest struct {
+	Email string `json:"email" validate:"required,email"`
 }
 
 // --- Response DTOs ---
@@ -94,22 +106,22 @@ func (h *Handler) Signup(c *fiber.Ctx) error {
 		return nil
 	}
 
-	user, token, provErr := h.service.Signup(c.Context(), req.Email, req.Password)
+	_, _, provErr := h.service.Signup(c.Context(), req.Email, req.Password)
 	if provErr != nil {
-		// Enumeration safety: duplicate email returns ErrInternal with
-		// Message == MsgSignupSuccess. Return 201 with generic success.
 		if provErr.Kind == domain.ErrInternal && provErr.Message == domain.MsgSignupSuccess {
+			// Duplicate email — return identical response to prevent enumeration.
 			return httputil.NoCacheJSON(c, http.StatusCreated, httputil.MessageResponse{
-				Message: domain.MsgSignupSuccess,
+				Message: domain.MsgVerificationSent,
 			})
 		}
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)
 	}
 
-	return httputil.NoCacheJSON(c, http.StatusCreated, authResponse{
-		User:  toUserResponse(user),
-		Token: toTokenResponse(token),
+	// Success — return the same shape as the duplicate-email case so
+	// an attacker cannot distinguish new vs existing accounts.
+	return httputil.NoCacheJSON(c, http.StatusCreated, httputil.MessageResponse{
+		Message: domain.MsgVerificationSent,
 	})
 }
 
@@ -194,7 +206,7 @@ func (h *Handler) ResetPassword(c *fiber.Ctx) error {
 		return nil
 	}
 
-	provErr := h.service.ResetPassword(c.Context(), req.Token, req.NewPassword)
+	provErr := h.service.ResetPassword(c.Context(), req.Email, req.Token, req.NewPassword)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)
@@ -202,6 +214,39 @@ func (h *Handler) ResetPassword(c *fiber.Ctx) error {
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
 		Message: "Password reset successfully",
+	})
+}
+
+func (h *Handler) VerifyEmail(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[verifyEmailRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	provErr := h.service.VerifyEmail(c.Context(), req.Email, req.Code)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
+		Message: "Email verified successfully",
+	})
+}
+
+func (h *Handler) ResendVerification(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[resendVerificationRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	provErr := h.service.ResendEmailVerification(c.Context(), req.Email)
+	if provErr != nil {
+		h.logger.ErrorContext(c.Context(), "resend verification error", "error", provErr)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
+		Message: domain.MsgVerificationSent,
 	})
 }
 

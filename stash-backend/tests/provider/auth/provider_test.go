@@ -9,8 +9,6 @@ import (
 )
 
 // mockProvider is a minimal stub that satisfies the AuthProvider interface.
-// It exists to verify the interface compiles correctly and that all method
-// signatures use domain types exclusively.
 type mockProvider struct{}
 
 func (m *mockProvider) Name() string { return "mock" }
@@ -43,8 +41,20 @@ func (m *mockProvider) ForgotPassword(_ context.Context, _ string) (string, *dom
 	return "", nil
 }
 
-func (m *mockProvider) ResetPassword(_ context.Context, _, _ string) *domain.ProviderError {
+func (m *mockProvider) ResetPassword(_ context.Context, _, _, _ string) *domain.ProviderError {
 	return nil
+}
+
+func (m *mockProvider) RequestEmailVerification(_ context.Context, _ string) (string, *domain.ProviderError) {
+	return "", nil
+}
+
+func (m *mockProvider) VerifyEmail(_ context.Context, _, _ string) *domain.ProviderError {
+	return nil
+}
+
+func (m *mockProvider) ResendEmailVerification(_ context.Context, _ string) (string, *domain.ProviderError) {
+	return "", nil
 }
 
 // Compile-time interface satisfaction check.
@@ -109,7 +119,7 @@ func TestAuthProviderInterfaceContract(t *testing.T) {
 	})
 
 	t.Run("ResetPassword returns only ProviderError", func(t *testing.T) {
-		provErr := p.ResetPassword(context.Background(), "reset-token", "new-password")
+		provErr := p.ResetPassword(context.Background(), "test@example.com", "reset-token", "new-password")
 		if provErr != nil {
 			t.Error("mock ResetPassword should return nil")
 		}
@@ -117,8 +127,6 @@ func TestAuthProviderInterfaceContract(t *testing.T) {
 }
 
 func TestAuthProviderErrorKinds(t *testing.T) {
-	// Verify that a concrete implementation can return properly typed ProviderErrors.
-	// This validates the error contract: all errors are *domain.ProviderError with correct Kind.
 	tests := []struct {
 		name     string
 		err      *domain.ProviderError

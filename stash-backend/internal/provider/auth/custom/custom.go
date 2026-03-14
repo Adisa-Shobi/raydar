@@ -10,13 +10,17 @@ import (
 	"github.com/shobi/stash-backend/internal/core/config"
 	"github.com/shobi/stash-backend/internal/domain"
 	"github.com/shobi/stash-backend/internal/provider/auth"
+	"github.com/shobi/stash-backend/internal/provider/auth/custom/otp"
 	"github.com/shobi/stash-backend/internal/provider/auth/custom/password"
 	"github.com/shobi/stash-backend/internal/provider/auth/custom/social"
 	"github.com/shobi/stash-backend/internal/provider/auth/custom/token"
 	"github.com/shobi/stash-backend/internal/repository/user"
 )
 
-const resetTokenExpiry = time.Hour
+const (
+	resetTokenExpiry         = 10 * time.Minute
+	verificationCodeExpiry   = 10 * time.Minute
+)
 
 var _ auth.AuthProvider = (*CustomAuthProvider)(nil)
 
@@ -26,6 +30,7 @@ type UserStore interface {
 	Insert(ctx context.Context, email, passwordHash string) (string, error)
 	InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error)
 	UpdatePasswordHash(ctx context.Context, userID, hash string) error
+	SetEmailVerified(ctx context.Context, userID string, verified bool) error
 }
 
 type CustomAuthProvider struct {
@@ -33,7 +38,7 @@ type CustomAuthProvider struct {
 	tokens          *token.Manager
 	refresh         *token.RefreshManager
 	users           UserStore
-	resets          password.ResetStore
+	otp             otp.Store
 	socialVerifiers map[domain.SocialProvider]social.Verifier
 	socialIDs       social.IdentityStore
 }
@@ -43,7 +48,7 @@ type Deps struct {
 	Tokens          *token.Manager
 	Refresh         *token.RefreshManager
 	Users           UserStore
-	Resets          password.ResetStore
+	OTP             otp.Store
 	SocialVerifiers map[domain.SocialProvider]social.Verifier
 	SocialIDs       social.IdentityStore
 }
@@ -54,7 +59,7 @@ func NewWithDeps(deps Deps) *CustomAuthProvider {
 		tokens:          deps.Tokens,
 		refresh:         deps.Refresh,
 		users:           deps.Users,
-		resets:          deps.Resets,
+		otp:             deps.OTP,
 		socialVerifiers: deps.SocialVerifiers,
 		socialIDs:       deps.SocialIDs,
 	}
@@ -110,7 +115,7 @@ func New(ctx context.Context, cfg config.AuthConfig, db *pgxpool.Pool, rdb *redi
 		Tokens:          tokens,
 		Refresh:         refresh,
 		Users:           user.NewPgRepository(db),
-		Resets:          password.NewPgResetStore(db),
+		OTP:             otp.NewPgStore(db),
 		SocialVerifiers: verifiers,
 		SocialIDs:       social.NewPgIdentityStore(db),
 	}), nil
@@ -139,25 +144,17 @@ func (p *CustomAuthProvider) Signup(ctx context.Context, email, pw string) (*dom
 	userID, err := p.users.Insert(ctx, email, hash)
 	if err != nil {
 		// TOCTOU: a concurrent signup may have inserted the same email.
-		// Return the same opaque error to prevent email enumeration.
 		if dup, lookupErr := p.users.FindByEmail(ctx, email); lookupErr == nil && dup != nil {
 			return nil, nil, ErrSignupFailed(fmt.Errorf("duplicate email"))
 		}
 		return nil, nil, domain.NewInternalError(ProviderName, "Signup", err)
 	}
 
-	authToken, provErr := p.issueTokenPair(ctx, userID)
-	if provErr != nil {
-		return nil, nil, provErr
-	}
-
-	user := &domain.AuthUser{
+	return &domain.AuthUser{
 		ID:       userID,
 		Email:    email,
 		Provider: ProviderName,
-	}
-
-	return user, authToken, nil
+	}, nil, nil
 }
 
 func (p *CustomAuthProvider) Login(ctx context.Context, email, pw string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
@@ -184,19 +181,22 @@ func (p *CustomAuthProvider) Login(ctx context.Context, email, pw string) (*doma
 		return nil, nil, ErrInvalidCredentials(fmt.Errorf("wrong password"))
 	}
 
+	if !u.EmailVerified {
+		return nil, nil, ErrEmailNotVerified(fmt.Errorf("email not verified"))
+	}
+
 	authToken, provErr := p.issueTokenPair(ctx, u.ID)
 	if provErr != nil {
 		return nil, nil, provErr
 	}
 
-	user := &domain.AuthUser{
-		ID:        u.ID,
-		Email:     u.Email,
-		Provider:  ProviderName,
-		CreatedAt: u.CreatedAt,
-	}
-
-	return user, authToken, nil
+	return &domain.AuthUser{
+		ID:            u.ID,
+		Email:         u.Email,
+		Provider:      ProviderName,
+		EmailVerified: u.EmailVerified,
+		CreatedAt:     u.CreatedAt,
+	}, authToken, nil
 }
 
 func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.SocialProvider, code string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
@@ -217,7 +217,6 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 	providerStr := string(provider)
 	var userID string
 
-	// 1. Check if this social identity already exists (returning user).
 	existing, err := p.socialIDs.FindByProviderSubject(ctx, providerStr, identity.Subject)
 	if err != nil {
 		return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
@@ -226,7 +225,6 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 	if existing != nil {
 		userID = existing.UserID
 	} else {
-		// 2. Check if user with this email exists (account linking).
 		u, err := p.users.FindByEmail(ctx, identity.Email)
 		if err != nil {
 			return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
@@ -234,12 +232,13 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 
 		if u != nil {
 			userID = u.ID
+			// Mark email as verified for previously unverified users.
+			if err := p.users.SetEmailVerified(ctx, userID, true); err != nil {
+				return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
+			}
 		} else {
-			// 3. Create new user.
 			id, err := p.users.InsertSocialUser(ctx, identity.Email, providerStr, identity.Subject)
 			if err != nil {
-				// TOCTOU: a concurrent social login may have created a user with the same email.
-				// Retry the lookup to find the winner and link to them.
 				if dup, lookupErr := p.users.FindByEmail(ctx, identity.Email); lookupErr == nil && dup != nil {
 					userID = dup.ID
 				} else {
@@ -250,7 +249,6 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 			}
 		}
 
-		// Persist the social identity link.
 		if err := p.socialIDs.Insert(ctx, userID, providerStr, identity.Subject); err != nil {
 			return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
 		}
@@ -269,8 +267,8 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 	}, authToken, nil
 }
 
-func (p *CustomAuthProvider) ValidateToken(ctx context.Context, token string) (*domain.AuthUser, *domain.ProviderError) {
-	claims, err := p.tokens.Validate(ctx, token)
+func (p *CustomAuthProvider) ValidateToken(ctx context.Context, tokenStr string) (*domain.AuthUser, *domain.ProviderError) {
+	claims, err := p.tokens.Validate(ctx, tokenStr)
 	if err != nil {
 		return nil, domain.NewAuthenticationError(ProviderName, "ValidateToken", err)
 	}
@@ -284,10 +282,11 @@ func (p *CustomAuthProvider) ValidateToken(ctx context.Context, token string) (*
 	}
 
 	return &domain.AuthUser{
-		ID:        u.ID,
-		Email:     u.Email,
-		Provider:  ProviderName,
-		CreatedAt: u.CreatedAt,
+		ID:            u.ID,
+		Email:         u.Email,
+		Provider:      ProviderName,
+		EmailVerified: u.EmailVerified,
+		CreatedAt:     u.CreatedAt,
 	}, nil
 }
 
@@ -310,13 +309,13 @@ func (p *CustomAuthProvider) RefreshToken(ctx context.Context, refreshToken stri
 	}, nil
 }
 
-func (p *CustomAuthProvider) Logout(ctx context.Context, token string) *domain.ProviderError {
-	claims, err := p.tokens.Validate(ctx, token)
+func (p *CustomAuthProvider) Logout(ctx context.Context, tokenStr string) *domain.ProviderError {
+	claims, err := p.tokens.Validate(ctx, tokenStr)
 	if err != nil {
 		return domain.NewAuthenticationError(ProviderName, "Logout", err)
 	}
 
-	if err := p.tokens.Revoke(ctx, token); err != nil {
+	if err := p.tokens.Revoke(ctx, tokenStr); err != nil {
 		return domain.NewInternalError(ProviderName, "Logout", err)
 	}
 
@@ -333,12 +332,11 @@ func (p *CustomAuthProvider) ForgotPassword(ctx context.Context, email string) (
 		return "", domain.NewInternalError(ProviderName, "ForgotPassword", err)
 	}
 
-	// Enumeration protection.
 	if u == nil {
 		return "", nil
 	}
 
-	rawToken, err := p.resets.Issue(ctx, u.ID, resetTokenExpiry)
+	rawToken, err := p.otp.Issue(ctx, u.ID, otp.PurposePasswordReset, resetTokenExpiry)
 	if err != nil {
 		return "", domain.NewInternalError(ProviderName, "ForgotPassword", err)
 	}
@@ -346,13 +344,20 @@ func (p *CustomAuthProvider) ForgotPassword(ctx context.Context, email string) (
 	return rawToken, nil
 }
 
-func (p *CustomAuthProvider) ResetPassword(ctx context.Context, resetToken, newPassword string) *domain.ProviderError {
+func (p *CustomAuthProvider) ResetPassword(ctx context.Context, email, resetToken, newPassword string) *domain.ProviderError {
+	u, err := p.users.FindByEmail(ctx, email)
+	if err != nil {
+		return domain.NewInternalError(ProviderName, "ResetPassword", err)
+	}
+	if u == nil {
+		return domain.NewAuthenticationError(ProviderName, "ResetPassword", fmt.Errorf("invalid or expired code"))
+	}
+
 	if err := password.Validate(newPassword); err != nil {
 		return domain.NewValidationError(ProviderName, "ResetPassword", err.Error(), err)
 	}
 
-	userID, err := p.resets.Consume(ctx, resetToken)
-	if err != nil {
+	if err := p.otp.Consume(ctx, u.ID, resetToken, otp.PurposePasswordReset); err != nil {
 		return domain.NewAuthenticationError(ProviderName, "ResetPassword", err)
 	}
 
@@ -361,19 +366,77 @@ func (p *CustomAuthProvider) ResetPassword(ctx context.Context, resetToken, newP
 		return domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
 
-	if err := p.users.UpdatePasswordHash(ctx, userID, hash); err != nil {
+	if err := p.users.UpdatePasswordHash(ctx, u.ID, hash); err != nil {
 		return domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
 
-	// Revoke all tokens so the user must re-login.
-	if err := p.tokens.RevokeAllForUser(ctx, userID); err != nil {
+	if err := p.tokens.RevokeAllForUser(ctx, u.ID); err != nil {
 		return domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
-	if err := p.refresh.RevokeAllForUser(ctx, userID); err != nil {
+	if err := p.refresh.RevokeAllForUser(ctx, u.ID); err != nil {
 		return domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
 
 	return nil
+}
+
+func (p *CustomAuthProvider) RequestEmailVerification(ctx context.Context, userID string) (string, *domain.ProviderError) {
+	u, err := p.users.FindByID(ctx, userID)
+	if err != nil {
+		return "", domain.NewInternalError(ProviderName, "RequestEmailVerification", err)
+	}
+	if u == nil {
+		return "", domain.NewNotFoundError(ProviderName, "RequestEmailVerification", fmt.Errorf("user not found"))
+	}
+
+	if u.EmailVerified {
+		return "", nil
+	}
+
+	code, err := p.otp.Issue(ctx, userID, otp.PurposeEmailVerification, verificationCodeExpiry)
+	if err != nil {
+		return "", domain.NewInternalError(ProviderName, "RequestEmailVerification", err)
+	}
+
+	return code, nil
+}
+
+func (p *CustomAuthProvider) VerifyEmail(ctx context.Context, email, code string) *domain.ProviderError {
+	u, err := p.users.FindByEmail(ctx, email)
+	if err != nil {
+		return domain.NewInternalError(ProviderName, "VerifyEmail", err)
+	}
+	if u == nil {
+		return domain.NewAuthenticationError(ProviderName, "VerifyEmail", fmt.Errorf("invalid or expired code"))
+	}
+
+	if err := p.otp.Consume(ctx, u.ID, code, otp.PurposeEmailVerification); err != nil {
+		return domain.NewAuthenticationError(ProviderName, "VerifyEmail", err)
+	}
+
+	if err := p.users.SetEmailVerified(ctx, u.ID, true); err != nil {
+		return domain.NewInternalError(ProviderName, "VerifyEmail", err)
+	}
+
+	return nil
+}
+
+func (p *CustomAuthProvider) ResendEmailVerification(ctx context.Context, email string) (string, *domain.ProviderError) {
+	u, err := p.users.FindByEmail(ctx, email)
+	if err != nil {
+		return "", domain.NewInternalError(ProviderName, "ResendEmailVerification", err)
+	}
+
+	if u == nil || u.EmailVerified {
+		return "", nil
+	}
+
+	code, err := p.otp.Issue(ctx, u.ID, otp.PurposeEmailVerification, verificationCodeExpiry)
+	if err != nil {
+		return "", domain.NewInternalError(ProviderName, "ResendEmailVerification", err)
+	}
+
+	return code, nil
 }
 
 func (p *CustomAuthProvider) issueTokenPair(ctx context.Context, userID string) (*domain.AuthToken, *domain.ProviderError) {

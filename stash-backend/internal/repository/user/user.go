@@ -22,6 +22,7 @@ type User struct {
 	Timezone                *string
 	DateFormat              *string
 	PasswordHash            *string
+	EmailVerified           bool
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
 	NotificationPreferences []byte
@@ -33,6 +34,7 @@ type Repository interface {
 	Insert(ctx context.Context, email, passwordHash string) (string, error)
 	InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error)
 	UpdatePasswordHash(ctx context.Context, userID, hash string) error
+	SetEmailVerified(ctx context.Context, userID string, verified bool) error
 	GetSettings(ctx context.Context, userID string) (*domain.UserSettings, error)
 	UpdateSettings(ctx context.Context, userID string, params domain.UpdateSettingsParams) (*domain.UserSettings, error)
 }
@@ -51,14 +53,14 @@ func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, er
 	row := r.db.QueryRow(ctx, `
 		SELECT id, email, auth_provider, auth_provider_id,
 		       base_currency, timezone, date_format, password_hash,
-		       created_at, updated_at, notification_preferences
+		       email_verified, created_at, updated_at, notification_preferences
 		FROM users WHERE email = $1`, email)
 
 	var u User
 	err := row.Scan(
 		&u.ID, &u.Email, &u.AuthProvider, &u.AuthProviderID,
 		&u.BaseCurrency, &u.Timezone, &u.DateFormat, &u.PasswordHash,
-		&u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
+		&u.EmailVerified, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -73,14 +75,14 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 	row := r.db.QueryRow(ctx, `
 		SELECT id, email, auth_provider, auth_provider_id,
 		       base_currency, timezone, date_format, password_hash,
-		       created_at, updated_at, notification_preferences
+		       email_verified, created_at, updated_at, notification_preferences
 		FROM users WHERE id = $1`, id)
 
 	var u User
 	err := row.Scan(
 		&u.ID, &u.Email, &u.AuthProvider, &u.AuthProviderID,
 		&u.BaseCurrency, &u.Timezone, &u.DateFormat, &u.PasswordHash,
-		&u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
+		&u.EmailVerified, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -106,8 +108,8 @@ func (r *pgRepository) Insert(ctx context.Context, email, passwordHash string) (
 func (r *pgRepository) InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error) {
 	var id string
 	err := r.db.QueryRow(ctx, `
-		INSERT INTO users (email, auth_provider, auth_provider_id)
-		VALUES ($1, $2, $3)
+		INSERT INTO users (email, auth_provider, auth_provider_id, email_verified)
+		VALUES ($1, $2, $3, true)
 		RETURNING id`, email, provider, providerID).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("inserting social user: %w", err)
@@ -120,6 +122,15 @@ func (r *pgRepository) UpdatePasswordHash(ctx context.Context, userID, hash stri
 		UPDATE users SET password_hash = $1 WHERE id = $2`, hash, userID)
 	if err != nil {
 		return fmt.Errorf("updating password hash: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) SetEmailVerified(ctx context.Context, userID string, verified bool) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE users SET email_verified = $1 WHERE id = $2`, verified, userID)
+	if err != nil {
+		return fmt.Errorf("setting email verified: %w", err)
 	}
 	return nil
 }

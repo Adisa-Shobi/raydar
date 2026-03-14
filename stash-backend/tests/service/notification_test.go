@@ -176,6 +176,9 @@ func (r *notifMockUserRepo) GetSettings(_ context.Context, _ string) (*domain.Us
 func (r *notifMockUserRepo) UpdateSettings(_ context.Context, _ string, _ domain.UpdateSettingsParams) (*domain.UserSettings, error) {
 	return r.settings, nil
 }
+func (r *notifMockUserRepo) SetEmailVerified(_ context.Context, _ string, _ bool) error {
+	return nil
+}
 
 // --- Mock TransactionRepo ---
 

@@ -11,9 +11,8 @@ const ProviderName = "custom"
 
 const (
 	MsgInvalidCredentials = domain.MsgInvalidCredentials
-	MsgPasswordResetSent  = domain.MsgPasswordResetSent
 	MsgSignupSuccess      = domain.MsgSignupSuccess
-	MsgSocialLoginFailed  = domain.MsgSocialLoginFailed
+	MsgEmailNotVerified   = domain.MsgEmailNotVerified
 )
 
 func ErrInvalidCredentials(cause error) *domain.ProviderError {
@@ -22,6 +21,16 @@ func ErrInvalidCredentials(cause error) *domain.ProviderError {
 		Provider:  ProviderName,
 		Operation: "Login",
 		Message:   MsgInvalidCredentials,
+		Cause:     cause,
+	}
+}
+
+func ErrEmailNotVerified(cause error) *domain.ProviderError {
+	return &domain.ProviderError{
+		Kind:      domain.ErrAuthorization,
+		Provider:  ProviderName,
+		Operation: "Login",
+		Message:   MsgEmailNotVerified,
 		Cause:     cause,
 	}
 }

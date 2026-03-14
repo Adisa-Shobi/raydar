@@ -33,7 +33,6 @@ import (
 type Server struct {
 	app                  *fiber.App
 	emailSvc             *service.EmailService
-	exchangeRateSvc      *service.ExchangeRateService
 	ingestionWorker      *emailIngestion.Worker
 	sweepWorker          *emailIngestion.SweepWorker
 	fallbackSweepWorker  *emailIngestion.FallbackSweepWorker
@@ -78,7 +77,7 @@ func New(deps Deps) (*Server, error) {
 		// --- User settings ---
 		uRepo := userRepo.NewPgRepository(deps.Pool)
 		uSettingsSvc = service.NewUserSettingsService(uRepo, deps.Logger)
-		userHandler.NewHandler(uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		userHandler.NewHandler(uSettingsSvc).RegisterRoutes(api, authH.RequireAuth())
 	}
 
 	// --- Exchange Rate Service ---
@@ -115,12 +114,12 @@ func New(deps Deps) (*Server, error) {
 		// --- Template (read-only) ---
 		tplRepo := templateRepo.NewPgRepository(deps.Pool)
 		tplSvc := service.NewTemplateService(tplRepo, deps.Logger)
-		templateHandler.NewHandler(tplSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		templateHandler.NewHandler(tplSvc).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Sender configuration CRUD ---
 		senderRepo := senderConfigRepo.NewPgRepository(deps.Pool)
 		senderSvc := service.NewSenderService(senderRepo, deps.Logger)
-		senderHandler.NewHandler(senderSvc, tplSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		senderHandler.NewHandler(senderSvc, tplSvc).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Notification service ---
 		var notificationSvc *service.NotificationService
@@ -179,7 +178,6 @@ func New(deps Deps) (*Server, error) {
 	return &Server{
 		app:                  app,
 		emailSvc:             emailSvc,
-		exchangeRateSvc:      exchangeRateSvc,
 		ingestionWorker:      ingestionWorker,
 		sweepWorker:          sweepWorker,
 		fallbackSweepWorker:  fallbackSweepWorker,

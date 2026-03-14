@@ -53,7 +53,7 @@ func (s *TransactionService) applyConversion(ctx context.Context, userID string,
 
 	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
 	if provErr != nil {
-		s.logger.Warn("failed to fetch user settings for conversion", "user_id", userID, "error", provErr.Message)
+		s.logger.WarnContext(ctx, "failed to fetch user settings for conversion", "user_id", userID, "error", provErr.Message)
 		return
 	}
 	if settings.BaseCurrency == "" {

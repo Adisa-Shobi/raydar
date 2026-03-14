@@ -12,6 +12,7 @@ CREATE TABLE users (
     base_currency            TEXT NOT NULL DEFAULT 'USD',
     timezone                 TEXT NOT NULL DEFAULT 'UTC',
     date_format              TEXT NOT NULL DEFAULT 'yyyy-MM-dd',
+    email_verified           BOOLEAN NOT NULL DEFAULT false,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
 
