@@ -242,6 +242,9 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 			if err != nil {
 				if dup, lookupErr := p.users.FindByEmail(ctx, identity.Email); lookupErr == nil && dup != nil {
 					userID = dup.ID
+					if err := p.users.SetEmailVerified(ctx, userID, true); err != nil {
+						return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
+					}
 				} else {
 					return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
 				}
