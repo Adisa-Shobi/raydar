@@ -84,6 +84,15 @@ type mockMailerProvider struct {
 	sendErr     *domain.ProviderError
 	lastMsg     *domain.MailMessage
 	sendCalled  bool
+	sendDone    chan struct{}
+}
+
+func newMockMailerProvider(receipt *domain.MailReceipt, err *domain.ProviderError) *mockMailerProvider {
+	return &mockMailerProvider{
+		sendReceipt: receipt,
+		sendErr:     err,
+		sendDone:    make(chan struct{}),
+	}
 }
 
 func (m *mockMailerProvider) Name() string { return "mock-mailer" }
@@ -91,7 +100,17 @@ func (m *mockMailerProvider) Name() string { return "mock-mailer" }
 func (m *mockMailerProvider) Send(_ context.Context, msg domain.MailMessage) (*domain.MailReceipt, *domain.ProviderError) {
 	m.sendCalled = true
 	m.lastMsg = &msg
+	close(m.sendDone)
 	return m.sendReceipt, m.sendErr
+}
+
+func (m *mockMailerProvider) waitSend(t *testing.T) {
+	t.Helper()
+	select {
+	case <-m.sendDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for mailer.Send to be called")
+	}
 }
 
 // --- Tests ---
@@ -187,9 +206,9 @@ func TestSignupSendsWelcomeEmail(t *testing.T) {
 	wantTok := &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now(), TokenType: "Bearer"}
 
 	authMock := &mockAuthProvider{signupUser: want, signupToken: wantTok}
-	mailerMock := &mockMailerProvider{
-		sendReceipt: &domain.MailReceipt{ID: "msg-1", Provider: "mock-mailer"},
-	}
+	mailerMock := newMockMailerProvider(
+		&domain.MailReceipt{ID: "msg-1", Provider: "mock-mailer"}, nil,
+	)
 	renderer := mailer.NewRenderer()
 	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
 
@@ -204,9 +223,7 @@ func TestSignupSendsWelcomeEmail(t *testing.T) {
 		t.Errorf("token.AccessToken = %q, want %q", tok.AccessToken, wantTok.AccessToken)
 	}
 
-	if !mailerMock.sendCalled {
-		t.Fatal("mailer.Send should have been called")
-	}
+	mailerMock.waitSend(t)
 	if mailerMock.lastMsg.To != "a@b.com" {
 		t.Errorf("To = %q, want %q", mailerMock.lastMsg.To, "a@b.com")
 	}
@@ -242,9 +259,9 @@ func TestSignupSucceedsWhenMailerFails(t *testing.T) {
 	wantTok := &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now(), TokenType: "Bearer"}
 
 	authMock := &mockAuthProvider{signupUser: want, signupToken: wantTok}
-	mailerMock := &mockMailerProvider{
-		sendErr: domain.NewUnavailableError("mock-mailer", "Send", nil),
-	}
+	mailerMock := newMockMailerProvider(
+		nil, domain.NewUnavailableError("mock-mailer", "Send", nil),
+	)
 	renderer := mailer.NewRenderer()
 	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
 
@@ -258,7 +275,6 @@ func TestSignupSucceedsWhenMailerFails(t *testing.T) {
 	if tok.AccessToken != wantTok.AccessToken {
 		t.Errorf("token.AccessToken = %q, want %q", tok.AccessToken, wantTok.AccessToken)
 	}
-	if !mailerMock.sendCalled {
-		t.Error("mailer.Send should have been called")
-	}
+
+	mailerMock.waitSend(t)
 }

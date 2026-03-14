@@ -33,7 +33,7 @@ func (s *AuthService) Signup(ctx context.Context, email, password string) (*doma
 		return nil, nil, provErr
 	}
 
-	s.sendWelcomeEmail(ctx, email)
+	go s.sendWelcomeEmail(context.WithoutCancel(ctx), email)
 
 	return user, token, nil
 }
