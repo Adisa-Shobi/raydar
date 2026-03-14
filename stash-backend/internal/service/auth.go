@@ -106,12 +106,39 @@ func (s *AuthService) Logout(ctx context.Context, token string) *domain.Provider
 }
 
 func (s *AuthService) ForgotPassword(ctx context.Context, email string) *domain.ProviderError {
-	_, provErr := s.provider.ForgotPassword(ctx, email)
+	token, provErr := s.provider.ForgotPassword(ctx, email)
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "forgot password failed", "error", provErr)
 		return provErr
 	}
+
+	if token != "" {
+		go s.sendPasswordResetEmail(context.WithoutCancel(ctx), email, token)
+	}
+
 	return nil
+}
+
+func (s *AuthService) sendPasswordResetEmail(ctx context.Context, email, code string) {
+	if s.mailer == nil || s.renderer == nil {
+		return
+	}
+
+	html, text, err := s.renderer.RenderPasswordReset(mailerPkg.PasswordResetData{Code: code})
+	if err != nil {
+		s.logger.ErrorContext(ctx, "failed to render password reset email", "error", err)
+		return
+	}
+
+	_, provErr := s.mailer.Send(ctx, domain.MailMessage{
+		To:       email,
+		Subject:  "Reset your Stash password",
+		HTMLBody: html,
+		TextBody: text,
+	})
+	if provErr != nil {
+		s.logger.ErrorContext(ctx, "failed to send password reset email", "error", provErr)
+	}
 }
 
 func (s *AuthService) ResetPassword(ctx context.Context, resetToken, newPassword string) *domain.ProviderError {

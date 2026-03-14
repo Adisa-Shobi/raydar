@@ -278,3 +278,47 @@ func TestSignupSucceedsWhenMailerFails(t *testing.T) {
 
 	mailerMock.waitSend(t)
 }
+
+func TestForgotPasswordSendsResetEmail(t *testing.T) {
+	authMock := &mockAuthProvider{forgotToken: "reset-tok-123"}
+	mailerMock := newMockMailerProvider(
+		&domain.MailReceipt{ID: "msg-2", Provider: "mock-mailer"}, nil,
+	)
+	renderer := mailer.NewRenderer()
+	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
+
+	provErr := svc.ForgotPassword(context.Background(), "a@b.com")
+	if provErr != nil {
+		t.Fatalf("unexpected error: %v", provErr)
+	}
+
+	mailerMock.waitSend(t)
+	if mailerMock.lastMsg.To != "a@b.com" {
+		t.Errorf("To = %q, want %q", mailerMock.lastMsg.To, "a@b.com")
+	}
+	if !strings.Contains(mailerMock.lastMsg.Subject, "Reset") {
+		t.Errorf("Subject = %q, want it to contain 'Reset'", mailerMock.lastMsg.Subject)
+	}
+	if !strings.Contains(mailerMock.lastMsg.HTMLBody, "reset-tok-123") {
+		t.Error("HTML body should contain the reset code")
+	}
+}
+
+func TestForgotPasswordNoEmailWhenUserNotFound(t *testing.T) {
+	authMock := &mockAuthProvider{forgotToken: ""}
+	mailerMock := newMockMailerProvider(
+		&domain.MailReceipt{ID: "msg-3", Provider: "mock-mailer"}, nil,
+	)
+	renderer := mailer.NewRenderer()
+	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
+
+	provErr := svc.ForgotPassword(context.Background(), "unknown@b.com")
+	if provErr != nil {
+		t.Fatalf("unexpected error: %v", provErr)
+	}
+
+	time.Sleep(100 * time.Millisecond)
+	if mailerMock.sendCalled {
+		t.Error("mailer.Send should not be called when token is empty")
+	}
+}
