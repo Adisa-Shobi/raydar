@@ -14,7 +14,7 @@ import (
 )
 
 func setupMiddlewareApp(mock *mockAuthProvider) *fiber.App {
-	svc := service.NewAuthService(mock, discardLogger())
+	svc := service.NewAuthService(mock, nil, nil, discardLogger())
 	h := authhandler.NewHandler(svc, discardLogger())
 	app := fiber.New()
 

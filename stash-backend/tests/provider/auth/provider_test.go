@@ -39,8 +39,8 @@ func (m *mockProvider) Logout(_ context.Context, _ string) *domain.ProviderError
 	return nil
 }
 
-func (m *mockProvider) ForgotPassword(_ context.Context, _ string) *domain.ProviderError {
-	return nil
+func (m *mockProvider) ForgotPassword(_ context.Context, _ string) (string, *domain.ProviderError) {
+	return "", nil
 }
 
 func (m *mockProvider) ResetPassword(_ context.Context, _, _ string) *domain.ProviderError {
@@ -101,10 +101,10 @@ func TestAuthProviderInterfaceContract(t *testing.T) {
 		}
 	})
 
-	t.Run("ForgotPassword returns only ProviderError", func(t *testing.T) {
-		provErr := p.ForgotPassword(context.Background(), "test@example.com")
-		if provErr != nil {
-			t.Error("mock ForgotPassword should return nil")
+	t.Run("ForgotPassword returns token and ProviderError", func(t *testing.T) {
+		token, provErr := p.ForgotPassword(context.Background(), "test@example.com")
+		if token != "" || provErr != nil {
+			t.Error("mock ForgotPassword should return empty string and nil")
 		}
 	})
 

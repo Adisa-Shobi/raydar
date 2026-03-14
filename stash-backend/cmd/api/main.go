@@ -18,6 +18,8 @@ import (
 	"github.com/shobi/stash-backend/internal/provider/email/gmail"
 	"github.com/shobi/stash-backend/internal/provider/exchangerate"
 	oxr "github.com/shobi/stash-backend/internal/provider/exchangerate/openexchangerates"
+	"github.com/shobi/stash-backend/internal/provider/mailer"
+	"github.com/shobi/stash-backend/internal/provider/mailer/resend"
 	"github.com/shobi/stash-backend/internal/provider/notification"
 	"github.com/shobi/stash-backend/internal/provider/notification/fcm"
 	"github.com/shobi/stash-backend/internal/provider/oauth"
@@ -103,6 +105,15 @@ func run() error {
 		return fmt.Errorf("registering exchange rate provider: %w", err)
 	}
 
+	// Mailer providers
+	mailerProviders := provider.NewRegistry[mailer.MailerProvider]()
+	if cfg.Resend.APIKey != "" {
+		resendProvider := resend.New(cfg.Resend)
+		if err := mailerProviders.Register(resend.ProviderName, resendProvider); err != nil {
+			return fmt.Errorf("registering mailer provider: %w", err)
+		}
+	}
+
 	// Notification providers
 	notificationProviders := provider.NewRegistry[notification.NotificationProvider]()
 	if cfg.FCM.CredentialsFile != "" {
@@ -125,6 +136,7 @@ func run() error {
 		EmailProviders:        emailProviders,
 		ExchangeRateProviders: exchangeRateProviders,
 		NotificationProviders: notificationProviders,
+		MailerProviders:       mailerProviders,
 	})
 	if err != nil {
 		return fmt.Errorf("creating server: %w", err)

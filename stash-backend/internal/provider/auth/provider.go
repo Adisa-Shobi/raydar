@@ -42,7 +42,8 @@ type AuthProvider interface {
 	// --- Password Management ---
 
 	// ForgotPassword initiates a password reset flow for the given email.
-	ForgotPassword(ctx context.Context, email string) *domain.ProviderError
+	// Returns the raw reset token (empty string if user not found, for enumeration protection).
+	ForgotPassword(ctx context.Context, email string) (string, *domain.ProviderError)
 
 	// ResetPassword resets the user's password using a reset token.
 	ResetPassword(ctx context.Context, resetToken, newPassword string) *domain.ProviderError
