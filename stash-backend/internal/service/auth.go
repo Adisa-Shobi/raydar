@@ -139,6 +139,9 @@ func (s *AuthService) VerifyEmail(ctx context.Context, email, code string) *doma
 		s.logger.ErrorContext(ctx, "verify email failed", "error", provErr)
 		return provErr
 	}
+
+	go s.sendWelcomeEmail(context.WithoutCancel(ctx), email)
+
 	return nil
 }
 
@@ -154,6 +157,28 @@ func (s *AuthService) ResendEmailVerification(ctx context.Context, email string)
 	}
 
 	return nil
+}
+
+func (s *AuthService) sendWelcomeEmail(ctx context.Context, email string) {
+	if s.mailer == nil || s.renderer == nil {
+		return
+	}
+
+	html, text, err := s.renderer.RenderWelcome(mailerPkg.WelcomeData{Email: email})
+	if err != nil {
+		s.logger.ErrorContext(ctx, "failed to render welcome email", "error", err)
+		return
+	}
+
+	_, provErr := s.mailer.Send(ctx, domain.MailMessage{
+		To:       email,
+		Subject:  "Welcome to Stash",
+		HTMLBody: html,
+		TextBody: text,
+	})
+	if provErr != nil {
+		s.logger.ErrorContext(ctx, "failed to send welcome email", "error", provErr)
+	}
 }
 
 func (s *AuthService) sendVerificationEmail(ctx context.Context, email, code string) {

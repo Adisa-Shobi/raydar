@@ -386,7 +386,7 @@ func (s *memOTPStore) Consume(_ context.Context, userID, code, purpose string) e
 	}
 
 	if target == nil {
-		return fmt.Errorf("invalid or expired code")
+		return otp.ErrInvalidCode
 	}
 
 	target.attempts++
@@ -401,7 +401,7 @@ func (s *memOTPStore) Consume(_ context.Context, userID, code, purpose string) e
 	}
 
 	if !matched || expired {
-		return fmt.Errorf("invalid or expired code")
+		return otp.ErrInvalidCode
 	}
 
 	return nil
