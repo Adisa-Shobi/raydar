@@ -2,6 +2,7 @@ package custom
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -358,7 +359,10 @@ func (p *CustomAuthProvider) ResetPassword(ctx context.Context, email, resetToke
 	}
 
 	if err := p.otp.Consume(ctx, u.ID, resetToken, otp.PurposePasswordReset); err != nil {
-		return domain.NewAuthenticationError(ProviderName, "ResetPassword", err)
+		if errors.Is(err, otp.ErrInvalidCode) {
+			return domain.NewAuthenticationError(ProviderName, "ResetPassword", err)
+		}
+		return domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
 
 	hash, err := p.hasher.Hash(newPassword)
@@ -411,7 +415,10 @@ func (p *CustomAuthProvider) VerifyEmail(ctx context.Context, email, code string
 	}
 
 	if err := p.otp.Consume(ctx, u.ID, code, otp.PurposeEmailVerification); err != nil {
-		return domain.NewAuthenticationError(ProviderName, "VerifyEmail", err)
+		if errors.Is(err, otp.ErrInvalidCode) {
+			return domain.NewAuthenticationError(ProviderName, "VerifyEmail", err)
+		}
+		return domain.NewInternalError(ProviderName, "VerifyEmail", err)
 	}
 
 	if err := p.users.SetEmailVerified(ctx, u.ID, true); err != nil {

@@ -2,11 +2,15 @@ package otp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var ErrInvalidCode = errors.New("invalid or expired code")
 
 type Store interface {
 	Issue(ctx context.Context, userID string, purpose string, expiry time.Duration) (code string, err error)
@@ -72,11 +76,14 @@ func (s *pgStore) Consume(ctx context.Context, userID string, code string, purpo
 	).Scan(&matched, &expired)
 
 	if err != nil {
-		return fmt.Errorf("invalid or expired code")
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidCode
+		}
+		return fmt.Errorf("consuming OTP code: %w", err)
 	}
 
 	if !matched || expired {
-		return fmt.Errorf("invalid or expired code")
+		return ErrInvalidCode
 	}
 
 	return nil
