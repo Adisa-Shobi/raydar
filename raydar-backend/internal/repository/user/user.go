@@ -1,0 +1,211 @@
+package user
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shobi/raydar-backend/internal/domain"
+)
+
+type User struct {
+	ID                      string
+	Email                   string
+	AuthProvider            string
+	AuthProviderID          string
+	BaseCurrency            *string
+	Timezone                *string
+	DateFormat              *string
+	PasswordHash            *string
+	EmailVerified           bool
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	NotificationPreferences []byte
+}
+
+type Repository interface {
+	FindByEmail(ctx context.Context, email string) (*User, error)
+	FindByID(ctx context.Context, id string) (*User, error)
+	Insert(ctx context.Context, email, passwordHash string) (string, error)
+	InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error)
+	UpdatePasswordHash(ctx context.Context, userID, hash string) error
+	SetEmailVerified(ctx context.Context, userID string, verified bool) error
+	GetSettings(ctx context.Context, userID string) (*domain.UserSettings, error)
+	UpdateSettings(ctx context.Context, userID string, params domain.UpdateSettingsParams) (*domain.UserSettings, error)
+}
+
+var _ Repository = (*pgRepository)(nil)
+
+type pgRepository struct {
+	db *pgxpool.Pool
+}
+
+func NewPgRepository(db *pgxpool.Pool) Repository {
+	return &pgRepository{db: db}
+}
+
+func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT id, email, auth_provider, auth_provider_id,
+		       base_currency, timezone, date_format, password_hash,
+		       email_verified, created_at, updated_at, notification_preferences
+		FROM users WHERE email = $1`, email)
+
+	var u User
+	err := row.Scan(
+		&u.ID, &u.Email, &u.AuthProvider, &u.AuthProviderID,
+		&u.BaseCurrency, &u.Timezone, &u.DateFormat, &u.PasswordHash,
+		&u.EmailVerified, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("querying user by email: %w", err)
+	}
+	return &u, nil
+}
+
+func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT id, email, auth_provider, auth_provider_id,
+		       base_currency, timezone, date_format, password_hash,
+		       email_verified, created_at, updated_at, notification_preferences
+		FROM users WHERE id = $1`, id)
+
+	var u User
+	err := row.Scan(
+		&u.ID, &u.Email, &u.AuthProvider, &u.AuthProviderID,
+		&u.BaseCurrency, &u.Timezone, &u.DateFormat, &u.PasswordHash,
+		&u.EmailVerified, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("querying user by id: %w", err)
+	}
+	return &u, nil
+}
+
+func (r *pgRepository) Insert(ctx context.Context, email, passwordHash string) (string, error) {
+	var id string
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO users (email, auth_provider, auth_provider_id, password_hash)
+		VALUES ($1, 'custom', $1, $2)
+		RETURNING id`, email, passwordHash).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("inserting user: %w", err)
+	}
+	return id, nil
+}
+
+func (r *pgRepository) InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error) {
+	var id string
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO users (email, auth_provider, auth_provider_id, email_verified)
+		VALUES ($1, $2, $3, true)
+		RETURNING id`, email, provider, providerID).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("inserting social user: %w", err)
+	}
+	return id, nil
+}
+
+func (r *pgRepository) UpdatePasswordHash(ctx context.Context, userID, hash string) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE users SET password_hash = $1 WHERE id = $2`, hash, userID)
+	if err != nil {
+		return fmt.Errorf("updating password hash: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) SetEmailVerified(ctx context.Context, userID string, verified bool) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE users SET email_verified = $1 WHERE id = $2`, verified, userID)
+	if err != nil {
+		return fmt.Errorf("setting email verified: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) GetSettings(ctx context.Context, userID string) (*domain.UserSettings, error) {
+	var timezone, dateFormat, baseCurrency string
+	var notifJSON []byte
+
+	err := r.db.QueryRow(ctx, `
+		SELECT timezone, date_format, base_currency, notification_preferences
+		FROM users WHERE id = $1`, userID).Scan(&timezone, &dateFormat, &baseCurrency, &notifJSON)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("querying user settings: %w", err)
+	}
+
+	var notif domain.NotificationPreferences
+	if err := json.Unmarshal(notifJSON, &notif); err != nil {
+		return nil, fmt.Errorf("unmarshalling notification preferences: %w", err)
+	}
+
+	return &domain.UserSettings{
+		Timezone:                timezone,
+		DateFormat:              dateFormat,
+		BaseCurrency:            baseCurrency,
+		NotificationPreferences: notif,
+	}, nil
+}
+
+func (r *pgRepository) UpdateSettings(ctx context.Context, userID string, params domain.UpdateSettingsParams) (*domain.UserSettings, error) {
+	// Encode notification_preferences as a *string so pgx sends it as text,
+	// which PostgreSQL accepts for JSONB columns. A nil *string lets COALESCE
+	// preserve the existing value. (pgx v5 encodes []byte as bytea, which
+	// would cause a type mismatch against the JSONB column.)
+	var notifStr *string
+	if params.NotificationPreferences != nil {
+		b, err := json.Marshal(params.NotificationPreferences)
+		if err != nil {
+			return nil, fmt.Errorf("marshalling notification preferences: %w", err)
+		}
+		s := string(b)
+		notifStr = &s
+	}
+
+	var timezone, dateFormat, baseCurrency string
+	var resultNotifJSON []byte
+
+	err := r.db.QueryRow(ctx, `
+		UPDATE users
+		SET timezone                 = COALESCE($2, timezone),
+		    date_format              = COALESCE($3, date_format),
+		    base_currency            = COALESCE($4, base_currency),
+		    notification_preferences = COALESCE($5, notification_preferences)
+		WHERE id = $1
+		RETURNING timezone, date_format, base_currency, notification_preferences`,
+		userID, params.Timezone, params.DateFormat, params.BaseCurrency, notifStr,
+	).Scan(&timezone, &dateFormat, &baseCurrency, &resultNotifJSON)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("updating user settings: %w", err)
+	}
+
+	var notif domain.NotificationPreferences
+	if err := json.Unmarshal(resultNotifJSON, &notif); err != nil {
+		return nil, fmt.Errorf("unmarshalling notification preferences: %w", err)
+	}
+
+	return &domain.UserSettings{
+		Timezone:                timezone,
+		DateFormat:              dateFormat,
+		BaseCurrency:            baseCurrency,
+		NotificationPreferences: notif,
+	}, nil
+}

@@ -15,7 +15,7 @@ jobs:
           go-version: "stable"
       - uses: golangci/golangci-lint-action@v9
         with:
-          working-directory: stash-backend
+          working-directory: raydar-backend
 
   test:
     runs-on: ubuntu-latest
@@ -25,10 +25,10 @@ jobs:
         with:
           go-version: "stable"
       - run: go test ./...
-        working-directory: stash-backend
+        working-directory: raydar-backend
 
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - run: docker build --target builder -f stash-backend/Dockerfile -t stash-api:ci stash-backend/
+      - run: docker build --target builder -f raydar-backend/Dockerfile -t raydar-api:ci raydar-backend/
