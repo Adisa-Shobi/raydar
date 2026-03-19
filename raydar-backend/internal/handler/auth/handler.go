@@ -1,0 +1,294 @@
+package auth
+
+import (
+	"log/slog"
+	"net/http"
+
+	"github.com/gofiber/fiber/v2"
+
+	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/httputil"
+	"github.com/shobi/raydar-backend/internal/service"
+)
+
+type Handler struct {
+	service *service.AuthService
+	logger  *slog.Logger
+}
+
+func NewHandler(svc *service.AuthService, logger *slog.Logger) *Handler {
+	return &Handler{
+		service: svc,
+		logger:  logger,
+	}
+}
+
+func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handler) {
+	auth := router.Group("/auth", middleware...)
+	auth.Post("/signup", h.Signup)
+	auth.Post("/login", h.Login)
+	auth.Post("/login/social", h.SocialLogin)
+	auth.Post("/refresh", h.RefreshToken)
+	auth.Post("/forgot-password", h.ForgotPassword)
+	auth.Post("/reset-password", h.ResetPassword)
+	auth.Post("/verify-email", h.VerifyEmail)
+	auth.Post("/resend-verification", h.ResendVerification)
+	auth.Post("/logout", h.RequireAuth(), h.Logout)
+}
+
+// --- Request DTOs ---
+
+type signupRequest struct {
+	Email    string `json:"email" validate:"required,email"`
+	Password string `json:"password" validate:"required" notrim:"true"`
+}
+
+type loginRequest struct {
+	Email    string `json:"email" validate:"required,email"`
+	Password string `json:"password" validate:"required" notrim:"true"`
+}
+
+type socialLoginRequest struct {
+	Provider string `json:"provider" validate:"required"`
+	Code     string `json:"code" validate:"required"`
+}
+
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token" validate:"required"`
+}
+
+type forgotPasswordRequest struct {
+	Email string `json:"email" validate:"required,email"`
+}
+
+type resetPasswordRequest struct {
+	Email       string `json:"email" validate:"required,email"`
+	Token       string `json:"token" validate:"required"`
+	NewPassword string `json:"new_password" validate:"required" notrim:"true"`
+}
+
+type verifyEmailRequest struct {
+	Email string `json:"email" validate:"required,email"`
+	Code  string `json:"code" validate:"required"`
+}
+
+type resendVerificationRequest struct {
+	Email string `json:"email" validate:"required,email"`
+}
+
+// --- Response DTOs ---
+
+type authResponse struct {
+	User  userResponse  `json:"user"`
+	Token tokenResponse `json:"token"`
+}
+
+type userResponse struct {
+	ID                string `json:"id"`
+	Email             string `json:"email"`
+	Provider          string `json:"provider"`
+	EmailVerified     bool   `json:"email_verified"`
+	NotificationTopic string `json:"notification_topic"`
+}
+
+type tokenResponse struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresAt    int64  `json:"expires_at"`
+	TokenType    string `json:"token_type"`
+}
+
+// --- Handlers ---
+
+func (h *Handler) Signup(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[signupRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	user, _, provErr := h.service.Signup(c.Context(), req.Email, req.Password)
+	if provErr != nil {
+		if provErr.Kind == domain.ErrInternal && provErr.Message == domain.MsgSignupSuccess {
+			// Duplicate email — return identical response to prevent enumeration.
+			return httputil.NoCacheJSON(c, http.StatusCreated, httputil.MessageResponse{
+				Message: domain.MsgVerificationSent,
+			})
+		}
+		if user != nil {
+			// Account created but verification dispatch failed — mask the error
+			// and let the client retry via POST /auth/resend-verification.
+			h.logger.ErrorContext(c.Context(), "signup verification dispatch failed", "error", provErr)
+			return httputil.NoCacheJSON(c, http.StatusCreated, httputil.MessageResponse{
+				Message: domain.MsgVerificationSent,
+			})
+		}
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	// Success — return the same shape as the duplicate-email case so
+	// an attacker cannot distinguish new vs existing accounts.
+	return httputil.NoCacheJSON(c, http.StatusCreated, httputil.MessageResponse{
+		Message: domain.MsgVerificationSent,
+	})
+}
+
+func (h *Handler) Login(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[loginRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	user, token, provErr := h.service.Login(c.Context(), req.Email, req.Password)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, authResponse{
+		User:  toUserResponse(user),
+		Token: toTokenResponse(token),
+	})
+}
+
+func (h *Handler) SocialLogin(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[socialLoginRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	provider := domain.SocialProvider(req.Provider)
+
+	user, token, provErr := h.service.SocialLogin(c.Context(), provider, req.Code)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, authResponse{
+		User:  toUserResponse(user),
+		Token: toTokenResponse(token),
+	})
+}
+
+func (h *Handler) RefreshToken(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[refreshRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	token, provErr := h.service.RefreshToken(c.Context(), req.RefreshToken)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, tokenResponse{
+		AccessToken:  token.AccessToken,
+		RefreshToken: token.RefreshToken,
+		ExpiresAt:    token.ExpiresAt.Unix(),
+		TokenType:    token.TokenType,
+	})
+}
+
+func (h *Handler) ForgotPassword(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[forgotPasswordRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	// Enumeration safety: always return 200 regardless of outcome.
+	provErr := h.service.ForgotPassword(c.Context(), req.Email)
+	if provErr != nil {
+		h.logger.ErrorContext(c.Context(), "forgot password error", "error", provErr)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
+		Message: domain.MsgPasswordResetSent,
+	})
+}
+
+func (h *Handler) ResetPassword(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[resetPasswordRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	provErr := h.service.ResetPassword(c.Context(), req.Email, req.Token, req.NewPassword)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
+		Message: "Password reset successfully",
+	})
+}
+
+func (h *Handler) VerifyEmail(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[verifyEmailRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	provErr := h.service.VerifyEmail(c.Context(), req.Email, req.Code)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
+		Message: "Email verified successfully",
+	})
+}
+
+func (h *Handler) ResendVerification(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[resendVerificationRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	provErr := h.service.ResendEmailVerification(c.Context(), req.Email)
+	if provErr != nil {
+		h.logger.ErrorContext(c.Context(), "resend verification error", "error", provErr)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
+		Message: domain.MsgVerificationSent,
+	})
+}
+
+func (h *Handler) Logout(c *fiber.Ctx) error {
+	token, _ := c.Locals("token").(string)
+
+	provErr := h.service.Logout(c.Context(), token)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
+		Message: "Logged out successfully",
+	})
+}
+
+// --- Helpers ---
+
+func toUserResponse(u *domain.AuthUser) userResponse {
+	return userResponse{
+		ID:                u.ID,
+		Email:             u.Email,
+		Provider:          u.Provider,
+		EmailVerified:     u.EmailVerified,
+		NotificationTopic: u.AlertTopic(),
+	}
+}
+
+func toTokenResponse(t *domain.AuthToken) tokenResponse {
+	return tokenResponse{
+		AccessToken:  t.AccessToken,
+		RefreshToken: t.RefreshToken,
+		ExpiresAt:    t.ExpiresAt.Unix(),
+		TokenType:    t.TokenType,
+	}
+}
