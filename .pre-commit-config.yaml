@@ -10,3 +10,23 @@ repos:
       files: ^raydar-backend/
       require_serial: true
       pass_filenames: false
+
+    - id: dart-format
+      name: dart-format
+      description: Ensure Dart files are formatted
+      entry: bash -c 'cd raydar_mobile && dart format --set-exit-if-changed --line-length 80 .'
+      language: system
+      types: [dart]
+      files: ^raydar_mobile/
+      require_serial: true
+      pass_filenames: false
+
+    - id: dart-analyze
+      name: dart-analyze
+      description: Run Dart static analysis
+      entry: bash -c 'cd raydar_mobile && dart analyze --fatal-infos'
+      language: system
+      types: [dart]
+      files: ^raydar_mobile/
+      require_serial: true
+      pass_filenames: false
