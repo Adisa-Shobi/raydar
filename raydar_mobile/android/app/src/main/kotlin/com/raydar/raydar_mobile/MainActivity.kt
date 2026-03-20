@@ -1,4 +1,4 @@
-package com.example.raydar_mobile
+package com.raydar.raydar_mobile
 
 import io.flutter.embedding.android.FlutterActivity
 
