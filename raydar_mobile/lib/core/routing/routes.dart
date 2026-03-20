@@ -1,0 +1,12 @@
+/// Route path constants.
+///
+/// Adding a new screen:
+/// 1. Add a path constant here
+/// 2. Add a GoRoute in app_router.dart
+/// 3. Create the screen widget in features/
+class Routes {
+  Routes._();
+
+  static const String home = '/';
+  static const String settings = '/settings';
+}
