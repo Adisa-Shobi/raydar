@@ -11,7 +11,6 @@ class App extends StatelessWidget {
     return MaterialApp.router(
       title: 'raydar_mobile',
       theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
       routerConfig: appRouter,
     );
   }

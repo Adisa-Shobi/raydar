@@ -13,13 +13,6 @@ class AppTheme {
     inputDecorationTheme: _inputDecorationTheme(AppColors.light),
   );
 
-  static ThemeData get dark => ThemeData(
-    useMaterial3: true,
-    colorScheme: AppColors.dark,
-    textTheme: AppTypography.textTheme,
-    inputDecorationTheme: _inputDecorationTheme(AppColors.dark),
-  );
-
   static InputDecorationTheme _inputDecorationTheme(ColorScheme colors) {
     return InputDecorationTheme(
       filled: true,

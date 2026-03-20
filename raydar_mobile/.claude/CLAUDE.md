@@ -13,10 +13,10 @@ lib/
     utils/
       app_logger.dart                # AppLogger — info/warning/error via dart:developer
     theme/
-      app_colors.dart                # Color constants + ColorScheme (light & dark)
-      app_typography.dart            # GoogleFonts text theme — change font in one line
+      app_colors.dart                # Color constants + light ColorScheme
+      app_typography.dart            # Inter text theme with design system weight rules
       app_spacing.dart               # 4dp grid tokens + SizedBox shortcuts
-      app_theme.dart                 # ThemeData (light + dark) using above tokens
+      app_theme.dart                 # Light ThemeData using above tokens
     routing/
       routes.dart                    # Route path constants
       app_router.dart                # GoRouter with flat routes
@@ -72,17 +72,16 @@ All log entries are tagged with the app name. Global error handlers in `main.dar
 
 ### Colors
 Two ways to access colors:
-- **Themed widgets**: `Theme.of(context).colorScheme.<role>` — adapts to light/dark mode
+- **Themed widgets**: `Theme.of(context).colorScheme.<role>` — theme-aware
 - **Direct access**: `AppColors.<role>` (e.g. `AppColors.primary`) — static constants, useful for custom components without `BuildContext`
 
-Both are defined in `app_colors.dart`. The palette constants feed into the light `ColorScheme`, so editing a constant updates both access paths.
+Both are defined in `app_colors.dart`. The palette constants feed into the light `ColorScheme`, so editing a constant updates both access paths. There is no dark mode.
 
 To customize the palette:
 - **Quick full-palette change**: set the `seed` color — all roles regenerate automatically
 - **Change specific colors**: edit the `static const` palette values in `app_colors.dart` — the light scheme references them directly
-- **Dark theme overrides**: uncomment individual lines in the dark `ColorScheme` — any role left commented falls back to the seed-generated value
 
-Role groups: primary, secondary, tertiary, error, surface, outline, inverse
+Role groups: primary (deep navy), secondary (slate gray), tertiary (muted teal accent), error, surface (cool gray tonal range), outline, inverse
 
 ### Typography
 Use `Theme.of(context).textTheme.<style>`:
