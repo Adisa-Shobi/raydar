@@ -176,6 +176,7 @@ func TestGetSettings(t *testing.T) {
 	notif, ok := body["notification_preferences"].(map[string]any)
 	if !ok {
 		t.Fatal("response missing 'notification_preferences' object")
+		return
 	}
 	if notif["weekly_brief"] != true {
 		t.Errorf("weekly_brief = %v, want true", notif["weekly_brief"])

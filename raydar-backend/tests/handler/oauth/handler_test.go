@@ -216,6 +216,7 @@ func TestConnectReturnsAuthURL(t *testing.T) {
 	url, ok := body["url"].(string)
 	if !ok || url == "" {
 		t.Fatal("response missing url field")
+		return
 	}
 	if len(url) < 10 {
 		t.Errorf("url too short: %q", url)
@@ -262,6 +263,7 @@ func TestCallbackStoresEncryptedTokens(t *testing.T) {
 	conn := h.repo.connections["user-1:gmail"]
 	if conn.accessToken == nil {
 		t.Fatal("access token not stored")
+		return
 	}
 
 	// Decrypt and verify.

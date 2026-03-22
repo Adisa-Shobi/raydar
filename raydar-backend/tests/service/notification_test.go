@@ -689,6 +689,7 @@ func TestCheckMonthlySpending_ColdStart_ConcurrentNoRace(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("expected tracker to have seeded data")
+		return
 	}
 	if total < 1050.0 {
 		t.Errorf("expected seeded total >= 1050, got %.2f (stale undercount)", total)

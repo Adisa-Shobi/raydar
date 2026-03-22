@@ -32,6 +32,7 @@ func TestIssueAndValidate(t *testing.T) {
 	}
 	if tokenStr == "" {
 		t.Fatal("token should not be empty")
+		return
 	}
 
 	wantExpiry := clock.Now().Add(15 * time.Minute)
@@ -105,6 +106,7 @@ func TestAlgorithmWhitelistRejectsHS256(t *testing.T) {
 	_, err := tm.Validate(ctx, forgedStr)
 	if err == nil {
 		t.Fatal("HS256 token should be rejected by algorithm whitelist")
+		return
 	}
 }
 
@@ -125,6 +127,7 @@ func TestAlgorithmWhitelistRejectsNone(t *testing.T) {
 	_, err := tm.Validate(ctx, forgedStr)
 	if err == nil {
 		t.Fatal("none-algorithm token should be rejected")
+		return
 	}
 }
 
@@ -148,6 +151,7 @@ func TestValidateRejectsExpiredToken(t *testing.T) {
 	_, err := tm.Validate(context.Background(), tokenStr)
 	if err == nil {
 		t.Fatal("expired token should be rejected")
+		return
 	}
 }
 
@@ -178,6 +182,7 @@ func TestValidateRejectsWrongIssuer(t *testing.T) {
 	_, err := validator.Validate(context.Background(), tokenStr)
 	if err == nil {
 		t.Fatal("token with wrong issuer should be rejected")
+		return
 	}
 }
 
@@ -208,6 +213,7 @@ func TestValidateRejectsWrongAudience(t *testing.T) {
 	_, err := validator.Validate(context.Background(), tokenStr)
 	if err == nil {
 		t.Fatal("token with wrong audience should be rejected")
+		return
 	}
 }
 
@@ -230,6 +236,7 @@ func TestRevokeByJTI(t *testing.T) {
 	_, err := tm.Validate(ctx, tokenStr)
 	if err == nil {
 		t.Fatal("revoked token should be rejected")
+		return
 	}
 }
 
@@ -302,6 +309,7 @@ func TestValidateRejectsWrongSigningKey(t *testing.T) {
 	_, err := tm2.Validate(context.Background(), tokenStr)
 	if err == nil {
 		t.Fatal("token signed with different key should be rejected")
+		return
 	}
 }
 

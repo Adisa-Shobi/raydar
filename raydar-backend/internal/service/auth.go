@@ -71,6 +71,15 @@ func (s *AuthService) ValidateToken(ctx context.Context, token string) (*domain.
 	return user, nil
 }
 
+func (s *AuthService) ValidateScopedToken(ctx context.Context, token string, scope string) (*domain.AuthUser, *domain.ProviderError) {
+	user, provErr := s.provider.ValidateScopedToken(ctx, token, scope)
+	if provErr != nil {
+		s.logger.ErrorContext(ctx, "scoped token validation failed", "error", provErr)
+		return nil, provErr
+	}
+	return user, nil
+}
+
 func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*domain.AuthToken, *domain.ProviderError) {
 	token, provErr := s.provider.RefreshToken(ctx, refreshToken)
 	if provErr != nil {
@@ -125,12 +134,26 @@ func (s *AuthService) sendPasswordResetEmail(ctx context.Context, email, code st
 	}
 }
 
-func (s *AuthService) ResetPassword(ctx context.Context, email, resetToken, newPassword string) *domain.ProviderError {
-	provErr := s.provider.ResetPassword(ctx, email, resetToken, newPassword)
+func (s *AuthService) VerifyResetPIN(ctx context.Context, email, code string) (string, *domain.ProviderError) {
+	resetToken, provErr := s.provider.VerifyResetPIN(ctx, email, code)
+	if provErr != nil {
+		s.logger.ErrorContext(ctx, "verify reset pin failed", "error", provErr)
+		return "", provErr
+	}
+	return resetToken, nil
+}
+
+func (s *AuthService) ResetPassword(ctx context.Context, userID, resetToken, newPassword string) *domain.ProviderError {
+	email, provErr := s.provider.ResetPassword(ctx, userID, resetToken, newPassword)
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "reset password failed", "error", provErr)
 		return provErr
 	}
+
+	if email != "" {
+		go s.sendPasswordResetConfirmationEmail(context.WithoutCancel(ctx), email)
+	}
+
 	return nil
 }
 
@@ -179,6 +202,28 @@ func (s *AuthService) sendWelcomeEmail(ctx context.Context, email string) {
 	})
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "failed to send welcome email", "error", provErr)
+	}
+}
+
+func (s *AuthService) sendPasswordResetConfirmationEmail(ctx context.Context, email string) {
+	if s.mailer == nil || s.renderer == nil {
+		return
+	}
+
+	html, text, err := s.renderer.RenderPasswordResetConfirmation(mailerPkg.PasswordResetConfirmationData{Email: email})
+	if err != nil {
+		s.logger.ErrorContext(ctx, "failed to render password reset confirmation email", "error", err)
+		return
+	}
+
+	_, provErr := s.mailer.Send(ctx, domain.MailMessage{
+		To:       email,
+		Subject:  "Your Raydar password was changed",
+		HTMLBody: html,
+		TextBody: text,
+	})
+	if provErr != nil {
+		s.logger.ErrorContext(ctx, "failed to send password reset confirmation email", "error", provErr)
 	}
 }
 

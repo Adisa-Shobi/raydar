@@ -183,6 +183,7 @@ func TestListTemplates(t *testing.T) {
 	templates, ok := body["templates"].([]any)
 	if !ok {
 		t.Fatal("response missing 'templates' array")
+		return
 	}
 	if len(templates) != 2 {
 		t.Errorf("len(templates) = %d, want 2", len(templates))
@@ -191,6 +192,7 @@ func TestListTemplates(t *testing.T) {
 	pagination, ok := body["pagination"].(map[string]any)
 	if !ok {
 		t.Fatal("response missing 'pagination' object")
+		return
 	}
 	if pagination["has_more"] != false {
 		t.Errorf("has_more = %v, want false", pagination["has_more"])
@@ -284,6 +286,7 @@ func TestGetTemplate(t *testing.T) {
 	regions, ok := body["regions"].([]any)
 	if !ok {
 		t.Fatal("response missing 'regions' array")
+		return
 	}
 	if len(regions) != 1 || regions[0] != "east_africa" {
 		t.Errorf("regions = %v, want [east_africa]", regions)
@@ -319,6 +322,7 @@ func TestListRegions(t *testing.T) {
 	regions, ok := body["regions"].([]any)
 	if !ok {
 		t.Fatal("response missing 'regions' array")
+		return
 	}
 	if len(regions) != 2 {
 		t.Errorf("len(regions) = %d, want 2", len(regions))

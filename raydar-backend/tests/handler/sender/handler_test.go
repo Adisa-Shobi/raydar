@@ -470,6 +470,7 @@ func TestListSuccess(t *testing.T) {
 	senders, ok := body["senders"].([]any)
 	if !ok {
 		t.Fatal("response missing 'senders' array")
+		return
 	}
 	if len(senders) != 2 {
 		t.Errorf("len(senders) = %d, want 2", len(senders))
@@ -478,6 +479,7 @@ func TestListSuccess(t *testing.T) {
 	pagination, ok := body["pagination"].(map[string]any)
 	if !ok {
 		t.Fatal("response missing 'pagination' object")
+		return
 	}
 	if pagination["has_more"] != false {
 		t.Errorf("has_more = %v, want false", pagination["has_more"])
@@ -582,6 +584,7 @@ func TestBulkCreateSuccess(t *testing.T) {
 	senders, ok := body["senders"].([]any)
 	if !ok {
 		t.Fatal("response missing 'senders' array")
+		return
 	}
 	if len(senders) != 2 {
 		t.Errorf("len(senders) = %d, want 2", len(senders))
@@ -630,6 +633,7 @@ func TestImportFromTemplates_Success(t *testing.T) {
 	senders, ok := body["senders"].([]any)
 	if !ok {
 		t.Fatal("response missing 'senders' array")
+		return
 	}
 	if len(senders) != 2 {
 		t.Errorf("len(senders) = %d, want 2", len(senders))

@@ -207,6 +207,7 @@ func TestSocialLogin_EmailNotVerified(t *testing.T) {
 	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
 	if provErr == nil {
 		t.Fatal("unverified email should fail")
+		return
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("Kind = %v, want ErrValidation", provErr.Kind)
@@ -220,6 +221,7 @@ func TestSocialLogin_ProviderNotConfigured(t *testing.T) {
 	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
 	if provErr == nil {
 		t.Fatal("unconfigured provider should fail")
+		return
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("Kind = %v, want ErrValidation", provErr.Kind)
@@ -238,6 +240,7 @@ func TestSocialLogin_VerifierError(t *testing.T) {
 	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "bad-code")
 	if provErr == nil {
 		t.Fatal("verifier error should propagate")
+		return
 	}
 	if provErr.Kind != domain.ErrAuthentication {
 		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)

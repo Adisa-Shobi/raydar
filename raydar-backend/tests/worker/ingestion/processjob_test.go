@@ -254,6 +254,7 @@ func newOAuthSvc(t *testing.T, oauthRepo oauthrepo.Repository) *service.OAuthSer
 	enc, err := crypto.NewAESEncryptor(testKeyHex)
 	if err != nil {
 		t.Fatal(err)
+		return nil
 	}
 	oauthReg := provider.NewRegistry[oauth.OAuthProvider]()
 	_ = oauthReg.Register("google", &mockOAuthProvider{})
@@ -272,6 +273,7 @@ func mpesaParsingRules(t *testing.T) json.RawMessage {
 	b, err := json.Marshal(rules)
 	if err != nil {
 		t.Fatal(err)
+		return nil
 	}
 	return b
 }

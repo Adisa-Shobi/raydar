@@ -306,6 +306,7 @@ func TestGetAccessToken_NoConnection(t *testing.T) {
 	_, provErr := svc.GetAccessToken(context.Background(), "user-1", "gmail", false)
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrNotFound {
 		t.Errorf("kind = %v, want %v", provErr.Kind, domain.ErrNotFound)
@@ -324,6 +325,7 @@ func TestGetAccessToken_UnsupportedProvider(t *testing.T) {
 	_, provErr := svc.GetAccessToken(context.Background(), "user-1", "outlook", false)
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("kind = %v, want %v", provErr.Kind, domain.ErrValidation)
@@ -351,6 +353,7 @@ func TestGetAccessToken_NoRefreshToken(t *testing.T) {
 	_, provErr := svc.GetAccessToken(context.Background(), "user-1", "gmail", false)
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrAuthentication {
 		t.Errorf("kind = %v, want %v", provErr.Kind, domain.ErrAuthentication)
@@ -377,6 +380,7 @@ func TestGetAccessToken_RefreshFails(t *testing.T) {
 	_, provErr := svc.GetAccessToken(context.Background(), "user-1", "gmail", false)
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrAuthentication {
 		t.Errorf("kind = %v, want %v", provErr.Kind, domain.ErrAuthentication)

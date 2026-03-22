@@ -93,6 +93,7 @@ func TestParseNotificationErrors(t *testing.T) {
 			_, provErr := p.ParseNotification(tt.data)
 			if provErr == nil {
 				t.Fatal("expected error, got nil")
+				return
 			}
 			if provErr.Kind != domain.ErrValidation {
 				t.Errorf("Kind = %v, want ErrValidation", provErr.Kind)
@@ -129,6 +130,7 @@ func TestAPIErrorClassification(t *testing.T) {
 			_, provErr := p.ListMessages(t.Context(), "token", "q", 10)
 			if provErr == nil {
 				t.Fatal("expected error, got nil")
+				return
 			}
 			if provErr.Kind != tt.wantKind {
 				t.Errorf("HTTP %d: Kind = %v, want %v", tt.status, provErr.Kind, tt.wantKind)

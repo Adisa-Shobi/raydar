@@ -37,12 +37,20 @@ func (m *mockProvider) Logout(_ context.Context, _ string) *domain.ProviderError
 	return nil
 }
 
+func (m *mockProvider) ValidateScopedToken(_ context.Context, _ string, _ string) (*domain.AuthUser, *domain.ProviderError) {
+	return nil, nil
+}
+
 func (m *mockProvider) ForgotPassword(_ context.Context, _ string) (string, *domain.ProviderError) {
 	return "", nil
 }
 
-func (m *mockProvider) ResetPassword(_ context.Context, _, _, _ string) *domain.ProviderError {
-	return nil
+func (m *mockProvider) VerifyResetPIN(_ context.Context, _, _ string) (string, *domain.ProviderError) {
+	return "", nil
+}
+
+func (m *mockProvider) ResetPassword(_ context.Context, _, _, _ string) (string, *domain.ProviderError) {
+	return "", nil
 }
 
 func (m *mockProvider) RequestEmailVerification(_ context.Context, _ string) (string, *domain.ProviderError) {
@@ -118,10 +126,17 @@ func TestAuthProviderInterfaceContract(t *testing.T) {
 		}
 	})
 
-	t.Run("ResetPassword returns only ProviderError", func(t *testing.T) {
-		provErr := p.ResetPassword(context.Background(), "test@example.com", "reset-token", "new-password")
-		if provErr != nil {
-			t.Error("mock ResetPassword should return nil")
+	t.Run("VerifyResetPIN returns resetToken and ProviderError", func(t *testing.T) {
+		token, provErr := p.VerifyResetPIN(context.Background(), "test@example.com", "123456")
+		if token != "" || provErr != nil {
+			t.Error("mock VerifyResetPIN should return empty string and nil")
+		}
+	})
+
+	t.Run("ResetPassword returns email and ProviderError", func(t *testing.T) {
+		email, provErr := p.ResetPassword(context.Background(), "user-1", "reset-token", "new-password")
+		if email != "" || provErr != nil {
+			t.Error("mock ResetPassword should return empty string and nil")
 		}
 	})
 }

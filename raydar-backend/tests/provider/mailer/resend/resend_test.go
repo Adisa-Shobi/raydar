@@ -149,6 +149,7 @@ func TestAPIErrorClassification(t *testing.T) {
 			_, provErr := p.Send(t.Context(), testMsg())
 			if provErr == nil {
 				t.Fatal("expected error, got nil")
+				return
 			}
 			if provErr.Kind != tt.wantKind {
 				t.Errorf("HTTP %d: Kind = %v, want %v", tt.status, provErr.Kind, tt.wantKind)
@@ -173,6 +174,7 @@ func TestSendNetworkError(t *testing.T) {
 	_, provErr := p.Send(t.Context(), testMsg())
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrUnavailable {
 		t.Errorf("Kind = %v, want ErrUnavailable", provErr.Kind)

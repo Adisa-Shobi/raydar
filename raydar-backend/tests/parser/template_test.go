@@ -14,6 +14,7 @@ func makeTemplate(t *testing.T, rules domain.ParsingRules) *domain.ParsingTempla
 	b, err := json.Marshal(rules)
 	if err != nil {
 		t.Fatal(err)
+		return nil
 	}
 	return &domain.ParsingTemplate{
 		ID:           "tpl-1",
@@ -76,6 +77,7 @@ func TestParse_NoAmountMatch_ReturnsError(t *testing.T) {
 	_, err := parser.Parse(msg, tmpl)
 	if err == nil {
 		t.Fatal("expected error for missing amount, got nil")
+		return
 	}
 }
 
@@ -187,6 +189,7 @@ func TestParse_NoCurrency_ReturnsError(t *testing.T) {
 	_, err := parser.Parse(msg, tmpl)
 	if err == nil {
 		t.Fatal("expected error when no currency or currency_pattern is set, got nil")
+		return
 	}
 }
 

@@ -12,9 +12,10 @@ import (
 var templateFS embed.FS
 
 type Renderer struct {
-	passwordReset     *template.Template
-	welcome           *template.Template
-	emailVerification *template.Template
+	passwordReset              *template.Template
+	passwordResetConfirmation  *template.Template
+	welcome                    *template.Template
+	emailVerification          *template.Template
 }
 
 type PasswordResetData struct {
@@ -29,6 +30,10 @@ type EmailVerificationData struct {
 	Code string
 }
 
+type PasswordResetConfirmationData struct {
+	Email string
+}
+
 func NewRenderer() *Renderer {
 	base := template.Must(template.ParseFS(templateFS, "templates/base.html"))
 
@@ -38,9 +43,10 @@ func NewRenderer() *Renderer {
 	}
 
 	return &Renderer{
-		passwordReset:     parse("password_reset"),
-		welcome:           parse("welcome"),
-		emailVerification: parse("email_verification"),
+		passwordReset:             parse("password_reset"),
+		passwordResetConfirmation: parse("password_reset_confirmation"),
+		welcome:                   parse("welcome"),
+		emailVerification:         parse("email_verification"),
 	}
 }
 
@@ -68,6 +74,15 @@ func (r *Renderer) RenderEmailVerification(data EmailVerificationData) (html str
 		return "", "", err
 	}
 	text = fmt.Sprintf("Your email verification code is: %s\n\nIf you did not create an account, you can safely ignore this email.", data.Code)
+	return html, text, nil
+}
+
+func (r *Renderer) RenderPasswordResetConfirmation(data PasswordResetConfirmationData) (html string, text string, err error) {
+	html, err = execute(r.passwordResetConfirmation, data)
+	if err != nil {
+		return "", "", err
+	}
+	text = fmt.Sprintf("The password for your Raydar account (%s) was successfully changed.\n\nIf you did not make this change, please contact support immediately.", data.Email)
 	return html, text, nil
 }
 

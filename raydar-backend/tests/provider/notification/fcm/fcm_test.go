@@ -67,6 +67,7 @@ func TestCheckStatus_ReturnsValidationError(t *testing.T) {
 	}
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("Kind = %v, want ErrValidation", provErr.Kind)
@@ -119,6 +120,7 @@ func TestSend_Error(t *testing.T) {
 	}
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrInternal {
 		t.Errorf("Kind = %v, want ErrInternal", provErr.Kind)

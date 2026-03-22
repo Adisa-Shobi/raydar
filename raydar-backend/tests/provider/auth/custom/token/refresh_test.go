@@ -86,6 +86,7 @@ func TestRefreshReuseDetection(t *testing.T) {
 	_, _, err = rm.Rotate(ctx, original.RawToken)
 	if err == nil {
 		t.Fatal("reuse of old token should fail")
+		return
 	}
 
 	// The rotated token should also be revoked (entire family)
@@ -93,6 +94,7 @@ func TestRefreshReuseDetection(t *testing.T) {
 	_, _, err = rm.Rotate(ctx, rotated.RawToken)
 	if err == nil {
 		t.Fatal("rotated token should be revoked after family revocation")
+		return
 	}
 }
 
@@ -108,6 +110,7 @@ func TestRefreshExpiredToken(t *testing.T) {
 	_, _, err := rm.Rotate(ctx, result.RawToken)
 	if err == nil {
 		t.Fatal("expired refresh token should be rejected")
+		return
 	}
 }
 
@@ -119,6 +122,7 @@ func TestRefreshInvalidToken(t *testing.T) {
 	_, _, err := rm.Rotate(context.Background(), "not-a-real-token")
 	if err == nil {
 		t.Fatal("invalid token should be rejected")
+		return
 	}
 }
 
