@@ -48,6 +48,9 @@ class AppColors {
   static const Color outline = Color(0xFF94A3B8);
   static const Color outlineVariant = Color(0xFFCBD5E1);
 
+  // --- Accent ---
+  static const Color accentBlue = Color(0xFF3B82F6);
+
   // --- Inverse ---
   static const Color inversePrimary = Color(0xFF93B4D4);
   static const Color inverseSurface = Color(0xFF1E293B);

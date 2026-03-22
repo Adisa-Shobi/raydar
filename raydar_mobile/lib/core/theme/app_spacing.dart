@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 /// Spacing tokens on a 4dp grid.
 class AppSpacing {
@@ -13,23 +14,23 @@ class AppSpacing {
   static const double xxxl = 48;
   static const double huge = 64;
 
-  // Horizontal SizedBox shortcuts
-  static const SizedBox horizontalXs = SizedBox(width: xs);
-  static const SizedBox horizontalSm = SizedBox(width: sm);
-  static const SizedBox horizontalMd = SizedBox(width: md);
-  static const SizedBox horizontalLg = SizedBox(width: lg);
-  static const SizedBox horizontalXl = SizedBox(width: xl);
-  static const SizedBox horizontalXxl = SizedBox(width: xxl);
-  static const SizedBox horizontalXxxl = SizedBox(width: xxxl);
-  static const SizedBox horizontalHuge = SizedBox(width: huge);
+  // Horizontal SizedBox shortcuts (width-scaled)
+  static SizedBox get horizontalXs => SizedBox(width: xs.w);
+  static SizedBox get horizontalSm => SizedBox(width: sm.w);
+  static SizedBox get horizontalMd => SizedBox(width: md.w);
+  static SizedBox get horizontalLg => SizedBox(width: lg.w);
+  static SizedBox get horizontalXl => SizedBox(width: xl.w);
+  static SizedBox get horizontalXxl => SizedBox(width: xxl.w);
+  static SizedBox get horizontalXxxl => SizedBox(width: xxxl.w);
+  static SizedBox get horizontalHuge => SizedBox(width: huge.w);
 
-  // Vertical SizedBox shortcuts
-  static const SizedBox verticalXs = SizedBox(height: xs);
-  static const SizedBox verticalSm = SizedBox(height: sm);
-  static const SizedBox verticalMd = SizedBox(height: md);
-  static const SizedBox verticalLg = SizedBox(height: lg);
-  static const SizedBox verticalXl = SizedBox(height: xl);
-  static const SizedBox verticalXxl = SizedBox(height: xxl);
-  static const SizedBox verticalXxxl = SizedBox(height: xxxl);
-  static const SizedBox verticalHuge = SizedBox(height: huge);
+  // Vertical SizedBox shortcuts (height-scaled)
+  static SizedBox get verticalXs => SizedBox(height: xs.h);
+  static SizedBox get verticalSm => SizedBox(height: sm.h);
+  static SizedBox get verticalMd => SizedBox(height: md.h);
+  static SizedBox get verticalLg => SizedBox(height: lg.h);
+  static SizedBox get verticalXl => SizedBox(height: xl.h);
+  static SizedBox get verticalXxl => SizedBox(height: xxl.h);
+  static SizedBox get verticalXxxl => SizedBox(height: xxxl.h);
+  static SizedBox get verticalHuge => SizedBox(height: huge.h);
 }

@@ -1,17 +1,33 @@
 import 'package:flutter/material.dart';
-
-import 'core/routing/app_router.dart';
-import 'core/theme/app_theme.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
+import 'package:raydar_mobile/core/routing/app_router.dart';
+import 'package:raydar_mobile/core/theme/app_theme.dart';
+import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
+import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 
 class App extends StatelessWidget {
   const App({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      title: 'raydar_mobile',
-      theme: AppTheme.light,
-      routerConfig: appRouter,
+    return ScreenUtilInit(
+      designSize: const Size(390, 884),
+      minTextAdapt: true,
+      builder: (_, child) {
+        return MultiBlocProvider(
+          providers: [
+            BlocProvider.value(value: sl<AuthCubit>()),
+            RepositoryProvider.value(value: sl<AuthRepository>()),
+          ],
+          child: MaterialApp.router(
+            title: 'Raydar',
+            theme: AppTheme.light,
+            routerConfig: buildRouter(sl<AuthCubit>()),
+          ),
+        );
+      },
     );
   }
 }
