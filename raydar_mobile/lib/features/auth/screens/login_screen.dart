@@ -81,9 +81,7 @@ class _LoginView extends StatelessWidget {
             return Align(
               alignment: Alignment.centerRight,
               child: GestureDetector(
-                onTap: () {
-                  // TODO: Navigate to forgot password screen
-                },
+                onTap: () => context.go(Routes.forgotPassword),
                 child: Text(
                   'Forgot password?',
                   style: context.textTheme.bodySmall?.copyWith(

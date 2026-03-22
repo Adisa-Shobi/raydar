@@ -11,6 +11,9 @@ class ApiEndpoints {
   static const String refreshToken = '/auth/refresh';
   static const String verifyEmail = '/auth/verify-email';
   static const String resendVerification = '/auth/resend-verification';
+  static const String forgotPassword = '/auth/forgot-password';
+  static const String verifyResetPin = '/auth/verify-reset-pin';
+  static const String resetPassword = '/auth/reset-password';
 
   // Future endpoints:
   // static const String transactions = '/transactions';
