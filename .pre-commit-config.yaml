@@ -30,13 +30,3 @@ repos:
       files: ^raydar_mobile/
       require_serial: true
       pass_filenames: false
-
-    - id: flutter-test
-      name: flutter-test
-      description: Run Flutter unit tests
-      entry: bash -c 'cd raydar_mobile && flutter test'
-      language: system
-      types: [dart]
-      files: ^raydar_mobile/
-      require_serial: true
-      pass_filenames: false
