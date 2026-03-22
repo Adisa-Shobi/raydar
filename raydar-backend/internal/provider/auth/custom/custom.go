@@ -427,6 +427,9 @@ func (p *CustomAuthProvider) ResetPassword(ctx context.Context, userID, resetTok
 	if err != nil {
 		return "", domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
+	if u == nil {
+		return "", domain.NewAuthenticationError(ProviderName, "ResetPassword", fmt.Errorf("user not found"))
+	}
 
 	// Reject password reuse.
 	if u.PasswordHash != nil {
