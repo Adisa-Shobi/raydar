@@ -46,6 +46,44 @@ class AuthRepository {
     }
   }
 
+  Future<void> requestPasswordReset({required String email}) async {
+    try {
+      await _dio.post(ApiEndpoints.forgotPassword, data: {'email': email});
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  Future<String> verifyResetPin({
+    required String email,
+    required String code,
+  }) async {
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.verifyResetPin,
+        data: {'email': email, 'code': code},
+      );
+      return response.data['reset_token'] as String;
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  Future<void> resetPassword({
+    required String resetToken,
+    required String newPassword,
+  }) async {
+    try {
+      await _dio.post(
+        ApiEndpoints.resetPassword,
+        data: {'new_password': newPassword},
+        options: Options(headers: {'Authorization': 'Bearer $resetToken'}),
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
   Future<User> login({required String email, required String password}) async {
     try {
       final response = await _dio.post(

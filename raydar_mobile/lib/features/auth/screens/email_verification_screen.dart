@@ -69,6 +69,74 @@ class _EmailVerificationViewState extends State<_EmailVerificationView> {
           final cubit = context.read<EmailVerificationCubit>();
           final isLoading = state.status == EmailVerificationStatus.loading;
 
+          Widget buildErrorBanner() {
+            return ErrorBanner(message: state.errorMessage!);
+          }
+
+          Widget buildOtpField() {
+            return OtpInputField(
+              controller: _pinController,
+              onCompleted: cubit.verifyEmail,
+              enabled: !isLoading,
+            );
+          }
+
+          Widget buildSubmitButton() {
+            return SizedBox(
+              width: double.infinity,
+              child: AppButton(
+                onPressed: isLoading || _pinController.text.length != 6
+                    ? null
+                    : () => cubit.verifyEmail(_pinController.text),
+                label: 'Verify and Proceed',
+                isLoading: isLoading,
+              ),
+            );
+          }
+
+          Widget buildResendSection() {
+            return Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      "Didn't receive the code? ",
+                      style: context.textTheme.bodySmall?.copyWith(
+                        color: context.colorScheme.primary.withValues(
+                          alpha: 0.6,
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: state.canResend ? cubit.resendCode : null,
+                      child: Text(
+                        'Resend Code',
+                        style: context.textTheme.bodySmall?.copyWith(
+                          color: state.canResend
+                              ? AppColors.accentBlue
+                              : context.colorScheme.primary.withValues(
+                                  alpha: 0.3,
+                                ),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (state.resendCooldown > 0) ...[
+                  AppSpacing.verticalSm,
+                  Text(
+                    'Resend in ${state.resendCooldown}s',
+                    style: context.textTheme.labelSmall?.copyWith(
+                      color: context.colorScheme.primary.withValues(alpha: 0.4),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          }
+
           return SingleChildScrollView(
             child: SafeArea(
               child: Padding(
@@ -82,27 +150,14 @@ class _EmailVerificationViewState extends State<_EmailVerificationView> {
                     ),
                     if (state.status == EmailVerificationStatus.failure &&
                         state.errorMessage != null) ...[
-                      ErrorBanner(message: state.errorMessage!),
+                      buildErrorBanner(),
                       AppSpacing.verticalLg,
                     ],
-                    OtpInputField(
-                      controller: _pinController,
-                      onCompleted: cubit.verifyEmail,
-                      enabled: !isLoading,
-                    ),
+                    buildOtpField(),
                     AppSpacing.verticalXl,
-                    SizedBox(
-                      width: double.infinity,
-                      child: AppButton(
-                        onPressed: isLoading || _pinController.text.length != 6
-                            ? null
-                            : () => cubit.verifyEmail(_pinController.text),
-                        label: 'Verify and Proceed',
-                        isLoading: isLoading,
-                      ),
-                    ),
+                    buildSubmitButton(),
                     AppSpacing.verticalXl,
-                    _buildResendSection(context, state, cubit),
+                    buildResendSection(),
                     const AuthFooter(),
                   ],
                 ),
@@ -111,49 +166,6 @@ class _EmailVerificationViewState extends State<_EmailVerificationView> {
           );
         },
       ),
-    );
-  }
-
-  Widget _buildResendSection(
-    BuildContext context,
-    EmailVerificationState state,
-    EmailVerificationCubit cubit,
-  ) {
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              "Didn't receive the code? ",
-              style: context.textTheme.bodySmall?.copyWith(
-                color: context.colorScheme.primary.withValues(alpha: 0.6),
-              ),
-            ),
-            GestureDetector(
-              onTap: state.canResend ? cubit.resendCode : null,
-              child: Text(
-                'Resend Code',
-                style: context.textTheme.bodySmall?.copyWith(
-                  color: state.canResend
-                      ? AppColors.accentBlue
-                      : context.colorScheme.primary.withValues(alpha: 0.3),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-        if (state.resendCooldown > 0) ...[
-          AppSpacing.verticalSm,
-          Text(
-            'Resend in ${state.resendCooldown}s',
-            style: context.textTheme.labelSmall?.copyWith(
-              color: context.colorScheme.primary.withValues(alpha: 0.4),
-            ),
-          ),
-        ],
-      ],
     );
   }
 }

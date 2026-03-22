@@ -6,6 +6,8 @@ import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
 import 'package:raydar_mobile/features/auth/screens/login_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/email_verification_screen.dart';
+import 'package:raydar_mobile/features/auth/screens/forgot_password_screen.dart';
+import 'package:raydar_mobile/features/auth/screens/reset_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/signup_screen.dart';
 import 'package:raydar_mobile/features/home/home_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
@@ -24,7 +26,9 @@ GoRouter buildRouter(AuthCubit authCubit) {
       final isOnAuthRoute =
           state.matchedLocation == Routes.login ||
           state.matchedLocation == Routes.signup ||
-          state.matchedLocation == Routes.emailVerification;
+          state.matchedLocation == Routes.emailVerification ||
+          state.matchedLocation == Routes.forgotPassword ||
+          state.matchedLocation == Routes.resetPassword;
 
       if (authStatus == AuthStatus.unauthenticated && !isOnAuthRoute) {
         return Routes.login;
@@ -61,6 +65,20 @@ GoRouter buildRouter(AuthCubit authCubit) {
             return const SignupScreen();
           }
           return EmailVerificationScreen(email: email);
+        },
+      ),
+      GoRoute(
+        path: Routes.forgotPassword,
+        builder: (context, state) => const ForgotPasswordScreen(),
+      ),
+      GoRoute(
+        path: Routes.resetPassword,
+        builder: (context, state) {
+          final token = state.extra as String?;
+          if (token == null) {
+            return const LoginScreen();
+          }
+          return ResetPasswordScreen(resetToken: token);
         },
       ),
     ],
