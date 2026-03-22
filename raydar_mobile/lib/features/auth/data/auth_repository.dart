@@ -63,7 +63,14 @@ class AuthRepository {
         ApiEndpoints.verifyResetPin,
         data: {'email': email, 'code': code},
       );
-      return response.data['reset_token'] as String;
+      final token = response.data['reset_token'] as String?;
+      if (token == null) {
+        throw const ApiException(
+          code: 'missing_token',
+          message: 'Something went wrong. Please try again.',
+        );
+      }
+      return token;
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }
