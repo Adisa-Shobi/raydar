@@ -24,6 +24,28 @@ class AuthRepository {
     }
   }
 
+  Future<void> verifyEmail({
+    required String email,
+    required String code,
+  }) async {
+    try {
+      await _dio.post(
+        ApiEndpoints.verifyEmail,
+        data: {'email': email, 'code': code},
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  Future<void> resendVerification({required String email}) async {
+    try {
+      await _dio.post(ApiEndpoints.resendVerification, data: {'email': email});
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
   Future<User> login({required String email, required String password}) async {
     try {
       final response = await _dio.post(

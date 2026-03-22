@@ -49,6 +49,8 @@ class LoginCubit extends Cubit<LoginState> {
       );
       _authCubit.onAuthenticated(user);
       emit(state.copyWith(status: LoginStatus.success));
+    } on ForbiddenException {
+      emit(state.copyWith(status: LoginStatus.emailUnverified));
     } on ApiException catch (e) {
       emit(
         state.copyWith(status: LoginStatus.failure, errorMessage: e.message),

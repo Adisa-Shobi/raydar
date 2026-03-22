@@ -11,4 +11,5 @@ class Routes {
   static const String settings = '/settings';
   static const String login = '/login';
   static const String signup = '/signup';
+  static const String emailVerification = '/email-verification';
 }
