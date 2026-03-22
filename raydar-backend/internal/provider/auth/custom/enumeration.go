@@ -35,6 +35,15 @@ func ErrEmailNotVerified(cause error) *domain.ProviderError {
 	}
 }
 
+func ErrInvalidOrExpiredCode(provider, operation string) *domain.ProviderError {
+	return &domain.ProviderError{
+		Kind:      domain.ErrAuthentication,
+		Provider:  provider,
+		Operation: operation,
+		Message:   "invalid or expired code",
+	}
+}
+
 func ErrSignupFailed(cause error) *domain.ProviderError {
 	return &domain.ProviderError{
 		Kind:      domain.ErrInternal,

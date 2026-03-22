@@ -8,6 +8,7 @@ import (
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
+	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
 	"github.com/shobi/raydar-backend/internal/service"
 )
 
@@ -30,7 +31,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handle
 	auth.Post("/login/social", h.SocialLogin)
 	auth.Post("/refresh", h.RefreshToken)
 	auth.Post("/forgot-password", h.ForgotPassword)
-	auth.Post("/reset-password", h.ResetPassword)
+	auth.Post("/verify-reset-pin", h.VerifyResetPIN)
+	auth.Post("/reset-password", h.RequireScope(token.ScopePasswordReset), h.ResetPassword)
 	auth.Post("/verify-email", h.VerifyEmail)
 	auth.Post("/resend-verification", h.ResendVerification)
 	auth.Post("/logout", h.RequireAuth(), h.Logout)
@@ -61,9 +63,12 @@ type forgotPasswordRequest struct {
 	Email string `json:"email" validate:"required,email"`
 }
 
+type verifyResetPINRequest struct {
+	Email string `json:"email" validate:"required,email"`
+	Code  string `json:"code" validate:"required"`
+}
+
 type resetPasswordRequest struct {
-	Email       string `json:"email" validate:"required,email"`
-	Token       string `json:"token" validate:"required"`
 	NewPassword string `json:"new_password" validate:"required" notrim:"true"`
 }
 
@@ -96,6 +101,11 @@ type tokenResponse struct {
 	RefreshToken string `json:"refresh_token"`
 	ExpiresAt    int64  `json:"expires_at"`
 	TokenType    string `json:"token_type"`
+}
+
+type resetTokenResponse struct {
+	ResetToken string `json:"reset_token"`
+	ExpiresIn  int    `json:"expires_in"`
 }
 
 // --- Handlers ---
@@ -208,13 +218,34 @@ func (h *Handler) ForgotPassword(c *fiber.Ctx) error {
 	})
 }
 
+func (h *Handler) VerifyResetPIN(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[verifyResetPINRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	resetToken, provErr := h.service.VerifyResetPIN(c.Context(), req.Email, req.Code)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, resetTokenResponse{
+		ResetToken: resetToken,
+		ExpiresIn:  300,
+	})
+}
+
 func (h *Handler) ResetPassword(c *fiber.Ctx) error {
 	req, err := httputil.BindAndValidate[resetPasswordRequest](c)
 	if err != nil {
 		return nil
 	}
 
-	provErr := h.service.ResetPassword(c.Context(), req.Email, req.Token, req.NewPassword)
+	user, _ := c.Locals("user").(*domain.AuthUser)
+	resetToken, _ := c.Locals("token").(string)
+
+	provErr := h.service.ResetPassword(c.Context(), user.ID, resetToken, req.NewPassword)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)

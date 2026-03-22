@@ -10,6 +10,7 @@ import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
+import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
 import 'package:raydar_mobile/features/auth/cubit/signup_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/signup_state.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
@@ -46,7 +47,14 @@ class _SignupView extends StatelessWidget {
         listenWhen: (prev, curr) => prev.status != curr.status,
         listener: (context, state) {
           if (state.status == SignupStatus.success) {
-            context.go(Routes.home);
+            final isAuthenticated =
+                context.read<AuthCubit>().state.status ==
+                AuthStatus.authenticated;
+            if (isAuthenticated) {
+              context.go(Routes.home);
+            } else {
+              context.go(Routes.emailVerification, extra: state.email.trim());
+            }
           }
         },
         builder: (context, state) {

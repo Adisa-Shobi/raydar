@@ -564,6 +564,7 @@ func newTestEnv(t *testing.T) *testEnv {
 			OTP:             otpStore,
 			SocialVerifiers: make(map[domain.SocialProvider]social.Verifier),
 			SocialIDs:       newMemSocialIdentityStore(),
+			NowFunc:         clock.Now,
 		}),
 	}
 }

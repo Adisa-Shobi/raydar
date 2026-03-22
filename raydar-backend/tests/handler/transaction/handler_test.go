@@ -361,6 +361,7 @@ func TestListTransactions(t *testing.T) {
 	txns, ok := body["transactions"].([]any)
 	if !ok {
 		t.Fatal("response missing 'transactions' array")
+		return
 	}
 	if len(txns) != 3 {
 		t.Errorf("len(transactions) = %d, want 3", len(txns))

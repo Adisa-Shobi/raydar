@@ -46,6 +46,8 @@ class _LoginView extends StatelessWidget {
         listener: (context, state) {
           if (state.status == LoginStatus.success) {
             context.go(Routes.home);
+          } else if (state.status == LoginStatus.emailUnverified) {
+            context.go(Routes.emailVerification, extra: state.email.trim());
           }
         },
         builder: (context, state) {

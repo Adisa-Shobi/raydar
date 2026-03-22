@@ -81,12 +81,20 @@ func (m *mockAuthProvider) Logout(_ context.Context, _ string) *domain.ProviderE
 	return m.logoutErr
 }
 
+func (m *mockAuthProvider) ValidateScopedToken(_ context.Context, _ string, _ string) (*domain.AuthUser, *domain.ProviderError) {
+	return m.validateUser, m.validateErr
+}
+
 func (m *mockAuthProvider) ForgotPassword(_ context.Context, _ string) (string, *domain.ProviderError) {
 	return "", m.forgotErr
 }
 
-func (m *mockAuthProvider) ResetPassword(_ context.Context, _, _, _ string) *domain.ProviderError {
-	return m.resetErr
+func (m *mockAuthProvider) VerifyResetPIN(_ context.Context, _, _ string) (string, *domain.ProviderError) {
+	return "", nil
+}
+
+func (m *mockAuthProvider) ResetPassword(_ context.Context, _, _, _ string) (string, *domain.ProviderError) {
+	return "", m.resetErr
 }
 
 func (m *mockAuthProvider) RequestEmailVerification(_ context.Context, _ string) (string, *domain.ProviderError) {
@@ -261,6 +269,7 @@ func TestLoginSuccess(t *testing.T) {
 	user, ok := body["user"].(map[string]any)
 	if !ok {
 		t.Fatal("response missing 'user' object")
+		return
 	}
 	if user["email"] != "a@b.com" {
 		t.Errorf("user.email = %v, want %q", user["email"], "a@b.com")
@@ -306,6 +315,7 @@ func TestLoginEmailNotVerified(t *testing.T) {
 	errObj, ok := body["error"].(map[string]any)
 	if !ok {
 		t.Fatal("response missing 'error' object")
+		return
 	}
 	if errObj["message"] != domain.MsgEmailNotVerified {
 		t.Errorf("error.message = %v, want %q", errObj["message"], domain.MsgEmailNotVerified)
@@ -417,11 +427,20 @@ func TestForgotPasswordAlwaysReturns200(t *testing.T) {
 }
 
 func TestResetPasswordSuccess(t *testing.T) {
-	app := setupApp(&mockAuthProvider{})
+	mock := &mockAuthProvider{
+		validateUser: &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"},
+	}
+	app := setupApp(mock)
 
-	resp := doRequest(app, http.MethodPost, "/api/v1/auth/reset-password", jsonBody(map[string]string{
-		"email": "a@b.com", "token": "reset-tok", "new_password": "newstrongpass",
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/reset-password", jsonBody(map[string]string{
+		"new_password": "newstrongpass",
 	}))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer scoped-reset-token")
+	resp, err := app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
@@ -478,6 +497,7 @@ func TestErrorResponseFormat(t *testing.T) {
 	errObj, ok := body["error"].(map[string]any)
 	if !ok {
 		t.Fatal("response missing 'error' object")
+		return
 	}
 	if _, ok := errObj["code"].(string); !ok {
 		t.Error("error.code should be a string")

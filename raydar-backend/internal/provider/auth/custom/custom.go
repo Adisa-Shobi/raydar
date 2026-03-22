@@ -19,8 +19,10 @@ import (
 )
 
 const (
-	resetTokenExpiry         = 10 * time.Minute
-	verificationCodeExpiry   = 10 * time.Minute
+	resetTokenExpiry       = 10 * time.Minute
+	resetSessionExpiry     = 5 * time.Minute
+	verificationCodeExpiry = 10 * time.Minute
+	forgotPasswordFloor    = 200 * time.Millisecond
 )
 
 var _ auth.AuthProvider = (*CustomAuthProvider)(nil)
@@ -42,6 +44,7 @@ type CustomAuthProvider struct {
 	otp             otp.Store
 	socialVerifiers map[domain.SocialProvider]social.Verifier
 	socialIDs       social.IdentityStore
+	now             func() time.Time
 }
 
 type Deps struct {
@@ -52,9 +55,14 @@ type Deps struct {
 	OTP             otp.Store
 	SocialVerifiers map[domain.SocialProvider]social.Verifier
 	SocialIDs       social.IdentityStore
+	NowFunc         func() time.Time // defaults to time.Now; override in tests
 }
 
 func NewWithDeps(deps Deps) *CustomAuthProvider {
+	nowFn := deps.NowFunc
+	if nowFn == nil {
+		nowFn = time.Now
+	}
 	return &CustomAuthProvider{
 		hasher:          deps.Hasher,
 		tokens:          deps.Tokens,
@@ -63,6 +71,7 @@ func NewWithDeps(deps Deps) *CustomAuthProvider {
 		otp:             deps.OTP,
 		socialVerifiers: deps.SocialVerifiers,
 		socialIDs:       deps.SocialIDs,
+		now:             nowFn,
 	}
 }
 
@@ -277,12 +286,43 @@ func (p *CustomAuthProvider) ValidateToken(ctx context.Context, tokenStr string)
 		return nil, domain.NewAuthenticationError(ProviderName, "ValidateToken", err)
 	}
 
+	if claims.Scope != "" {
+		return nil, domain.NewAuthenticationError(ProviderName, "ValidateToken", fmt.Errorf("token has restricted scope"))
+	}
+
 	u, err := p.users.FindByID(ctx, claims.Subject)
 	if err != nil {
 		return nil, domain.NewInternalError(ProviderName, "ValidateToken", err)
 	}
 	if u == nil {
 		return nil, domain.NewAuthenticationError(ProviderName, "ValidateToken", fmt.Errorf("user not found"))
+	}
+
+	return &domain.AuthUser{
+		ID:            u.ID,
+		Email:         u.Email,
+		Provider:      ProviderName,
+		EmailVerified: u.EmailVerified,
+		CreatedAt:     u.CreatedAt,
+	}, nil
+}
+
+func (p *CustomAuthProvider) ValidateScopedToken(ctx context.Context, tokenStr string, scope string) (*domain.AuthUser, *domain.ProviderError) {
+	claims, err := p.tokens.Validate(ctx, tokenStr)
+	if err != nil {
+		return nil, domain.NewAuthenticationError(ProviderName, "ValidateScopedToken", err)
+	}
+
+	if claims.Scope != scope {
+		return nil, domain.NewAuthenticationError(ProviderName, "ValidateScopedToken", fmt.Errorf("invalid or expired code"))
+	}
+
+	u, err := p.users.FindByID(ctx, claims.Subject)
+	if err != nil {
+		return nil, domain.NewInternalError(ProviderName, "ValidateScopedToken", err)
+	}
+	if u == nil {
+		return nil, domain.NewAuthenticationError(ProviderName, "ValidateScopedToken", fmt.Errorf("user not found"))
 	}
 
 	return &domain.AuthUser{
@@ -331,6 +371,12 @@ func (p *CustomAuthProvider) Logout(ctx context.Context, tokenStr string) *domai
 }
 
 func (p *CustomAuthProvider) ForgotPassword(ctx context.Context, email string) (string, *domain.ProviderError) {
+	return TimedResponse(ctx, forgotPasswordFloor, p.now, func() (string, *domain.ProviderError) {
+		return p.forgotPasswordInner(ctx, email)
+	})
+}
+
+func (p *CustomAuthProvider) forgotPasswordInner(ctx context.Context, email string) (string, *domain.ProviderError) {
 	u, err := p.users.FindByEmail(ctx, email)
 	if err != nil {
 		return "", domain.NewInternalError(ProviderName, "ForgotPassword", err)
@@ -348,43 +394,77 @@ func (p *CustomAuthProvider) ForgotPassword(ctx context.Context, email string) (
 	return rawToken, nil
 }
 
-func (p *CustomAuthProvider) ResetPassword(ctx context.Context, email, resetToken, newPassword string) *domain.ProviderError {
+func (p *CustomAuthProvider) VerifyResetPIN(ctx context.Context, email, code string) (string, *domain.ProviderError) {
 	u, err := p.users.FindByEmail(ctx, email)
 	if err != nil {
-		return domain.NewInternalError(ProviderName, "ResetPassword", err)
+		return "", domain.NewInternalError(ProviderName, "VerifyResetPIN", err)
 	}
 	if u == nil {
-		return domain.NewAuthenticationError(ProviderName, "ResetPassword", fmt.Errorf("invalid or expired code"))
+		return "", ErrInvalidOrExpiredCode(ProviderName, "VerifyResetPIN")
 	}
 
-	if err := password.Validate(newPassword); err != nil {
-		return domain.NewValidationError(ProviderName, "ResetPassword", err.Error(), err)
-	}
-
-	if err := p.otp.Consume(ctx, u.ID, resetToken, otp.PurposePasswordReset); err != nil {
+	if err := p.otp.Consume(ctx, u.ID, code, otp.PurposePasswordReset); err != nil {
 		if errors.Is(err, otp.ErrInvalidCode) {
-			return domain.NewAuthenticationError(ProviderName, "ResetPassword", err)
+			return "", ErrInvalidOrExpiredCode(ProviderName, "VerifyResetPIN")
 		}
-		return domain.NewInternalError(ProviderName, "ResetPassword", err)
+		return "", domain.NewInternalError(ProviderName, "VerifyResetPIN", err)
+	}
+
+	resetToken, _, err := p.tokens.IssueScoped(ctx, u.ID, token.ScopePasswordReset, resetSessionExpiry)
+	if err != nil {
+		return "", domain.NewInternalError(ProviderName, "VerifyResetPIN", err)
+	}
+
+	return resetToken, nil
+}
+
+func (p *CustomAuthProvider) ResetPassword(ctx context.Context, userID, resetToken, newPassword string) (string, *domain.ProviderError) {
+	if err := password.Validate(newPassword); err != nil {
+		return "", domain.NewValidationError(ProviderName, "ResetPassword", err.Error(), err)
+	}
+
+	u, err := p.users.FindByID(ctx, userID)
+	if err != nil {
+		return "", domain.NewInternalError(ProviderName, "ResetPassword", err)
+	}
+	if u == nil {
+		return "", domain.NewAuthenticationError(ProviderName, "ResetPassword", fmt.Errorf("user not found"))
+	}
+
+	// Reject password reuse.
+	if u.PasswordHash != nil {
+		match, err := p.hasher.Compare(newPassword, *u.PasswordHash)
+		if err != nil {
+			return "", domain.NewInternalError(ProviderName, "ResetPassword", err)
+		}
+		if match {
+			return "", domain.NewValidationError(ProviderName, "ResetPassword", "new password must be different from current password", nil)
+		}
 	}
 
 	hash, err := p.hasher.Hash(newPassword)
 	if err != nil {
-		return domain.NewInternalError(ProviderName, "ResetPassword", err)
+		return "", domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
 
-	if err := p.users.UpdatePasswordHash(ctx, u.ID, hash); err != nil {
-		return domain.NewInternalError(ProviderName, "ResetPassword", err)
+	if err := p.users.UpdatePasswordHash(ctx, userID, hash); err != nil {
+		return "", domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
 
-	if err := p.tokens.RevokeAllForUser(ctx, u.ID); err != nil {
-		return domain.NewInternalError(ProviderName, "ResetPassword", err)
-	}
-	if err := p.refresh.RevokeAllForUser(ctx, u.ID); err != nil {
-		return domain.NewInternalError(ProviderName, "ResetPassword", err)
+	// Revoke the single-use reset token.
+	if err := p.tokens.Revoke(ctx, resetToken); err != nil {
+		return "", domain.NewInternalError(ProviderName, "ResetPassword", err)
 	}
 
-	return nil
+	// Invalidate all existing sessions.
+	if err := p.tokens.RevokeAllForUser(ctx, userID); err != nil {
+		return "", domain.NewInternalError(ProviderName, "ResetPassword", err)
+	}
+	if err := p.refresh.RevokeAllForUser(ctx, userID); err != nil {
+		return "", domain.NewInternalError(ProviderName, "ResetPassword", err)
+	}
+
+	return u.Email, nil
 }
 
 func (p *CustomAuthProvider) RequestEmailVerification(ctx context.Context, userID string) (string, *domain.ProviderError) {

@@ -40,7 +40,8 @@ type mockAuthProvider struct {
 	forgotToken string
 	forgotErr   *domain.ProviderError
 
-	resetErr *domain.ProviderError
+	resetEmail string
+	resetErr   *domain.ProviderError
 
 	requestVerificationCode string
 	requestVerificationErr  *domain.ProviderError
@@ -77,12 +78,20 @@ func (m *mockAuthProvider) Logout(_ context.Context, _ string) *domain.ProviderE
 	return m.logoutErr
 }
 
+func (m *mockAuthProvider) ValidateScopedToken(_ context.Context, _ string, _ string) (*domain.AuthUser, *domain.ProviderError) {
+	return m.validateUser, m.validateErr
+}
+
 func (m *mockAuthProvider) ForgotPassword(_ context.Context, _ string) (string, *domain.ProviderError) {
 	return m.forgotToken, m.forgotErr
 }
 
-func (m *mockAuthProvider) ResetPassword(_ context.Context, _, _, _ string) *domain.ProviderError {
-	return m.resetErr
+func (m *mockAuthProvider) VerifyResetPIN(_ context.Context, _, _ string) (string, *domain.ProviderError) {
+	return "", nil
+}
+
+func (m *mockAuthProvider) ResetPassword(_ context.Context, _, _, _ string) (string, *domain.ProviderError) {
+	return m.resetEmail, m.resetErr
 }
 
 func (m *mockAuthProvider) RequestEmailVerification(_ context.Context, _ string) (string, *domain.ProviderError) {
@@ -130,6 +139,7 @@ func (m *mockMailerProvider) waitSend(t *testing.T) {
 	case <-m.sendDone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for mailer.Send to be called")
+		return
 	}
 }
 
@@ -168,6 +178,7 @@ func TestSignupPropagatesError(t *testing.T) {
 	_, _, provErr := svc.Signup(context.Background(), "a@b.com", "short")
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("Kind = %v, want ErrValidation", provErr.Kind)
@@ -319,9 +330,11 @@ func TestSignupReturnsUserWhenVerificationFails(t *testing.T) {
 	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if user == nil {
 		t.Fatal("expected user to be returned alongside verification error")
+		return
 	}
 	if user.ID != want.ID {
 		t.Errorf("user.ID = %q, want %q", user.ID, want.ID)

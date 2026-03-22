@@ -26,6 +26,7 @@ func TestNewPasswordHasherRejectsEmptyPepper(t *testing.T) {
 	_, err := password.NewHasher([]byte{}, testParams)
 	if err == nil {
 		t.Fatal("expected error for empty pepper")
+		return
 	}
 }
 

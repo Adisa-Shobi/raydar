@@ -12,6 +12,15 @@ import (
 	"github.com/google/uuid"
 )
 
+const ScopePasswordReset = "password_reset"
+
+// ScopedClaims extends RegisteredClaims with an optional scope field for
+// restricted-purpose tokens (e.g. password reset).
+type ScopedClaims struct {
+	jwt.RegisteredClaims
+	Scope string `json:"scope,omitempty"`
+}
+
 // Store abstracts the backing store for token revocation (Redis in production).
 type Store interface {
 	// SetRevoked marks a jti as revoked with a TTL.
@@ -96,10 +105,41 @@ func (tm *Manager) Issue(ctx context.Context, userID string) (string, time.Time,
 	return signed, exp, nil
 }
 
+// IssueScoped creates a JWT restricted to the given scope with a custom expiry.
+// These tokens are rejected by Validate and can only be verified via ValidateScoped.
+func (tm *Manager) IssueScoped(ctx context.Context, userID string, scope string, expiry time.Duration) (string, time.Time, error) {
+	_ = ctx
+	now := tm.now()
+	exp := now.Add(expiry)
+	jti := uuid.New().String()
+
+	claims := ScopedClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    tm.issuer,
+			Audience:  jwt.ClaimStrings{tm.audience},
+			Subject:   userID,
+			ID:        jti,
+			IssuedAt:  jwt.NewNumericDate(now),
+			NotBefore: jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(exp),
+		},
+		Scope: scope,
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
+	signed, err := token.SignedString(tm.privateKey)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("signing scoped token: %w", err)
+	}
+
+	return signed, exp, nil
+}
+
 // Validate parses and validates a JWT, checking the algorithm whitelist,
-// all mandatory claims, and revocation status.
-func (tm *Manager) Validate(ctx context.Context, tokenStr string) (*jwt.RegisteredClaims, error) {
-	claims := &jwt.RegisteredClaims{}
+// all mandatory claims, and revocation status. Returns ScopedClaims so
+// callers can inspect the Scope field themselves.
+func (tm *Manager) Validate(ctx context.Context, tokenStr string) (*ScopedClaims, error) {
+	claims := &ScopedClaims{}
 
 	token, err := jwt.ParseWithClaims(tokenStr, claims,
 		func(_ *jwt.Token) (any, error) { return tm.publicKey, nil },

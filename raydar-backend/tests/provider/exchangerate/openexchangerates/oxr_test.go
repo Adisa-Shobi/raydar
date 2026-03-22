@@ -76,6 +76,7 @@ func TestAPIErrorClassification(t *testing.T) {
 			_, provErr := p.GetCurrentRate(t.Context(), "USD", "EUR")
 			if provErr == nil {
 				t.Fatal("expected error, got nil")
+				return
 			}
 			if provErr.Kind != tt.wantKind {
 				t.Errorf("HTTP %d: Kind = %v, want %v", tt.status, provErr.Kind, tt.wantKind)
@@ -154,6 +155,7 @@ func TestGetCurrentRateUnsupportedCurrency(t *testing.T) {
 	_, provErr := p.GetCurrentRate(t.Context(), "USD", "XYZ")
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("Kind = %v, want ErrValidation", provErr.Kind)
@@ -239,6 +241,7 @@ func TestFetchAllRatesAPIError(t *testing.T) {
 	_, provErr := p.FetchAllRates(t.Context())
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrAuthentication {
 		t.Errorf("Kind = %v, want ErrAuthentication", provErr.Kind)
@@ -327,6 +330,7 @@ func TestGetBatchRatesUnsupportedCurrency(t *testing.T) {
 	_, provErr := p.GetBatchRates(t.Context(), pairs)
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("Kind = %v, want ErrValidation", provErr.Kind)

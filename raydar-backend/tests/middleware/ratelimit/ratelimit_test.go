@@ -118,6 +118,7 @@ func TestRetryAfterHeaderOnRejection(t *testing.T) {
 	ra := resp.Header.Get("Retry-After")
 	if ra == "" {
 		t.Fatal("Retry-After header missing")
+		return
 	}
 }
 

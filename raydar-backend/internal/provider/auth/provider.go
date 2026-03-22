@@ -18,6 +18,7 @@ type AuthProvider interface {
 	// --- Token Management ---
 
 	ValidateToken(ctx context.Context, token string) (*domain.AuthUser, *domain.ProviderError)
+	ValidateScopedToken(ctx context.Context, token string, scope string) (*domain.AuthUser, *domain.ProviderError)
 	RefreshToken(ctx context.Context, refreshToken string) (*domain.AuthToken, *domain.ProviderError)
 
 	// --- Session Management ---
@@ -27,7 +28,8 @@ type AuthProvider interface {
 	// --- Password Management ---
 
 	ForgotPassword(ctx context.Context, email string) (string, *domain.ProviderError)
-	ResetPassword(ctx context.Context, email, resetToken, newPassword string) *domain.ProviderError
+	VerifyResetPIN(ctx context.Context, email, code string) (resetToken string, _ *domain.ProviderError)
+	ResetPassword(ctx context.Context, userID, resetToken, newPassword string) (email string, _ *domain.ProviderError)
 
 	// --- Email Verification ---
 

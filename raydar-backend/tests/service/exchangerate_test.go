@@ -109,6 +109,7 @@ func TestConvert_SameCurrency(t *testing.T) {
 	result := svc.Convert(t.Context(), 100.0, "USD", "USD")
 	if result == nil {
 		t.Fatal("expected result, got nil")
+		return
 	}
 	if result.ConvertedAmount != 100.0 {
 		t.Errorf("ConvertedAmount = %v, want 100.0", result.ConvertedAmount)
@@ -130,6 +131,7 @@ func TestConvert_CacheHit(t *testing.T) {
 	result := svc.Convert(t.Context(), 100.0, "USD", "EUR")
 	if result == nil {
 		t.Fatal("expected result, got nil")
+		return
 	}
 	if result.ConvertedAmount != 85.0 {
 		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
@@ -152,6 +154,7 @@ func TestConvert_CacheHit_CrossRate(t *testing.T) {
 	result := svc.Convert(t.Context(), 1000.0, "KES", "EUR")
 	if result == nil {
 		t.Fatal("expected result, got nil")
+		return
 	}
 
 	expectedRate := 0.85 / 153.50
@@ -176,6 +179,7 @@ func TestConvert_CacheMiss(t *testing.T) {
 	result := svc.Convert(t.Context(), 100.0, "USD", "EUR")
 	if result == nil {
 		t.Fatal("expected result, got nil")
+		return
 	}
 	if result.ConvertedAmount != 85.0 {
 		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
@@ -209,6 +213,7 @@ func TestConvert_CacheError_FallsToProvider(t *testing.T) {
 	result := svc.Convert(t.Context(), 100.0, "USD", "EUR")
 	if result == nil {
 		t.Fatal("expected result from in-memory fallback, got nil")
+		return
 	}
 	if result.ConvertedAmount != 85.0 {
 		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
@@ -230,6 +235,7 @@ func TestConvert_CacheGetError_SetWorks(t *testing.T) {
 	result := svc.Convert(t.Context(), 100.0, "USD", "EUR")
 	if result == nil {
 		t.Fatal("expected result, got nil")
+		return
 	}
 	if result.ConvertedAmount != 85.0 {
 		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
@@ -265,6 +271,7 @@ func TestConvert_CacheSetFails_UsesInMemoryRates(t *testing.T) {
 	result := svc.Convert(t.Context(), 1000.0, "KES", "EUR")
 	if result == nil {
 		t.Fatal("expected result from in-memory fallback, got nil")
+		return
 	}
 
 	expectedRate := 0.85 / 153.50
@@ -445,5 +452,6 @@ func TestConcurrentConvert_CallerCancelledDoesNotBreakOthers(t *testing.T) {
 	result := svc.Convert(ctx, 100, "KES", "EUR")
 	if result == nil {
 		t.Fatal("expected result even with cancelled caller context, got nil")
+		return
 	}
 }

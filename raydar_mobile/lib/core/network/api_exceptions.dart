@@ -47,6 +47,7 @@ class ApiException implements Exception {
     final statusCode = response.statusCode ?? 0;
     return switch (statusCode) {
       401 => UnauthorizedException(message: message, details: details),
+      403 => ForbiddenException(message: message, details: details),
       422 => ValidationException(
         message: message,
         details: details,
@@ -77,6 +78,11 @@ class ValidationException extends ApiException {
     super.details,
     super.code = 'validation_error',
   });
+}
+
+class ForbiddenException extends ApiException {
+  const ForbiddenException({required super.message, super.details})
+    : super(code: 'forbidden');
 }
 
 class ServerException extends ApiException {

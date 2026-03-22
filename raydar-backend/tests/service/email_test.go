@@ -256,6 +256,7 @@ func TestSubscribeWatch_Success(t *testing.T) {
 	subID, ok := repo.subscriptions["user-1:google"]
 	if !ok {
 		t.Fatal("subscription not stored")
+		return
 	}
 	if subID != "hist-123" {
 		t.Errorf("subscription ID = %q, want %q", subID, "hist-123")
@@ -277,6 +278,7 @@ func TestSubscribeWatch_ProviderError(t *testing.T) {
 	provErr := emailSvc.SubscribeWatch(context.Background(), "user-1", "google")
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrUnavailable {
 		t.Errorf("kind = %v, want %v", provErr.Kind, domain.ErrUnavailable)
@@ -295,6 +297,7 @@ func TestSubscribeWatch_UnknownProvider(t *testing.T) {
 	provErr := emailSvc.SubscribeWatch(context.Background(), "user-1", "outlook")
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrValidation {
 		t.Errorf("kind = %v, want %v", provErr.Kind, domain.ErrValidation)
@@ -364,6 +367,7 @@ func TestSubscribeWatch_ResolvesEmailProviderFromOAuth(t *testing.T) {
 	// Verify subscription stored under the OAuth provider name.
 	if _, ok := repo.subscriptions["user-1:google"]; !ok {
 		t.Fatal("subscription not stored under OAuth provider name")
+		return
 	}
 }
 
@@ -433,5 +437,6 @@ func TestRenewWatches_CallerCancelledDoesNotBreakOthers(t *testing.T) {
 	}
 	if _, ok := repo.subscriptions["user-1:google"]; !ok {
 		t.Fatal("subscription not stored despite cancelled caller context")
+		return
 	}
 }
