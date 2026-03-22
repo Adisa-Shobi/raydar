@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
+import 'package:raydar_mobile/features/auth/screens/login_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/signup_screen.dart';
 import 'package:raydar_mobile/features/home/home_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
@@ -24,7 +25,7 @@ GoRouter buildRouter(AuthCubit authCubit) {
           state.matchedLocation == Routes.signup;
 
       if (authStatus == AuthStatus.unauthenticated && !isOnAuthRoute) {
-        return Routes.signup;
+        return Routes.login;
       }
 
       if (authStatus == AuthStatus.authenticated && isOnAuthRoute) {
@@ -48,7 +49,7 @@ GoRouter buildRouter(AuthCubit authCubit) {
       ),
       GoRoute(
         path: Routes.login,
-        builder: (context, state) => const SignupScreen(), // Login screen TBD
+        builder: (context, state) => const LoginScreen(),
       ),
     ],
   );

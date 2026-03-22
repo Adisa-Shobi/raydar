@@ -53,5 +53,7 @@ Future<void> setupDependencies() async {
   );
 
   // Check existing session before launch
+  // TODO: remove this once we have a proper splash/loading screen
+  await sl<AuthCubit>().logout();
   await sl<AuthCubit>().checkAuthStatus();
 }

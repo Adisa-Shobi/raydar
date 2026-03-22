@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
+import 'package:raydar_mobile/core/utils/validators.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/signup_state.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
@@ -127,7 +128,7 @@ class SignupCubit extends Cubit<SignupState> {
 
   String? _validate() {
     if (state.email.trim().isEmpty) return 'Email is required.';
-    if (!_isValidEmail(state.email.trim())) {
+    if (!Validators.isValidEmail(state.email.trim())) {
       return 'Enter a valid email address.';
     }
     if (state.password.isEmpty) return 'Password is required.';
@@ -141,10 +142,6 @@ class SignupCubit extends Cubit<SignupState> {
       return 'You must agree to the Terms of Service.';
     }
     return null;
-  }
-
-  bool _isValidEmail(String email) {
-    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
   }
 
   PasswordStrength _calculateStrength(String password) {
