@@ -1,0 +1,132 @@
+import 'package:dio/dio.dart';
+import 'package:raydar_mobile/core/models/models.dart';
+import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/storage/storage.dart';
+import 'package:raydar_mobile/features/auth/models/auth_response.dart';
+
+class AuthRepository {
+  AuthRepository({required Dio dio, required SecureStorageService storage})
+    : _dio = dio,
+      _storage = storage;
+
+  final Dio _dio;
+  final SecureStorageService _storage;
+
+  Future<void> signup({required String email, required String password}) async {
+    try {
+      await _dio.post(
+        ApiEndpoints.signup,
+        data: {'email': email, 'password': password},
+      );
+      // No tokens — email verification required first
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  Future<User> login({required String email, required String password}) async {
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.login,
+        data: {'email': email, 'password': password},
+      );
+      return await _saveAuthResponse(response.data);
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  Future<User> socialLogin({
+    required String provider,
+    required String code,
+  }) async {
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.socialLogin,
+        data: {'provider': provider, 'code': code},
+      );
+      return await _saveAuthResponse(response.data);
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  Future<void> logout() async {
+    try {
+      await _dio.post(ApiEndpoints.logout);
+    } on DioException catch (_) {
+      // Best-effort — clear local state regardless
+    } finally {
+      await _storage.clearAll();
+    }
+  }
+
+  Future<void> refreshTokens() async {
+    try {
+      final refreshToken = await _storage.getRefreshToken();
+      if (refreshToken == null) {
+        throw const UnauthorizedException(message: 'No refresh token');
+      }
+
+      final response = await _dio.post(
+        ApiEndpoints.refreshToken,
+        data: {'refresh_token': refreshToken},
+      );
+
+      await _storage.saveTokens(
+        accessToken: response.data['access_token'] as String,
+        refreshToken: response.data['refresh_token'] as String,
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  Future<bool> hasExistingSession() => _storage.hasValidSession();
+
+  Future<String?> getUserEmail() => _storage.getUserEmail();
+
+  Future<User?> getStoredUser() async {
+    final id = await _storage.getUserId();
+    final email = await _storage.getUserEmail();
+    final provider = await _storage.getUserProvider();
+    final emailVerified = await _storage.getEmailVerified();
+    final notificationTopic = await _storage.getNotificationTopic();
+
+    if (id == null ||
+        email == null ||
+        provider == null ||
+        notificationTopic == null) {
+      return null;
+    }
+
+    return User(
+      id: id,
+      email: email,
+      provider: provider,
+      emailVerified: emailVerified,
+      notificationTopic: notificationTopic,
+    );
+  }
+
+  Future<User> _saveAuthResponse(Map<String, dynamic> data) async {
+    final authResponse = AuthResponse.fromJson(data);
+    final token = authResponse.token;
+    final user = authResponse.user;
+
+    await _storage.saveTokens(
+      accessToken: token.accessToken,
+      refreshToken: token.refreshToken,
+    );
+
+    await _storage.saveUserInfo(
+      userId: user.id,
+      email: user.email,
+      provider: user.provider,
+      emailVerified: user.emailVerified,
+      notificationTopic: user.notificationTopic,
+    );
+
+    return user;
+  }
+}

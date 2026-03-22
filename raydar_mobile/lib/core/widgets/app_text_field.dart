@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/theme/app_spacing.dart';
 
 /// Theme-aware text input that wraps [TextFormField].
 ///
-/// Styling comes from the app's [InputDecorationTheme] — don't hardcode styles.
+/// Label is rendered as an external heading above the field.
+/// Input styling comes from the app's [InputDecorationTheme].
 class AppTextField extends StatelessWidget {
   const AppTextField({
     this.controller,
@@ -31,19 +34,35 @@ class AppTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextFormField(
-      controller: controller,
-      obscureText: obscureText,
-      keyboardType: keyboardType,
-      validator: validator,
-      onChanged: onChanged,
-      maxLines: maxLines,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        prefixIcon: prefixIcon,
-        suffixIcon: suffixIcon,
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (label != null) ...[
+          Text(
+            label!,
+            style: context.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: context.colorScheme.primary,
+            ),
+          ),
+          AppSpacing.verticalSm,
+        ],
+        TextFormField(
+          controller: controller,
+          obscureText: obscureText,
+          keyboardType: keyboardType,
+          validator: validator,
+          onChanged: onChanged,
+          maxLines: maxLines,
+          style: context.textTheme.bodyLarge?.copyWith(letterSpacing: 0),
+          decoration: InputDecoration(
+            hintText: hint,
+            prefixIcon: prefixIcon,
+            suffixIcon: suffixIcon,
+          ),
+        ),
+      ],
     );
   }
 }

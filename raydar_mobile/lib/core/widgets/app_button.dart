@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 enum AppButtonVariant { filled, outlined, text }
 
@@ -24,10 +25,10 @@ class AppButton extends StatelessWidget {
     final effectiveOnPressed = isLoading ? null : onPressed;
 
     final child = isLoading
-        ? const SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
+        ? SizedBox(
+            width: 20.r,
+            height: 20.r,
+            child: const CircularProgressIndicator(strokeWidth: 2),
           )
         : Text(label);
 

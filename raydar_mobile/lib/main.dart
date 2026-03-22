@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-
+import 'package:raydar_mobile/core/di/service_locator.dart';
+import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'app.dart';
-import 'core/utils/app_logger.dart';
 
 void main() {
   runZonedGuarded(
-    () {
+    () async {
       WidgetsFlutterBinding.ensureInitialized();
 
       FlutterError.onError = (details) {
@@ -23,6 +23,8 @@ void main() {
         AppLogger.error('Platform error', error, stack);
         return true;
       };
+
+      await setupDependencies();
 
       runApp(const App());
     },
