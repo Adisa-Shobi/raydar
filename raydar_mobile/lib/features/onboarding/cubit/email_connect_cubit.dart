@@ -140,6 +140,7 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
 
   Future<void> proceed() async {
     await _completeOnboarding();
+    if (isClosed) return;
     emit(state.copyWith(status: EmailConnectStatus.done));
   }
 
