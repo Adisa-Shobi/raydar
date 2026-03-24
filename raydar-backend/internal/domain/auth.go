@@ -3,11 +3,12 @@ package domain
 import "time"
 
 type AuthUser struct {
-	ID            string
-	Email         string
-	Provider      string
-	EmailVerified bool
-	CreatedAt     time.Time
+	ID                 string
+	Email              string
+	Provider           string
+	EmailVerified      bool
+	OnboardingComplete bool
+	CreatedAt          time.Time
 }
 
 func (u *AuthUser) AlertTopic() string {

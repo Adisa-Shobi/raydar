@@ -278,6 +278,17 @@ func (r *memUserRepo) SetEmailVerified(_ context.Context, userID string, verifie
 	return nil
 }
 
+func (r *memUserRepo) SetOnboardingComplete(_ context.Context, userID string, complete bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, ok := r.users[userID]
+	if !ok {
+		return fmt.Errorf("user not found")
+	}
+	u.OnboardingComplete = complete
+	return nil
+}
+
 func (r *memUserRepo) InsertSocialUser(_ context.Context, email, provider, providerID string) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

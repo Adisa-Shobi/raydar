@@ -49,7 +49,8 @@ func (m *mockUserRepo) InsertSocialUser(_ context.Context, _, _, _ string) (stri
 	return "", nil
 }
 func (m *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error { return nil }
-func (m *mockUserRepo) SetEmailVerified(_ context.Context, _ string, _ bool) error { return nil }
+func (m *mockUserRepo) SetEmailVerified(_ context.Context, _ string, _ bool) error      { return nil }
+func (m *mockUserRepo) SetOnboardingComplete(_ context.Context, _ string, _ bool) error { return nil }
 
 func (m *mockUserRepo) GetSettings(_ context.Context, userID string) (*domain.UserSettings, error) {
 	m.mu.Lock()

@@ -201,11 +201,12 @@ func (p *CustomAuthProvider) Login(ctx context.Context, email, pw string) (*doma
 	}
 
 	return &domain.AuthUser{
-		ID:            u.ID,
-		Email:         u.Email,
-		Provider:      ProviderName,
-		EmailVerified: u.EmailVerified,
-		CreatedAt:     u.CreatedAt,
+		ID:                 u.ID,
+		Email:              u.Email,
+		Provider:           ProviderName,
+		EmailVerified:      u.EmailVerified,
+		OnboardingComplete: u.OnboardingComplete,
+		CreatedAt:          u.CreatedAt,
 	}, authToken, nil
 }
 
@@ -272,11 +273,17 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 		return nil, nil, provErr
 	}
 
+	u, err := p.users.FindByID(ctx, userID)
+	if err != nil {
+		return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
+	}
+
 	return &domain.AuthUser{
-		ID:            userID,
-		Email:         identity.Email,
-		Provider:      providerStr,
-		EmailVerified: true,
+		ID:                 userID,
+		Email:              identity.Email,
+		Provider:           providerStr,
+		EmailVerified:      true,
+		OnboardingComplete: u != nil && u.OnboardingComplete,
 	}, authToken, nil
 }
 
