@@ -19,6 +19,7 @@ import (
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
+	emailproviderRepo "github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	oauthRepo "github.com/shobi/raydar-backend/internal/repository/oauth"
 	senderConfigRepo "github.com/shobi/raydar-backend/internal/repository/senderconfig"
 	templateRepo "github.com/shobi/raydar-backend/internal/repository/template"
@@ -109,7 +110,8 @@ func New(deps Deps) (*Server, error) {
 			emailSvc = service.NewEmailService(deps.EmailProviders, oauthSvc, repo, deps.Logger)
 		}
 
-		oauthHandler.NewHandler(oauthSvc, emailSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		epRepo := emailproviderRepo.NewPgRepository(deps.Pool)
+		oauthHandler.NewHandler(oauthSvc, emailSvc, epRepo, deps.EmailProviders.List(), deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Template (read-only) ---
 		tplRepo := templateRepo.NewPgRepository(deps.Pool)
