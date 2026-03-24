@@ -32,13 +32,14 @@ INSERT INTO supported_currencies (code, name, symbol, decimal_places) VALUES
 CREATE TABLE email_providers (
     code       TEXT PRIMARY KEY,
     name       TEXT NOT NULL,
+    logo_url   TEXT NOT NULL DEFAULT '',
     is_active  BOOLEAN NOT NULL DEFAULT true,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-INSERT INTO email_providers (code, name) VALUES
-    ('gmail',    'Gmail'),
-    ('outlook', 'Microsoft Outlook');
+INSERT INTO email_providers (code, name, logo_url) VALUES
+    ('gmail',   'Gmail',             'https://upload.wikimedia.org/wikipedia/commons/thumb/7/7e/Gmail_icon_%282020%29.svg/512px-Gmail_icon_%282020%29.svg.png'),
+    ('outlook', 'Microsoft Outlook', 'https://upload.wikimedia.org/wikipedia/commons/thumb/d/df/Microsoft_Office_Outlook_%282018%E2%80%93present%29.svg/512px-Microsoft_Office_Outlook_%282018%E2%80%93present%29.svg.png');
 
 -- Parsing methods
 CREATE TABLE parsing_methods (

@@ -3,22 +3,26 @@ package oauth
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
+	"github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	"github.com/shobi/raydar-backend/internal/service"
 )
 
 type Handler struct {
-	service  *service.OAuthService
-	emailSvc *service.EmailService
-	logger   *slog.Logger
+	service           *service.OAuthService
+	emailSvc          *service.EmailService
+	emailProviderRepo emailprovider.Repository
+	registeredNames   []string
+	logger            *slog.Logger
 }
 
-func NewHandler(svc *service.OAuthService, emailSvc *service.EmailService, logger *slog.Logger) *Handler {
-	return &Handler{service: svc, emailSvc: emailSvc, logger: logger}
+func NewHandler(svc *service.OAuthService, emailSvc *service.EmailService, epRepo emailprovider.Repository, registeredNames []string, logger *slog.Logger) *Handler {
+	return &Handler{service: svc, emailSvc: emailSvc, emailProviderRepo: epRepo, registeredNames: registeredNames, logger: logger}
 }
 
 // RegisterRoutes mounts OAuth endpoints. requireAuth is the auth middleware
@@ -29,6 +33,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 	oauth.Get("/callback/:provider", h.Callback) // no auth — OAuth redirect
 	oauth.Post("/disconnect/:provider", requireAuth, h.Disconnect)
 	oauth.Get("/status", requireAuth, h.Status)
+	oauth.Get("/email-providers", requireAuth, h.EmailProviders)
 }
 
 type connectResponse struct {
@@ -119,4 +124,39 @@ func (h *Handler) Status(c *fiber.Ctx) error {
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, statusResponse{Providers: providers})
+}
+
+type emailProviderInfo struct {
+	Code      string `json:"code"`
+	Name      string `json:"name"`
+	LogoURL   string `json:"logo_url"`
+	Available bool   `json:"available"`
+}
+
+type emailProvidersResponse struct {
+	Providers []emailProviderInfo `json:"providers"`
+}
+
+func (h *Handler) EmailProviders(c *fiber.Ctx) error {
+	rows, err := h.emailProviderRepo.ListActive(c.Context())
+	if err != nil {
+		return httputil.NoCacheJSON(c, http.StatusInternalServerError, httputil.ErrorResponse{
+			Error: httputil.ErrorBody{
+				Code:    "INTERNAL_ERROR",
+				Message: "Failed to fetch email providers",
+			},
+		})
+	}
+
+	providers := make([]emailProviderInfo, len(rows))
+	for i, r := range rows {
+		providers[i] = emailProviderInfo{
+			Code:      r.Code,
+			Name:      r.Name,
+			LogoURL:   r.LogoURL,
+			Available: slices.Contains(h.registeredNames, r.Code),
+		}
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, emailProvidersResponse{Providers: providers})
 }
