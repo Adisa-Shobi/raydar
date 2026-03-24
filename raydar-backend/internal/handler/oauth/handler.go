@@ -3,12 +3,13 @@ package oauth
 import (
 	"log/slog"
 	"net/http"
-	"slices"
 
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
+	"github.com/shobi/raydar-backend/internal/provider"
+	"github.com/shobi/raydar-backend/internal/provider/email"
 	"github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	"github.com/shobi/raydar-backend/internal/service"
 )
@@ -17,12 +18,12 @@ type Handler struct {
 	service           *service.OAuthService
 	emailSvc          *service.EmailService
 	emailProviderRepo emailprovider.Repository
-	registeredNames   []string
+	emailRegistry     *provider.Registry[email.EmailProvider]
 	logger            *slog.Logger
 }
 
-func NewHandler(svc *service.OAuthService, emailSvc *service.EmailService, epRepo emailprovider.Repository, registeredNames []string, logger *slog.Logger) *Handler {
-	return &Handler{service: svc, emailSvc: emailSvc, emailProviderRepo: epRepo, registeredNames: registeredNames, logger: logger}
+func NewHandler(svc *service.OAuthService, emailSvc *service.EmailService, epRepo emailprovider.Repository, emailRegistry *provider.Registry[email.EmailProvider], logger *slog.Logger) *Handler {
+	return &Handler{service: svc, emailSvc: emailSvc, emailProviderRepo: epRepo, emailRegistry: emailRegistry, logger: logger}
 }
 
 // RegisterRoutes mounts OAuth endpoints. requireAuth is the auth middleware
@@ -127,10 +128,11 @@ func (h *Handler) Status(c *fiber.Ctx) error {
 }
 
 type emailProviderInfo struct {
-	Code      string `json:"code"`
-	Name      string `json:"name"`
-	LogoURL   string `json:"logo_url"`
-	Available bool   `json:"available"`
+	Code          string `json:"code"`
+	Name          string `json:"name"`
+	LogoURL       string `json:"logo_url"`
+	Available     bool   `json:"available"`
+	OAuthProvider string `json:"oauth_provider,omitempty"`
 }
 
 type emailProvidersResponse struct {
@@ -150,12 +152,16 @@ func (h *Handler) EmailProviders(c *fiber.Ctx) error {
 
 	providers := make([]emailProviderInfo, len(rows))
 	for i, r := range rows {
-		providers[i] = emailProviderInfo{
-			Code:      r.Code,
-			Name:      r.Name,
-			LogoURL:   r.LogoURL,
-			Available: slices.Contains(h.registeredNames, r.Code),
+		info := emailProviderInfo{
+			Code:    r.Code,
+			Name:    r.Name,
+			LogoURL: r.LogoURL,
 		}
+		if ep, ok := h.emailRegistry.Find(r.Code); ok {
+			info.Available = true
+			info.OAuthProvider = ep.OAuthProvider()
+		}
+		providers[i] = info
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, emailProvidersResponse{Providers: providers})

@@ -111,7 +111,7 @@ func New(deps Deps) (*Server, error) {
 		}
 
 		epRepo := emailproviderRepo.NewPgRepository(deps.Pool)
-		oauthHandler.NewHandler(oauthSvc, emailSvc, epRepo, deps.EmailProviders.List(), deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		oauthHandler.NewHandler(oauthSvc, emailSvc, epRepo, deps.EmailProviders, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Template (read-only) ---
 		tplRepo := templateRepo.NewPgRepository(deps.Pool)

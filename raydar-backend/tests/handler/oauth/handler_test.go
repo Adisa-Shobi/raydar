@@ -16,6 +16,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/domain"
 	oauthhandler "github.com/shobi/raydar-backend/internal/handler/oauth"
 	"github.com/shobi/raydar-backend/internal/provider"
+	"github.com/shobi/raydar-backend/internal/provider/email"
 	"github.com/shobi/raydar-backend/internal/provider/oauth"
 	emailproviderrepo "github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	oauthrepo "github.com/shobi/raydar-backend/internal/repository/oauth"
@@ -138,6 +139,34 @@ func (m *mockEmailProviderRepo) ListActive(_ context.Context) ([]emailproviderre
 
 var _ emailproviderrepo.Repository = (*mockEmailProviderRepo)(nil)
 
+// --- Mock EmailProvider (for registry) ---
+
+type mockEmailProvider struct {
+	name          string
+	oauthProvider string
+}
+
+func (m *mockEmailProvider) Name() string          { return m.name }
+func (m *mockEmailProvider) OAuthProvider() string  { return m.oauthProvider }
+func (m *mockEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
+	return nil, nil
+}
+func (m *mockEmailProvider) Unsubscribe(_ context.Context, _ string) *domain.ProviderError {
+	return nil
+}
+func (m *mockEmailProvider) ListMessages(_ context.Context, _, _ string, _ int) ([]domain.EmailMessage, *domain.ProviderError) {
+	return nil, nil
+}
+func (m *mockEmailProvider) GetMessage(_ context.Context, _, _ string) (*domain.EmailMessage, *domain.ProviderError) {
+	return nil, nil
+}
+func (m *mockEmailProvider) ParseNotification(_ []byte) (*domain.PushNotification, *domain.ProviderError) {
+	return nil, nil
+}
+func (m *mockEmailProvider) BuildSenderQuery(_ []string) string { return "" }
+
+var _ email.EmailProvider = (*mockEmailProvider)(nil)
+
 // --- Helpers ---
 
 func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
@@ -184,7 +213,9 @@ func setup(t *testing.T) testHarness {
 
 	svc := service.NewOAuthService(providers, repo, enc, discardLogger())
 	epRepo := &mockEmailProviderRepo{}
-	handler := oauthhandler.NewHandler(svc, nil, epRepo, []string{"gmail"}, discardLogger())
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", &mockEmailProvider{name: "gmail", oauthProvider: "google"})
+	handler := oauthhandler.NewHandler(svc, nil, epRepo, emailReg, discardLogger())
 
 	app := fiber.New()
 	handler.RegisterRoutes(app.Group("/api/v1"), fakeAuth("user-1"))
@@ -391,7 +422,9 @@ func TestEmailProvidersReturnsAvailableFlag(t *testing.T) {
 		},
 	}
 
-	handler := oauthhandler.NewHandler(svc, nil, epRepo, []string{"gmail"}, discardLogger())
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", &mockEmailProvider{name: "gmail", oauthProvider: "google"})
+	handler := oauthhandler.NewHandler(svc, nil, epRepo, emailReg, discardLogger())
 	app := fiber.New()
 	handler.RegisterRoutes(app.Group("/api/v1"), fakeAuth("user-1"))
 
@@ -419,6 +452,9 @@ func TestEmailProvidersReturnsAvailableFlag(t *testing.T) {
 	if gmail["logo_url"] != "https://example.com/gmail.png" {
 		t.Errorf("providers[0].logo_url = %v, want https://example.com/gmail.png", gmail["logo_url"])
 	}
+	if gmail["oauth_provider"] != "google" {
+		t.Errorf("providers[0].oauth_provider = %v, want google", gmail["oauth_provider"])
+	}
 
 	outlook := items[1].(map[string]any)
 	if outlook["code"] != "outlook" {
@@ -426,6 +462,9 @@ func TestEmailProvidersReturnsAvailableFlag(t *testing.T) {
 	}
 	if outlook["available"] != false {
 		t.Errorf("providers[1].available = %v, want false", outlook["available"])
+	}
+	if outlook["oauth_provider"] != nil {
+		t.Errorf("providers[1].oauth_provider = %v, want nil", outlook["oauth_provider"])
 	}
 }
 
