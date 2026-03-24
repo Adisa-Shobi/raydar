@@ -157,7 +157,7 @@ func (h *Handler) EmailProviders(c *fiber.Ctx) error {
 			Name:    r.Name,
 			LogoURL: r.LogoURL,
 		}
-		if ep, err := h.emailRegistry.Get(r.Code); err == nil {
+		if ep, ok := h.emailRegistry.Find(r.Code); ok {
 			info.Available = true
 			info.OAuthProvider = ep.OAuthProvider()
 		}

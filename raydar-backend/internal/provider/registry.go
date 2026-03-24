@@ -43,6 +43,13 @@ func (r *Registry[T]) Get(name string) (T, error) {
 	return p, nil
 }
 
+func (r *Registry[T]) Find(name string) (T, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.providers[name]
+	return p, ok
+}
+
 func (r *Registry[T]) List() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
