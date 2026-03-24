@@ -306,11 +306,12 @@ func (p *CustomAuthProvider) ValidateToken(ctx context.Context, tokenStr string)
 	}
 
 	return &domain.AuthUser{
-		ID:            u.ID,
-		Email:         u.Email,
-		Provider:      ProviderName,
-		EmailVerified: u.EmailVerified,
-		CreatedAt:     u.CreatedAt,
+		ID:                 u.ID,
+		Email:              u.Email,
+		Provider:           ProviderName,
+		EmailVerified:      u.EmailVerified,
+		OnboardingComplete: u.OnboardingComplete,
+		CreatedAt:          u.CreatedAt,
 	}, nil
 }
 
@@ -333,11 +334,12 @@ func (p *CustomAuthProvider) ValidateScopedToken(ctx context.Context, tokenStr s
 	}
 
 	return &domain.AuthUser{
-		ID:            u.ID,
-		Email:         u.Email,
-		Provider:      ProviderName,
-		EmailVerified: u.EmailVerified,
-		CreatedAt:     u.CreatedAt,
+		ID:                 u.ID,
+		Email:              u.Email,
+		Provider:           ProviderName,
+		EmailVerified:      u.EmailVerified,
+		OnboardingComplete: u.OnboardingComplete,
+		CreatedAt:          u.CreatedAt,
 	}, nil
 }
 
