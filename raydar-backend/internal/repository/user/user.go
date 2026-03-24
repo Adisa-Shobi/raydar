@@ -23,6 +23,7 @@ type User struct {
 	DateFormat              *string
 	PasswordHash            *string
 	EmailVerified           bool
+	OnboardingComplete      bool
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
 	NotificationPreferences []byte
@@ -35,6 +36,7 @@ type Repository interface {
 	InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error)
 	UpdatePasswordHash(ctx context.Context, userID, hash string) error
 	SetEmailVerified(ctx context.Context, userID string, verified bool) error
+	SetOnboardingComplete(ctx context.Context, userID string, complete bool) error
 	GetSettings(ctx context.Context, userID string) (*domain.UserSettings, error)
 	UpdateSettings(ctx context.Context, userID string, params domain.UpdateSettingsParams) (*domain.UserSettings, error)
 }
@@ -53,14 +55,14 @@ func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, er
 	row := r.db.QueryRow(ctx, `
 		SELECT id, email, auth_provider, auth_provider_id,
 		       base_currency, timezone, date_format, password_hash,
-		       email_verified, created_at, updated_at, notification_preferences
+		       email_verified, onboarding_complete, created_at, updated_at, notification_preferences
 		FROM users WHERE email = $1`, email)
 
 	var u User
 	err := row.Scan(
 		&u.ID, &u.Email, &u.AuthProvider, &u.AuthProviderID,
 		&u.BaseCurrency, &u.Timezone, &u.DateFormat, &u.PasswordHash,
-		&u.EmailVerified, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
+		&u.EmailVerified, &u.OnboardingComplete, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -75,14 +77,14 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 	row := r.db.QueryRow(ctx, `
 		SELECT id, email, auth_provider, auth_provider_id,
 		       base_currency, timezone, date_format, password_hash,
-		       email_verified, created_at, updated_at, notification_preferences
+		       email_verified, onboarding_complete, created_at, updated_at, notification_preferences
 		FROM users WHERE id = $1`, id)
 
 	var u User
 	err := row.Scan(
 		&u.ID, &u.Email, &u.AuthProvider, &u.AuthProviderID,
 		&u.BaseCurrency, &u.Timezone, &u.DateFormat, &u.PasswordHash,
-		&u.EmailVerified, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
+		&u.EmailVerified, &u.OnboardingComplete, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -131,6 +133,15 @@ func (r *pgRepository) SetEmailVerified(ctx context.Context, userID string, veri
 		UPDATE users SET email_verified = $1 WHERE id = $2`, verified, userID)
 	if err != nil {
 		return fmt.Errorf("setting email verified: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) SetOnboardingComplete(ctx context.Context, userID string, complete bool) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE users SET onboarding_complete = $1 WHERE id = $2`, complete, userID)
+	if err != nil {
+		return fmt.Errorf("setting onboarding complete: %w", err)
 	}
 	return nil
 }

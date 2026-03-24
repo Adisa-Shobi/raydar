@@ -30,6 +30,13 @@ func (s *UserSettingsService) Get(ctx context.Context, userID string) (*domain.U
 	return settings, nil
 }
 
+func (s *UserSettingsService) CompleteOnboarding(ctx context.Context, userID string) *domain.ProviderError {
+	if err := s.repo.SetOnboardingComplete(ctx, userID, true); err != nil {
+		return domain.NewInternalError("user_settings", "CompleteOnboarding", err)
+	}
+	return nil
+}
+
 func (s *UserSettingsService) Update(ctx context.Context, userID string, params domain.UpdateSettingsParams) (*domain.UserSettings, *domain.ProviderError) {
 	settings, err := s.repo.UpdateSettings(ctx, userID, params)
 	if err != nil {

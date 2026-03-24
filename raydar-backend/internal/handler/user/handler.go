@@ -22,6 +22,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 	u := router.Group("/user", requireAuth)
 	u.Get("/settings", h.GetSettings)
 	u.Patch("/settings", h.UpdateSettings)
+	u.Post("/onboarding-complete", h.CompleteOnboarding)
 }
 
 // --- Request / Response DTOs ---
@@ -61,6 +62,20 @@ func (h *Handler) GetSettings(c *fiber.Ctx) error {
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, toSettingsResponse(settings))
+}
+
+func (h *Handler) CompleteOnboarding(c *fiber.Ctx) error {
+	user := c.Locals("user").(*domain.AuthUser)
+
+	provErr := h.service.CompleteOnboarding(c.Context(), user.ID)
+	if provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
+		Message: "Onboarding completed successfully",
+	})
 }
 
 func (h *Handler) UpdateSettings(c *fiber.Ctx) error {

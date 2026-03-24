@@ -89,11 +89,12 @@ type authResponse struct {
 }
 
 type userResponse struct {
-	ID                string `json:"id"`
-	Email             string `json:"email"`
-	Provider          string `json:"provider"`
-	EmailVerified     bool   `json:"email_verified"`
-	NotificationTopic string `json:"notification_topic"`
+	ID                 string `json:"id"`
+	Email              string `json:"email"`
+	Provider           string `json:"provider"`
+	EmailVerified      bool   `json:"email_verified"`
+	OnboardingComplete bool   `json:"onboarding_complete"`
+	NotificationTopic  string `json:"notification_topic"`
 }
 
 type tokenResponse struct {
@@ -307,11 +308,12 @@ func (h *Handler) Logout(c *fiber.Ctx) error {
 
 func toUserResponse(u *domain.AuthUser) userResponse {
 	return userResponse{
-		ID:                u.ID,
-		Email:             u.Email,
-		Provider:          u.Provider,
-		EmailVerified:     u.EmailVerified,
-		NotificationTopic: u.AlertTopic(),
+		ID:                 u.ID,
+		Email:              u.Email,
+		Provider:           u.Provider,
+		EmailVerified:      u.EmailVerified,
+		OnboardingComplete: u.OnboardingComplete,
+		NotificationTopic:  u.AlertTopic(),
 	}
 }
 
