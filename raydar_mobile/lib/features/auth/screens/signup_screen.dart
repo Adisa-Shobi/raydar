@@ -50,11 +50,11 @@ class _SignupView extends StatelessWidget {
             final isAuthenticated =
                 context.read<AuthCubit>().state.status ==
                 AuthStatus.authenticated;
-            if (isAuthenticated) {
-              context.go(Routes.home);
-            } else {
+            if (!isAuthenticated) {
               context.go(Routes.emailVerification, extra: state.email.trim());
             }
+            // Authenticated case (social login) is handled by the router
+            // redirect via AuthCubit state change.
           }
         },
         builder: (context, state) {

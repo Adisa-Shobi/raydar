@@ -8,4 +8,5 @@ class StorageKeys {
   static const String userProvider = 'user_provider';
   static const String emailVerified = 'email_verified';
   static const String notificationTopic = 'notification_topic';
+  static const String onboardingComplete = 'onboarding_complete';
 }

@@ -10,6 +10,7 @@ import 'package:raydar_mobile/features/auth/screens/forgot_password_screen.dart'
 import 'package:raydar_mobile/features/auth/screens/reset_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/signup_screen.dart';
 import 'package:raydar_mobile/features/home/home_screen.dart';
+import 'package:raydar_mobile/features/onboarding/screens/email_connect_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
 
 import 'routes.dart';
@@ -22,20 +23,36 @@ GoRouter buildRouter(AuthCubit authCubit) {
     initialLocation: Routes.home,
     refreshListenable: _AuthRefreshListenable(authCubit.stream),
     redirect: (context, state) {
-      final authStatus = authCubit.state.status;
-      final isOnAuthRoute =
-          state.matchedLocation == Routes.login ||
-          state.matchedLocation == Routes.signup ||
-          state.matchedLocation == Routes.emailVerification ||
-          state.matchedLocation == Routes.forgotPassword ||
-          state.matchedLocation == Routes.resetPassword;
+      final authState = authCubit.state;
+      final authStatus = authState.status;
+      final location = state.matchedLocation;
 
+      final isOnAuthRoute =
+          location == Routes.login ||
+          location == Routes.signup ||
+          location == Routes.emailVerification ||
+          location == Routes.forgotPassword ||
+          location == Routes.resetPassword;
+
+      final isOnOnboarding = location == Routes.onboarding;
+
+      // Unauthenticated users can only access auth routes.
       if (authStatus == AuthStatus.unauthenticated && !isOnAuthRoute) {
         return Routes.login;
       }
 
-      if (authStatus == AuthStatus.authenticated && isOnAuthRoute) {
-        return Routes.home;
+      if (authStatus == AuthStatus.authenticated) {
+        // Authenticated users leave auth routes.
+        if (isOnAuthRoute) {
+          return authState.user?.onboardingComplete == false
+              ? Routes.onboarding
+              : Routes.home;
+        }
+
+        // Onboarding gate: redirect to onboarding if not complete.
+        if (authState.user?.onboardingComplete == false && !isOnOnboarding) {
+          return Routes.onboarding;
+        }
       }
 
       return null;
@@ -48,6 +65,10 @@ GoRouter buildRouter(AuthCubit authCubit) {
       GoRoute(
         path: Routes.settings,
         builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: Routes.onboarding,
+        builder: (context, state) => const EmailConnectScreen(),
       ),
       GoRoute(
         path: Routes.signup,

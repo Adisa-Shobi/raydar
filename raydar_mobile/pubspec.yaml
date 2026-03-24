@@ -18,6 +18,8 @@ dependencies:
   get_it: ^8.0.3
   flutter_screenutil: ^5.9.3
   pinput: ^6.0.2
+  url_launcher: ^6.3.2
+  skeletonizer: ^2.1.3
 
 dev_dependencies:
   flutter_test:

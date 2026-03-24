@@ -44,11 +44,11 @@ class _LoginView extends StatelessWidget {
       body: BlocConsumer<LoginCubit, LoginState>(
         listenWhen: (prev, curr) => prev.status != curr.status,
         listener: (context, state) {
-          if (state.status == LoginStatus.success) {
-            context.go(Routes.home);
-          } else if (state.status == LoginStatus.emailUnverified) {
+          if (state.status == LoginStatus.emailUnverified) {
             context.go(Routes.emailVerification, extra: state.email.trim());
           }
+          // LoginStatus.success is handled by the router redirect via
+          // AuthCubit state change — no explicit navigation needed.
         },
         builder: (context, state) {
           final cubit = context.read<LoginCubit>();

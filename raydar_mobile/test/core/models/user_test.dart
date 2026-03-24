@@ -9,6 +9,7 @@ void main() {
         'email': 'test@example.com',
         'provider': 'google',
         'email_verified': true,
+        'onboarding_complete': false,
         'notification_topic': 'topic-abc',
       };
 
@@ -18,21 +19,73 @@ void main() {
       expect(user.email, 'test@example.com');
       expect(user.provider, 'google');
       expect(user.emailVerified, isTrue);
+      expect(user.onboardingComplete, isFalse);
       expect(user.notificationTopic, 'topic-abc');
     });
 
-    test('parses email_verified as false', () {
+    test('parses onboarding_complete as true', () {
       final json = {
         'id': 'u-2',
-        'email': 'new@example.com',
+        'email': 'done@example.com',
         'provider': 'email',
-        'email_verified': false,
+        'email_verified': true,
+        'onboarding_complete': true,
         'notification_topic': 'topic-def',
       };
 
       final user = User.fromJson(json);
 
+      expect(user.onboardingComplete, isTrue);
+    });
+
+    test('parses email_verified as false', () {
+      final json = {
+        'id': 'u-3',
+        'email': 'new@example.com',
+        'provider': 'email',
+        'email_verified': false,
+        'onboarding_complete': false,
+        'notification_topic': 'topic-ghi',
+      };
+
+      final user = User.fromJson(json);
+
       expect(user.emailVerified, isFalse);
+    });
+  });
+
+  group('User.copyWith', () {
+    const user = User(
+      id: 'u-1',
+      email: 'test@example.com',
+      provider: 'email',
+      emailVerified: true,
+      onboardingComplete: false,
+      notificationTopic: 'topic-abc',
+    );
+
+    test('returns identical user when no fields specified', () {
+      final copy = user.copyWith();
+
+      expect(copy.id, user.id);
+      expect(copy.email, user.email);
+      expect(copy.onboardingComplete, user.onboardingComplete);
+    });
+
+    test('updates onboardingComplete', () {
+      final copy = user.copyWith(onboardingComplete: true);
+
+      expect(copy.onboardingComplete, isTrue);
+      expect(copy.id, user.id);
+      expect(copy.email, user.email);
+    });
+
+    test('updates email without affecting other fields', () {
+      final copy = user.copyWith(email: 'new@example.com');
+
+      expect(copy.email, 'new@example.com');
+      expect(copy.onboardingComplete, user.onboardingComplete);
+      expect(copy.id, user.id);
     });
   });
 }

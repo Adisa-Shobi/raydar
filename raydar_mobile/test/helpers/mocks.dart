@@ -18,5 +18,6 @@ const testUser = User(
   email: 'test@example.com',
   provider: 'email',
   emailVerified: true,
+  onboardingComplete: true,
   notificationTopic: 'topic-123',
 );
