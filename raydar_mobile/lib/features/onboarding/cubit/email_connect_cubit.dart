@@ -149,7 +149,15 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
     } on ApiException catch (e) {
       AppLogger.warning('Could not notify backend of onboarding: ${e.message}');
     }
-    await _authCubit.markOnboardingComplete();
+    try {
+      await _authCubit.markOnboardingComplete();
+    } catch (e, stackTrace) {
+      AppLogger.error(
+        'Could not persist onboarding state locally',
+        e,
+        stackTrace,
+      );
+    }
   }
 
   @override
