@@ -192,7 +192,7 @@ func (p *CustomAuthProvider) Login(ctx context.Context, email, pw string) (*doma
 	}
 
 	if !u.EmailVerified {
-		return nil, nil, ErrEmailNotVerified(fmt.Errorf("email not verified"))
+		return &domain.AuthUser{ID: u.ID, Email: u.Email, Provider: ProviderName}, nil, ErrEmailNotVerified(fmt.Errorf("email not verified"))
 	}
 
 	authToken, provErr := p.issueTokenPair(ctx, u.ID)

@@ -47,6 +47,14 @@ func (s *AuthService) Signup(ctx context.Context, email, password string) (*doma
 func (s *AuthService) Login(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	user, token, provErr := s.provider.Login(ctx, email, password)
 	if provErr != nil {
+		if user != nil && provErr.Message == domain.MsgEmailNotVerified {
+			code, verifyErr := s.provider.RequestEmailVerification(ctx, user.ID)
+			if verifyErr != nil {
+				s.logger.ErrorContext(ctx, "verification dispatch failed during login", "error", verifyErr)
+			} else if code != "" {
+				go s.sendVerificationEmail(context.WithoutCancel(ctx), email, code)
+			}
+		}
 		s.logger.ErrorContext(ctx, "login failed", "error", provErr)
 		return nil, nil, provErr
 	}
