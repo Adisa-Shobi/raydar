@@ -14,4 +14,5 @@ class Routes {
   static const String emailVerification = '/email-verification';
   static const String forgotPassword = '/forgot-password';
   static const String resetPassword = '/reset-password';
+  static const String onboarding = '/onboarding';
 }

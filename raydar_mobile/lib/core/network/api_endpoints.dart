@@ -15,9 +15,11 @@ class ApiEndpoints {
   static const String verifyResetPin = '/auth/verify-reset-pin';
   static const String resetPassword = '/auth/reset-password';
 
-  // Future endpoints:
-  // static const String transactions = '/transactions';
-  // static const String senders = '/senders';
-  // static const String oauth = '/oauth';
-  // static const String insights = '/insights';
+  // OAuth
+  static String oauthConnect(String code) => '/oauth/connect/$code';
+  static const String oauthStatus = '/oauth/status';
+  static const String oauthEmailProviders = '/oauth/email-providers';
+
+  // Onboarding
+  static const String onboardingComplete = '/user/onboarding-complete';
 }

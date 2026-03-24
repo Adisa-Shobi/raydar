@@ -158,6 +158,7 @@ class AuthRepository {
     final email = await _storage.getUserEmail();
     final provider = await _storage.getUserProvider();
     final emailVerified = await _storage.getEmailVerified();
+    final onboardingComplete = await _storage.getOnboardingComplete();
     final notificationTopic = await _storage.getNotificationTopic();
 
     if (id == null ||
@@ -172,8 +173,13 @@ class AuthRepository {
       email: email,
       provider: provider,
       emailVerified: emailVerified,
+      onboardingComplete: onboardingComplete,
       notificationTopic: notificationTopic,
     );
+  }
+
+  Future<void> setOnboardingComplete() async {
+    await _storage.setOnboardingComplete();
   }
 
   Future<User> _saveAuthResponse(Map<String, dynamic> data) async {
@@ -191,6 +197,7 @@ class AuthRepository {
       email: user.email,
       provider: user.provider,
       emailVerified: user.emailVerified,
+      onboardingComplete: user.onboardingComplete,
       notificationTopic: user.notificationTopic,
     );
 

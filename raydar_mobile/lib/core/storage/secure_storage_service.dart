@@ -42,6 +42,7 @@ class SecureStorageService {
     required String email,
     required String provider,
     required bool emailVerified,
+    required bool onboardingComplete,
     required String notificationTopic,
   }) async {
     await Future.wait([
@@ -51,6 +52,10 @@ class SecureStorageService {
       _storage.write(
         key: StorageKeys.emailVerified,
         value: emailVerified.toString(),
+      ),
+      _storage.write(
+        key: StorageKeys.onboardingComplete,
+        value: onboardingComplete.toString(),
       ),
       _storage.write(
         key: StorageKeys.notificationTopic,
@@ -69,6 +74,15 @@ class SecureStorageService {
   Future<bool> getEmailVerified() async {
     final value = await _storage.read(key: StorageKeys.emailVerified);
     return value == 'true';
+  }
+
+  Future<bool> getOnboardingComplete() async {
+    final value = await _storage.read(key: StorageKeys.onboardingComplete);
+    return value == 'true';
+  }
+
+  Future<void> setOnboardingComplete() async {
+    await _storage.write(key: StorageKeys.onboardingComplete, value: 'true');
   }
 
   Future<String?> getNotificationTopic() =>

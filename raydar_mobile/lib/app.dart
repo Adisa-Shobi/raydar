@@ -6,6 +6,7 @@ import 'package:raydar_mobile/core/routing/app_router.dart';
 import 'package:raydar_mobile/core/theme/app_theme.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
+import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 
 class App extends StatelessWidget {
   const App({super.key});
@@ -20,6 +21,7 @@ class App extends StatelessWidget {
           providers: [
             BlocProvider.value(value: sl<AuthCubit>()),
             RepositoryProvider.value(value: sl<AuthRepository>()),
+            RepositoryProvider.value(value: sl<OnboardingRepository>()),
           ],
           child: MaterialApp.router(
             title: 'Raydar',

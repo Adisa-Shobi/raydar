@@ -28,6 +28,15 @@ class AuthCubit extends Cubit<AuthState> {
     emit(const AuthState(status: AuthStatus.unauthenticated));
   }
 
+  Future<void> markOnboardingComplete() async {
+    await _repository.setOnboardingComplete();
+    if (state.user != null) {
+      emit(
+        state.copyWith(user: state.user!.copyWith(onboardingComplete: true)),
+      );
+    }
+  }
+
   Future<void> logout() async {
     await _repository.logout();
     emit(const AuthState(status: AuthStatus.unauthenticated));
