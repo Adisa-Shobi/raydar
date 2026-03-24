@@ -38,8 +38,8 @@ CREATE TABLE email_providers (
 );
 
 INSERT INTO email_providers (code, name, logo_url) VALUES
-    ('gmail',   'Gmail',             'https://upload.wikimedia.org/wikipedia/commons/thumb/7/7e/Gmail_icon_%282020%29.svg/512px-Gmail_icon_%282020%29.svg.png'),
-    ('outlook', 'Microsoft Outlook', 'https://upload.wikimedia.org/wikipedia/commons/thumb/d/df/Microsoft_Office_Outlook_%282018%E2%80%93present%29.svg/512px-Microsoft_Office_Outlook_%282018%E2%80%93present%29.svg.png');
+    ('gmail',   'Gmail',             'https://lh3.googleusercontent.com/COxitqgJr1sJnIDe8-jiKhxDx1FrYbtRHKJ9z_hELisAlapwE9LUPh6fcXIfb5vwpbMl4xl9H9TRFPc5NOO8Sb3VSgIBrfRYvW6cUA'),
+    ('outlook', 'Microsoft Outlook', 'https://img.icons8.com/fluency/96/microsoft-outlook-2019.png');
 
 -- Parsing methods
 CREATE TABLE parsing_methods (
