@@ -33,8 +33,9 @@ class CurrencyDisplayState {
       timezone != originalTimezone;
 
   bool get isLoaded =>
-      status != CurrencyDisplayStatus.initial &&
-      status != CurrencyDisplayStatus.loading;
+      status == CurrencyDisplayStatus.loaded ||
+      status == CurrencyDisplayStatus.saving ||
+      status == CurrencyDisplayStatus.saved;
 
   CurrencyDisplayState copyWith({
     CurrencyDisplayStatus? status,

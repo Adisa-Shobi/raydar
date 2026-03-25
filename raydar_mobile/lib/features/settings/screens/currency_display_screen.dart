@@ -113,6 +113,7 @@ class _CurrencyDisplayView extends StatelessWidget {
             prev.status != curr.status ||
             prev.errorMessage != curr.errorMessage,
         buildWhen: (prev, curr) =>
+            prev.status != curr.status ||
             prev.isLoaded != curr.isLoaded ||
             prev.currencies != curr.currencies ||
             prev.baseCurrency != curr.baseCurrency ||
@@ -133,6 +134,27 @@ class _CurrencyDisplayView extends StatelessWidget {
         },
         builder: (context, state) {
           final cubit = context.read<CurrencyDisplayCubit>();
+
+          if (state.status == CurrencyDisplayStatus.failure) {
+            return Center(
+              child: Padding(
+                padding: EdgeInsets.all(AppSpacing.xl.w),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ErrorBanner(
+                      message: state.errorMessage ?? 'Something went wrong',
+                    ),
+                    SizedBox(height: AppSpacing.lg.h),
+                    AppButton(
+                      label: 'Try Again',
+                      onPressed: cubit.loadSettings,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
 
           if (!state.isLoaded) {
             return const Center(child: CircularProgressIndicator());

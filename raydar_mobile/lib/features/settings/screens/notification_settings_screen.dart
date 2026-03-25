@@ -38,6 +38,7 @@ class _NotificationSettingsView extends StatelessWidget {
             prev.status != curr.status ||
             prev.errorMessage != curr.errorMessage,
         buildWhen: (prev, curr) =>
+            prev.status != curr.status ||
             prev.current != curr.current ||
             prev.isLoaded != curr.isLoaded ||
             prev.currencySymbol != curr.currencySymbol,
@@ -55,6 +56,27 @@ class _NotificationSettingsView extends StatelessWidget {
         },
         builder: (context, state) {
           final cubit = context.read<NotificationSettingsCubit>();
+
+          if (state.status == NotificationSettingsStatus.failure) {
+            return Center(
+              child: Padding(
+                padding: EdgeInsets.all(AppSpacing.xl.w),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ErrorBanner(
+                      message: state.errorMessage ?? 'Something went wrong',
+                    ),
+                    SizedBox(height: AppSpacing.lg.h),
+                    AppButton(
+                      label: 'Try Again',
+                      onPressed: cubit.loadSettings,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
 
           if (!state.isLoaded) {
             return const Center(child: CircularProgressIndicator());
