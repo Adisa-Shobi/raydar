@@ -1,0 +1,173 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/theme/app_spacing.dart';
+import 'package:raydar_mobile/core/widgets/widgets.dart';
+import 'package:raydar_mobile/features/senders/cubit/template_library_cubit.dart';
+import 'package:raydar_mobile/features/senders/cubit/template_library_state.dart';
+import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+
+class TemplateLibraryScreen extends StatelessWidget {
+  const TemplateLibraryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) =>
+          TemplateLibraryCubit(repository: context.read<SenderRepository>()),
+      child: const _TemplateLibraryView(),
+    );
+  }
+}
+
+class _TemplateLibraryView extends StatelessWidget {
+  const _TemplateLibraryView();
+
+  @override
+  Widget build(BuildContext context) {
+    return AppScaffold(
+      title: 'Template Library',
+      showBackButton: true,
+      bottomNavigationBar: const _ImportBar(),
+      body: BlocConsumer<TemplateLibraryCubit, TemplateLibraryState>(
+        listenWhen: (prev, curr) =>
+            prev.status != curr.status ||
+            prev.errorMessage != curr.errorMessage,
+        listener: (context, state) {
+          if (state.status == TemplateLibraryStatus.success) {
+            context.pop(true);
+          }
+          if (state.errorMessage != null) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(state.errorMessage!)));
+          }
+        },
+        builder: (context, state) {
+          return SingleChildScrollView(
+            padding: EdgeInsets.symmetric(
+              horizontal: AppSpacing.xl.w,
+              vertical: AppSpacing.lg.h,
+            ),
+            child: Column(
+              children: [
+                AppTextField(
+                  hint: 'Search templates...',
+                  prefixIcon: const Icon(Icons.search),
+                  onChanged: context
+                      .read<TemplateLibraryCubit>()
+                      .updateSearchQuery,
+                ),
+                if (state.regions.isNotEmpty) ...[
+                  SizedBox(height: AppSpacing.md.h),
+                  Align(
+                    alignment: Alignment.center,
+                    child: _RegionChip(state: state),
+                  ),
+                ],
+                SizedBox(height: AppSpacing.lg.h),
+                TemplateGrid(
+                  templates: state.filteredTemplates,
+                  selectedIds: state.selectedTemplateIds,
+                  onToggle: context.read<TemplateLibraryCubit>().toggleTemplate,
+                  isLoading: state.isLoadingTemplates,
+                ),
+                SizedBox(height: 100.h),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _RegionChip extends StatelessWidget {
+  const _RegionChip({required this.state});
+
+  final TemplateLibraryState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedName = state.regions
+        .where((r) => r.code == state.selectedRegion)
+        .map((r) => r.name)
+        .firstOrNull;
+
+    return SelectorChip(
+      label: selectedName ?? 'All Regions',
+      onTap: () async {
+        final result = await showSelectionSheet<String>(
+          context: context,
+          title: 'Select Region',
+          subtitle: 'Choose a region to see local financial services',
+          items: state.regions
+              .map((r) => SelectionItem(value: r.code, label: r.name))
+              .toList(),
+          selectedValue: state.selectedRegion,
+          clearLabel: 'All Regions',
+        );
+        if (!context.mounted) return;
+        final cubit = context.read<TemplateLibraryCubit>();
+        switch (result) {
+          case Selected(:final value):
+            cubit.selectRegion(value);
+          case Cleared():
+            cubit.clearRegion();
+          case null:
+            break;
+        }
+      },
+    );
+  }
+}
+
+class _ImportBar extends StatelessWidget {
+  const _ImportBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+
+    return BlocBuilder<TemplateLibraryCubit, TemplateLibraryState>(
+      buildWhen: (prev, curr) =>
+          prev.selectedTemplateIds.length != curr.selectedTemplateIds.length ||
+          prev.status != curr.status,
+      builder: (context, state) {
+        final count = state.selectedTemplateIds.length;
+        final isImporting = state.status == TemplateLibraryStatus.importing;
+
+        return Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: AppSpacing.xl.w,
+            vertical: AppSpacing.lg.h,
+          ),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border(
+              top: BorderSide(
+                color: colors.outlineVariant.withValues(alpha: 0.15),
+              ),
+            ),
+          ),
+          child: SafeArea(
+            child: SizedBox(
+              width: double.infinity,
+              child: AppButton(
+                label: count > 0
+                    ? 'Import ($count) Selected'
+                    : 'Select Templates',
+                isLoading: isImporting,
+                onPressed: count > 0 && !isImporting
+                    ? context.read<TemplateLibraryCubit>().importSelected
+                    : null,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

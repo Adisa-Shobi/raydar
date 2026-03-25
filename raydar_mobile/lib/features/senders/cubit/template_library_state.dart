@@ -1,0 +1,59 @@
+import 'package:raydar_mobile/core/models/models.dart';
+
+enum TemplateLibraryStatus { initial, importing, success, failure }
+
+class TemplateLibraryState {
+  const TemplateLibraryState({
+    this.status = TemplateLibraryStatus.initial,
+    this.regions = const [],
+    this.selectedRegion,
+    this.templates = const [],
+    this.selectedTemplateIds = const {},
+    this.searchQuery = '',
+    this.isLoadingTemplates = true,
+    this.errorMessage,
+  });
+
+  final TemplateLibraryStatus status;
+  final List<Region> regions;
+  final String? selectedRegion;
+  final List<SenderTemplate> templates;
+  final Set<String> selectedTemplateIds;
+  final String searchQuery;
+  final bool isLoadingTemplates;
+  final String? errorMessage;
+
+  List<SenderTemplate> get filteredTemplates {
+    if (searchQuery.isEmpty) return templates;
+    final query = searchQuery.toLowerCase();
+    return templates
+        .where((t) => t.providerName.toLowerCase().contains(query))
+        .toList();
+  }
+
+  TemplateLibraryState copyWith({
+    TemplateLibraryStatus? status,
+    List<Region>? regions,
+    Object? selectedRegion = _sentinel,
+    List<SenderTemplate>? templates,
+    Set<String>? selectedTemplateIds,
+    String? searchQuery,
+    bool? isLoadingTemplates,
+    String? errorMessage,
+  }) {
+    return TemplateLibraryState(
+      status: status ?? this.status,
+      regions: regions ?? this.regions,
+      selectedRegion: selectedRegion == _sentinel
+          ? this.selectedRegion
+          : selectedRegion as String?,
+      templates: templates ?? this.templates,
+      selectedTemplateIds: selectedTemplateIds ?? this.selectedTemplateIds,
+      searchQuery: searchQuery ?? this.searchQuery,
+      isLoadingTemplates: isLoadingTemplates ?? this.isLoadingTemplates,
+      errorMessage: errorMessage,
+    );
+  }
+}
+
+const _sentinel = Object();
