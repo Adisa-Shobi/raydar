@@ -2,25 +2,20 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
-import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_state.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class EmailConnectCubit extends Cubit<EmailConnectState>
     with WidgetsBindingObserver {
-  EmailConnectCubit({
-    required OnboardingRepository repository,
-    required AuthCubit authCubit,
-  }) : _repository = repository,
-       _authCubit = authCubit,
-       super(const EmailConnectState()) {
+  EmailConnectCubit({required OnboardingRepository repository})
+    : _repository = repository,
+      super(const EmailConnectState()) {
     WidgetsBinding.instance.addObserver(this);
     _init();
   }
 
   final OnboardingRepository _repository;
-  final AuthCubit _authCubit;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -138,27 +133,9 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
     }
   }
 
-  Future<void> proceed() async {
-    await _completeOnboarding();
+  void proceed() {
     if (isClosed) return;
     emit(state.copyWith(status: EmailConnectStatus.done));
-  }
-
-  Future<void> _completeOnboarding() async {
-    try {
-      await _repository.completeOnboarding();
-    } on ApiException catch (e) {
-      AppLogger.warning('Could not notify backend of onboarding: ${e.message}');
-    }
-    try {
-      await _authCubit.markOnboardingComplete();
-    } catch (e, stackTrace) {
-      AppLogger.error(
-        'Could not persist onboarding state locally',
-        e,
-        stackTrace,
-      );
-    }
   }
 
   @override

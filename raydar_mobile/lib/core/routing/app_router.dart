@@ -11,6 +11,10 @@ import 'package:raydar_mobile/features/auth/screens/reset_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/signup_screen.dart';
 import 'package:raydar_mobile/features/home/home_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/email_connect_screen.dart';
+import 'package:raydar_mobile/features/onboarding/screens/onboarding_senders_screen.dart';
+import 'package:raydar_mobile/features/senders/screens/add_sender_screen.dart';
+import 'package:raydar_mobile/features/senders/screens/manage_senders_screen.dart';
+import 'package:raydar_mobile/features/senders/screens/template_library_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
 
 import 'routes.dart';
@@ -34,7 +38,9 @@ GoRouter buildRouter(AuthCubit authCubit) {
           location == Routes.forgotPassword ||
           location == Routes.resetPassword;
 
-      final isOnOnboarding = location == Routes.onboarding;
+      const onboardingRoutes = [Routes.onboarding, Routes.onboardingSenders];
+
+      final isOnOnboarding = onboardingRoutes.contains(location);
 
       // Unauthenticated users can only access auth routes.
       if (authStatus == AuthStatus.unauthenticated && !isOnAuthRoute) {
@@ -69,6 +75,22 @@ GoRouter buildRouter(AuthCubit authCubit) {
       GoRoute(
         path: Routes.onboarding,
         builder: (context, state) => const EmailConnectScreen(),
+      ),
+      GoRoute(
+        path: Routes.onboardingSenders,
+        builder: (context, state) => const OnboardingSendersScreen(),
+      ),
+      GoRoute(
+        path: Routes.manageSenders,
+        builder: (context, state) => const ManageSendersScreen(),
+      ),
+      GoRoute(
+        path: Routes.addSender,
+        builder: (context, state) => const AddSenderScreen(),
+      ),
+      GoRoute(
+        path: Routes.templateLibrary,
+        builder: (context, state) => const TemplateLibraryScreen(),
       ),
       GoRoute(
         path: Routes.signup,

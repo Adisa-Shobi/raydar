@@ -22,4 +22,14 @@ class ApiEndpoints {
 
   // Onboarding
   static const String onboardingComplete = '/user/onboarding-complete';
+
+  // Senders
+  static const String senders = '/senders';
+  static String sender(String id) => '/senders/$id';
+  static const String sendersBulk = '/senders/bulk';
+  static const String sendersImport = '/senders/import';
+
+  // Templates
+  static const String templates = '/templates';
+  static const String templateRegions = '/templates/regions';
 }

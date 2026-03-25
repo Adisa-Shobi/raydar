@@ -6,7 +6,6 @@ import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
-import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_state.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
@@ -19,10 +18,8 @@ class EmailConnectScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => EmailConnectCubit(
-        repository: context.read<OnboardingRepository>(),
-        authCubit: context.read<AuthCubit>(),
-      ),
+      create: (context) =>
+          EmailConnectCubit(repository: context.read<OnboardingRepository>()),
       child: const _EmailConnectView(),
     );
   }
@@ -38,7 +35,7 @@ class _EmailConnectView extends StatelessWidget {
         listenWhen: (prev, curr) => prev.status != curr.status,
         listener: (context, state) {
           if (state.status == EmailConnectStatus.done) {
-            context.go(Routes.home);
+            context.go(Routes.onboardingSenders);
           }
         },
         builder: (context, state) {
@@ -112,7 +109,6 @@ class _EmailConnectView extends StatelessWidget {
             if (hasConnections) {
               return SizedBox(
                 width: double.infinity,
-                height: 48.h,
                 child: FilledButton(
                   onPressed: disabled ? null : cubit.proceed,
                   child: const Text('Next'),
