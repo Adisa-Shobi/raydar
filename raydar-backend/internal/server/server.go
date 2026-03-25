@@ -15,10 +15,12 @@ import (
 	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
 	userHandler "github.com/shobi/raydar-backend/internal/handler/user"
 	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
+	currencyHandler "github.com/shobi/raydar-backend/internal/handler/currency"
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
+	currencyRepo "github.com/shobi/raydar-backend/internal/repository/currency"
 	emailproviderRepo "github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	oauthRepo "github.com/shobi/raydar-backend/internal/repository/oauth"
 	senderConfigRepo "github.com/shobi/raydar-backend/internal/repository/senderconfig"
@@ -79,6 +81,11 @@ func New(deps Deps) (*Server, error) {
 		uRepo := userRepo.NewPgRepository(deps.Pool)
 		uSettingsSvc = service.NewUserSettingsService(uRepo, deps.Logger)
 		userHandler.NewHandler(uSettingsSvc).RegisterRoutes(api, authH.RequireAuth())
+
+		// --- Supported currencies (read-only) ---
+		curRepo := currencyRepo.NewPgRepository(deps.Pool)
+		curSvc := service.NewCurrencyService(curRepo, deps.Logger)
+		currencyHandler.NewHandler(curSvc).RegisterRoutes(api, authH.RequireAuth())
 	}
 
 	// --- Exchange Rate Service ---

@@ -11,10 +11,13 @@ import 'package:raydar_mobile/features/auth/screens/reset_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/signup_screen.dart';
 import 'package:raydar_mobile/features/home/home_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/email_connect_screen.dart';
+import 'package:raydar_mobile/features/onboarding/screens/onboarding_preferences_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_senders_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/add_sender_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/manage_senders_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/template_library_screen.dart';
+import 'package:raydar_mobile/features/settings/screens/currency_display_screen.dart';
+import 'package:raydar_mobile/features/settings/screens/notification_settings_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
 
 import 'routes.dart';
@@ -38,7 +41,11 @@ GoRouter buildRouter(AuthCubit authCubit) {
           location == Routes.forgotPassword ||
           location == Routes.resetPassword;
 
-      const onboardingRoutes = [Routes.onboarding, Routes.onboardingSenders];
+      const onboardingRoutes = [
+        Routes.onboarding,
+        Routes.onboardingSenders,
+        Routes.onboardingPreferences,
+      ];
 
       final isOnOnboarding = onboardingRoutes.contains(location);
 
@@ -73,12 +80,24 @@ GoRouter buildRouter(AuthCubit authCubit) {
         builder: (context, state) => const SettingsScreen(),
       ),
       GoRoute(
+        path: Routes.notificationSettings,
+        builder: (context, state) => const NotificationSettingsScreen(),
+      ),
+      GoRoute(
+        path: Routes.currencyDisplaySettings,
+        builder: (context, state) => const CurrencyDisplayScreen(),
+      ),
+      GoRoute(
         path: Routes.onboarding,
         builder: (context, state) => const EmailConnectScreen(),
       ),
       GoRoute(
         path: Routes.onboardingSenders,
         builder: (context, state) => const OnboardingSendersScreen(),
+      ),
+      GoRoute(
+        path: Routes.onboardingPreferences,
+        builder: (context, state) => const OnboardingPreferencesScreen(),
       ),
       GoRoute(
         path: Routes.manageSenders,

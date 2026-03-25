@@ -1,26 +1,17 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
-import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_state.dart';
-import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 
 class OnboardingSendersCubit extends Cubit<OnboardingSendersState> {
-  OnboardingSendersCubit({
-    required SenderRepository senderRepository,
-    required OnboardingRepository onboardingRepository,
-    required AuthCubit authCubit,
-  }) : _senderRepo = senderRepository,
-       _onboardingRepo = onboardingRepository,
-       _authCubit = authCubit,
-       super(const OnboardingSendersState()) {
+  OnboardingSendersCubit({required SenderRepository senderRepository})
+    : _senderRepo = senderRepository,
+      super(const OnboardingSendersState()) {
     _init();
   }
 
   final SenderRepository _senderRepo;
-  final OnboardingRepository _onboardingRepo;
-  final AuthCubit _authCubit;
 
   Future<void> _init() async {
     try {
@@ -170,32 +161,13 @@ class OnboardingSendersCubit extends Cubit<OnboardingSendersState> {
       return;
     }
 
-    await _completeOnboarding();
     if (isClosed) return;
     emit(state.copyWith(status: OnboardingSendersStatus.done));
   }
 
   Future<void> skip() async {
     emit(state.copyWith(status: OnboardingSendersStatus.submitting));
-    await _completeOnboarding();
     if (isClosed) return;
     emit(state.copyWith(status: OnboardingSendersStatus.done));
-  }
-
-  Future<void> _completeOnboarding() async {
-    try {
-      await _onboardingRepo.completeOnboarding();
-    } on ApiException catch (e) {
-      AppLogger.warning('Could not notify backend of onboarding: ${e.message}');
-    }
-    try {
-      await _authCubit.markOnboardingComplete();
-    } catch (e, stackTrace) {
-      AppLogger.error(
-        'Could not persist onboarding state locally',
-        e,
-        stackTrace,
-      );
-    }
   }
 }

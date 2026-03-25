@@ -5,6 +5,7 @@ import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 
 class MockAuthRepository extends Mock implements AuthRepository {}
 
@@ -17,6 +18,8 @@ class MockGoogleSignInAccount extends Mock implements GoogleSignInAccount {}
 class MockSenderRepository extends Mock implements SenderRepository {}
 
 class MockOnboardingRepository extends Mock implements OnboardingRepository {}
+
+class MockSettingsRepository extends Mock implements SettingsRepository {}
 
 /// A reusable fake [User] for tests.
 const testUser = User(
@@ -74,6 +77,38 @@ final testSender = Sender(
   isActive: true,
   createdAt: DateTime(2025, 1, 1),
   updatedAt: DateTime(2025, 1, 1),
+);
+
+/// Reusable test fixtures for settings-related tests.
+const testCurrencies = [
+  Currency(code: 'USD', name: 'US Dollar', symbol: '\$', decimalPlaces: 2),
+  Currency(code: 'EUR', name: 'Euro', symbol: '€', decimalPlaces: 2),
+  Currency(
+    code: 'KES',
+    name: 'Kenyan Shilling',
+    symbol: 'KSh',
+    decimalPlaces: 2,
+  ),
+];
+
+const testUserSettings = UserSettings(
+  timezone: 'UTC',
+  dateFormat: 'yyyy-MM-dd',
+  baseCurrency: 'USD',
+  notificationPreferences: NotificationPreferences(),
+);
+
+const testUpdatedSettings = UserSettings(
+  timezone: 'America/New_York',
+  dateFormat: 'MM/dd/yyyy',
+  baseCurrency: 'EUR',
+  notificationPreferences: NotificationPreferences(
+    weeklyBrief: false,
+    spendingAlerts: true,
+    largeTransactionThreshold: 200,
+    monthlySpendingLimit: 5000,
+    reviewNeeded: true,
+  ),
 );
 
 final testSenders = [

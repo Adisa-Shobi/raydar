@@ -32,4 +32,10 @@ class ApiEndpoints {
   // Templates
   static const String templates = '/templates';
   static const String templateRegions = '/templates/regions';
+
+  // Settings
+  static const String userSettings = '/user/settings';
+
+  // Currencies
+  static const String currencies = '/currencies';
 }

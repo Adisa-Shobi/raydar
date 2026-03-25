@@ -9,13 +9,9 @@ import '../../../helpers/mocks.dart';
 
 void main() {
   late MockSenderRepository senderRepository;
-  late MockOnboardingRepository onboardingRepository;
-  late MockAuthCubit authCubit;
 
   setUp(() {
     senderRepository = MockSenderRepository();
-    onboardingRepository = MockOnboardingRepository();
-    authCubit = MockAuthCubit();
   });
 
   /// Builds cubit with stubs for _init().
@@ -29,11 +25,7 @@ void main() {
     when(
       () => senderRepository.fetchTemplates(),
     ).thenAnswer((_) async => testTemplates);
-    return OnboardingSendersCubit(
-      senderRepository: senderRepository,
-      onboardingRepository: onboardingRepository,
-      authCubit: authCubit,
-    );
+    return OnboardingSendersCubit(senderRepository: senderRepository);
   }
 
   /// Delays act so _init() completes first.
@@ -90,11 +82,7 @@ void main() {
                 throw const ApiException(code: '500', message: 'Server error'),
           );
         },
-        build: () => OnboardingSendersCubit(
-          senderRepository: senderRepository,
-          onboardingRepository: onboardingRepository,
-          authCubit: authCubit,
-        ),
+        build: () => OnboardingSendersCubit(senderRepository: senderRepository),
         wait: const Duration(milliseconds: 100),
         expect: () => [
           isA<OnboardingSendersState>()
@@ -129,11 +117,7 @@ void main() {
           when(
             () => senderRepository.fetchTemplates(region: 'us'),
           ).thenAnswer((_) async => [testTemplates.first]);
-          return OnboardingSendersCubit(
-            senderRepository: senderRepository,
-            onboardingRepository: onboardingRepository,
-            authCubit: authCubit,
-          );
+          return OnboardingSendersCubit(senderRepository: senderRepository);
         },
         act: actAfterInit((cubit) => cubit.selectRegion('us')),
         wait: const Duration(milliseconds: 200),
@@ -394,7 +378,7 @@ void main() {
 
     group('proceed', () {
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'imports templates, completes onboarding, and emits done',
+        'imports templates and emits done',
         setUp: () {
           when(
             () => senderRepository.importFromTemplates(
@@ -402,12 +386,6 @@ void main() {
               emailProvider: any(named: 'emailProvider'),
             ),
           ).thenAnswer((_) async => [testSender]);
-          when(
-            () => onboardingRepository.completeOnboarding(),
-          ).thenAnswer((_) async {});
-          when(
-            () => authCubit.markOnboardingComplete(),
-          ).thenAnswer((_) async {});
         },
         build: buildCubit,
         act: actAfterInit((cubit) {
@@ -443,8 +421,6 @@ void main() {
               emailProvider: 'gmail',
             ),
           ).called(1);
-          verify(() => onboardingRepository.completeOnboarding()).called(1);
-          verify(() => authCubit.markOnboardingComplete()).called(1);
         },
       );
 
@@ -454,12 +430,6 @@ void main() {
           when(
             () => senderRepository.bulkCreate(senders: any(named: 'senders')),
           ).thenAnswer((_) async => [testSender]);
-          when(
-            () => onboardingRepository.completeOnboarding(),
-          ).thenAnswer((_) async {});
-          when(
-            () => authCubit.markOnboardingComplete(),
-          ).thenAnswer((_) async {});
         },
         build: buildCubit,
         act: actAfterInit((cubit) {
@@ -502,7 +472,7 @@ void main() {
       );
 
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'emits failure and does not complete onboarding on sender creation error',
+        'emits failure on sender creation error',
         setUp: () {
           when(
             () => senderRepository.importFromTemplates(
@@ -542,24 +512,12 @@ void main() {
               )
               .having((s) => s.errorMessage, 'errorMessage', 'Import failed'),
         ],
-        verify: (_) {
-          verifyNever(() => onboardingRepository.completeOnboarding());
-          verifyNever(() => authCubit.markOnboardingComplete());
-        },
       );
     });
 
     group('skip', () {
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'completes onboarding without creating senders',
-        setUp: () {
-          when(
-            () => onboardingRepository.completeOnboarding(),
-          ).thenAnswer((_) async {});
-          when(
-            () => authCubit.markOnboardingComplete(),
-          ).thenAnswer((_) async {});
-        },
+        'emits done without creating senders',
         build: buildCubit,
         act: actAfterInit((cubit) => cubit.skip()),
         wait: const Duration(milliseconds: 300),
@@ -583,8 +541,6 @@ void main() {
               emailProvider: any(named: 'emailProvider'),
             ),
           );
-          verify(() => onboardingRepository.completeOnboarding()).called(1);
-          verify(() => authCubit.markOnboardingComplete()).called(1);
         },
       );
     });
