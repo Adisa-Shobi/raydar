@@ -142,6 +142,10 @@ class _ThresholdInputState extends State<ThresholdInput> {
                   color: colors.outlineVariant.withValues(alpha: 0.15),
                 ),
               ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8.r),
+                borderSide: BorderSide(color: colors.primary),
+              ),
             ),
             onChanged: (text) {
               final digits = text.replaceAll(',', '');

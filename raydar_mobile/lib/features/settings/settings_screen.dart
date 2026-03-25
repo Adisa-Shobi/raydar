@@ -11,8 +11,6 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-
     return AppScaffold(
       title: 'Settings',
       showBackButton: true,
@@ -21,43 +19,71 @@ class SettingsScreen extends StatelessWidget {
           padding: EdgeInsets.all(AppSpacing.lg.w),
           children: [
             AppSpacing.verticalXl,
-            Container(
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(12.r),
-                border: Border.all(
-                  color: colors.outlineVariant.withValues(alpha: 0.15),
-                ),
-              ),
-              child: ListTile(
-                leading: const Icon(Icons.mail_outline),
-                title: const Text('Manage Senders'),
-                subtitle: const Text('Add, edit, or remove email senders'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push(Routes.manageSenders),
-              ),
+            _SettingsItem(
+              icon: Icons.notifications_outlined,
+              title: 'Notifications',
+              subtitle: 'Weekly briefs, spending alerts, thresholds',
+              onTap: () => context.push(Routes.notificationSettings),
             ),
             AppSpacing.verticalSm,
-            Container(
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(12.r),
-                border: Border.all(
-                  color: colors.outlineVariant.withValues(alpha: 0.15),
-                ),
-              ),
-              child: ListTile(
-                leading: const Icon(Icons.info_outline),
-                title: const Text('About'),
-                subtitle: const Text('Version 1.0.0'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  // TODO: Implement about page
-                },
-              ),
+            _SettingsItem(
+              icon: Icons.currency_exchange_outlined,
+              title: 'Currency & Display',
+              subtitle: 'Base currency, date format, timezone',
+              onTap: () => context.push(Routes.currencyDisplaySettings),
+            ),
+            AppSpacing.verticalSm,
+            _SettingsItem(
+              icon: Icons.mail_outline,
+              title: 'Manage Senders',
+              subtitle: 'Add, edit, or remove email senders',
+              onTap: () => context.push(Routes.manageSenders),
+            ),
+            AppSpacing.verticalSm,
+            _SettingsItem(
+              icon: Icons.info_outline,
+              title: 'About',
+              subtitle: 'Version 1.0.0',
+              onTap: () {},
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SettingsItem extends StatelessWidget {
+  const _SettingsItem({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.15),
+        ),
+      ),
+      child: ListTile(
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
       ),
     );
   }

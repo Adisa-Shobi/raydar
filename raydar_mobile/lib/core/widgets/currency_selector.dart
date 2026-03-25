@@ -24,7 +24,7 @@ class CurrencySelector extends StatelessWidget {
 
   String get _displayLabel {
     final match = currencies.where((c) => c.code == selectedCode).firstOrNull;
-    if (match != null) return match.displayLabel;
+    if (match != null) return '${match.code} (${match.name})';
     return selectedCode;
   }
 
@@ -42,12 +42,15 @@ class CurrencySelector extends StatelessWidget {
                 subtitle: 'Choose your primary currency',
                 items: currencies
                     .map(
-                      (c) =>
-                          SelectionItem(value: c.code, label: c.displayLabel),
+                      (c) => SelectionItem(
+                        value: c.code,
+                        label: '${c.code} (${c.name})',
+                      ),
                     )
                     .toList(),
                 selectedValue: selectedCode,
               );
+              if (!context.mounted) return;
               if (result case Selected(:final value)) {
                 onSelected(value);
               }
