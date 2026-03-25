@@ -345,3 +345,147 @@ func (s *TransactionService) convertToBase(ctx context.Context, amount float64, 
 	}
 	return &result.ConvertedAmount
 }
+
+const dashboardRecentLimit = 10
+
+// GetDashboardOverview returns the aggregate dashboard data: current/previous
+// month spending, category breakdown with percentages, and recent transactions.
+func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID string) (*domain.DashboardOverview, *domain.ProviderError) {
+	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+	if provErr != nil {
+		return nil, provErr
+	}
+	baseCurrency := settings.BaseCurrency
+
+	loc, err := time.LoadLocation(settings.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	now := time.Now().In(loc)
+	curStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc)
+	curEnd := curStart.AddDate(0, 1, 0)
+	prevStart := curStart.AddDate(0, -1, 0)
+
+	// Run independent queries concurrently.
+	type prevResult struct {
+		sums map[string]float64
+		err  error
+	}
+	type catResult struct {
+		sums []domain.CategoryCurrencySum
+		err  error
+	}
+	type txnResult struct {
+		txns    []domain.Transaction
+		hasMore bool
+		provErr *domain.ProviderError
+	}
+
+	prevCh := make(chan prevResult, 1)
+	catCh := make(chan catResult, 1)
+	txnCh := make(chan txnResult, 1)
+
+	go func() {
+		sums, err := s.repo.SumByCurrency(ctx, userID, prevStart, curStart)
+		prevCh <- prevResult{sums, err}
+	}()
+
+	go func() {
+		sums, err := s.repo.SumByCategoryAndCurrency(ctx, userID, curStart, curEnd)
+		catCh <- catResult{sums, err}
+	}()
+
+	go func() {
+		txns, hasMore, provErr := s.List(ctx, userID, "", dashboardRecentLimit, domain.TransactionFilters{})
+		txnCh <- txnResult{txns, hasMore, provErr}
+	}()
+
+	prev := <-prevCh
+	if prev.err != nil {
+		return nil, domain.NewInternalError("dashboard", "GetOverview", prev.err)
+	}
+
+	cat := <-catCh
+	if cat.err != nil {
+		return nil, domain.NewInternalError("dashboard", "GetOverview", cat.err)
+	}
+
+	txn := <-txnCh
+	if txn.provErr != nil {
+		return nil, txn.provErr
+	}
+
+	// Convert previous month totals to base currency
+	prevTotal := s.sumToBaseCurrency(ctx, prev.sums, baseCurrency)
+
+	// Convert category breakdown to base currency and compute current month total
+	// (no separate SumByCurrency call for current month — the category breakdown
+	// already contains all the data to derive it).
+	categoryTotals := make(map[string]float64)
+	for _, cs := range cat.sums {
+		converted := s.convertToBase(ctx, cs.Total, cs.Currency, baseCurrency)
+		if converted != nil {
+			categoryTotals[cs.Category] += *converted
+		}
+	}
+
+	var curTotal float64
+	for _, amount := range categoryTotals {
+		curTotal += amount
+	}
+
+	// Compute month-over-month change
+	var changePercent float64
+	if prevTotal > 0 {
+		changePercent = (curTotal - prevTotal) / prevTotal * 100
+	}
+
+	// Build category breakdown with percentages
+	breakdown := make([]domain.CategoryBreakdown, 0, len(categoryTotals))
+	for cat, amount := range categoryTotals {
+		var pct float64
+		if curTotal > 0 {
+			pct = amount / curTotal * 100
+		}
+		breakdown = append(breakdown, domain.CategoryBreakdown{
+			Category:   cat,
+			Amount:     amount,
+			Percentage: pct,
+			Currency:   baseCurrency,
+		})
+	}
+
+	return &domain.DashboardOverview{
+		CurrentMonthSpending:        domain.MonthSpending{Total: curTotal, Currency: baseCurrency},
+		PreviousMonthSpending:       domain.MonthSpending{Total: prevTotal, Currency: baseCurrency},
+		MonthOverMonthChangePercent: changePercent,
+		CategoryBreakdown:           breakdown,
+		RecentTransactions:          txn.txns,
+	}, nil
+}
+
+// sumToBaseCurrency converts a map of currency → total to a single total in the base currency.
+func (s *TransactionService) sumToBaseCurrency(ctx context.Context, sums map[string]float64, baseCurrency string) float64 {
+	if len(sums) == 0 {
+		return 0
+	}
+	items := make([]ConvertBatchItem, 0, len(sums))
+	for currency, amount := range sums {
+		items = append(items, ConvertBatchItem{Amount: amount, Currency: currency})
+	}
+	if s.exchangeRateSvc == nil {
+		var total float64
+		for _, amount := range sums {
+			total += amount
+		}
+		return total
+	}
+	results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency)
+	var total float64
+	for _, r := range results {
+		if r != nil {
+			total += r.ConvertedAmount
+		}
+	}
+	return total
+}

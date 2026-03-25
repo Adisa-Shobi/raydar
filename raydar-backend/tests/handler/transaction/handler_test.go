@@ -95,7 +95,7 @@ func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, lim
 		if filters.SenderConfigurationID != "" && txn.SenderConfigurationID != filters.SenderConfigurationID {
 			continue
 		}
-		if filters.Category != "" && (txn.Category == nil || *txn.Category != filters.Category) {
+		if filters.Category != "" && txn.Category != filters.Category {
 			continue
 		}
 		if filters.DateFrom != nil && txn.TransactionDate.Before(*filters.DateFrom) {
@@ -219,6 +219,10 @@ func (m *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ ti
 	return nil, nil
 }
 
+func (m *mockTransactionRepo) SumByCategoryAndCurrency(_ context.Context, _ string, _, _ time.Time) ([]domain.CategoryCurrencySum, error) {
+	return nil, nil
+}
+
 func (m *mockTransactionRepo) seed(txns ...domain.Transaction) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -327,7 +331,7 @@ func makeTransaction(id, userID, senderID string, amount float64, category strin
 		Amount:                amount,
 		OriginalCurrency:      "KES",
 		TransactionDate:       txnDate,
-		Category:              &cat,
+		Category:              cat,
 		Description:           &desc,
 		PaymentMethod:         "mobile_money",
 		IsRecurring:           false,

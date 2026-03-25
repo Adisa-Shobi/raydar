@@ -240,7 +240,7 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 			TransactionType:       extracted.TransactionType,
 			ConfidenceScore:       extracted.Confidence,
 			ParsingMethod:         "template",
-			Category:              tmpl.CategoryDefault,
+			Category:              domain.CategoryOrDefault(tmpl.CategoryDefault),
 		})
 		if createErr != nil {
 			log.ErrorContext(ctx, "failed to create transaction",

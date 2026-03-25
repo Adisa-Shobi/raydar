@@ -21,6 +21,7 @@ type Repository interface {
 	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64) (*domain.Transaction, error)
 	ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
 	SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error)
+	SumByCategoryAndCurrency(ctx context.Context, userID string, from, to time.Time) ([]domain.CategoryCurrencySum, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -281,4 +282,29 @@ func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, t
 		result[currency] = total
 	}
 	return result, rows.Err()
+}
+
+func (r *pgRepository) SumByCategoryAndCurrency(ctx context.Context, userID string, from, to time.Time) ([]domain.CategoryCurrencySum, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT category, original_currency, COALESCE(SUM(COALESCE(corrected_amount, amount)), 0)
+		FROM transactions
+		WHERE user_id = $1
+		  AND transaction_date >= $2
+		  AND transaction_date < $3
+		  AND review_status != 'rejected'
+		GROUP BY category, original_currency`, userID, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("summing transactions by category and currency: %w", err)
+	}
+	defer rows.Close()
+
+	var results []domain.CategoryCurrencySum
+	for rows.Next() {
+		var s domain.CategoryCurrencySum
+		if err := rows.Scan(&s.Category, &s.Currency, &s.Total); err != nil {
+			return nil, fmt.Errorf("scanning category currency sum: %w", err)
+		}
+		results = append(results, s)
+	}
+	return results, rows.Err()
 }
