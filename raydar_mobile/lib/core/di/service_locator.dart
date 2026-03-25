@@ -9,6 +9,7 @@ import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 
 final sl = GetIt.instance;
 
@@ -46,6 +47,10 @@ Future<void> setupDependencies() async {
 
   sl.registerLazySingleton<SenderRepository>(
     () => SenderRepository(dio: sl<DioClient>().dio),
+  );
+
+  sl.registerLazySingleton<SettingsRepository>(
+    () => SettingsRepository(dio: sl<DioClient>().dio),
   );
 
   // App-level cubits

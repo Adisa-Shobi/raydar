@@ -11,6 +11,7 @@ import 'package:raydar_mobile/features/auth/screens/reset_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/signup_screen.dart';
 import 'package:raydar_mobile/features/home/home_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/email_connect_screen.dart';
+import 'package:raydar_mobile/features/onboarding/screens/onboarding_preferences_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_senders_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/add_sender_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/manage_senders_screen.dart';
@@ -38,7 +39,11 @@ GoRouter buildRouter(AuthCubit authCubit) {
           location == Routes.forgotPassword ||
           location == Routes.resetPassword;
 
-      const onboardingRoutes = [Routes.onboarding, Routes.onboardingSenders];
+      const onboardingRoutes = [
+        Routes.onboarding,
+        Routes.onboardingSenders,
+        Routes.onboardingPreferences,
+      ];
 
       final isOnOnboarding = onboardingRoutes.contains(location);
 
@@ -79,6 +84,10 @@ GoRouter buildRouter(AuthCubit authCubit) {
       GoRoute(
         path: Routes.onboardingSenders,
         builder: (context, state) => const OnboardingSendersScreen(),
+      ),
+      GoRoute(
+        path: Routes.onboardingPreferences,
+        builder: (context, state) => const OnboardingPreferencesScreen(),
       ),
       GoRoute(
         path: Routes.manageSenders,

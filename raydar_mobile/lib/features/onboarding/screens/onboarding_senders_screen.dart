@@ -6,10 +6,8 @@ import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
-import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_state.dart';
-import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/custom_sender_section.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
@@ -22,8 +20,6 @@ class OnboardingSendersScreen extends StatelessWidget {
     return BlocProvider(
       create: (context) => OnboardingSendersCubit(
         senderRepository: context.read<SenderRepository>(),
-        onboardingRepository: context.read<OnboardingRepository>(),
-        authCubit: context.read<AuthCubit>(),
       ),
       child: const _OnboardingSendersView(),
     );
@@ -43,7 +39,7 @@ class _OnboardingSendersView extends StatelessWidget {
             prev.errorMessage != curr.errorMessage,
         listener: (context, state) {
           if (state.status == OnboardingSendersStatus.done) {
-            context.go(Routes.home);
+            context.go(Routes.onboardingPreferences);
           }
           if (state.errorMessage != null) {
             ScaffoldMessenger.of(
