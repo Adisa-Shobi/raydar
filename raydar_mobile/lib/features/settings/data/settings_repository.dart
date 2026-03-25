@@ -14,6 +14,11 @@ class SettingsRepository {
       return UserSettings.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
+    } catch (e) {
+      throw const ApiException(
+        code: 'PARSE_ERROR',
+        message: 'Something went wrong. Please try again.',
+      );
     }
   }
 
@@ -24,6 +29,11 @@ class SettingsRepository {
       return UserSettings.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
+    } catch (e) {
+      throw const ApiException(
+        code: 'PARSE_ERROR',
+        message: 'Something went wrong. Please try again.',
+      );
     }
   }
 
@@ -38,6 +48,11 @@ class SettingsRepository {
           .toList();
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
+    } catch (e) {
+      throw const ApiException(
+        code: 'PARSE_ERROR',
+        message: 'Something went wrong. Please try again.',
+      );
     }
   }
 }
