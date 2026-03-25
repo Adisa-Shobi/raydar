@@ -505,7 +505,9 @@ class _SaveBar extends StatelessWidget {
 
     return BlocBuilder<CurrencyDisplayCubit, CurrencyDisplayState>(
       buildWhen: (prev, curr) =>
-          prev.status != curr.status || prev.hasChanges != curr.hasChanges,
+          prev.status != curr.status ||
+          prev.hasChanges != curr.hasChanges ||
+          prev.baseCurrency != curr.baseCurrency,
       builder: (context, state) {
         final cubit = context.read<CurrencyDisplayCubit>();
         final isSaving = state.status == CurrencyDisplayStatus.saving;
