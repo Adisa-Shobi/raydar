@@ -9,6 +9,7 @@ import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/settings/cubit/currency_display_cubit.dart';
 import 'package:raydar_mobile/features/settings/cubit/currency_display_state.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
+import 'package:raydar_mobile/features/settings/widgets/currency_change_sheet.dart';
 
 // ── Timezone data ──
 
@@ -508,6 +509,19 @@ class _SaveBar extends StatelessWidget {
       builder: (context, state) {
         final cubit = context.read<CurrencyDisplayCubit>();
         final isSaving = state.status == CurrencyDisplayStatus.saving;
+        final currencyChanged = state.baseCurrency != state.originalCurrency;
+
+        Future<void> onSave() async {
+          if (currencyChanged) {
+            final confirmed = await showCurrencyChangeConfirmation(
+              context: context,
+              oldCurrency: state.originalCurrency,
+              newCurrency: state.baseCurrency,
+            );
+            if (!confirmed || !context.mounted) return;
+          }
+          cubit.save();
+        }
 
         return Container(
           padding: EdgeInsets.symmetric(
@@ -528,7 +542,7 @@ class _SaveBar extends StatelessWidget {
               child: AppButton(
                 label: 'Save Changes',
                 isLoading: isSaving,
-                onPressed: state.hasChanges && !isSaving ? cubit.save : null,
+                onPressed: state.hasChanges && !isSaving ? onSave : null,
               ),
             ),
           ),

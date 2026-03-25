@@ -38,6 +38,30 @@ func (s *UserSettingsService) CompleteOnboarding(ctx context.Context, userID str
 }
 
 func (s *UserSettingsService) Update(ctx context.Context, userID string, params domain.UpdateSettingsParams) (*domain.UserSettings, *domain.ProviderError) {
+	// When base currency changes, reset spending limits — thresholds set in
+	// the old currency are meaningless in the new one.
+	if params.BaseCurrency != nil {
+		current, err := s.repo.GetSettings(ctx, userID)
+		if err != nil {
+			return nil, domain.NewInternalError("user_settings", "Update", err)
+		}
+		if current != nil && current.BaseCurrency != *params.BaseCurrency {
+			s.logger.Info("base currency changed, resetting spending limits",
+				"user_id", userID,
+				"old", current.BaseCurrency,
+				"new", *params.BaseCurrency,
+			)
+			reset := &domain.NotificationPreferences{
+				WeeklyBrief:               current.NotificationPreferences.WeeklyBrief,
+				SpendingAlerts:            false,
+				LargeTransactionThreshold: 0,
+				MonthlySpendingLimit:      0,
+				ReviewNeeded:              current.NotificationPreferences.ReviewNeeded,
+			}
+			params.NotificationPreferences = reset
+		}
+	}
+
 	settings, err := s.repo.UpdateSettings(ctx, userID, params)
 	if err != nil {
 		return nil, domain.NewInternalError("user_settings", "Update", err)
