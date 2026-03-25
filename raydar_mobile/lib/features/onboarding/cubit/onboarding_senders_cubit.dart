@@ -161,7 +161,13 @@ class OnboardingSendersCubit extends Cubit<OnboardingSendersState> {
       }
     } on ApiException catch (e) {
       if (isClosed) return;
-      AppLogger.warning('Could not create senders: ${e.message}');
+      emit(
+        state.copyWith(
+          status: OnboardingSendersStatus.failure,
+          errorMessage: e.message,
+        ),
+      );
+      return;
     }
 
     await _completeOnboarding();

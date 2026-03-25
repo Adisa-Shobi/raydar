@@ -502,7 +502,7 @@ void main() {
       );
 
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'still completes onboarding even if sender creation fails',
+        'emits failure and does not complete onboarding on sender creation error',
         setUp: () {
           when(
             () => senderRepository.importFromTemplates(
@@ -512,12 +512,6 @@ void main() {
           ).thenThrow(
             const ApiException(code: '500', message: 'Import failed'),
           );
-          when(
-            () => onboardingRepository.completeOnboarding(),
-          ).thenAnswer((_) async {});
-          when(
-            () => authCubit.markOnboardingComplete(),
-          ).thenAnswer((_) async {});
         },
         build: buildCubit,
         act: actAfterInit((cubit) {
@@ -539,15 +533,18 @@ void main() {
             'status',
             OnboardingSendersStatus.submitting,
           ),
-          // proceed: done (despite import failure)
-          isA<OnboardingSendersState>().having(
-            (s) => s.status,
-            'status',
-            OnboardingSendersStatus.done,
-          ),
+          // proceed: failure with error message
+          isA<OnboardingSendersState>()
+              .having(
+                (s) => s.status,
+                'status',
+                OnboardingSendersStatus.failure,
+              )
+              .having((s) => s.errorMessage, 'errorMessage', 'Import failed'),
         ],
         verify: (_) {
-          verify(() => onboardingRepository.completeOnboarding()).called(1);
+          verifyNever(() => onboardingRepository.completeOnboarding());
+          verifyNever(() => authCubit.markOnboardingComplete());
         },
       );
     });
