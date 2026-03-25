@@ -47,10 +47,15 @@ class ManageSendersCubit extends Cubit<ManageSendersState> {
       await _repository.updateSender(id, isActive: newActive);
     } on ApiException catch (e) {
       if (isClosed) return;
-      // Revert on failure
-      final reverted = List.of(state.senders);
-      reverted[index] = sender;
-      emit(state.copyWith(senders: reverted, errorMessage: e.message));
+      // Revert on failure — re-lookup by id since the list may have changed
+      final revertIndex = state.senders.indexWhere((s) => s.id == id);
+      if (revertIndex != -1) {
+        final reverted = List.of(state.senders);
+        reverted[revertIndex] = sender;
+        emit(state.copyWith(senders: reverted, errorMessage: e.message));
+      } else {
+        emit(state.copyWith(errorMessage: e.message));
+      }
     }
   }
 
