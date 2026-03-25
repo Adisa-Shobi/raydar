@@ -1,5 +1,4 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/settings/cubit/notification_settings_state.dart';
@@ -15,20 +14,23 @@ class NotificationSettingsCubit extends Cubit<NotificationSettingsState> {
   Future<void> loadSettings() async {
     emit(state.copyWith(status: NotificationSettingsStatus.loading));
     try {
-      final results = await Future.wait([
-        _repo.fetchSettings(),
-        _repo.fetchCurrencies(),
-      ]);
+      final settings = await _repo.fetchSettings();
       if (isClosed) return;
 
-      final settings = results[0] as UserSettings;
-      final currencies = results[1] as List<Currency>;
-      final symbol =
-          currencies
-              .where((c) => c.code == settings.baseCurrency)
-              .firstOrNull
-              ?.symbol ??
-          '\$';
+      // Currency symbol is cosmetic — don't block loading if it fails.
+      var symbol = '\$';
+      try {
+        final currencies = await _repo.fetchCurrencies();
+        symbol =
+            currencies
+                .where((c) => c.code == settings.baseCurrency)
+                .firstOrNull
+                ?.symbol ??
+            '\$';
+      } catch (_) {
+        // Fall back to default symbol.
+      }
+      if (isClosed) return;
 
       emit(
         state.copyWith(
