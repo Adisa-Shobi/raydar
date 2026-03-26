@@ -126,14 +126,21 @@ class _BottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OnboardingBottomBar(
-      child: SizedBox(
-        width: double.infinity,
-        child: AppButton(
-          label: 'Go to Dashboard',
-          onPressed: () => context.go(Routes.home),
-        ),
-      ),
+    return BlocBuilder<WelcomeSyncCubit, WelcomeSyncState>(
+      buildWhen: (prev, curr) => prev.onboardingMarked != curr.onboardingMarked,
+      builder: (context, state) {
+        return OnboardingBottomBar(
+          child: SizedBox(
+            width: double.infinity,
+            child: AppButton(
+              label: 'Go to Dashboard',
+              onPressed: state.onboardingMarked
+                  ? () => context.go(Routes.home)
+                  : null,
+            ),
+          ),
+        );
+      },
     );
   }
 }
