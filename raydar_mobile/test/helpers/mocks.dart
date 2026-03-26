@@ -7,6 +7,7 @@ import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dar
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
+import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 
 class MockAuthRepository extends Mock implements AuthRepository {}
 
@@ -23,6 +24,8 @@ class MockOnboardingRepository extends Mock implements OnboardingRepository {}
 class MockSettingsRepository extends Mock implements SettingsRepository {}
 
 class MockDashboardRepository extends Mock implements DashboardRepository {}
+
+class MockTransactionRepository extends Mock implements TransactionRepository {}
 
 /// A reusable fake [User] for tests.
 const testUser = User(
@@ -190,6 +193,33 @@ final testDashboardOverview = DashboardOverview(
   monthOverMonthChangePercent: -15.7,
   categoryBreakdown: testCategoryBreakdown,
   recentTransactions: testTransactions,
+);
+
+const testCategories = [
+  TransactionCategory(id: 'cat-1', name: 'Food & Drink'),
+  TransactionCategory(id: 'cat-2', name: 'Shopping'),
+  TransactionCategory(id: 'cat-3', name: 'Transport'),
+];
+
+final testTransactionPage = TransactionPage(
+  transactions: testTransactions,
+  cursor: 'cursor-abc',
+  hasMore: true,
+  limit: 50,
+);
+
+final testTransactionPageLast = TransactionPage(
+  transactions: [testTransactions.first],
+  cursor: null,
+  hasMore: false,
+  limit: 50,
+);
+
+const testEmptyTransactionPage = TransactionPage(
+  transactions: [],
+  cursor: null,
+  hasMore: false,
+  limit: 50,
 );
 
 final testEmptyDashboardOverview = const DashboardOverview(

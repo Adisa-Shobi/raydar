@@ -5,5 +5,7 @@ export 'region.dart';
 export 'sender.dart';
 export 'sender_template.dart';
 export 'transaction.dart';
+export 'transaction_category.dart';
+export 'transaction_page.dart';
 export 'user.dart';
 export 'user_settings.dart';

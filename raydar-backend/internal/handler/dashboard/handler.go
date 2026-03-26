@@ -70,7 +70,7 @@ type transactionResponse struct {
 	DecimalPlaces     int      `json:"decimal_places"`
 }
 
-func toTransactionResponse(txn *domain.Transaction, currencySymbol string, decimalPlaces int) transactionResponse {
+func toTransactionResponse(txn *domain.Transaction) transactionResponse {
 	return transactionResponse{
 		ID:                txn.ID,
 		MerchantName:      txn.MerchantName,
@@ -79,11 +79,11 @@ func toTransactionResponse(txn *domain.Transaction, currencySymbol string, decim
 		OriginalCurrency:  txn.OriginalCurrency,
 		ConvertedAmount:   txn.ConvertedAmount,
 		ConvertedCurrency: txn.ConvertedCurrency,
-		CurrencySymbol:    currencySymbol,
+		CurrencySymbol:    txn.CurrencySymbol,
 		ConfidenceScore:   txn.ConfidenceScore,
 		TransactionDate:   txn.TransactionDate.Format(time.RFC3339),
 		ReviewStatus:      txn.ReviewStatus,
-		DecimalPlaces:     decimalPlaces,
+		DecimalPlaces:     txn.DecimalPlaces,
 	}
 }
 
@@ -102,7 +102,7 @@ func toOverviewResponse(o *domain.DashboardOverview) overviewResponse {
 
 	transactions := make([]transactionResponse, 0, len(o.RecentTransactions))
 	for i := range o.RecentTransactions {
-		transactions = append(transactions, toTransactionResponse(&o.RecentTransactions[i], o.CurrentMonthSpending.CurrencySymbol, o.BaseCurrencyDecimalPlaces))
+		transactions = append(transactions, toTransactionResponse(&o.RecentTransactions[i]))
 	}
 
 	return overviewResponse{

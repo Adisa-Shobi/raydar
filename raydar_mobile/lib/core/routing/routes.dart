@@ -22,4 +22,5 @@ class Routes {
   static const String templateLibrary = '/settings/senders/templates';
   static const String notificationSettings = '/settings/notifications';
   static const String currencyDisplaySettings = '/settings/currency-display';
+  static const String transactions = '/transactions';
 }

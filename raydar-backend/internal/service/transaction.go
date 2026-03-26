@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -34,6 +35,7 @@ type TransactionService struct {
 	spendingTracker SpendingTracker
 	logger          *slog.Logger
 	seedSF          singleflight.Group
+	currencyCache   sync.Map // code → currencyMeta
 }
 
 func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, curRepo currency.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, notificationSvc *NotificationService, spendingTracker SpendingTracker, logger *slog.Logger) *TransactionService {
@@ -47,6 +49,37 @@ func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Re
 		spendingTracker: spendingTracker,
 		logger:          logger,
 	}
+}
+
+// currencyMeta holds display metadata for a currency code.
+type currencyMeta struct {
+	Symbol        string
+	DecimalPlaces int
+}
+
+// lookupCurrencyMeta resolves the display symbol and decimal places for a currency code.
+// Results are cached in memory since supported currencies don't change at runtime.
+// Falls back to the code itself as the symbol and 2 decimal places.
+func (s *TransactionService) lookupCurrencyMeta(ctx context.Context, code string) currencyMeta {
+	if cached, ok := s.currencyCache.Load(code); ok {
+		return cached.(currencyMeta)
+	}
+
+	m := currencyMeta{Symbol: code, DecimalPlaces: 2}
+	if s.currencyRepo != nil {
+		cur, err := s.currencyRepo.FindByCode(ctx, code)
+		if err != nil {
+			s.logger.WarnContext(ctx, "failed to look up currency", "currency", code, "error", err)
+			return m
+		}
+		if cur != nil {
+			m.Symbol = cur.Symbol
+			m.DecimalPlaces = cur.DecimalPlaces
+		}
+	}
+
+	s.currencyCache.Store(code, m)
+	return m
 }
 
 func (s *TransactionService) applyConversion(ctx context.Context, userID string, txns []domain.Transaction) {
@@ -63,6 +96,8 @@ func (s *TransactionService) applyConversion(ctx context.Context, userID string,
 		return
 	}
 
+	meta := s.lookupCurrencyMeta(ctx, settings.BaseCurrency)
+
 	items := make([]ConvertBatchItem, len(txns))
 	for i := range txns {
 		items[i] = ConvertBatchItem{Amount: txns[i].Amount, Currency: txns[i].OriginalCurrency}
@@ -70,6 +105,8 @@ func (s *TransactionService) applyConversion(ctx context.Context, userID string,
 
 	results := s.exchangeRateSvc.ConvertBatch(ctx, items, settings.BaseCurrency)
 	for i, r := range results {
+		txns[i].CurrencySymbol = meta.Symbol
+		txns[i].DecimalPlaces = meta.DecimalPlaces
 		if r != nil {
 			txns[i].ConvertedAmount = &r.ConvertedAmount
 			txns[i].ConvertedCurrency = &settings.BaseCurrency
@@ -418,22 +455,9 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 		return nil, txn.provErr
 	}
 
-	// Look up currency details for the user's base currency
-	var currencySymbol string
-	decimalPlaces := 2
-	if s.currencyRepo != nil {
-		cur, curErr := s.currencyRepo.FindByCode(ctx, baseCurrency)
-		if curErr != nil {
-			s.logger.WarnContext(ctx, "failed to look up currency", "currency", baseCurrency, "error", curErr)
-		}
-		if cur != nil {
-			currencySymbol = cur.Symbol
-			decimalPlaces = cur.DecimalPlaces
-		}
-	}
-	if currencySymbol == "" {
-		currencySymbol = baseCurrency
-	}
+	meta := s.lookupCurrencyMeta(ctx, baseCurrency)
+	currencySymbol := meta.Symbol
+	decimalPlaces := meta.DecimalPlaces
 
 	// Convert previous month totals to base currency
 	prevTotal := s.sumToBaseCurrency(ctx, prev.sums, baseCurrency)
@@ -483,7 +507,6 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 		MonthOverMonthChangePercent: changePercent,
 		CategoryBreakdown:           breakdown,
 		RecentTransactions:          txn.txns,
-		BaseCurrencyDecimalPlaces:   decimalPlaces,
 	}, nil
 }
 

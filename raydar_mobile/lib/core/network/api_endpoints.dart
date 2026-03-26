@@ -41,4 +41,9 @@ class ApiEndpoints {
 
   // Dashboard
   static const String dashboardOverview = '/dashboard/overview';
+
+  // Transactions
+  static const String transactions = '/transactions';
+  static const String transactionSearch = '/transactions/search';
+  static const String transactionCategories = '/transaction-categories';
 }

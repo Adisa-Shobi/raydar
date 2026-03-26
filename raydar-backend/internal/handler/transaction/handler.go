@@ -47,6 +47,8 @@ type transactionResponse struct {
 	ExchangeRate          *float64 `json:"exchange_rate,omitempty"`
 	ExchangeRateSource    *string  `json:"exchange_rate_source,omitempty"`
 	RateTimestamp         *string  `json:"rate_timestamp,omitempty"`
+	CurrencySymbol        string  `json:"currency_symbol"`
+	DecimalPlaces         int     `json:"decimal_places"`
 	RawMerchantName       *string  `json:"raw_merchant_name,omitempty"`
 	MerchantName          *string  `json:"merchant_name,omitempty"`
 	Description           *string  `json:"description,omitempty"`
@@ -92,6 +94,8 @@ func toTransactionResponse(txn *domain.Transaction) transactionResponse {
 		ExchangeRate:          txn.ExchangeRate,
 		ExchangeRateSource:    txn.ExchangeRateSource,
 		RateTimestamp:         formatTimePtr(txn.RateTimestamp),
+		CurrencySymbol:        txn.CurrencySymbol,
+		DecimalPlaces:         txn.DecimalPlaces,
 		RawMerchantName:       txn.RawMerchantName,
 		MerchantName:          txn.MerchantName,
 		Description:           txn.Description,

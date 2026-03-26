@@ -11,6 +11,7 @@ import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dar
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
+import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 
 final sl = GetIt.instance;
 
@@ -56,6 +57,10 @@ Future<void> setupDependencies() async {
 
   sl.registerLazySingleton<DashboardRepository>(
     () => DashboardRepository(dio: sl<DioClient>().dio),
+  );
+
+  sl.registerLazySingleton<TransactionRepository>(
+    () => TransactionRepository(dio: sl<DioClient>().dio),
   );
 
   // App-level cubits

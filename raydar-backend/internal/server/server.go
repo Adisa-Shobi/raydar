@@ -15,12 +15,14 @@ import (
 	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
 	userHandler "github.com/shobi/raydar-backend/internal/handler/user"
 	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
+	categoryHandler "github.com/shobi/raydar-backend/internal/handler/category"
 	currencyHandler "github.com/shobi/raydar-backend/internal/handler/currency"
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
 	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
+	categoryRepo "github.com/shobi/raydar-backend/internal/repository/category"
 	currencyRepo "github.com/shobi/raydar-backend/internal/repository/currency"
 	emailproviderRepo "github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	oauthRepo "github.com/shobi/raydar-backend/internal/repository/oauth"
@@ -87,6 +89,11 @@ func New(deps Deps) (*Server, error) {
 		curRepo := currencyRepo.NewPgRepository(deps.Pool)
 		curSvc := service.NewCurrencyService(curRepo, deps.Logger)
 		currencyHandler.NewHandler(curSvc).RegisterRoutes(api, authH.RequireAuth())
+
+		// --- Transaction categories (read-only) ---
+		catRepo := categoryRepo.NewPgRepository(deps.Pool)
+		catSvc := service.NewCategoryService(catRepo, deps.Logger)
+		categoryHandler.NewHandler(catSvc).RegisterRoutes(api, authH.RequireAuth())
 	}
 
 	// --- Exchange Rate Service ---

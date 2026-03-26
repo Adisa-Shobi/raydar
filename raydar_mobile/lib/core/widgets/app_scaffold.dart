@@ -48,6 +48,7 @@ class AppScaffold extends StatelessWidget {
 
     return AppBar(
       automaticallyImplyLeading: false,
+      centerTitle: true,
       leading: showBackButton
           ? IconButton(
               icon: const Icon(Icons.arrow_back),
