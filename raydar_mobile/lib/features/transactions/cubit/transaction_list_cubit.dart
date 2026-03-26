@@ -112,11 +112,12 @@ class TransactionListCubit extends Cubit<TransactionListState> {
   Future<void> loadMore() async {
     if (!state.hasMore || state.isLoadingMore || state.cursor == null) return;
 
+    final gen = _generation;
     emit(state.copyWith(isLoadingMore: true));
 
     try {
       final page = await _fetchPage(cursor: state.cursor);
-      if (isClosed) return;
+      if (isClosed || gen != _generation) return;
       emit(
         state.copyWith(
           transactions: [...state.transactions, ...page.transactions],
@@ -126,7 +127,7 @@ class TransactionListCubit extends Cubit<TransactionListState> {
         ),
       );
     } on ApiException catch (e) {
-      if (isClosed) return;
+      if (isClosed || gen != _generation) return;
       AppLogger.error('Failed to load more transactions', e);
       emit(state.copyWith(isLoadingMore: false, errorMessage: e.message));
     }
