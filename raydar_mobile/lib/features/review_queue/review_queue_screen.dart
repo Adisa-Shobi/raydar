@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
@@ -48,17 +49,16 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
   }
 
   void _showUndoSnackBar(BuildContext context, String action) {
+    final cubit = context.read<ReviewQueueCubit>();
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Transaction $action'),
-        duration: const Duration(seconds: 5),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () {
-            context.read<ReviewQueueCubit>().undoLastAction();
-          },
+        content: _UndoCountdown(
+          duration: ReviewQueueCubit.undoWindow,
+          message: 'Transaction $action',
         ),
+        duration: ReviewQueueCubit.undoWindow,
+        action: SnackBarAction(label: 'Undo', onPressed: cubit.undoLastAction),
       ),
     );
   }
@@ -68,35 +68,73 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
     return AppScaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: TextButton(
-          onPressed: () => context.go(Routes.home),
-          child: Text(
-            'Close',
-            style: context.textTheme.bodyMedium?.copyWith(
-              color: context.colorScheme.onSurface,
-            ),
+        leading: GestureDetector(
+          onTap: () => context.go(Routes.home),
+          behavior: HitTestBehavior.opaque,
+          child: Row(
+            children: [
+              SizedBox(width: AppSpacing.lg.w),
+              Icon(
+                Icons.arrow_back,
+                size: 20.r,
+                color: context.colorScheme.primary,
+              ),
+              SizedBox(width: AppSpacing.sm.w),
+              Text(
+                'Close',
+                style: context.textTheme.bodyMedium?.copyWith(
+                  color: context.colorScheme.primary,
+                ),
+              ),
+            ],
           ),
         ),
-        leadingWidth: 80.w,
+        leadingWidth: 100.w,
+        centerTitle: true,
+        title: BlocSelector<ReviewQueueCubit, ReviewQueueState, String>(
+          selector: (state) =>
+              state.status == ReviewQueueStatus.loaded &&
+                  state.transactions.isNotEmpty
+              ? state.progress
+              : '',
+          builder: (context, progress) {
+            if (progress.isEmpty) return const SizedBox.shrink();
+            return Text(
+              progress,
+              style: context.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w500,
+                color: context.colorScheme.primary,
+              ),
+            );
+          },
+        ),
         actions: [
-          BlocSelector<ReviewQueueCubit, ReviewQueueState, String>(
+          BlocSelector<ReviewQueueCubit, ReviewQueueState, bool>(
             selector: (state) =>
                 state.status == ReviewQueueStatus.loaded &&
-                    state.transactions.isNotEmpty
-                ? state.progress
-                : '',
-            builder: (context, progress) {
-              if (progress.isEmpty) return const SizedBox.shrink();
-              return Padding(
-                padding: EdgeInsets.only(right: AppSpacing.lg.w),
-                child: Center(
-                  child: Text(
-                    progress,
-                    style: context.textTheme.bodyMedium?.copyWith(
-                      color: context.colorScheme.onSurfaceVariant,
+                state.transactions.isNotEmpty,
+            builder: (context, showEdit) {
+              if (!showEdit) return const SizedBox.shrink();
+              return BlocSelector<ReviewQueueCubit, ReviewQueueState, bool>(
+                selector: (state) => state.isEditing,
+                builder: (context, isEditing) {
+                  if (isEditing) return const SizedBox.shrink();
+                  return GestureDetector(
+                    onTap: context.read<ReviewQueueCubit>().startEditing,
+                    child: Padding(
+                      padding: EdgeInsets.only(right: AppSpacing.lg.w),
+                      child: Center(
+                        child: Text(
+                          'Edit',
+                          style: context.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.accentBlue,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
               );
             },
           ),
@@ -104,13 +142,15 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
       ),
       body: BlocConsumer<ReviewQueueCubit, ReviewQueueState>(
         listenWhen: (prev, curr) {
-          // Listen for undo triggers.
+          // Undo snackbar show.
           if (prev.undoTransaction == null && curr.undoTransaction != null) {
             return true;
           }
-          // Listen for queue becoming empty.
+          // Undo snackbar dismiss (timer expired or undo tapped).
+          if (prev.undoTransaction != null && curr.undoTransaction == null) {
+            return true;
+          }
           if (!prev.isEmpty && curr.isEmpty) return true;
-          // Listen for errors.
           if (prev.errorMessage != curr.errorMessage &&
               curr.errorMessage != null) {
             return true;
@@ -120,16 +160,18 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
         listener: (context, state) {
           if (state.undoTransaction != null) {
             _showUndoSnackBar(context, state.undoAction ?? 'reviewed');
+            return;
           }
+
+          // Undo cleared (timer expired or undo tapped) — dismiss snackbar.
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
           if (state.isEmpty) {
             _emptyStateTimer?.cancel();
             _emptyStateTimer = Timer(const Duration(seconds: 2), () {
               if (mounted) context.go(Routes.home);
             });
-          }
-
-          if (state.errorMessage != null && !state.isEmpty) {
+          } else if (state.errorMessage != null) {
             ScaffoldMessenger.of(
               context,
             ).showSnackBar(SnackBar(content: Text(state.errorMessage!)));
@@ -201,83 +243,153 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
   ) {
     final transaction = state.currentTransaction!;
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
-      child: Column(
-        children: [
-          SizedBox(height: AppSpacing.xxxl.h),
-          Expanded(
-            child: Center(
-              child: SwipeableCard(
-                onSwipeRight: cubit.approveCurrentTransaction,
-                onSwipeLeft: cubit.rejectCurrentTransaction,
-                enabled: !state.isEditing && !state.isSubmitting,
-                child: ReviewCard(
-                  transaction: transaction,
-                  isEditing: state.isEditing,
-                  editedMerchant: state.editedMerchant,
-                  editedCategory: state.editedCategory,
-                  editedAmount: state.editedAmount,
-                  categories: state.categories,
-                  onToggleEdit: cubit.toggleEdit,
-                  onMerchantChanged: cubit.updateMerchant,
-                  onCategoryChanged: cubit.updateCategory,
-                  onAmountChanged: cubit.updateAmount,
-                ),
+    return Column(
+      children: [
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg.w),
+            child: SwipeableCard(
+              itemKey: transaction.id,
+              onSwipeRight: cubit.approveCurrentTransaction,
+              onSwipeLeft: cubit.rejectCurrentTransaction,
+              enabled: !state.isEditing,
+              approveLabel: state.hasEdits ? 'CORRECTED' : 'APPROVE',
+              child: ReviewCard(
+                transaction: transaction,
+                isEditing: state.isEditing,
+                editedCategory: state.editedCategory,
+                editedAmount: state.editedAmount,
+                categories: state.categories,
+                onCategoryChanged: cubit.updateCategory,
+                onAmountChanged: cubit.updateAmount,
               ),
             ),
           ),
-          // Swipe hints
-          Padding(
-            padding: EdgeInsets.only(bottom: AppSpacing.xxxl.h),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.arrow_back,
-                      size: 16.r,
-                      color: context.colorScheme.onSurfaceVariant.withValues(
-                        alpha: 0.4,
-                      ),
-                    ),
-                    SizedBox(width: AppSpacing.xs.w),
-                    Text(
-                      'Reject',
-                      style: context.textTheme.bodySmall?.copyWith(
-                        color: context.colorScheme.onSurfaceVariant.withValues(
-                          alpha: 0.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    Text(
-                      'Approve',
-                      style: context.textTheme.bodySmall?.copyWith(
-                        color: context.colorScheme.onSurfaceVariant.withValues(
-                          alpha: 0.4,
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: AppSpacing.xs.w),
-                    Icon(
-                      Icons.arrow_forward,
-                      size: 16.r,
-                      color: context.colorScheme.onSurfaceVariant.withValues(
-                        alpha: 0.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+        ),
+        // Bottom area — swipe hints or edit actions
+        if (state.isEditing)
+          _buildEditFooter(context, cubit)
+        else
+          _buildSwipeHints(context, hasEdits: state.hasEdits),
+      ],
+    );
+  }
+
+  Widget _buildSwipeHints(BuildContext context, {bool hasEdits = false}) {
+    final hintStyle = GoogleFonts.inter(
+      fontSize: 10.sp,
+      fontWeight: FontWeight.w500,
+      color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+      letterSpacing: 2,
+    );
+
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpacing.xl.w,
+        vertical: AppSpacing.xl.h,
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.chevron_left,
+            size: 14.r,
+            color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+          ),
+          Text('REJECT', style: hintStyle),
+          SizedBox(width: AppSpacing.xxl.w),
+          Container(
+            width: 4.r,
+            height: 4.r,
+            decoration: BoxDecoration(
+              color: context.colorScheme.onSurfaceVariant.withValues(
+                alpha: 0.3,
+              ),
+              shape: BoxShape.circle,
             ),
+          ),
+          SizedBox(width: AppSpacing.xxl.w),
+          Text(hasEdits ? 'CORRECTED' : 'APPROVE', style: hintStyle),
+          Icon(
+            Icons.chevron_right,
+            size: 14.r,
+            color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildEditFooter(BuildContext context, ReviewQueueCubit cubit) {
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpacing.xl.w,
+        vertical: AppSpacing.xl.h,
+      ),
+      child: Row(
+        children: [
+          _buildFooterAction(
+            label: 'CANCEL',
+            color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+            fontWeight: FontWeight.w500,
+            onTap: cubit.cancelEditing,
+          ),
+          Container(
+            height: 32.h,
+            width: 1,
+            color: context.colorScheme.outlineVariant.withValues(alpha: 0.15),
+          ),
+          _buildFooterAction(
+            label: 'DONE',
+            color: AppColors.accentBlue,
+            fontWeight: FontWeight.w600,
+            onTap: cubit.finishEditing,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFooterAction({
+    required String label,
+    required Color color,
+    required FontWeight fontWeight,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Center(
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 12.sp,
+              fontWeight: fontWeight,
+              color: color,
+              letterSpacing: 2,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UndoCountdown extends StatelessWidget {
+  const _UndoCountdown({required this.duration, required this.message});
+
+  final Duration duration;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: duration.inSeconds.toDouble(), end: 0),
+      duration: duration,
+      builder: (context, value, _) {
+        return Text('$message (${value.ceil()}s)');
+      },
     );
   }
 }

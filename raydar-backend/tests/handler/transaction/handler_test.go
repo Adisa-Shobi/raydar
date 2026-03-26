@@ -158,8 +158,12 @@ func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus s
 		if m.transactions[i].ID == id {
 			now := time.Now()
 			m.transactions[i].ReviewStatus = reviewStatus
-			m.transactions[i].CorrectedCategory = correctedCategory
-			m.transactions[i].CorrectedAmount = correctedAmount
+			if correctedCategory != nil {
+				m.transactions[i].Category = *correctedCategory
+			}
+			if correctedAmount != nil {
+				m.transactions[i].Amount = *correctedAmount
+			}
 			m.transactions[i].ReviewedAt = &now
 			m.transactions[i].UpdatedAt = now
 			txn := m.transactions[i]
@@ -661,8 +665,8 @@ func TestReviewTransaction_Correct(t *testing.T) {
 	if body["review_status"] != string(domain.ReviewStatusCorrected) {
 		t.Errorf("review_status = %v, want %q", body["review_status"], domain.ReviewStatusCorrected)
 	}
-	if body["corrected_category"] != "groceries" {
-		t.Errorf("corrected_category = %v, want %q", body["corrected_category"], "groceries")
+	if body["category"] != "groceries" {
+		t.Errorf("category = %v, want %q", body["category"], "groceries")
 	}
 }
 

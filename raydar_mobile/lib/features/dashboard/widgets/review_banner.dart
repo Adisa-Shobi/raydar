@@ -24,10 +24,10 @@ class ReviewBanner extends StatelessWidget {
           vertical: AppSpacing.md.h,
         ),
         decoration: BoxDecoration(
-          color: AppColors.confidenceLow.withValues(alpha: 0.08),
+          color: AppColors.confidenceMedium.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(12.r),
           border: Border.all(
-            color: AppColors.confidenceLow.withValues(alpha: 0.2),
+            color: AppColors.confidenceMedium.withValues(alpha: 0.2),
           ),
         ),
         child: Row(
@@ -35,7 +35,7 @@ class ReviewBanner extends StatelessWidget {
             Icon(
               Icons.warning_amber_rounded,
               size: 20.r,
-              color: AppColors.confidenceLow,
+              color: AppColors.confidenceMedium,
             ),
             SizedBox(width: AppSpacing.sm.w),
             Expanded(
@@ -50,14 +50,14 @@ class ReviewBanner extends StatelessWidget {
               'Review Now',
               style: context.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
-                color: AppColors.confidenceLow,
+                color: AppColors.confidenceMedium,
               ),
             ),
             SizedBox(width: AppSpacing.xs.w),
             Icon(
               Icons.arrow_forward,
               size: 16.r,
-              color: AppColors.confidenceLow,
+              color: AppColors.confidenceMedium,
             ),
           ],
         ),

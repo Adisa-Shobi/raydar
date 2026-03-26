@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
@@ -5,6 +7,21 @@ import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/review_queue/cubit/review_queue_state.dart';
 import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
+
+/// Holds the deferred API call data for a swipe action.
+class _PendingReview {
+  _PendingReview({
+    required this.transactionId,
+    required this.action,
+    this.correctedCategory,
+    this.correctedAmount,
+  });
+
+  final String transactionId;
+  final ReviewAction action;
+  final String? correctedCategory;
+  final double? correctedAmount;
+}
 
 class ReviewQueueCubit extends Cubit<ReviewQueueState> {
   ReviewQueueCubit({
@@ -16,6 +33,12 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
 
   final ReviewQueueRepository _reviewRepo;
   final TransactionRepository _txnRepo;
+
+  static const undoWindow = Duration(seconds: 5);
+
+  /// The queued API call waiting for the undo window to close.
+  _PendingReview? _pendingReview;
+  Timer? _undoTimer;
 
   /// Fetches pending review items and categories.
   Future<void> loadQueue() async {
@@ -35,7 +58,7 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
         state.copyWith(
           status: ReviewQueueStatus.loaded,
           transactions: page.transactions,
-          initialCount: page.transactions.length,
+          initialCount: page.total ?? page.transactions.length,
           categories: categories,
         ),
       );
@@ -51,25 +74,25 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
     }
   }
 
-  /// Toggles edit mode on the current card.
-  void toggleEdit() {
-    if (state.isEditing) {
-      // Exit edit mode — clear edits.
-      emit(
-        state.copyWith(
-          isEditing: false,
-          editedMerchant: null,
-          editedCategory: null,
-          editedAmount: null,
-        ),
-      );
-    } else {
-      emit(state.copyWith(isEditing: true));
-    }
+  /// Enters edit mode.
+  void startEditing() {
+    emit(state.copyWith(isEditing: true));
   }
 
-  void updateMerchant(String value) {
-    emit(state.copyWith(editedMerchant: value));
+  /// Exits edit mode, keeping edits in state for the next swipe.
+  void finishEditing() {
+    emit(state.copyWith(isEditing: false));
+  }
+
+  /// Exits edit mode and discards all edits.
+  void cancelEditing() {
+    emit(
+      state.copyWith(
+        isEditing: false,
+        editedCategory: null,
+        editedAmount: null,
+      ),
+    );
   }
 
   void updateCategory(String value) {
@@ -81,82 +104,70 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
     emit(state.copyWith(editedAmount: parsed));
   }
 
-  /// Approves the current transaction. Status is "corrected" if edits were made.
-  Future<void> approveCurrentTransaction() async {
-    final reviewStatus = state.hasEdits ? 'corrected' : 'approved';
-    await _submitCurrentReview(
-      reviewStatus: reviewStatus,
+  /// Approves the current transaction. Uses "correct" action if edits were made.
+  void approveCurrentTransaction() {
+    final action = state.hasEdits ? ReviewAction.correct : ReviewAction.approve;
+    _swipeCurrent(
+      action: action,
       correctedCategory: state.editedCategory,
       correctedAmount: state.editedAmount,
-      correctedMerchant: state.editedMerchant,
     );
   }
 
   /// Rejects the current transaction.
-  Future<void> rejectCurrentTransaction() async {
-    await _submitCurrentReview(reviewStatus: 'rejected');
+  void rejectCurrentTransaction() {
+    _swipeCurrent(action: ReviewAction.reject);
   }
 
-  Future<void> _submitCurrentReview({
-    required String reviewStatus,
+  void _swipeCurrent({
+    required ReviewAction action,
     String? correctedCategory,
     double? correctedAmount,
-    String? correctedMerchant,
-  }) async {
+  }) {
     final transaction = state.currentTransaction;
-    if (transaction == null || state.isSubmitting) return;
+    if (transaction == null) return;
+
+    // If there's a pending review from a previous swipe, flush it now.
+    _flushPendingReview();
+
+    // Queue the new review.
+    _pendingReview = _PendingReview(
+      transactionId: transaction.id,
+      action: action,
+      correctedCategory: correctedCategory,
+      correctedAmount: correctedAmount,
+    );
 
     final updatedList = List<Transaction>.from(state.transactions)..removeAt(0);
+
+    // Start the undo countdown — auto-flushes when it expires.
+    _undoTimer?.cancel();
+    _undoTimer = Timer(undoWindow, clearUndo);
 
     emit(
       state.copyWith(
         transactions: updatedList,
         isEditing: false,
-        editedMerchant: null,
         editedCategory: null,
         editedAmount: null,
-        isSubmitting: true,
         undoTransaction: transaction,
         undoIndex: 0,
-        undoAction: reviewStatus == 'rejected' ? 'rejected' : 'approved',
+        undoAction: action == ReviewAction.reject ? 'rejected' : 'approved',
       ),
     );
-
-    try {
-      await _reviewRepo.submitReview(
-        transaction.id,
-        reviewStatus: reviewStatus,
-        correctedCategory: correctedCategory,
-        correctedAmount: correctedAmount,
-        correctedMerchant: correctedMerchant,
-      );
-      if (isClosed) return;
-      emit(state.copyWith(isSubmitting: false));
-    } on ApiException catch (e) {
-      if (isClosed) return;
-      AppLogger.error('Failed to submit review', e);
-      final restored = List<Transaction>.from(state.transactions)
-        ..insert(0, transaction);
-      emit(
-        state.copyWith(
-          transactions: restored,
-          isSubmitting: false,
-          errorMessage: e.message,
-          undoTransaction: null,
-          undoIndex: null,
-          undoAction: null,
-        ),
-      );
-    }
   }
 
-  /// Undoes the last swipe action.
-  Future<void> undoLastAction() async {
+  /// Called when the user taps Undo — cancels the pending API call
+  /// and re-inserts the transaction.
+  void undoLastAction() {
     final transaction = state.undoTransaction;
     final index = state.undoIndex;
     if (transaction == null || index == null) return;
 
-    // Re-insert the transaction locally.
+    // Cancel the pending API call and timer.
+    _undoTimer?.cancel();
+    _pendingReview = null;
+
     final restored = List<Transaction>.from(state.transactions)
       ..insert(index.clamp(0, state.transactions.length), transaction);
 
@@ -168,23 +179,40 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
         undoAction: null,
       ),
     );
-
-    try {
-      await _reviewRepo.submitReview(transaction.id, reviewStatus: 'pending');
-    } on ApiException catch (e) {
-      if (isClosed) return;
-      AppLogger.error('Failed to undo review', e);
-      // Remove the re-inserted transaction on failure.
-      final reverted = List<Transaction>.from(state.transactions)
-        ..remove(transaction);
-      emit(state.copyWith(transactions: reverted, errorMessage: e.message));
-    }
   }
 
-  /// Clears undo state (called when snackbar expires).
+  /// Called when the undo snackbar expires — fires the queued API call.
   void clearUndo() {
     emit(
       state.copyWith(undoTransaction: null, undoIndex: null, undoAction: null),
     );
+    _flushPendingReview();
+  }
+
+  /// Sends the pending review to the API if one is queued.
+  Future<void> _flushPendingReview() async {
+    final pending = _pendingReview;
+    if (pending == null) return;
+    _pendingReview = null;
+
+    try {
+      await _reviewRepo.submitReview(
+        pending.transactionId,
+        action: pending.action,
+        correctedCategory: pending.correctedCategory,
+        correctedAmount: pending.correctedAmount,
+      );
+    } on ApiException catch (e) {
+      if (isClosed) return;
+      AppLogger.error('Failed to submit review', e);
+      emit(state.copyWith(errorMessage: e.message));
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    _undoTimer?.cancel();
+    await _flushPendingReview();
+    return super.close();
   }
 }

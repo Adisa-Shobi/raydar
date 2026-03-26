@@ -168,6 +168,10 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 		return nil, domain.NewInternalError("transaction", "Review", err)
 	}
 
+	batch := []domain.Transaction{*updated}
+	s.applyConversion(ctx, userID, batch)
+	*updated = batch[0]
+
 	// Re-check spending alerts after amount correction
 	if params.CorrectedAmount != nil && s.notificationSvc != nil {
 		go s.CheckMonthlySpending(context.WithoutCancel(ctx), userID, nil, true)

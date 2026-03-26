@@ -11,10 +11,8 @@ class ReviewQueueState {
     this.transactions = const [],
     this.initialCount = 0,
     this.isEditing = false,
-    this.editedMerchant,
     this.editedCategory,
     this.editedAmount,
-    this.isSubmitting = false,
     this.errorMessage,
     this.categories = const [],
     this.undoTransaction,
@@ -26,10 +24,8 @@ class ReviewQueueState {
   final List<Transaction> transactions;
   final int initialCount;
   final bool isEditing;
-  final String? editedMerchant;
   final String? editedCategory;
   final double? editedAmount;
-  final bool isSubmitting;
   final String? errorMessage;
   final List<TransactionCategory> categories;
   final Transaction? undoTransaction;
@@ -47,18 +43,15 @@ class ReviewQueueState {
   bool get isEmpty =>
       status == ReviewQueueStatus.loaded && transactions.isEmpty;
 
-  bool get hasEdits =>
-      editedMerchant != null || editedCategory != null || editedAmount != null;
+  bool get hasEdits => editedCategory != null || editedAmount != null;
 
   ReviewQueueState copyWith({
     ReviewQueueStatus? status,
     List<Transaction>? transactions,
     int? initialCount,
     bool? isEditing,
-    Object? editedMerchant = _sentinel,
     Object? editedCategory = _sentinel,
     Object? editedAmount = _sentinel,
-    bool? isSubmitting,
     Object? errorMessage = _sentinel,
     List<TransactionCategory>? categories,
     Object? undoTransaction = _sentinel,
@@ -70,16 +63,12 @@ class ReviewQueueState {
       transactions: transactions ?? this.transactions,
       initialCount: initialCount ?? this.initialCount,
       isEditing: isEditing ?? this.isEditing,
-      editedMerchant: editedMerchant == _sentinel
-          ? this.editedMerchant
-          : editedMerchant as String?,
       editedCategory: editedCategory == _sentinel
           ? this.editedCategory
           : editedCategory as String?,
       editedAmount: editedAmount == _sentinel
           ? this.editedAmount
           : editedAmount as double?,
-      isSubmitting: isSubmitting ?? this.isSubmitting,
       errorMessage: errorMessage == _sentinel
           ? this.errorMessage
           : errorMessage as String?,

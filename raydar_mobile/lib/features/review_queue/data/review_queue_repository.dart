@@ -2,6 +2,15 @@ import 'package:dio/dio.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 
+enum ReviewAction {
+  approve('approve'),
+  correct('correct'),
+  reject('reject');
+
+  const ReviewAction(this.value);
+  final String value;
+}
+
 class ReviewQueueRepository {
   ReviewQueueRepository({required Dio dio}) : _dio = dio;
 
@@ -34,21 +43,17 @@ class ReviewQueueRepository {
   /// POST /transactions/{id}/review
   Future<void> submitReview(
     String transactionId, {
-    required String reviewStatus,
+    required ReviewAction action,
     String? correctedCategory,
     double? correctedAmount,
-    String? correctedMerchant,
   }) async {
     try {
-      final body = <String, dynamic>{'review_status': reviewStatus};
+      final body = <String, dynamic>{'action': action.value};
       if (correctedCategory != null) {
         body['corrected_category'] = correctedCategory;
       }
       if (correctedAmount != null) {
         body['corrected_amount'] = correctedAmount;
-      }
-      if (correctedMerchant != null) {
-        body['corrected_merchant'] = correctedMerchant;
       }
 
       await _dio.post(
