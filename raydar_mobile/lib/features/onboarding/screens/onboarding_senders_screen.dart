@@ -9,6 +9,7 @@ import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_state.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/custom_sender_section.dart';
+import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 
@@ -214,41 +215,27 @@ class _BottomBar extends StatelessWidget {
         final cubit = context.read<OnboardingSendersCubit>();
         final isSubmitting = state.status == OnboardingSendersStatus.submitting;
 
-        return Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: AppSpacing.xl.w,
-            vertical: AppSpacing.lg.h,
-          ),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            border: Border(
-              top: BorderSide(
-                color: colors.outlineVariant.withValues(alpha: 0.15),
-              ),
-            ),
-          ),
-          child: SafeArea(
-            child: Row(
-              children: [
-                TextButton(
-                  onPressed: isSubmitting ? null : cubit.skip,
-                  child: Text(
-                    'Skip for now',
-                    style: context.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+        return OnboardingBottomBar(
+          child: Row(
+            children: [
+              TextButton(
+                onPressed: isSubmitting ? null : cubit.skip,
+                child: Text(
+                  'Skip for now',
+                  style: context.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
-                const Spacer(),
-                AppButton(
-                  label: state.totalSelected > 0
-                      ? 'Continue (${state.totalSelected} selected)'
-                      : 'Continue',
-                  isLoading: isSubmitting,
-                  onPressed: isSubmitting ? null : cubit.proceed,
-                ),
-              ],
-            ),
+              ),
+              const Spacer(),
+              AppButton(
+                label: state.totalSelected > 0
+                    ? 'Continue (${state.totalSelected} selected)'
+                    : 'Continue',
+                isLoading: isSubmitting,
+                onPressed: isSubmitting ? null : cubit.proceed,
+              ),
+            ],
           ),
         );
       },

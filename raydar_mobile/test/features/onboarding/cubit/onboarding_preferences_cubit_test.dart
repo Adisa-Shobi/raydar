@@ -9,24 +9,16 @@ import '../../../helpers/mocks.dart';
 
 void main() {
   late MockSettingsRepository settingsRepository;
-  late MockOnboardingRepository onboardingRepository;
-  late MockAuthCubit authCubit;
 
   setUp(() {
     settingsRepository = MockSettingsRepository();
-    onboardingRepository = MockOnboardingRepository();
-    authCubit = MockAuthCubit();
   });
 
   OnboardingPreferencesCubit buildCubit() {
     when(
       () => settingsRepository.fetchCurrencies(),
     ).thenAnswer((_) async => testCurrencies);
-    return OnboardingPreferencesCubit(
-      settingsRepository: settingsRepository,
-      onboardingRepository: onboardingRepository,
-      authCubit: authCubit,
-    );
+    return OnboardingPreferencesCubit(settingsRepository: settingsRepository);
   }
 
   /// Delays act so _init() completes first.
@@ -76,11 +68,8 @@ void main() {
                 throw const ApiException(code: '500', message: 'Server error'),
           );
         },
-        build: () => OnboardingPreferencesCubit(
-          settingsRepository: settingsRepository,
-          onboardingRepository: onboardingRepository,
-          authCubit: authCubit,
-        ),
+        build: () =>
+            OnboardingPreferencesCubit(settingsRepository: settingsRepository),
         wait: const Duration(milliseconds: 100),
         expect: () => [
           isA<OnboardingPreferencesState>()
@@ -216,17 +205,11 @@ void main() {
 
     group('proceed', () {
       blocTest<OnboardingPreferencesCubit, OnboardingPreferencesState>(
-        'saves settings, completes onboarding, and emits done',
+        'saves settings and emits done',
         setUp: () {
           when(
             () => settingsRepository.updateSettings(any()),
           ).thenAnswer((_) async => testUserSettings);
-          when(
-            () => onboardingRepository.completeOnboarding(),
-          ).thenAnswer((_) async {});
-          when(
-            () => authCubit.markOnboardingComplete(),
-          ).thenAnswer((_) async {});
         },
         build: buildCubit,
         act: (cubit) async {
@@ -249,8 +232,6 @@ void main() {
         ],
         verify: (_) {
           verify(() => settingsRepository.updateSettings(any())).called(1);
-          verify(() => onboardingRepository.completeOnboarding()).called(1);
-          verify(() => authCubit.markOnboardingComplete()).called(1);
         },
       );
 
@@ -283,23 +264,12 @@ void main() {
               )
               .having((s) => s.errorMessage, 'errorMessage', 'Save failed'),
         ],
-        verify: (_) {
-          verifyNever(() => onboardingRepository.completeOnboarding());
-        },
       );
     });
 
     group('skip', () {
       blocTest<OnboardingPreferencesCubit, OnboardingPreferencesState>(
-        'completes onboarding without saving settings',
-        setUp: () {
-          when(
-            () => onboardingRepository.completeOnboarding(),
-          ).thenAnswer((_) async {});
-          when(
-            () => authCubit.markOnboardingComplete(),
-          ).thenAnswer((_) async {});
-        },
+        'emits done without saving settings',
         build: buildCubit,
         act: (cubit) async {
           await Future.delayed(const Duration(milliseconds: 50));
@@ -311,17 +281,11 @@ void main() {
           isA<OnboardingPreferencesState>().having(
             (s) => s.status,
             'status',
-            OnboardingPreferencesStatus.submitting,
-          ),
-          isA<OnboardingPreferencesState>().having(
-            (s) => s.status,
-            'status',
             OnboardingPreferencesStatus.done,
           ),
         ],
         verify: (_) {
           verifyNever(() => settingsRepository.updateSettings(any()));
-          verify(() => onboardingRepository.completeOnboarding()).called(1);
         },
       );
     });

@@ -13,6 +13,7 @@ import 'package:raydar_mobile/features/dashboard/dashboard_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/email_connect_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_preferences_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_senders_screen.dart';
+import 'package:raydar_mobile/features/onboarding/screens/welcome_sync_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/add_sender_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/manage_senders_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/template_library_screen.dart';
@@ -47,6 +48,7 @@ GoRouter buildRouter(AuthCubit authCubit) {
         Routes.onboarding,
         Routes.onboardingSenders,
         Routes.onboardingPreferences,
+        Routes.onboardingSync,
       ];
 
       final isOnOnboarding = onboardingRoutes.contains(location);
@@ -108,6 +110,10 @@ GoRouter buildRouter(AuthCubit authCubit) {
       GoRoute(
         path: Routes.onboardingPreferences,
         builder: (context, state) => const OnboardingPreferencesScreen(),
+      ),
+      GoRoute(
+        path: Routes.onboardingSync,
+        builder: (context, state) => const WelcomeSyncScreen(),
       ),
       GoRoute(
         path: Routes.manageSenders,
