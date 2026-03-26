@@ -1,0 +1,47 @@
+package domain
+
+// CategoryOther is the default category for uncategorized transactions.
+const CategoryOther = "Other"
+
+// CategoryOrDefault returns the category string or CategoryOther if nil/empty.
+func CategoryOrDefault(c *string) string {
+	if c == nil || *c == "" {
+		return CategoryOther
+	}
+	return *c
+}
+
+// CategoryCurrencySum holds the result of a GROUP BY category, original_currency aggregation.
+type CategoryCurrencySum struct {
+	Category string
+	Currency string
+	Total    float64
+}
+
+// MonthSpending holds the total spending for a month in a single currency.
+type MonthSpending struct {
+	Total          float64
+	Currency       string
+	CurrencySymbol string
+	DecimalPlaces  int
+}
+
+// CategoryBreakdown holds a category's spending amount and its percentage of the total.
+type CategoryBreakdown struct {
+	Category       string
+	Amount         float64
+	Percentage     float64
+	Currency       string
+	CurrencySymbol string
+	DecimalPlaces  int
+}
+
+// DashboardOverview is the aggregate data returned by the dashboard overview endpoint.
+type DashboardOverview struct {
+	CurrentMonthSpending        MonthSpending
+	PreviousMonthSpending       MonthSpending
+	MonthOverMonthChangePercent float64
+	CategoryBreakdown           []CategoryBreakdown
+	RecentTransactions          []Transaction
+	BaseCurrencyDecimalPlaces   int
+}

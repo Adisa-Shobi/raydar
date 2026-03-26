@@ -51,6 +51,11 @@ class AppColors {
   // --- Accent ---
   static const Color accentBlue = Color(0xFF3B82F6);
 
+  // --- Confidence Indicators ---
+  static const Color confidenceHigh = Color(0xFF10B981);
+  static const Color confidenceMedium = Color(0xFFFBBF24);
+  static const Color confidenceLow = Color(0xFFEF4444);
+
   // --- Inverse ---
   static const Color inversePrimary = Color(0xFF93B4D4);
   static const Color inverseSurface = Color(0xFF1E293B);

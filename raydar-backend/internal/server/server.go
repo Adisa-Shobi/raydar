@@ -17,6 +17,7 @@ import (
 	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
 	currencyHandler "github.com/shobi/raydar-backend/internal/handler/currency"
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
+	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
@@ -147,8 +148,10 @@ func New(deps Deps) (*Server, error) {
 		// --- Transaction read endpoints ---
 		txnRepo := transactionRepo.NewPgRepository(deps.Pool)
 		mRepo := merchantRepo.NewPgRepository(deps.Pool)
-		txnSvc := service.NewTransactionService(txnRepo, mRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Logger)
+		txnCurRepo := currencyRepo.NewPgRepository(deps.Pool)
+		txnSvc := service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Logger)
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		dashboardHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		if emailSvc != nil {
 			// --- Email ingestion pipeline ---

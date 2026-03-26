@@ -51,7 +51,7 @@ type transactionResponse struct {
 	MerchantName          *string  `json:"merchant_name,omitempty"`
 	Description           *string  `json:"description,omitempty"`
 	TransactionDate       string   `json:"transaction_date"`
-	Category              *string  `json:"category,omitempty"`
+	Category              string   `json:"category"`
 	Subcategory           *string  `json:"subcategory,omitempty"`
 	PaymentMethod         string   `json:"payment_method"`
 	IsRecurring           bool     `json:"is_recurring"`

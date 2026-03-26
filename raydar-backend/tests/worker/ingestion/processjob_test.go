@@ -160,6 +160,10 @@ func (r *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ ti
 	return nil, nil
 }
 
+func (r *mockTransactionRepo) SumByCategoryAndCurrency(_ context.Context, _ string, _, _ time.Time) ([]domain.CategoryCurrencySum, error) {
+	return nil, nil
+}
+
 var _ txnrepo.Repository = (*mockTransactionRepo)(nil)
 
 // --- Mock template repo ---
@@ -417,8 +421,8 @@ func TestProcessJob_TemplateParseAndPersist(t *testing.T) {
 	if txn.SenderConfigurationID != "sc-1" {
 		t.Errorf("sender_config_id = %q, want sc-1", txn.SenderConfigurationID)
 	}
-	if txn.Category == nil || *txn.Category != "transfers" {
-		t.Errorf("category = %v, want transfers", txn.Category)
+	if txn.Category != "transfers" {
+		t.Errorf("category = %q, want transfers", txn.Category)
 	}
 }
 

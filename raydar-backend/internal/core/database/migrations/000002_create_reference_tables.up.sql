@@ -121,7 +121,8 @@ INSERT INTO transaction_categories (name) VALUES
     ('Groceries'),
     ('Subscriptions'),
     ('Housing & Rent'),
-    ('Transfers & Payments');
+    ('Transfers & Payments'),
+    ('Other');
 
 -- Regions
 CREATE TABLE regions (

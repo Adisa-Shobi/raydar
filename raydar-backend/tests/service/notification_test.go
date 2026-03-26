@@ -216,6 +216,9 @@ func (r *mockTxnRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time)
 	}
 	return r.sumByCurrency, nil
 }
+func (r *mockTxnRepo) SumByCategoryAndCurrency(_ context.Context, _ string, _, _ time.Time) ([]domain.CategoryCurrencySum, error) {
+	return nil, nil
+}
 
 // --- Helpers ---
 
@@ -254,7 +257,7 @@ func newTestTransactionService(
 		slog.New(slog.DiscardHandler),
 	)
 
-	return service.NewTransactionService(txnRepo, nil, erSvc, uSettingsSvc, notifSvc, tracker, slog.New(slog.DiscardHandler))
+	return service.NewTransactionService(txnRepo, nil, nil, erSvc, uSettingsSvc, notifSvc, tracker, slog.New(slog.DiscardHandler))
 }
 
 func baseTxn() *domain.Transaction {

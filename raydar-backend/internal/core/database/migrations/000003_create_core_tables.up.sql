@@ -165,7 +165,7 @@ CREATE TABLE transactions (
     merchant_name           TEXT,
     description             TEXT,
     transaction_date        TIMESTAMPTZ NOT NULL,
-    category                TEXT,
+    category                TEXT NOT NULL DEFAULT 'Other',
     subcategory             TEXT,
     payment_method          TEXT NOT NULL DEFAULT 'unknown',
     is_recurring            BOOLEAN NOT NULL DEFAULT false,
@@ -200,6 +200,8 @@ CREATE TABLE transactions (
         FOREIGN KEY (parsing_method) REFERENCES parsing_methods(code),
     CONSTRAINT fk_txn_payment_method
         FOREIGN KEY (payment_method) REFERENCES payment_methods(code),
+    CONSTRAINT fk_txn_category
+        FOREIGN KEY (category) REFERENCES transaction_categories(name) ON UPDATE CASCADE,
     CONSTRAINT fk_txn_review_status
         FOREIGN KEY (review_status) REFERENCES review_statuses(code),
     CONSTRAINT fk_txn_transaction_type

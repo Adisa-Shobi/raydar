@@ -1,7 +1,9 @@
 export 'auth_token.dart';
 export 'currency.dart';
+export 'dashboard_overview.dart';
 export 'region.dart';
 export 'sender.dart';
 export 'sender_template.dart';
+export 'transaction.dart';
 export 'user.dart';
 export 'user_settings.dart';

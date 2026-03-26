@@ -9,7 +9,7 @@ import 'package:raydar_mobile/features/auth/screens/email_verification_screen.da
 import 'package:raydar_mobile/features/auth/screens/forgot_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/reset_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/signup_screen.dart';
-import 'package:raydar_mobile/features/home/home_screen.dart';
+import 'package:raydar_mobile/features/dashboard/dashboard_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/email_connect_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_preferences_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_senders_screen.dart';
@@ -73,7 +73,7 @@ GoRouter buildRouter(AuthCubit authCubit) {
     routes: [
       GoRoute(
         path: Routes.home,
-        builder: (context, state) => const HomeScreen(),
+        builder: (context, state) => const DashboardScreen(),
       ),
       GoRoute(
         path: Routes.settings,
