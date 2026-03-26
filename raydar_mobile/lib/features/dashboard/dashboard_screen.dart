@@ -13,6 +13,7 @@ import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart'
 import 'package:raydar_mobile/features/dashboard/widgets/allocation_bar.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/dashboard_skeleton.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/empty_dashboard.dart';
+import 'package:raydar_mobile/features/dashboard/widgets/review_banner.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/spending_hero.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -120,6 +121,10 @@ class _DashboardView extends StatelessWidget {
               currencySymbol: overview.currentMonthSpending.currencySymbol,
               decimalPlaces: overview.currentMonthSpending.decimalPlaces,
             ),
+            if (overview.pendingReviewCount > 0) ...[
+              ReviewBanner(reviewCount: overview.pendingReviewCount),
+              SizedBox(height: AppSpacing.lg.h),
+            ],
             AllocationBar(categories: overview.categoryBreakdown),
             SizedBox(height: AppSpacing.xxl.h),
             // Recent Activity header

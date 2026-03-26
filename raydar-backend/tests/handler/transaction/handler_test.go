@@ -158,8 +158,12 @@ func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus s
 		if m.transactions[i].ID == id {
 			now := time.Now()
 			m.transactions[i].ReviewStatus = reviewStatus
-			m.transactions[i].CorrectedCategory = correctedCategory
-			m.transactions[i].CorrectedAmount = correctedAmount
+			if correctedCategory != nil {
+				m.transactions[i].Category = *correctedCategory
+			}
+			if correctedAmount != nil {
+				m.transactions[i].Amount = *correctedAmount
+			}
 			m.transactions[i].ReviewedAt = &now
 			m.transactions[i].UpdatedAt = now
 			txn := m.transactions[i]
@@ -213,6 +217,26 @@ func (m *mockTransactionRepo) ListReviewQueue(_ context.Context, userID, cursor 
 		results = results[:limit+1]
 	}
 	return results, nil
+}
+
+func (m *mockTransactionRepo) CountReviewQueue(_ context.Context, userID string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var count int
+	for _, txn := range m.transactions {
+		if txn.UserID != userID {
+			continue
+		}
+		if txn.ReviewStatus != string(domain.ReviewStatusPending) {
+			continue
+		}
+		if txn.ConfidenceScore >= 0.70 {
+			continue
+		}
+		count++
+	}
+	return count, nil
 }
 
 func (m *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
@@ -641,8 +665,8 @@ func TestReviewTransaction_Correct(t *testing.T) {
 	if body["review_status"] != string(domain.ReviewStatusCorrected) {
 		t.Errorf("review_status = %v, want %q", body["review_status"], domain.ReviewStatusCorrected)
 	}
-	if body["corrected_category"] != "groceries" {
-		t.Errorf("corrected_category = %v, want %q", body["corrected_category"], "groceries")
+	if body["category"] != "groceries" {
+		t.Errorf("category = %v, want %q", body["category"], "groceries")
 	}
 }
 

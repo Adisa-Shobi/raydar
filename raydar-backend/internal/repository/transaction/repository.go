@@ -20,6 +20,7 @@ type Repository interface {
 	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
 	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64) (*domain.Transaction, error)
 	ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
+	CountReviewQueue(ctx context.Context, userID string) (int, error)
 	SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error)
 	SumByCategoryAndCurrency(ctx context.Context, userID string, from, to time.Time) ([]domain.CategoryCurrencySum, error)
 }
@@ -36,13 +37,13 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 
 const txnColumns = `
 	id, user_id, sender_configuration_id, email_message_id,
-	amount, original_currency,
+	COALESCE(corrected_amount, amount) AS amount, original_currency,
 	converted_amount, converted_currency, exchange_rate, exchange_rate_source, rate_timestamp,
 	raw_merchant_name, merchant_name, description,
-	transaction_date, category, subcategory,
+	transaction_date, COALESCE(corrected_category, category) AS category, subcategory,
 	payment_method, is_recurring, transaction_type,
 	confidence_score, parsing_method,
-	review_status, corrected_category, corrected_amount, reviewed_at,
+	review_status, reviewed_at,
 	created_at, updated_at`
 
 // scanner is satisfied by both pgx.Row and pgx.Rows.
@@ -60,7 +61,7 @@ func scanTransaction(s scanner) (*domain.Transaction, error) {
 		&txn.TransactionDate, &txn.Category, &txn.Subcategory,
 		&txn.PaymentMethod, &txn.IsRecurring, &txn.TransactionType,
 		&txn.ConfidenceScore, &txn.ParsingMethod,
-		&txn.ReviewStatus, &txn.CorrectedCategory, &txn.CorrectedAmount, &txn.ReviewedAt,
+		&txn.ReviewStatus, &txn.ReviewedAt,
 		&txn.CreatedAt, &txn.UpdatedAt,
 	)
 	if err != nil {
@@ -146,7 +147,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 		query += ` AND sender_configuration_id = ` + nextArg(filters.SenderConfigurationID)
 	}
 	if filters.Category != "" {
-		query += ` AND category = ` + nextArg(filters.Category)
+		query += ` AND COALESCE(corrected_category, category) = ` + nextArg(filters.Category)
 	}
 	if filters.DateFrom != nil {
 		query += ` AND transaction_date >= ` + nextArg(*filters.DateFrom)
@@ -155,10 +156,10 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 		query += ` AND transaction_date <= ` + nextArg(*filters.DateTo)
 	}
 	if filters.MinAmount != nil {
-		query += ` AND amount >= ` + nextArg(*filters.MinAmount)
+		query += ` AND COALESCE(corrected_amount, amount) >= ` + nextArg(*filters.MinAmount)
 	}
 	if filters.MaxAmount != nil {
-		query += ` AND amount <= ` + nextArg(*filters.MaxAmount)
+		query += ` AND COALESCE(corrected_amount, amount) <= ` + nextArg(*filters.MaxAmount)
 	}
 	if filters.Query != "" {
 		pattern := "%" + escapeLike(filters.Query) + "%"
@@ -256,6 +257,19 @@ func (r *pgRepository) ListReviewQueue(ctx context.Context, userID, cursor strin
 		results = append(results, *txn)
 	}
 	return results, rows.Err()
+}
+
+func (r *pgRepository) CountReviewQueue(ctx context.Context, userID string) (int, error) {
+	var count int
+	err := r.db.QueryRow(ctx,
+		`SELECT COUNT(*) FROM transactions
+		 WHERE user_id = $1 AND review_status = $2 AND confidence_score < $3`,
+		userID, string(domain.ReviewStatusPending), reviewQueueThreshold,
+	).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("counting review queue: %w", err)
+	}
+	return count, nil
 }
 
 func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error) {

@@ -60,10 +60,8 @@ type transactionResponse struct {
 	TransactionType       string   `json:"transaction_type"`
 	ConfidenceScore       float64  `json:"confidence_score"`
 	ParsingMethod         string   `json:"parsing_method"`
-	ReviewStatus          string   `json:"review_status"`
-	CorrectedCategory     *string  `json:"corrected_category,omitempty"`
-	CorrectedAmount       *float64 `json:"corrected_amount,omitempty"`
-	ReviewedAt            *string  `json:"reviewed_at,omitempty"`
+	ReviewStatus string  `json:"review_status"`
+	ReviewedAt   *string `json:"reviewed_at,omitempty"`
 	CreatedAt             string   `json:"created_at"`
 	UpdatedAt             string   `json:"updated_at"`
 }
@@ -107,10 +105,8 @@ func toTransactionResponse(txn *domain.Transaction) transactionResponse {
 		TransactionType:       txn.TransactionType,
 		ConfidenceScore:       txn.ConfidenceScore,
 		ParsingMethod:         txn.ParsingMethod,
-		ReviewStatus:          txn.ReviewStatus,
-		CorrectedCategory:     txn.CorrectedCategory,
-		CorrectedAmount:       txn.CorrectedAmount,
-		ReviewedAt:            formatTimePtr(txn.ReviewedAt),
+		ReviewStatus: txn.ReviewStatus,
+		ReviewedAt:   formatTimePtr(txn.ReviewedAt),
 		CreatedAt:             txn.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:             txn.UpdatedAt.Format(time.RFC3339),
 	}
@@ -305,7 +301,7 @@ func (h *Handler) ListReviewQueue(c *fiber.Ctx) error {
 		})
 	}
 
-	items, hasMore, provErr := h.service.ListReviewQueue(c.Context(), user.ID, pp.Cursor, pp.Limit)
+	items, hasMore, total, provErr := h.service.ListReviewQueue(c.Context(), user.ID, pp.Cursor, pp.Limit)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)
@@ -328,6 +324,7 @@ func (h *Handler) ListReviewQueue(c *fiber.Ctx) error {
 			Cursor:  cursor,
 			HasMore: hasMore,
 			Limit:   pp.Limit,
+			Total:   total,
 		},
 	})
 }

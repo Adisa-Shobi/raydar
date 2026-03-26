@@ -10,6 +10,7 @@ import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dar
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
+import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 
 class App extends StatelessWidget {
@@ -30,6 +31,7 @@ class App extends StatelessWidget {
             RepositoryProvider.value(value: sl<SettingsRepository>()),
             RepositoryProvider.value(value: sl<DashboardRepository>()),
             RepositoryProvider.value(value: sl<TransactionRepository>()),
+            RepositoryProvider.value(value: sl<ReviewQueueRepository>()),
           ],
           child: MaterialApp.router(
             title: 'Raydar',

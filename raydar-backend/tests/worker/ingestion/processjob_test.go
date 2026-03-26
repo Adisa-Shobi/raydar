@@ -155,6 +155,9 @@ func (r *mockTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *st
 func (r *mockTransactionRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
 	return nil, nil
 }
+func (r *mockTransactionRepo) CountReviewQueue(_ context.Context, _ string) (int, error) {
+	return 0, nil
+}
 
 func (r *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
 	return nil, nil

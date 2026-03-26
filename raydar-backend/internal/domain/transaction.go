@@ -27,10 +27,8 @@ type Transaction struct {
 	TransactionType       string
 	ConfidenceScore       float64
 	ParsingMethod         string
-	ReviewStatus          string
-	CorrectedCategory     *string
-	CorrectedAmount       *float64
-	ReviewedAt            *time.Time
+	ReviewStatus string
+	ReviewedAt   *time.Time
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }
