@@ -127,8 +127,8 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
     final transaction = state.currentTransaction;
     if (transaction == null) return;
 
-    // If there's a pending review from a previous swipe, flush it now.
-    _flushPendingReview();
+    // If there's a pending review from a previous swipe, flush it silently.
+    _flushPendingReview(silent: true);
 
     // Queue the new review.
     _pendingReview = _PendingReview(
@@ -190,7 +190,8 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
   }
 
   /// Sends the pending review to the API if one is queued.
-  Future<void> _flushPendingReview() async {
+  /// When [silent] is true, errors are logged but not emitted to state.
+  Future<void> _flushPendingReview({bool silent = false}) async {
     final pending = _pendingReview;
     if (pending == null) return;
     _pendingReview = null;
@@ -203,16 +204,17 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
         correctedAmount: pending.correctedAmount,
       );
     } on ApiException catch (e) {
-      if (isClosed) return;
       AppLogger.error('Failed to submit review', e);
-      emit(state.copyWith(errorMessage: e.message));
+      if (!silent && !isClosed) {
+        emit(state.copyWith(errorMessage: e.message));
+      }
     }
   }
 
   @override
   Future<void> close() async {
     _undoTimer?.cancel();
-    await _flushPendingReview();
+    await _flushPendingReview(silent: true);
     return super.close();
   }
 }
