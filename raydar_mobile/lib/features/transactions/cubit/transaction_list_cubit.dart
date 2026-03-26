@@ -83,6 +83,7 @@ class TransactionListCubit extends Cubit<TransactionListState> {
         transactions: [],
         cursor: null,
         hasMore: true,
+        isLoadingMore: false,
         errorMessage: null,
       ),
     );
