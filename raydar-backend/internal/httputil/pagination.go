@@ -20,6 +20,7 @@ type Pagination struct {
 	Cursor  string `json:"cursor"`
 	HasMore bool   `json:"has_more"`
 	Limit   int    `json:"limit"`
+	Total   int    `json:"total"`
 }
 
 // PaginationParams holds the parsed pagination query parameters.

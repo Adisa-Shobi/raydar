@@ -37,6 +37,7 @@ type overviewResponse struct {
 	MonthOverMonthChangePercent float64               `json:"month_over_month_change_percent"`
 	CategoryBreakdown           []categoryResponse    `json:"category_breakdown"`
 	RecentTransactions          []transactionResponse `json:"recent_transactions"`
+	PendingReviewCount          int                   `json:"pending_review_count"`
 }
 
 type monthSpendingResponse struct {
@@ -121,6 +122,7 @@ func toOverviewResponse(o *domain.DashboardOverview) overviewResponse {
 		MonthOverMonthChangePercent: o.MonthOverMonthChangePercent,
 		CategoryBreakdown:           categories,
 		RecentTransactions:          transactions,
+		PendingReviewCount:          o.PendingReviewCount,
 	}
 }
 

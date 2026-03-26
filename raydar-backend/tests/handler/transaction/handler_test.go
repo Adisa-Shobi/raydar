@@ -215,6 +215,26 @@ func (m *mockTransactionRepo) ListReviewQueue(_ context.Context, userID, cursor 
 	return results, nil
 }
 
+func (m *mockTransactionRepo) CountReviewQueue(_ context.Context, userID string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var count int
+	for _, txn := range m.transactions {
+		if txn.UserID != userID {
+			continue
+		}
+		if txn.ReviewStatus != string(domain.ReviewStatusPending) {
+			continue
+		}
+		if txn.ConfidenceScore >= 0.70 {
+			continue
+		}
+		count++
+	}
+	return count, nil
+}
+
 func (m *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
 	return nil, nil
 }

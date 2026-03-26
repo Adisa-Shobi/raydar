@@ -305,7 +305,7 @@ func (h *Handler) ListReviewQueue(c *fiber.Ctx) error {
 		})
 	}
 
-	items, hasMore, provErr := h.service.ListReviewQueue(c.Context(), user.ID, pp.Cursor, pp.Limit)
+	items, hasMore, total, provErr := h.service.ListReviewQueue(c.Context(), user.ID, pp.Cursor, pp.Limit)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)
@@ -328,6 +328,7 @@ func (h *Handler) ListReviewQueue(c *fiber.Ctx) error {
 			Cursor:  cursor,
 			HasMore: hasMore,
 			Limit:   pp.Limit,
+			Total:   total,
 		},
 	})
 }

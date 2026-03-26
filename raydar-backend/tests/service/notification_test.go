@@ -209,6 +209,9 @@ func (r *mockTxnRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ 
 func (r *mockTxnRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
 	return nil, nil
 }
+func (r *mockTxnRepo) CountReviewQueue(_ context.Context, _ string) (int, error) {
+	return 0, nil
+}
 func (r *mockTxnRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
 	r.sumCalls.Add(1)
 	if r.sumByCurrencyErr != nil {

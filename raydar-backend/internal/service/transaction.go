@@ -196,20 +196,47 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 	return updated, nil
 }
 
-func (s *TransactionService) ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, bool, *domain.ProviderError) {
-	items, err := s.repo.ListReviewQueue(ctx, userID, cursor, limit)
-	if err != nil {
-		return nil, false, domain.NewInternalError("transaction", "ListReviewQueue", err)
+func (s *TransactionService) ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, bool, int, *domain.ProviderError) {
+	type listResult struct {
+		items []domain.Transaction
+		err   error
+	}
+	type countResult struct {
+		count int
+		err   error
 	}
 
-	hasMore := len(items) > limit
+	listCh := make(chan listResult, 1)
+	countCh := make(chan countResult, 1)
+
+	go func() {
+		items, err := s.repo.ListReviewQueue(ctx, userID, cursor, limit)
+		listCh <- listResult{items, err}
+	}()
+
+	go func() {
+		count, err := s.repo.CountReviewQueue(ctx, userID)
+		countCh <- countResult{count, err}
+	}()
+
+	lr := <-listCh
+	if lr.err != nil {
+		return nil, false, 0, domain.NewInternalError("transaction", "ListReviewQueue", lr.err)
+	}
+
+	cr := <-countCh
+	if cr.err != nil {
+		return nil, false, 0, domain.NewInternalError("transaction", "CountReviewQueue", cr.err)
+	}
+
+	hasMore := len(lr.items) > limit
 	if hasMore {
-		items = items[:limit]
+		lr.items = lr.items[:limit]
 	}
 
-	s.applyConversion(ctx, userID, items)
+	s.applyConversion(ctx, userID, lr.items)
 
-	return items, hasMore, nil
+	return lr.items, hasMore, cr.count, nil
 }
 
 // CheckLargeTransaction sends a push notification if the transaction amount
@@ -421,9 +448,15 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 		provErr *domain.ProviderError
 	}
 
+	type reviewCountResult struct {
+		count int
+		err   error
+	}
+
 	prevCh := make(chan prevResult, 1)
 	catCh := make(chan catResult, 1)
 	txnCh := make(chan txnResult, 1)
+	reviewCh := make(chan reviewCountResult, 1)
 
 	go func() {
 		sums, err := s.repo.SumByCurrency(ctx, userID, prevStart, curStart)
@@ -440,6 +473,11 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 		txnCh <- txnResult{txns, hasMore, provErr}
 	}()
 
+	go func() {
+		count, err := s.repo.CountReviewQueue(ctx, userID)
+		reviewCh <- reviewCountResult{count, err}
+	}()
+
 	prev := <-prevCh
 	if prev.err != nil {
 		return nil, domain.NewInternalError("dashboard", "GetOverview", prev.err)
@@ -453,6 +491,11 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 	txn := <-txnCh
 	if txn.provErr != nil {
 		return nil, txn.provErr
+	}
+
+	review := <-reviewCh
+	if review.err != nil {
+		return nil, domain.NewInternalError("dashboard", "GetOverview", review.err)
 	}
 
 	meta := s.lookupCurrencyMeta(ctx, baseCurrency)
@@ -507,6 +550,7 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 		MonthOverMonthChangePercent: changePercent,
 		CategoryBreakdown:           breakdown,
 		RecentTransactions:          txn.txns,
+		PendingReviewCount:          review.count,
 	}, nil
 }
 

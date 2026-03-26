@@ -61,6 +61,7 @@ class DashboardOverview {
     required this.monthOverMonthChangePercent,
     required this.categoryBreakdown,
     required this.recentTransactions,
+    this.pendingReviewCount = 0,
   });
 
   final MonthSpending currentMonthSpending;
@@ -68,6 +69,7 @@ class DashboardOverview {
   final double monthOverMonthChangePercent;
   final List<CategoryBreakdown> categoryBreakdown;
   final List<Transaction> recentTransactions;
+  final int pendingReviewCount;
 
   factory DashboardOverview.fromJson(Map<String, dynamic> json) {
     return DashboardOverview(
@@ -85,6 +87,7 @@ class DashboardOverview {
       recentTransactions: (json['recent_transactions'] as List<dynamic>)
           .map((e) => Transaction.fromJson(e as Map<String, dynamic>))
           .toList(),
+      pendingReviewCount: json['pending_review_count'] as int? ?? 0,
     );
   }
 }

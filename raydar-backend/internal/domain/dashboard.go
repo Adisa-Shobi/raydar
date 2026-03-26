@@ -43,4 +43,5 @@ type DashboardOverview struct {
 	MonthOverMonthChangePercent float64
 	CategoryBreakdown           []CategoryBreakdown
 	RecentTransactions          []Transaction
+	PendingReviewCount          int
 }

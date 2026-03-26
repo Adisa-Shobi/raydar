@@ -20,6 +20,7 @@ type Repository interface {
 	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
 	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64) (*domain.Transaction, error)
 	ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
+	CountReviewQueue(ctx context.Context, userID string) (int, error)
 	SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error)
 	SumByCategoryAndCurrency(ctx context.Context, userID string, from, to time.Time) ([]domain.CategoryCurrencySum, error)
 }
@@ -256,6 +257,19 @@ func (r *pgRepository) ListReviewQueue(ctx context.Context, userID, cursor strin
 		results = append(results, *txn)
 	}
 	return results, rows.Err()
+}
+
+func (r *pgRepository) CountReviewQueue(ctx context.Context, userID string) (int, error) {
+	var count int
+	err := r.db.QueryRow(ctx,
+		`SELECT COUNT(*) FROM transactions
+		 WHERE user_id = $1 AND review_status = $2 AND confidence_score < $3`,
+		userID, string(domain.ReviewStatusPending), reviewQueueThreshold,
+	).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("counting review queue: %w", err)
+	}
+	return count, nil
 }
 
 func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error) {
