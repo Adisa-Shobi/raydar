@@ -6,9 +6,11 @@ import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/transactions/cubit/transaction_list_cubit.dart';
 import 'package:raydar_mobile/features/transactions/cubit/transaction_list_state.dart';
+import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 import 'package:raydar_mobile/features/transactions/widgets/active_filter_bar.dart';
 import 'package:raydar_mobile/features/transactions/widgets/filter_icon_button.dart';
+import 'package:raydar_mobile/features/transactions/widgets/transaction_filter_sheet.dart';
 
 class TransactionListScreen extends StatelessWidget {
   const TransactionListScreen({super.key});
@@ -16,9 +18,13 @@ class TransactionListScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => TransactionListCubit(
-        repository: context.read<TransactionRepository>(),
-      )..loadTransactions(),
+      create: (context) =>
+          TransactionListCubit(
+              repository: context.read<TransactionRepository>(),
+              senderRepository: context.read<SenderRepository>(),
+            )
+            ..loadTransactions()
+            ..loadFilterData(),
       child: const _TransactionListView(),
     );
   }
@@ -189,8 +195,17 @@ class _TransactionListViewState extends State<_TransactionListView> {
                 SizedBox(width: AppSpacing.md.w),
                 FilterIconButton(
                   activeCount: filterCount,
-                  onTap: () {
-                    // Part 3: opens filter bottom sheet
+                  onTap: () async {
+                    final result = await showTransactionFilterSheet(
+                      context: context,
+                      currentFilters: context
+                          .read<TransactionListCubit>()
+                          .state
+                          .filters,
+                    );
+                    if (result != null && context.mounted) {
+                      cubit.applyFilters(result);
+                    }
                   },
                 ),
               ],
@@ -211,43 +226,40 @@ class _TransactionListViewState extends State<_TransactionListView> {
   ) {
     final groups = TransactionGroup.groupByDate(state.transactions);
 
-    if (state.status == TransactionListStatus.loaded &&
-        state.transactions.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: AppSpacing.xxl.w),
-          child: Text(
-            'No transactions found',
-            style: context.textTheme.bodyMedium?.copyWith(
-              color: context.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      );
-    }
-
     return PullToRefresh(
       onRefresh: cubit.refresh,
       child: CustomScrollView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.only(
-              left: AppSpacing.xl.w,
-              right: AppSpacing.xl.w,
-              top: AppSpacing.xl.h,
-            ),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (context, index) => Padding(
-                  padding: EdgeInsets.only(bottom: AppSpacing.xl.h),
-                  child: groups[index],
+          if (groups.isEmpty)
+            SliverFillRemaining(
+              child: Center(
+                child: Text(
+                  'No transactions found',
+                  style: context.textTheme.bodyMedium?.copyWith(
+                    color: context.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-                childCount: groups.length,
+              ),
+            )
+          else
+            SliverPadding(
+              padding: EdgeInsets.only(
+                left: AppSpacing.xl.w,
+                right: AppSpacing.xl.w,
+                top: AppSpacing.xl.h,
+              ),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => Padding(
+                    padding: EdgeInsets.only(bottom: AppSpacing.xl.h),
+                    child: groups[index],
+                  ),
+                  childCount: groups.length,
+                ),
               ),
             ),
-          ),
           if (state.isLoadingMore)
             SliverToBoxAdapter(
               child: Padding(

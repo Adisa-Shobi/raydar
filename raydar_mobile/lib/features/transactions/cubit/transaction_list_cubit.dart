@@ -5,14 +5,19 @@ import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/transactions/cubit/transaction_list_state.dart';
+import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 
 class TransactionListCubit extends Cubit<TransactionListState> {
-  TransactionListCubit({required TransactionRepository repository})
-    : _repo = repository,
-      super(const TransactionListState());
+  TransactionListCubit({
+    required TransactionRepository repository,
+    required SenderRepository senderRepository,
+  }) : _repo = repository,
+       _senderRepo = senderRepository,
+       super(const TransactionListState());
 
   final TransactionRepository _repo;
+  final SenderRepository _senderRepo;
   Timer? _debounce;
 
   /// Incremented on every new search/filter load to discard stale responses.
@@ -22,6 +27,25 @@ class TransactionListCubit extends Cubit<TransactionListState> {
   Future<void> close() {
     _debounce?.cancel();
     return super.close();
+  }
+
+  /// Fetches categories and senders for the filter sheet. Best-effort.
+  Future<void> loadFilterData() async {
+    try {
+      final results = await Future.wait([
+        _repo.fetchCategories(),
+        _senderRepo.fetchSenders(),
+      ]);
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          categories: results[0] as List<TransactionCategory>,
+          senders: results[1] as List<Sender>,
+        ),
+      );
+    } catch (e) {
+      AppLogger.warning('Failed to load filter data: $e');
+    }
   }
 
   /// Fetches a page from the correct endpoint based on current state.

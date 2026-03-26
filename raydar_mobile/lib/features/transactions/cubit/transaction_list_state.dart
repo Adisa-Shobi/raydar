@@ -78,6 +78,8 @@ class TransactionListState {
     this.searchQuery = '',
     this.filters = const TransactionFilters(),
     this.errorMessage,
+    this.categories = const [],
+    this.senders = const [],
   });
 
   final TransactionListStatus status;
@@ -88,6 +90,8 @@ class TransactionListState {
   final String searchQuery;
   final TransactionFilters filters;
   final String? errorMessage;
+  final List<TransactionCategory> categories;
+  final List<Sender> senders;
 
   bool get isEmpty =>
       status == TransactionListStatus.loaded && transactions.isEmpty;
@@ -103,6 +107,8 @@ class TransactionListState {
     String? searchQuery,
     TransactionFilters? filters,
     Object? errorMessage = _sentinel,
+    List<TransactionCategory>? categories,
+    List<Sender>? senders,
   }) {
     return TransactionListState(
       status: status ?? this.status,
@@ -115,6 +121,8 @@ class TransactionListState {
       errorMessage: errorMessage == _sentinel
           ? this.errorMessage
           : errorMessage as String?,
+      categories: categories ?? this.categories,
+      senders: senders ?? this.senders,
     );
   }
 }

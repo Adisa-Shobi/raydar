@@ -103,9 +103,9 @@ class ActiveFilterBar extends StatelessWidget {
 
   String _amountLabel(double? min, double? max) {
     if (min != null && max != null) {
-      return 'AMOUNT: \$${min.toStringAsFixed(0)}–\$${max.toStringAsFixed(0)}';
+      return 'AMOUNT: ${min.toStringAsFixed(0)}–${max.toStringAsFixed(0)}';
     }
-    if (min != null) return 'AMOUNT: \$${min.toStringAsFixed(0)}+';
-    return 'AMOUNT: ≤\$${max!.toStringAsFixed(0)}';
+    if (min != null) return 'AMOUNT: ${min.toStringAsFixed(0)}+';
+    return 'AMOUNT: ≤${max!.toStringAsFixed(0)}';
   }
 }

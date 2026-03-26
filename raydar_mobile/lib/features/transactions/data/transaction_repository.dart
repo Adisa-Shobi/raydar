@@ -94,10 +94,10 @@ class TransactionRepository {
       if (senderId != null) queryParams['sender_id'] = senderId;
       if (category != null) queryParams['category'] = category;
       if (dateFrom != null) {
-        queryParams['date_from'] = dateFrom.toIso8601String();
+        queryParams['date_from'] = dateFrom.toUtc().toIso8601String();
       }
       if (dateTo != null) {
-        queryParams['date_to'] = dateTo.toIso8601String();
+        queryParams['date_to'] = dateTo.toUtc().toIso8601String();
       }
       if (minAmount != null) queryParams['min_amount'] = minAmount;
       if (maxAmount != null) queryParams['max_amount'] = maxAmount;
