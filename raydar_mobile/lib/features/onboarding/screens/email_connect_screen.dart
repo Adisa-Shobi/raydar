@@ -9,6 +9,7 @@ import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_state.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
+import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/privacy_card.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 
@@ -31,6 +32,7 @@ class _EmailConnectView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
+      bottomNavigationBar: const _BottomBar(),
       body: BlocConsumer<EmailConnectCubit, EmailConnectState>(
         listenWhen: (prev, curr) => prev.status != curr.status,
         listener: (context, state) {
@@ -102,33 +104,6 @@ class _EmailConnectView extends StatelessWidget {
             );
           }
 
-          Widget buildActions() {
-            final hasConnections = state.connectedProviders.isNotEmpty;
-            final disabled = isLoading || isChecking;
-
-            if (hasConnections) {
-              return SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: disabled ? null : cubit.proceed,
-                  child: const Text('Next'),
-                ),
-              );
-            }
-
-            return Center(
-              child: TextButton(
-                onPressed: disabled ? null : cubit.proceed,
-                child: Text(
-                  'Skip for now',
-                  style: context.textTheme.bodyMedium?.copyWith(
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            );
-          }
-
           return SingleChildScrollView(
             child: SafeArea(
               child: Padding(
@@ -155,8 +130,7 @@ class _EmailConnectView extends StatelessWidget {
                     buildAccounts(),
                     AppSpacing.verticalXxl,
                     buildFooter(),
-                    AppSpacing.verticalLg,
-                    buildActions(),
+                    SizedBox(height: 100.h),
                   ],
                 ),
               ),
@@ -164,6 +138,49 @@ class _EmailConnectView extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _BottomBar extends StatelessWidget {
+  const _BottomBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+
+    return BlocBuilder<EmailConnectCubit, EmailConnectState>(
+      buildWhen: (prev, curr) =>
+          prev.status != curr.status ||
+          prev.connectedProviders != curr.connectedProviders,
+      builder: (context, state) {
+        final cubit = context.read<EmailConnectCubit>();
+        final disabled =
+            state.status == EmailConnectStatus.loading ||
+            state.status == EmailConnectStatus.checking;
+
+        return OnboardingBottomBar(
+          child: Row(
+            children: [
+              TextButton(
+                onPressed: disabled ? null : cubit.proceed,
+                child: Text(
+                  'Skip for now',
+                  style: context.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              if (state.connectedProviders.isNotEmpty)
+                AppButton(
+                  label: 'Next',
+                  onPressed: disabled ? null : cubit.proceed,
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

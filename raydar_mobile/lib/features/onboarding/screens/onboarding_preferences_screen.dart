@@ -6,10 +6,9 @@ import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
-import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_preferences_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_preferences_state.dart';
-import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
+import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/settings/widgets/notification_toggle_tile.dart';
@@ -23,8 +22,6 @@ class OnboardingPreferencesScreen extends StatelessWidget {
     return BlocProvider(
       create: (context) => OnboardingPreferencesCubit(
         settingsRepository: context.read<SettingsRepository>(),
-        onboardingRepository: context.read<OnboardingRepository>(),
-        authCubit: context.read<AuthCubit>(),
       ),
       child: const _OnboardingPreferencesView(),
     );
@@ -44,7 +41,7 @@ class _OnboardingPreferencesView extends StatelessWidget {
             prev.errorMessage != curr.errorMessage,
         listener: (context, state) {
           if (state.status == OnboardingPreferencesStatus.done) {
-            context.go(Routes.home);
+            context.go(Routes.onboardingSync);
           }
           if (state.errorMessage != null) {
             ScaffoldMessenger.of(
@@ -217,42 +214,25 @@ class _BottomBar extends StatelessWidget {
         final isSubmitting =
             state.status == OnboardingPreferencesStatus.submitting;
 
-        return Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: AppSpacing.xl.w,
-            vertical: AppSpacing.lg.h,
-          ),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            border: Border(
-              top: BorderSide(
-                color: colors.outlineVariant.withValues(alpha: 0.15),
-              ),
-            ),
-          ),
-          child: SafeArea(
-            child: Row(
-              children: [
-                TextButton(
-                  onPressed: isSubmitting
-                      ? null
-                      : () => context.go(Routes.onboardingSenders),
-                  child: Text(
-                    'BACK',
-                    style: context.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+        return OnboardingBottomBar(
+          child: Row(
+            children: [
+              TextButton(
+                onPressed: isSubmitting ? null : cubit.skip,
+                child: Text(
+                  'Skip for now',
+                  style: context.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
-                const Spacer(),
-                AppButton(
-                  label: 'FINISH SETUP',
-                  icon: Icons.check,
-                  isLoading: isSubmitting,
-                  onPressed: isSubmitting ? null : cubit.proceed,
-                ),
-              ],
-            ),
+              ),
+              const Spacer(),
+              AppButton(
+                label: 'Next',
+                isLoading: isSubmitting,
+                onPressed: isSubmitting ? null : cubit.proceed,
+              ),
+            ],
           ),
         );
       },

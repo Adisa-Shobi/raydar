@@ -17,6 +17,7 @@ class Routes {
   static const String onboarding = '/onboarding';
   static const String onboardingSenders = '/onboarding/senders';
   static const String onboardingPreferences = '/onboarding/preferences';
+  static const String onboardingSync = '/onboarding/sync';
   static const String manageSenders = '/settings/senders';
   static const String addSender = '/settings/senders/add';
   static const String templateLibrary = '/settings/senders/templates';
