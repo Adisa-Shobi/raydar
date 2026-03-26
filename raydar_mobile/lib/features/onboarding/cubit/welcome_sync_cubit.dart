@@ -43,6 +43,8 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
     }
     try {
       await _authCubit.markOnboardingComplete();
+      if (isClosed) return;
+      emit(state.copyWith(onboardingMarked: true));
     } catch (e, stackTrace) {
       AppLogger.error(
         'Could not persist onboarding state locally',
@@ -50,8 +52,6 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
         stackTrace,
       );
     }
-    if (isClosed) return;
-    emit(state.copyWith(onboardingMarked: true));
   }
 
   void _startTipRotation() {

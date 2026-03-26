@@ -87,7 +87,7 @@ void main() {
       );
 
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
-        'emits ready even when markOnboardingComplete fails',
+        'emits ready but onboardingMarked stays false when markOnboardingComplete fails',
         setUp: () {
           when(
             () => onboardingRepository.completeOnboarding(),
@@ -102,16 +102,9 @@ void main() {
         ),
         wait: const Duration(milliseconds: 100),
         expect: () => [
-          isA<WelcomeSyncState>().having(
-            (s) => s.onboardingMarked,
-            'onboardingMarked',
-            isTrue,
-          ),
-          isA<WelcomeSyncState>().having(
-            (s) => s.status,
-            'status',
-            WelcomeSyncStatus.ready,
-          ),
+          isA<WelcomeSyncState>()
+              .having((s) => s.status, 'status', WelcomeSyncStatus.ready)
+              .having((s) => s.onboardingMarked, 'onboardingMarked', isFalse),
         ],
       );
     });
