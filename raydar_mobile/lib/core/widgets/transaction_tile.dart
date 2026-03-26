@@ -54,8 +54,8 @@ class TransactionTile extends StatelessWidget {
                       ),
                       SizedBox(width: 6.w),
                       Container(
-                        width: 6,
-                        height: 6,
+                        width: 6.r,
+                        height: 6.r,
                         decoration: BoxDecoration(
                           color: confidenceColor(transaction.confidenceScore),
                           shape: BoxShape.circle,

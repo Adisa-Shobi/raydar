@@ -19,6 +19,7 @@ import 'package:raydar_mobile/features/senders/screens/template_library_screen.d
 import 'package:raydar_mobile/features/settings/screens/currency_display_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/notification_settings_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
+import 'package:raydar_mobile/features/transactions/transaction_list_screen.dart';
 
 import 'routes.dart';
 
@@ -74,6 +75,10 @@ GoRouter buildRouter(AuthCubit authCubit) {
       GoRoute(
         path: Routes.home,
         builder: (context, state) => const DashboardScreen(),
+      ),
+      GoRoute(
+        path: Routes.transactions,
+        builder: (context, state) => const TransactionListScreen(),
       ),
       GoRoute(
         path: Routes.settings,

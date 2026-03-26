@@ -52,14 +52,23 @@ class _ManageSendersView extends StatelessWidget {
 
           if (state.status == ManageSendersStatus.failure &&
               state.senders.isEmpty) {
-            return _ErrorState(
-              message: state.errorMessage ?? 'Could not load senders',
-              onRetry: context.read<ManageSendersCubit>().loadSenders,
+            return StatusMessage(
+              icon: Icons.error_outline,
+              title: 'Something went wrong',
+              subtitle: state.errorMessage ?? 'Could not load senders',
+              actionLabel: 'Retry',
+              onAction: context.read<ManageSendersCubit>().loadSenders,
             );
           }
 
           if (state.senders.isEmpty) {
-            return _EmptyState(onAdd: () => _showAddSheet(context));
+            return StatusMessage(
+              icon: Icons.mail_outline,
+              title: 'No senders configured',
+              subtitle: 'Add senders to start tracking your financial emails.',
+              actionLabel: 'Add Sender',
+              onAction: () => _showAddSheet(context),
+            );
           }
 
           return ListView(
@@ -233,92 +242,6 @@ class _ManageSendersView extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onAdd});
-
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-    final text = context.textTheme;
-
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: AppSpacing.xxl.w),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.mail_outline,
-              size: 48.r,
-              color: colors.onSurfaceVariant.withValues(alpha: 0.4),
-            ),
-            SizedBox(height: AppSpacing.lg.h),
-            Text(
-              'No senders configured',
-              style: text.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: colors.onSurface,
-              ),
-            ),
-            SizedBox(height: AppSpacing.sm.h),
-            Text(
-              'Add senders to start tracking your financial emails.',
-              style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
-              textAlign: TextAlign.center,
-            ),
-            SizedBox(height: AppSpacing.xl.h),
-            AppButton(label: 'Add Sender', onPressed: onAdd),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  const _ErrorState({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-    final text = context.textTheme;
-
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: AppSpacing.xxl.w),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 48.r,
-              color: colors.onSurfaceVariant.withValues(alpha: 0.4),
-            ),
-            SizedBox(height: AppSpacing.lg.h),
-            Text(
-              'Something went wrong',
-              style: text.titleMedium?.copyWith(color: colors.onSurface),
-            ),
-            SizedBox(height: AppSpacing.sm.h),
-            Text(
-              message,
-              style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
-              textAlign: TextAlign.center,
-            ),
-            SizedBox(height: AppSpacing.xl.h),
-            AppButton(label: 'Retry', onPressed: onRetry),
-          ],
-        ),
-      ),
     );
   }
 }

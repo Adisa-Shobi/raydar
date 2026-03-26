@@ -14,7 +14,6 @@ import 'package:raydar_mobile/features/dashboard/widgets/allocation_bar.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/dashboard_skeleton.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/empty_dashboard.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/spending_hero.dart';
-import 'package:raydar_mobile/features/dashboard/widgets/transaction_group.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
@@ -49,7 +48,7 @@ class _DashboardView extends StatelessWidget {
           }
 
           if (state.isEmpty) {
-            return RefreshIndicator(
+            return PullToRefresh(
               onRefresh: context.read<DashboardCubit>().refresh,
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -108,7 +107,7 @@ class _DashboardView extends StatelessWidget {
     final overview = state.overview!;
     final groups = TransactionGroup.groupByDate(overview.recentTransactions);
 
-    return RefreshIndicator(
+    return PullToRefresh(
       onRefresh: context.read<DashboardCubit>().refresh,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -137,9 +136,7 @@ class _DashboardView extends StatelessWidget {
                     ),
                   ),
                   GestureDetector(
-                    onTap: () {
-                      // TODO: navigate to full transaction list
-                    },
+                    onTap: () => context.push(Routes.transactions),
                     child: Text(
                       'View All',
                       style: context.textTheme.bodyMedium?.copyWith(

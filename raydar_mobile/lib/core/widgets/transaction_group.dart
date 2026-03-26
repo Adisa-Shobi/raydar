@@ -4,8 +4,8 @@ import 'package:intl/intl.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
-import 'package:raydar_mobile/core/widgets/widgets.dart';
-import 'package:raydar_mobile/features/dashboard/widgets/transaction_tile.dart';
+import 'package:raydar_mobile/core/widgets/section_label.dart';
+import 'package:raydar_mobile/core/widgets/transaction_tile.dart';
 
 class TransactionGroup extends StatelessWidget {
   const TransactionGroup({

@@ -14,6 +14,8 @@ type Transaction struct {
 	ExchangeRate          *float64
 	ExchangeRateSource    *string
 	RateTimestamp         *time.Time
+	CurrencySymbol        string
+	DecimalPlaces         int
 	RawMerchantName       *string
 	MerchantName          *string
 	Description           *string
