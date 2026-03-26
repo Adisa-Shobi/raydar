@@ -8,6 +8,7 @@ import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 
 class App extends StatelessWidget {
@@ -26,6 +27,7 @@ class App extends StatelessWidget {
             RepositoryProvider.value(value: sl<OnboardingRepository>()),
             RepositoryProvider.value(value: sl<SenderRepository>()),
             RepositoryProvider.value(value: sl<SettingsRepository>()),
+            RepositoryProvider.value(value: sl<DashboardRepository>()),
           ],
           child: MaterialApp.router(
             title: 'Raydar',

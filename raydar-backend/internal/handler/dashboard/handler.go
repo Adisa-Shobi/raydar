@@ -40,31 +40,37 @@ type overviewResponse struct {
 }
 
 type monthSpendingResponse struct {
-	Total    float64 `json:"total"`
-	Currency string  `json:"currency"`
+	Total          float64 `json:"total"`
+	Currency       string  `json:"currency"`
+	CurrencySymbol string  `json:"currency_symbol"`
+	DecimalPlaces  int     `json:"decimal_places"`
 }
 
 type categoryResponse struct {
-	Category   string  `json:"category"`
-	Amount     float64 `json:"amount"`
-	Percentage float64 `json:"percentage"`
-	Currency   string  `json:"currency"`
+	Category       string  `json:"category"`
+	Amount         float64 `json:"amount"`
+	Percentage     float64 `json:"percentage"`
+	Currency       string  `json:"currency"`
+	CurrencySymbol string  `json:"currency_symbol"`
+	DecimalPlaces  int     `json:"decimal_places"`
 }
 
 type transactionResponse struct {
-	ID              string   `json:"id"`
-	MerchantName    *string  `json:"merchant_name,omitempty"`
-	Category        string   `json:"category"`
-	Amount          float64  `json:"amount"`
-	OriginalCurrency string  `json:"original_currency"`
-	ConvertedAmount *float64 `json:"converted_amount,omitempty"`
-	ConvertedCurrency *string `json:"converted_currency,omitempty"`
-	ConfidenceScore float64  `json:"confidence_score"`
-	TransactionDate string   `json:"transaction_date"`
-	ReviewStatus    string   `json:"review_status"`
+	ID                string   `json:"id"`
+	MerchantName      *string  `json:"merchant_name,omitempty"`
+	Category          string   `json:"category"`
+	Amount            float64  `json:"amount"`
+	OriginalCurrency  string   `json:"original_currency"`
+	ConvertedAmount   *float64 `json:"converted_amount,omitempty"`
+	ConvertedCurrency *string  `json:"converted_currency,omitempty"`
+	CurrencySymbol    string   `json:"currency_symbol"`
+	ConfidenceScore   float64  `json:"confidence_score"`
+	TransactionDate   string   `json:"transaction_date"`
+	ReviewStatus      string   `json:"review_status"`
+	DecimalPlaces     int      `json:"decimal_places"`
 }
 
-func toTransactionResponse(txn *domain.Transaction) transactionResponse {
+func toTransactionResponse(txn *domain.Transaction, currencySymbol string, decimalPlaces int) transactionResponse {
 	return transactionResponse{
 		ID:                txn.ID,
 		MerchantName:      txn.MerchantName,
@@ -73,9 +79,11 @@ func toTransactionResponse(txn *domain.Transaction) transactionResponse {
 		OriginalCurrency:  txn.OriginalCurrency,
 		ConvertedAmount:   txn.ConvertedAmount,
 		ConvertedCurrency: txn.ConvertedCurrency,
+		CurrencySymbol:    currencySymbol,
 		ConfidenceScore:   txn.ConfidenceScore,
 		TransactionDate:   txn.TransactionDate.Format(time.RFC3339),
 		ReviewStatus:      txn.ReviewStatus,
+		DecimalPlaces:     decimalPlaces,
 	}
 }
 
@@ -83,26 +91,32 @@ func toOverviewResponse(o *domain.DashboardOverview) overviewResponse {
 	categories := make([]categoryResponse, 0, len(o.CategoryBreakdown))
 	for _, cb := range o.CategoryBreakdown {
 		categories = append(categories, categoryResponse{
-			Category:   cb.Category,
-			Amount:     cb.Amount,
-			Percentage: cb.Percentage,
-			Currency:   cb.Currency,
+			Category:       cb.Category,
+			Amount:         cb.Amount,
+			Percentage:     cb.Percentage,
+			Currency:       cb.Currency,
+			CurrencySymbol: cb.CurrencySymbol,
+			DecimalPlaces:  cb.DecimalPlaces,
 		})
 	}
 
 	transactions := make([]transactionResponse, 0, len(o.RecentTransactions))
 	for i := range o.RecentTransactions {
-		transactions = append(transactions, toTransactionResponse(&o.RecentTransactions[i]))
+		transactions = append(transactions, toTransactionResponse(&o.RecentTransactions[i], o.CurrentMonthSpending.CurrencySymbol, o.BaseCurrencyDecimalPlaces))
 	}
 
 	return overviewResponse{
 		CurrentMonthSpending: monthSpendingResponse{
-			Total:    o.CurrentMonthSpending.Total,
-			Currency: o.CurrentMonthSpending.Currency,
+			Total:          o.CurrentMonthSpending.Total,
+			Currency:       o.CurrentMonthSpending.Currency,
+			CurrencySymbol: o.CurrentMonthSpending.CurrencySymbol,
+			DecimalPlaces:  o.CurrentMonthSpending.DecimalPlaces,
 		},
 		PreviousMonthSpending: monthSpendingResponse{
-			Total:    o.PreviousMonthSpending.Total,
-			Currency: o.PreviousMonthSpending.Currency,
+			Total:          o.PreviousMonthSpending.Total,
+			Currency:       o.PreviousMonthSpending.Currency,
+			CurrencySymbol: o.PreviousMonthSpending.CurrencySymbol,
+			DecimalPlaces:  o.PreviousMonthSpending.DecimalPlaces,
 		},
 		MonthOverMonthChangePercent: o.MonthOverMonthChangePercent,
 		CategoryBreakdown:           categories,

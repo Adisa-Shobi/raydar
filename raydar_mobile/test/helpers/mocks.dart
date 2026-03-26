@@ -5,6 +5,7 @@ import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 
 class MockAuthRepository extends Mock implements AuthRepository {}
@@ -20,6 +21,8 @@ class MockSenderRepository extends Mock implements SenderRepository {}
 class MockOnboardingRepository extends Mock implements OnboardingRepository {}
 
 class MockSettingsRepository extends Mock implements SettingsRepository {}
+
+class MockDashboardRepository extends Mock implements DashboardRepository {}
 
 /// A reusable fake [User] for tests.
 const testUser = User(
@@ -124,3 +127,83 @@ final testSenders = [
     updatedAt: DateTime(2025, 1, 1),
   ),
 ];
+
+/// Reusable test fixtures for dashboard-related tests.
+final testTransactions = [
+  Transaction(
+    id: 'txn-1',
+    merchantName: 'Starbucks Coffee',
+    category: 'Food & Drink',
+    amount: 5.45,
+    originalCurrency: 'USD',
+    confidenceScore: 0.95,
+    transactionDate: DateTime.now(),
+    reviewStatus: 'approved',
+  ),
+  Transaction(
+    id: 'txn-2',
+    merchantName: 'Apple Store',
+    category: 'Shopping',
+    amount: 199.00,
+    originalCurrency: 'USD',
+    confidenceScore: 0.62,
+    transactionDate: DateTime.now().subtract(const Duration(days: 1)),
+    reviewStatus: 'approved',
+  ),
+];
+
+const testCategoryBreakdown = [
+  CategoryBreakdown(
+    category: 'Food & Drink',
+    amount: 420.50,
+    percentage: 45,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  CategoryBreakdown(
+    category: 'Shopping',
+    amount: 311.42,
+    percentage: 33,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  CategoryBreakdown(
+    category: 'Transport',
+    amount: 205.75,
+    percentage: 22,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+];
+
+final testDashboardOverview = DashboardOverview(
+  currentMonthSpending: const MonthSpending(
+    total: 937.67,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  previousMonthSpending: const MonthSpending(
+    total: 1112.21,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  monthOverMonthChangePercent: -15.7,
+  categoryBreakdown: testCategoryBreakdown,
+  recentTransactions: testTransactions,
+);
+
+final testEmptyDashboardOverview = const DashboardOverview(
+  currentMonthSpending: MonthSpending(
+    total: 0,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  previousMonthSpending: MonthSpending(
+    total: 0,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  monthOverMonthChangePercent: 0,
+  categoryBreakdown: [],
+  recentTransactions: [],
+);

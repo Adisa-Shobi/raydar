@@ -63,11 +63,16 @@ class AppScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     // Add global listeners here (e.g. BlocListener for snackbar messages).
 
+    final resolvedAppBar = _buildAppBar(context);
+    final resolvedBody = resolvedAppBar == null
+        ? SafeArea(bottom: false, child: body)
+        : body;
+
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        appBar: _buildAppBar(context),
-        body: body,
+        appBar: resolvedAppBar,
+        body: resolvedBody,
         floatingActionButton: floatingActionButton,
         bottomNavigationBar: bottomNavigationBar,
       ),

@@ -38,4 +38,7 @@ class ApiEndpoints {
 
   // Currencies
   static const String currencies = '/currencies';
+
+  // Dashboard
+  static const String dashboardOverview = '/dashboard/overview';
 }

@@ -257,7 +257,7 @@ func newTestTransactionService(
 		slog.New(slog.DiscardHandler),
 	)
 
-	return service.NewTransactionService(txnRepo, nil, erSvc, uSettingsSvc, notifSvc, tracker, slog.New(slog.DiscardHandler))
+	return service.NewTransactionService(txnRepo, nil, nil, erSvc, uSettingsSvc, notifSvc, tracker, slog.New(slog.DiscardHandler))
 }
 
 func baseTxn() *domain.Transaction {

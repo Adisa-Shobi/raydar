@@ -20,16 +20,20 @@ type CategoryCurrencySum struct {
 
 // MonthSpending holds the total spending for a month in a single currency.
 type MonthSpending struct {
-	Total    float64
-	Currency string
+	Total          float64
+	Currency       string
+	CurrencySymbol string
+	DecimalPlaces  int
 }
 
 // CategoryBreakdown holds a category's spending amount and its percentage of the total.
 type CategoryBreakdown struct {
-	Category   string
-	Amount     float64
-	Percentage float64
-	Currency   string
+	Category       string
+	Amount         float64
+	Percentage     float64
+	Currency       string
+	CurrencySymbol string
+	DecimalPlaces  int
 }
 
 // DashboardOverview is the aggregate data returned by the dashboard overview endpoint.
@@ -39,4 +43,5 @@ type DashboardOverview struct {
 	MonthOverMonthChangePercent float64
 	CategoryBreakdown           []CategoryBreakdown
 	RecentTransactions          []Transaction
+	BaseCurrencyDecimalPlaces   int
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/repository/currency"
 	"github.com/shobi/raydar-backend/internal/repository/merchant"
 	"github.com/shobi/raydar-backend/internal/repository/transaction"
 	"golang.org/x/sync/singleflight"
@@ -26,6 +27,7 @@ func normalizeMerchantName(name string) string {
 type TransactionService struct {
 	repo            transaction.Repository
 	merchantRepo    merchant.Repository
+	currencyRepo    currency.Repository
 	exchangeRateSvc *ExchangeRateService
 	userSettingsSvc *UserSettingsService
 	notificationSvc *NotificationService
@@ -34,10 +36,11 @@ type TransactionService struct {
 	seedSF          singleflight.Group
 }
 
-func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, notificationSvc *NotificationService, spendingTracker SpendingTracker, logger *slog.Logger) *TransactionService {
+func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, curRepo currency.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, notificationSvc *NotificationService, spendingTracker SpendingTracker, logger *slog.Logger) *TransactionService {
 	return &TransactionService{
 		repo:            repo,
 		merchantRepo:    merchantRepo,
+		currencyRepo:    curRepo,
 		exchangeRateSvc: erSvc,
 		userSettingsSvc: usSvc,
 		notificationSvc: notificationSvc,
@@ -415,6 +418,23 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 		return nil, txn.provErr
 	}
 
+	// Look up currency details for the user's base currency
+	var currencySymbol string
+	decimalPlaces := 2
+	if s.currencyRepo != nil {
+		cur, curErr := s.currencyRepo.FindByCode(ctx, baseCurrency)
+		if curErr != nil {
+			s.logger.WarnContext(ctx, "failed to look up currency", "currency", baseCurrency, "error", curErr)
+		}
+		if cur != nil {
+			currencySymbol = cur.Symbol
+			decimalPlaces = cur.DecimalPlaces
+		}
+	}
+	if currencySymbol == "" {
+		currencySymbol = baseCurrency
+	}
+
 	// Convert previous month totals to base currency
 	prevTotal := s.sumToBaseCurrency(ctx, prev.sums, baseCurrency)
 
@@ -448,19 +468,22 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 			pct = amount / curTotal * 100
 		}
 		breakdown = append(breakdown, domain.CategoryBreakdown{
-			Category:   cat,
-			Amount:     amount,
-			Percentage: pct,
-			Currency:   baseCurrency,
+			Category:       cat,
+			Amount:         amount,
+			Percentage:     pct,
+			Currency:       baseCurrency,
+			CurrencySymbol: currencySymbol,
+			DecimalPlaces:  decimalPlaces,
 		})
 	}
 
 	return &domain.DashboardOverview{
-		CurrentMonthSpending:        domain.MonthSpending{Total: curTotal, Currency: baseCurrency},
-		PreviousMonthSpending:       domain.MonthSpending{Total: prevTotal, Currency: baseCurrency},
+		CurrentMonthSpending:        domain.MonthSpending{Total: curTotal, Currency: baseCurrency, CurrencySymbol: currencySymbol, DecimalPlaces: decimalPlaces},
+		PreviousMonthSpending:       domain.MonthSpending{Total: prevTotal, Currency: baseCurrency, CurrencySymbol: currencySymbol, DecimalPlaces: decimalPlaces},
 		MonthOverMonthChangePercent: changePercent,
 		CategoryBreakdown:           breakdown,
 		RecentTransactions:          txn.txns,
+		BaseCurrencyDecimalPlaces:   decimalPlaces,
 	}, nil
 }
 

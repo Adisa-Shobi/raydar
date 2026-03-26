@@ -266,6 +266,7 @@ func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, t
 		  AND transaction_date >= $2
 		  AND transaction_date < $3
 		  AND review_status != 'rejected'
+		  AND transaction_type = 'debit'
 		GROUP BY original_currency`, userID, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("summing transactions by currency: %w", err)
@@ -292,6 +293,7 @@ func (r *pgRepository) SumByCategoryAndCurrency(ctx context.Context, userID stri
 		  AND transaction_date >= $2
 		  AND transaction_date < $3
 		  AND review_status != 'rejected'
+		  AND transaction_type = 'debit'
 		GROUP BY category, original_currency`, userID, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("summing transactions by category and currency: %w", err)

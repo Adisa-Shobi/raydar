@@ -148,7 +148,8 @@ func New(deps Deps) (*Server, error) {
 		// --- Transaction read endpoints ---
 		txnRepo := transactionRepo.NewPgRepository(deps.Pool)
 		mRepo := merchantRepo.NewPgRepository(deps.Pool)
-		txnSvc := service.NewTransactionService(txnRepo, mRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Logger)
+		txnCurRepo := currencyRepo.NewPgRepository(deps.Pool)
+		txnSvc := service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Logger)
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		dashboardHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
