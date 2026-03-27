@@ -38,6 +38,15 @@ class OnboardingRepository {
     }
   }
 
+  /// POST /oauth/disconnect/:code
+  Future<void> disconnectProvider(String providerCode) async {
+    try {
+      await _dio.post(ApiEndpoints.oauthDisconnect(providerCode));
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
   /// GET /oauth/status → {"providers": ["google"]}
   Future<List<String>> checkConnectionStatus() async {
     try {

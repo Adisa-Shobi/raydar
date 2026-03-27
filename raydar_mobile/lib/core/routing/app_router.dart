@@ -18,6 +18,7 @@ import 'package:raydar_mobile/features/onboarding/screens/welcome_sync_screen.da
 import 'package:raydar_mobile/features/senders/screens/add_sender_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/manage_senders_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/template_library_screen.dart';
+import 'package:raydar_mobile/features/settings/screens/connected_accounts_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/currency_display_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/notification_settings_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
@@ -126,6 +127,11 @@ GoRouter buildRouter(AuthCubit authCubit) {
         path: Routes.currencyDisplaySettings,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const CurrencyDisplayScreen(),
+      ),
+      GoRoute(
+        path: Routes.connectedAccounts,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const ConnectedAccountsScreen(),
       ),
       GoRoute(
         path: Routes.onboarding,

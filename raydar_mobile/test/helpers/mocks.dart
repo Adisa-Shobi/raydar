@@ -1,5 +1,6 @@
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
@@ -244,6 +245,30 @@ const testEmptyTransactionPage = TransactionPage(
   hasMore: false,
   limit: 50,
 );
+
+/// Reusable test fixtures for email provider tests.
+const testEmailProviders = [
+  EmailProvider(
+    code: 'google',
+    name: 'Google',
+    logoUrl: 'https://example.com/google.png',
+    available: true,
+    oauthProvider: 'gmail',
+  ),
+  EmailProvider(
+    code: 'outlook',
+    name: 'Outlook',
+    logoUrl: 'https://example.com/outlook.png',
+    available: true,
+    oauthProvider: 'outlook',
+  ),
+  EmailProvider(
+    code: 'yahoo',
+    name: 'Yahoo',
+    logoUrl: 'https://example.com/yahoo.png',
+    available: false,
+  ),
+];
 
 final testEmptyDashboardOverview = const DashboardOverview(
   currentMonthSpending: MonthSpending(

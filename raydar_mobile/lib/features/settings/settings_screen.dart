@@ -34,7 +34,10 @@ class SettingsScreen extends StatelessWidget {
               _MoreMenuGroup(
                 children: [
                   _MoreMenuItem(title: 'Account & Profile', onTap: () {}),
-                  _MoreMenuItem(title: 'Connected Accounts', onTap: () {}),
+                  _MoreMenuItem(
+                    title: 'Connected Accounts',
+                    onTap: () => context.push(Routes.connectedAccounts),
+                  ),
                 ],
               ),
               AppSpacing.verticalXl,

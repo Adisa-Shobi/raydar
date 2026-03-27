@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
+import 'package:raydar_mobile/core/widgets/app_button.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 class ConnectedAccountsList extends StatelessWidget {
@@ -10,7 +11,9 @@ class ConnectedAccountsList extends StatelessWidget {
     required this.providers,
     required this.connectedProviders,
     required this.onConnect,
+    this.onDisconnect,
     this.connectingProvider,
+    this.disconnectingProvider,
     this.isLoading = false,
     this.isLoadingProviders = false,
     super.key,
@@ -19,7 +22,9 @@ class ConnectedAccountsList extends StatelessWidget {
   final List<EmailProvider> providers;
   final Set<String> connectedProviders;
   final ValueChanged<String> onConnect;
+  final ValueChanged<String>? onDisconnect;
   final String? connectingProvider;
+  final String? disconnectingProvider;
   final bool isLoading;
   final bool isLoadingProviders;
 
@@ -58,14 +63,24 @@ class ConnectedAccountsList extends StatelessWidget {
   Widget _buildCard(EmailProvider provider) {
     final isConnected = connectedProviders.contains(provider.oauthProvider);
     final isThisLoading = isLoading && connectingProvider == provider.code;
+    final isThisDisconnecting = disconnectingProvider == provider.code;
 
     final Widget action;
     if (!provider.available) {
       action = const _ComingSoonBadge();
     } else if (isConnected) {
-      action = _DisconnectAction(onPressed: () {});
+      action = AppButton(
+        label: 'Disconnect',
+        variant: AppButtonVariant.outlined,
+        onPressed: onDisconnect != null && !isThisDisconnecting
+            ? () => onDisconnect!(provider.code)
+            : null,
+        isLoading: isThisDisconnecting,
+      );
     } else {
-      action = _ConnectAction(
+      action = AppButton(
+        label: 'Connect',
+        variant: AppButtonVariant.filled,
         onPressed: isLoading ? null : () => onConnect(provider.code),
         isLoading: isThisLoading,
       );
@@ -185,54 +200,6 @@ class _ProviderCard extends StatelessWidget {
           ),
           action,
         ],
-      ),
-    );
-  }
-}
-
-class _ConnectAction extends StatelessWidget {
-  const _ConnectAction({required this.onPressed, this.isLoading = false});
-
-  final VoidCallback? onPressed;
-  final bool isLoading;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 36.h,
-      child: FilledButton(
-        onPressed: isLoading ? null : onPressed,
-        style: FilledButton.styleFrom(
-          padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg.w),
-        ),
-        child: isLoading
-            ? SizedBox(
-                width: 16.r,
-                height: 16.r,
-                child: const CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Text('Connect'),
-      ),
-    );
-  }
-}
-
-class _DisconnectAction extends StatelessWidget {
-  const _DisconnectAction({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextButton(
-      onPressed: onPressed,
-      child: Text(
-        'DISCONNECT',
-        style: context.textTheme.labelSmall?.copyWith(
-          color: context.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w500,
-          letterSpacing: 0.5,
-        ),
       ),
     );
   }
