@@ -33,7 +33,10 @@ class SettingsScreen extends StatelessWidget {
               AppSpacing.verticalSm,
               _MoreMenuGroup(
                 children: [
-                  _MoreMenuItem(title: 'Account & Profile', onTap: () {}),
+                  _MoreMenuItem(
+                    title: 'Account & Profile',
+                    onTap: () => context.push(Routes.accountProfile),
+                  ),
                   _MoreMenuItem(
                     title: 'Connected Accounts',
                     onTap: () => context.push(Routes.connectedAccounts),
@@ -268,7 +271,6 @@ class _ProfileCard extends StatelessWidget {
                 Text(
                   email,
                   style: context.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
                     color: colors.primary,
                   ),
                 ),

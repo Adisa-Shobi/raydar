@@ -24,6 +24,7 @@ class Routes {
   static const String notificationSettings = '/settings/notifications';
   static const String currencyDisplaySettings = '/settings/currency-display';
   static const String connectedAccounts = '/settings/connected-accounts';
+  static const String accountProfile = '/settings/account';
   static const String transactions = '/transactions';
   static const String transactionDetail = '/transactions/:id';
   static const String reviewQueue = '/review-queue';

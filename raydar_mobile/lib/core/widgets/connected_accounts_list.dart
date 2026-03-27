@@ -114,7 +114,7 @@ class _ProviderIcon extends StatelessWidget {
       ),
       child: ClipOval(
         child: Padding(
-          padding: EdgeInsets.all(8.r),
+          padding: EdgeInsets.all(AppSpacing.sm.r),
           child: Image.network(
             url,
             fit: BoxFit.contain,
@@ -160,7 +160,7 @@ class _ProviderCard extends StatelessWidget {
       child: Row(
         children: [
           icon,
-          SizedBox(width: AppSpacing.md.w),
+          AppSpacing.horizontalMd,
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -171,7 +171,7 @@ class _ProviderCard extends StatelessWidget {
                     color: context.colorScheme.onSurface,
                   ),
                 ),
-                SizedBox(height: 2.h),
+                AppSpacing.verticalXs,
                 Row(
                   children: [
                     Container(
@@ -180,16 +180,16 @@ class _ProviderCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: isConnected
-                            ? const Color(0xFF34C759)
+                            ? context.colorScheme.tertiary
                             : context.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    SizedBox(width: AppSpacing.xs.w),
+                    AppSpacing.horizontalXs,
                     Text(
                       isConnected ? 'Connected' : 'Not connected',
                       style: context.textTheme.labelSmall?.copyWith(
                         color: isConnected
-                            ? const Color(0xFF34C759)
+                            ? context.colorScheme.tertiary
                             : context.colorScheme.onSurfaceVariant,
                       ),
                     ),
@@ -211,7 +211,10 @@ class _ComingSoonBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: AppSpacing.sm.w, vertical: 4.h),
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm.w,
+        vertical: AppSpacing.xs.h,
+      ),
       decoration: BoxDecoration(
         color: context.colorScheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(AppSpacing.xs),
