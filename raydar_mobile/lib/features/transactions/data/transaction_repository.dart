@@ -49,6 +49,58 @@ class TransactionRepository {
     );
   }
 
+  /// GET /transactions/{id}
+  /// Response is a flat transaction object (no wrapper key).
+  Future<Transaction> fetchTransaction(String id) async {
+    try {
+      final response = await _dio.get(ApiEndpoints.transaction(id));
+      return Transaction.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    } catch (e) {
+      throw const ApiException(
+        code: 'PARSE_ERROR',
+        message: 'Something went wrong. Please try again.',
+      );
+    }
+  }
+
+  /// POST /transactions/{id}/review with action: "correct"
+  /// Response is a flat updated transaction object.
+  /// Backend supports: corrected_category, corrected_amount, corrected_merchant.
+  Future<Transaction> updateTransaction(
+    String id, {
+    String? correctedCategory,
+    double? correctedAmount,
+    String? correctedMerchant,
+  }) async {
+    try {
+      final body = <String, dynamic>{'action': 'correct'};
+      if (correctedCategory != null) {
+        body['corrected_category'] = correctedCategory;
+      }
+      if (correctedAmount != null) {
+        body['corrected_amount'] = correctedAmount;
+      }
+      if (correctedMerchant != null) {
+        body['corrected_merchant'] = correctedMerchant;
+      }
+
+      final response = await _dio.post(
+        ApiEndpoints.transactionReview(id),
+        data: body,
+      );
+      return Transaction.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    } catch (e) {
+      throw const ApiException(
+        code: 'PARSE_ERROR',
+        message: 'Something went wrong. Please try again.',
+      );
+    }
+  }
+
   /// GET /transactions/search
   Future<TransactionPage> searchTransactions({
     required String query,

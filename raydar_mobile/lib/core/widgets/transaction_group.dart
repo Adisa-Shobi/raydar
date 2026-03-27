@@ -11,14 +11,19 @@ class TransactionGroup extends StatelessWidget {
   const TransactionGroup({
     required this.label,
     required this.transactions,
+    this.onTransactionTap,
     super.key,
   });
 
   final String label;
   final List<Transaction> transactions;
+  final void Function(Transaction)? onTransactionTap;
 
   /// Groups a flat list of transactions by relative date labels.
-  static List<TransactionGroup> groupByDate(List<Transaction> transactions) {
+  static List<TransactionGroup> groupByDate(
+    List<Transaction> transactions, {
+    void Function(Transaction)? onTransactionTap,
+  }) {
     if (transactions.isEmpty) return [];
 
     final now = DateTime.now();
@@ -51,8 +56,11 @@ class TransactionGroup extends StatelessWidget {
 
     return groupOrder
         .map(
-          (label) =>
-              TransactionGroup(label: label, transactions: groups[label]!),
+          (label) => TransactionGroup(
+            label: label,
+            transactions: groups[label]!,
+            onTransactionTap: onTransactionTap,
+          ),
         )
         .toList();
   }
@@ -67,7 +75,12 @@ class TransactionGroup extends StatelessWidget {
         ...List.generate(transactions.length, (i) {
           return Column(
             children: [
-              TransactionTile(transaction: transactions[i]),
+              TransactionTile(
+                transaction: transactions[i],
+                onTap: onTransactionTap != null
+                    ? () => onTransactionTap!(transactions[i])
+                    : null,
+              ),
               if (i < transactions.length - 1)
                 Divider(
                   height: 1,

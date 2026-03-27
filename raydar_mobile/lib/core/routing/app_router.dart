@@ -22,6 +22,7 @@ import 'package:raydar_mobile/features/settings/screens/notification_settings_sc
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
 import 'package:raydar_mobile/features/review_queue/review_queue_screen.dart';
 import 'package:raydar_mobile/features/transactions/transaction_list_screen.dart';
+import 'package:raydar_mobile/features/transactions/transaction_detail_screen.dart';
 
 import 'routes.dart';
 
@@ -82,6 +83,13 @@ GoRouter buildRouter(AuthCubit authCubit) {
       GoRoute(
         path: Routes.transactions,
         builder: (context, state) => const TransactionListScreen(),
+      ),
+      GoRoute(
+        path: Routes.transactionDetail,
+        builder: (context, state) {
+          final id = state.pathParameters['id']!;
+          return TransactionDetailScreen(transactionId: id);
+        },
       ),
       GoRoute(
         path: Routes.reviewQueue,

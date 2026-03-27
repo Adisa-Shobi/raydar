@@ -47,5 +47,6 @@ class ApiEndpoints {
   static const String transactionSearch = '/transactions/search';
   static const String transactionCategories = '/transaction-categories';
   static const String reviewQueue = '/transactions/review-queue';
+  static String transaction(String id) => '/transactions/$id';
   static String transactionReview(String id) => '/transactions/$id/review';
 }
