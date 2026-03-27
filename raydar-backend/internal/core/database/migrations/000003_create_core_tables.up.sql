@@ -179,6 +179,7 @@ CREATE TABLE transactions (
     review_status           TEXT NOT NULL DEFAULT 'pending',
     corrected_category      TEXT,
     corrected_amount        NUMERIC(12, 2),
+    corrected_merchant      TEXT,
     reviewed_at             TIMESTAMPTZ,
 
     created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),

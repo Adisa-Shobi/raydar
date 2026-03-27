@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -224,7 +225,10 @@ class _TransactionListViewState extends State<_TransactionListView> {
     TransactionListState state,
     TransactionListCubit cubit,
   ) {
-    final groups = TransactionGroup.groupByDate(state.transactions);
+    final groups = TransactionGroup.groupByDate(
+      state.transactions,
+      onTransactionTap: (txn) => context.push('/transactions/${txn.id}'),
+    );
 
     return PullToRefresh(
       onRefresh: cubit.refresh,

@@ -18,7 +18,7 @@ type Repository interface {
 	Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error)
 	FindByID(ctx context.Context, id string) (*domain.Transaction, error)
 	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
-	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64) (*domain.Transaction, error)
+	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64, correctedMerchant *string) (*domain.Transaction, error)
 	ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
 	CountReviewQueue(ctx context.Context, userID string) (int, error)
 	SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error)
@@ -39,7 +39,7 @@ const txnColumns = `
 	id, user_id, sender_configuration_id, email_message_id,
 	COALESCE(corrected_amount, amount) AS amount, original_currency,
 	converted_amount, converted_currency, exchange_rate, exchange_rate_source, rate_timestamp,
-	raw_merchant_name, merchant_name, description,
+	raw_merchant_name, COALESCE(corrected_merchant, merchant_name) AS merchant_name, description,
 	transaction_date, COALESCE(corrected_category, category) AS category, subcategory,
 	payment_method, is_recurring, transaction_type,
 	confidence_score, parsing_method,
@@ -196,13 +196,17 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 	return results, rows.Err()
 }
 
-func (r *pgRepository) UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64) (*domain.Transaction, error) {
+func (r *pgRepository) UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64, correctedMerchant *string) (*domain.Transaction, error) {
 	row := r.db.QueryRow(ctx, `
 		UPDATE transactions
-		SET review_status = $2, corrected_category = $3, corrected_amount = $4, reviewed_at = NOW()
+		SET review_status = $2,
+		    corrected_category = COALESCE($3, corrected_category),
+		    corrected_amount = COALESCE($4, corrected_amount),
+		    corrected_merchant = COALESCE($5, corrected_merchant),
+		    reviewed_at = NOW()
 		WHERE id = $1
 		RETURNING `+txnColumns,
-		id, reviewStatus, correctedCategory, correctedAmount,
+		id, reviewStatus, correctedCategory, correctedAmount, correctedMerchant,
 	)
 	txn, err := scanTransaction(row)
 	if err == pgx.ErrNoRows {

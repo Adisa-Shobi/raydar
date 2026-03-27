@@ -151,7 +151,7 @@ func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, lim
 	return results, nil
 }
 
-func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64) (*domain.Transaction, error) {
+func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64, correctedMerchant *string) (*domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.transactions {
@@ -163,6 +163,9 @@ func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus s
 			}
 			if correctedAmount != nil {
 				m.transactions[i].Amount = *correctedAmount
+			}
+			if correctedMerchant != nil {
+				m.transactions[i].MerchantName = correctedMerchant
 			}
 			m.transactions[i].ReviewedAt = &now
 			m.transactions[i].UpdatedAt = now

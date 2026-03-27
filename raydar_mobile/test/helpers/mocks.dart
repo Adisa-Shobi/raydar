@@ -195,6 +195,29 @@ final testDashboardOverview = DashboardOverview(
   recentTransactions: testTransactions,
 );
 
+/// A fully-populated transaction for detail screen tests.
+final testTransactionDetail = Transaction(
+  id: 'txn-detail-1',
+  merchantName: 'KFC Westlands',
+  rawMerchantName: 'KFC* 39201 WESTLANDS RD',
+  category: 'Food & Drink',
+  subcategory: 'Dining Out',
+  amount: 5000.00,
+  originalCurrency: 'KES',
+  convertedAmount: 38.50,
+  convertedCurrency: 'USD',
+  currencySymbol: 'KES',
+  exchangeRate: 129.87,
+  confidenceScore: 0.94,
+  transactionDate: DateTime(2023, 10, 24, 19, 42),
+  reviewStatus: 'pending',
+  description: 'Dinner with client team',
+  paymentMethod: 'credit',
+  transactionType: 'debit',
+  isRecurring: false,
+  parsingMethod: 'template',
+);
+
 const testCategories = [
   TransactionCategory(id: 'cat-1', name: 'Food & Drink'),
   TransactionCategory(id: 'cat-2', name: 'Shopping'),

@@ -148,7 +148,7 @@ func (r *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ doma
 	return nil, nil
 }
 
-func (r *mockTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64) (*domain.Transaction, error) {
+func (r *mockTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64, _ *string) (*domain.Transaction, error) {
 	return nil, nil
 }
 

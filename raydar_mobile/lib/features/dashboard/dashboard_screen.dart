@@ -106,7 +106,10 @@ class _DashboardView extends StatelessWidget {
 
   Widget _buildLoadedState(BuildContext context, DashboardState state) {
     final overview = state.overview!;
-    final groups = TransactionGroup.groupByDate(overview.recentTransactions);
+    final groups = TransactionGroup.groupByDate(
+      overview.recentTransactions,
+      onTransactionTap: (txn) => context.push('/transactions/${txn.id}'),
+    );
 
     return PullToRefresh(
       onRefresh: context.read<DashboardCubit>().refresh,

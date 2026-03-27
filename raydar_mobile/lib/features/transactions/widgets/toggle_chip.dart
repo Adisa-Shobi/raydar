@@ -9,6 +9,7 @@ class ToggleChip extends StatelessWidget {
     required this.label,
     required this.isSelected,
     required this.onTap,
+    this.selectedColor,
     super.key,
   });
 
@@ -16,8 +17,13 @@ class ToggleChip extends StatelessWidget {
   final bool isSelected;
   final VoidCallback onTap;
 
+  /// Override the selected fill color. Defaults to `colorScheme.primary`.
+  final Color? selectedColor;
+
   @override
   Widget build(BuildContext context) {
+    final fillColor = selectedColor ?? context.colorScheme.primary;
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -27,7 +33,7 @@ class ToggleChip extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: isSelected
-              ? context.colorScheme.primary
+              ? fillColor
               : context.colorScheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(8),
         ),
