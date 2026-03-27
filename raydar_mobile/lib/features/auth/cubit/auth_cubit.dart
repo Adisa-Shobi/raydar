@@ -38,6 +38,7 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   Future<void> logout() async {
+    emit(state.copyWith(status: AuthStatus.loggingOut));
     await _repository.logout();
     emit(const AuthState(status: AuthStatus.unauthenticated));
   }

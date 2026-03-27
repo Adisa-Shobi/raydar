@@ -2,57 +2,90 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
-import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 
-/// Bottom navigation bar shared across tabbed screens.
+/// Floating bottom navigation bar shared across tabbed screens.
+///
+/// Used as the shell for [StatefulShellRoute.indexedStack] so each tab
+/// preserves its own widget tree and navigation stack.
 class BottomNavBar extends StatelessWidget {
-  const BottomNavBar({required this.currentIndex, super.key});
+  const BottomNavBar({required this.navigationShell, super.key});
 
-  final int currentIndex;
+  final StatefulNavigationShell navigationShell;
 
   /// Padding to add below scrollable content so the nav bar doesn't overlap.
-  static const double navBarClearance = 100;
+  static const double navBarClearance = 120;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.colorScheme.surfaceContainerLowest.withValues(
-          alpha: 0.9,
+    final bottomPadding = MediaQuery.of(context).padding.bottom;
+
+    return Scaffold(
+      body: navigationShell,
+      extendBody: true,
+      bottomNavigationBar: Padding(
+        padding: EdgeInsets.only(
+          left: AppSpacing.lg.w,
+          right: AppSpacing.lg.w,
+          bottom: bottomPadding + AppSpacing.md.h,
         ),
-        border: Border(
-          top: BorderSide(
-            color: context.colorScheme.outlineVariant.withValues(alpha: 0.15),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: context.colorScheme.surfaceContainerLowest.withValues(
+              alpha: 0.9,
+            ),
+            borderRadius: BorderRadius.circular(AppSpacing.xxl),
+            boxShadow: [
+              BoxShadow(
+                offset: const Offset(0, 20),
+                blurRadius: 40,
+                color: context.colorScheme.onSurface.withValues(alpha: 0.06),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppSpacing.xxl),
+            child: BackdropFilter(
+              filter: ColorFilter.mode(
+                context.colorScheme.surfaceContainerLowest.withValues(
+                  alpha: 0.1,
+                ),
+                BlendMode.srcOver,
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.lg.h),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _NavItem(
+                        activeIcon: Icons.home_rounded,
+                        inactiveIcon: Icons.home_outlined,
+                        label: 'Home',
+                        isActive: navigationShell.currentIndex == 0,
+                        onTap: () => navigationShell.goBranch(
+                          0,
+                          initialLocation: navigationShell.currentIndex == 0,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: _NavItem(
+                        activeIcon: Icons.grid_view_rounded,
+                        inactiveIcon: Icons.grid_view_outlined,
+                        label: 'More',
+                        isActive: navigationShell.currentIndex == 1,
+                        onTap: () => navigationShell.goBranch(
+                          1,
+                          initialLocation: navigationShell.currentIndex == 1,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
-      ),
-      padding: EdgeInsets.only(
-        left: AppSpacing.huge.w,
-        right: AppSpacing.huge.w,
-        top: AppSpacing.md.h,
-        bottom: MediaQuery.of(context).padding.bottom + AppSpacing.sm.h,
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          _NavItem(
-            icon: Icons.home_rounded,
-            label: 'Home',
-            isActive: currentIndex == 0,
-            onTap: () {
-              if (currentIndex != 0) context.go(Routes.home);
-            },
-          ),
-          _NavItem(
-            icon: Icons.person_outline_rounded,
-            label: 'Me',
-            isActive: currentIndex == 1,
-            onTap: () {
-              if (currentIndex != 1) context.push(Routes.settings);
-            },
-          ),
-        ],
       ),
     );
   }
@@ -60,13 +93,15 @@ class BottomNavBar extends StatelessWidget {
 
 class _NavItem extends StatelessWidget {
   const _NavItem({
-    required this.icon,
+    required this.activeIcon,
+    required this.inactiveIcon,
     required this.label,
     required this.isActive,
     required this.onTap,
   });
 
-  final IconData icon;
+  final IconData activeIcon;
+  final IconData inactiveIcon;
   final String label;
   final bool isActive;
   final VoidCallback onTap;
@@ -83,8 +118,8 @@ class _NavItem extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 26.r, color: color),
-          SizedBox(height: 4.h),
+          Icon(isActive ? activeIcon : inactiveIcon, size: 26.r, color: color),
+          AppSpacing.verticalXs,
           Text(
             label.toUpperCase(),
             style: TextStyle(
