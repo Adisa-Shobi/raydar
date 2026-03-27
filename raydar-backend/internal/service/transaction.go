@@ -158,12 +158,12 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 			fmt.Errorf("transaction %s not found", id))
 	}
 
-	if params.Action == domain.ReviewActionCorrect && params.CorrectedCategory == nil && params.CorrectedAmount == nil {
+	if params.Action == domain.ReviewActionCorrect && params.CorrectedCategory == nil && params.CorrectedAmount == nil && params.CorrectedMerchant == nil {
 		return nil, domain.NewValidationError("transaction", "Review",
-			"correct action requires at least one of corrected_category or corrected_amount", nil)
+			"correct action requires at least one of corrected_category, corrected_amount, or corrected_merchant", nil)
 	}
 
-	updated, err := s.repo.UpdateReview(ctx, id, string(params.Action.ReviewStatus()), params.CorrectedCategory, params.CorrectedAmount)
+	updated, err := s.repo.UpdateReview(ctx, id, string(params.Action.ReviewStatus()), params.CorrectedCategory, params.CorrectedAmount, params.CorrectedMerchant)
 	if err != nil {
 		return nil, domain.NewInternalError("transaction", "Review", err)
 	}

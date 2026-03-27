@@ -203,7 +203,7 @@ func (r *mockTxnRepo) FindByID(_ context.Context, _ string) (*domain.Transaction
 func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }
-func (r *mockTxnRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64) (*domain.Transaction, error) {
+func (r *mockTxnRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64, _ *string) (*domain.Transaction, error) {
 	return nil, nil
 }
 func (r *mockTxnRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
