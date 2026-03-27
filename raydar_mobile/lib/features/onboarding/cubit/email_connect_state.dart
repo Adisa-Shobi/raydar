@@ -9,6 +9,7 @@ class EmailConnectState {
     this.providers = const [],
     this.connectedProviders = const {},
     this.connectingProvider,
+    this.disconnectingProvider,
     this.errorMessage,
   });
 
@@ -17,6 +18,7 @@ class EmailConnectState {
   final List<EmailProvider> providers;
   final Set<String> connectedProviders;
   final String? connectingProvider;
+  final String? disconnectingProvider;
   final String? errorMessage;
 
   EmailConnectState copyWith({
@@ -25,6 +27,7 @@ class EmailConnectState {
     List<EmailProvider>? providers,
     Set<String>? connectedProviders,
     String? connectingProvider,
+    String? disconnectingProvider,
     String? errorMessage,
   }) {
     return EmailConnectState(
@@ -33,6 +36,7 @@ class EmailConnectState {
       providers: providers ?? this.providers,
       connectedProviders: connectedProviders ?? this.connectedProviders,
       connectingProvider: connectingProvider ?? this.connectingProvider,
+      disconnectingProvider: disconnectingProvider,
       errorMessage: errorMessage,
     );
   }

@@ -1,6 +1,6 @@
 import 'package:raydar_mobile/core/models/models.dart';
 
-enum AuthStatus { unknown, authenticated, unauthenticated }
+enum AuthStatus { unknown, authenticated, unauthenticated, loggingOut }
 
 class AuthState {
   const AuthState({this.status = AuthStatus.unknown, this.user});

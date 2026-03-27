@@ -18,6 +18,7 @@ class ApiEndpoints {
   // OAuth
   static String oauthConnect(String code) => '/oauth/connect/$code';
   static const String oauthStatus = '/oauth/status';
+  static String oauthDisconnect(String code) => '/oauth/disconnect/$code';
   static const String oauthEmailProviders = '/oauth/email-providers';
 
   // Onboarding

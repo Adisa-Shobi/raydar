@@ -133,6 +133,36 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
     }
   }
 
+  Future<void> disconnectProvider(String code) async {
+    final provider = state.providers.where((p) => p.code == code).firstOrNull;
+    final oauthCode = provider?.oauthProvider ?? code;
+
+    emit(state.copyWith(disconnectingProvider: code));
+
+    try {
+      await _repository.disconnectProvider(oauthCode);
+      if (isClosed) return;
+
+      final updated = Set<String>.from(state.connectedProviders)
+        ..remove(oauthCode);
+      emit(
+        state.copyWith(
+          connectedProviders: updated,
+          disconnectingProvider: null,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          status: EmailConnectStatus.failure,
+          errorMessage: e.message,
+          disconnectingProvider: null,
+        ),
+      );
+    }
+  }
+
   void proceed() {
     if (isClosed) return;
     emit(state.copyWith(status: EmailConnectStatus.done));

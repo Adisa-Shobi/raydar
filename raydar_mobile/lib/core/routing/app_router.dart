@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
 import 'package:raydar_mobile/features/auth/screens/login_screen.dart';
@@ -17,6 +18,8 @@ import 'package:raydar_mobile/features/onboarding/screens/welcome_sync_screen.da
 import 'package:raydar_mobile/features/senders/screens/add_sender_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/manage_senders_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/template_library_screen.dart';
+import 'package:raydar_mobile/features/settings/screens/account_profile_screen.dart';
+import 'package:raydar_mobile/features/settings/screens/connected_accounts_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/currency_display_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/notification_settings_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
@@ -76,16 +79,36 @@ GoRouter buildRouter(AuthCubit authCubit) {
       return null;
     },
     routes: [
-      GoRoute(
-        path: Routes.home,
-        builder: (context, state) => const DashboardScreen(),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            BottomNavBar(navigationShell: navigationShell),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: Routes.home,
+                builder: (context, state) => const DashboardScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: Routes.settings,
+                builder: (context, state) => const SettingsScreen(),
+              ),
+            ],
+          ),
+        ],
       ),
       GoRoute(
         path: Routes.transactions,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const TransactionListScreen(),
       ),
       GoRoute(
         path: Routes.transactionDetail,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) {
           final id = state.pathParameters['id']!;
           return TransactionDetailScreen(transactionId: id);
@@ -93,58 +116,77 @@ GoRouter buildRouter(AuthCubit authCubit) {
       ),
       GoRoute(
         path: Routes.reviewQueue,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const ReviewQueueScreen(),
       ),
       GoRoute(
-        path: Routes.settings,
-        builder: (context, state) => const SettingsScreen(),
-      ),
-      GoRoute(
         path: Routes.notificationSettings,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const NotificationSettingsScreen(),
       ),
       GoRoute(
         path: Routes.currencyDisplaySettings,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const CurrencyDisplayScreen(),
       ),
       GoRoute(
+        path: Routes.accountProfile,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const AccountProfileScreen(),
+      ),
+      GoRoute(
+        path: Routes.connectedAccounts,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const ConnectedAccountsScreen(),
+      ),
+      GoRoute(
         path: Routes.onboarding,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const EmailConnectScreen(),
       ),
       GoRoute(
         path: Routes.onboardingSenders,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const OnboardingSendersScreen(),
       ),
       GoRoute(
         path: Routes.onboardingPreferences,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const OnboardingPreferencesScreen(),
       ),
       GoRoute(
         path: Routes.onboardingSync,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const WelcomeSyncScreen(),
       ),
       GoRoute(
         path: Routes.manageSenders,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const ManageSendersScreen(),
       ),
       GoRoute(
         path: Routes.addSender,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const AddSenderScreen(),
       ),
       GoRoute(
         path: Routes.templateLibrary,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const TemplateLibraryScreen(),
       ),
       GoRoute(
         path: Routes.signup,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const SignupScreen(),
       ),
       GoRoute(
         path: Routes.login,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const LoginScreen(),
       ),
       GoRoute(
         path: Routes.emailVerification,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) {
           final email = state.extra as String?;
           if (email == null) {
@@ -155,10 +197,12 @@ GoRouter buildRouter(AuthCubit authCubit) {
       ),
       GoRoute(
         path: Routes.forgotPassword,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const ForgotPasswordScreen(),
       ),
       GoRoute(
         path: Routes.resetPassword,
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) {
           final token = state.extra as String?;
           if (token == null) {
