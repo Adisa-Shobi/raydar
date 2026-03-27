@@ -4,6 +4,7 @@ import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
+import 'package:raydar_mobile/core/utils/initials.dart';
 
 class TemplateCard extends StatelessWidget {
   const TemplateCard({
@@ -16,16 +17,6 @@ class TemplateCard extends StatelessWidget {
   final SenderTemplate template;
   final bool isSelected;
   final VoidCallback onTap;
-
-  String get _initials {
-    final name = template.providerName;
-    if (name.isEmpty) return '??';
-    final words = name.split(' ');
-    if (words.length >= 2) {
-      return '${words[0][0]}${words[1][0]}'.toUpperCase();
-    }
-    return name.substring(0, name.length.clamp(0, 2)).toUpperCase();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +44,7 @@ class TemplateCard extends StatelessWidget {
             Row(
               children: [
                 _Avatar(
-                  initials: _initials,
+                  initials: extractInitials(template.providerName),
                   logoUrl: template.logoUrl,
                   isSelected: isSelected,
                 ),

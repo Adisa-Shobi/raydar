@@ -36,7 +36,6 @@ class _DashboardView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
-      bottomNavigationBar: const BottomNavBar(currentIndex: 0),
       body: BlocBuilder<DashboardCubit, DashboardState>(
         builder: (context, state) {
           if (state.status == DashboardStatus.failure) {
