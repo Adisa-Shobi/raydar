@@ -22,7 +22,7 @@ jobs:
           doctl registry login --expiry-seconds 600
           
           # Build the image
-          docker build --target production -t registry.digitalocean.com/raydar-api-registry/raydar-api:latest .
+          docker build --target production -t registry.digitalocean.com/raydar-api-registry/raydar-api:latest ./raydar-backend
           
           # Push the image to the registry
           docker push registry.digitalocean.com/raydar-api-registry/raydar-api:latest

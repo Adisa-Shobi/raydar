@@ -17,6 +17,7 @@ jobs:
           working-directory: raydar-backend
 
   test:
+    needs: lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -27,6 +28,7 @@ jobs:
         working-directory: raydar-backend
 
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
