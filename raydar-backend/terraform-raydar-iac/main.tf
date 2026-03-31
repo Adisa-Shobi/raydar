@@ -56,6 +56,7 @@ resource "digitalocean_droplet" "raydar_api" {
     redis_url                 = var.redis_url
     resend_api_key            = var.resend_api_key
     resend_from_address       = var.resend_from_address
+    app_port                  = var.app_port
   })
 }
 
@@ -69,7 +70,7 @@ resource "digitalocean_reserved_ip_assignment" "raydar_assignment" {
 resource "cloudflare_record" "api" {
   zone_id = var.cloudflare_zone_id
   name    = "api"
-  value   = digitalocean_reserved_ip.raydar_ip.ip_address
+  content   = digitalocean_reserved_ip.raydar_ip.ip_address
   type    = "A"
   proxied = false 
 }

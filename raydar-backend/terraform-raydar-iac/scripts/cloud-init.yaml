@@ -45,6 +45,7 @@ write_files:
       RESEND_API_KEY=${resend_api_key}
       RESEND_FROM_ADDRESS=${resend_from_address}
       FCM_CREDENTIALS_JSON=${fcm_credentials_json}
+      PORT=${app_port}
 
 runcmd:
   # ── Install Docker ──────────────────────────────────────────────────────────
