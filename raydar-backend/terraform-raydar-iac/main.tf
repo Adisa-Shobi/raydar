@@ -6,7 +6,7 @@ resource "digitalocean_container_registry" "raydar" {
 
 resource "digitalocean_ssh_key" "default" {
   name       = "${var.app_name}-ssh-key-${var.environment}"
-  public_key = file(pathexpand(var.ssh_public_key_path)) 
+  public_key = var.ssh_public_key 
 }
 
 # --- RESERVED IP ---
@@ -40,7 +40,7 @@ resource "digitalocean_droplet" "raydar_api" {
     })
     
     # SQUASHES the local JSON file into a single-line string
-    fcm_credentials_json      = jsonencode(jsondecode(file(var.local_fcm_file_path)))
+    fcm_credentials_json      = jsonencode(jsondecode(var.local_fcm_file))
     
     # App Secrets
     auth_google_client_id     = var.auth_google_client_id

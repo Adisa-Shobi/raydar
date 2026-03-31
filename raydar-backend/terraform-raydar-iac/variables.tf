@@ -73,11 +73,6 @@ variable "allowed_ssh_ips" {
   default     = ["0.0.0.0/0", "::/0"]
 }
 
-variable "ssh_public_key_path" {
-  description = "Path to your SSH public key file"
-  type        = string
-  default     = "~/.ssh/id_rsa.pub"
-}
 
 variable "app_port" {
   description = "The port your Go app listens on inside the container"
@@ -94,7 +89,12 @@ variable "container_image_tag" {
 # ==========================================
 # APPLICATION SECRETS (From .envrc)
 # ==========================================
-variable "local_fcm_file_path" { 
+variable "ssh_public_key" {
+  description = "Path to your SSH public key file"
+  type        = string
+}
+
+variable "local_fcm_file" { 
   description = "Absolute path on your local machine to the Firebase JSON credentials"
   type        = string 
 }
