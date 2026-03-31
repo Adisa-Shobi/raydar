@@ -1,9 +1,6 @@
 name: Mobile CI
 
 on:
-  push:
-    branches: [main]
-    paths: ['raydar_mobile/**']
   pull_request:
     paths: ['raydar_mobile/**']
 
