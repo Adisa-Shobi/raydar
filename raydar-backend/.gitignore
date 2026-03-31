@@ -26,6 +26,7 @@ go.work
 
 # Environment variables
 .env
+.envrc
 env_files/
 
 ec_private.pem

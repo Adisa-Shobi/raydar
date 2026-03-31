@@ -109,6 +109,7 @@ type ExchangeRateCacheConfig struct {
 
 type FCMConfig struct {
 	CredentialsFile string `env:"FCM_CREDENTIALS_FILE"`
+	JSONCreds string `env:"FCM_CREDENTIALS_JSON"`
 }
 
 type ResendConfig struct {
