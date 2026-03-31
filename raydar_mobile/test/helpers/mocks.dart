@@ -1,0 +1,287 @@
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/models/email_provider.dart';
+import 'package:raydar_mobile/core/models/models.dart';
+import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
+import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
+import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
+import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
+import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
+import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
+
+class MockAuthRepository extends Mock implements AuthRepository {}
+
+class MockAuthCubit extends Mock implements AuthCubit {}
+
+class MockGoogleSignIn extends Mock implements GoogleSignIn {}
+
+class MockGoogleSignInAccount extends Mock implements GoogleSignInAccount {}
+
+class MockSenderRepository extends Mock implements SenderRepository {}
+
+class MockOnboardingRepository extends Mock implements OnboardingRepository {}
+
+class MockSettingsRepository extends Mock implements SettingsRepository {}
+
+class MockDashboardRepository extends Mock implements DashboardRepository {}
+
+class MockTransactionRepository extends Mock implements TransactionRepository {}
+
+/// A reusable fake [User] for tests.
+const testUser = User(
+  id: 'user-123',
+  email: 'test@example.com',
+  provider: 'email',
+  emailVerified: true,
+  onboardingComplete: true,
+  notificationTopic: 'topic-123',
+);
+
+/// Reusable test fixtures for sender-related tests.
+final testRegions = [
+  const Region(code: 'us', name: 'United States'),
+  const Region(code: 'gb', name: 'United Kingdom'),
+  const Region(code: 'ng', name: 'Nigeria'),
+];
+
+final testTemplates = [
+  SenderTemplate(
+    id: 'tmpl-1',
+    providerName: 'Chase Bank',
+    senderEmail: 'alerts@chase.com',
+    version: 1,
+    isCurrent: true,
+    regions: const ['us'],
+    createdAt: DateTime(2025, 1, 1),
+  ),
+  SenderTemplate(
+    id: 'tmpl-2',
+    providerName: 'Barclays',
+    senderEmail: 'noreply@barclays.co.uk',
+    version: 1,
+    isCurrent: true,
+    regions: const ['gb'],
+    createdAt: DateTime(2025, 1, 1),
+  ),
+  SenderTemplate(
+    id: 'tmpl-3',
+    providerName: 'Access Bank',
+    senderEmail: 'alerts@accessbank.com',
+    version: 1,
+    isCurrent: true,
+    regions: const ['ng'],
+    createdAt: DateTime(2025, 1, 1),
+  ),
+];
+
+final testSender = Sender(
+  id: 'sender-1',
+  userId: 'user-123',
+  providerName: 'Chase Bank',
+  emailProvider: 'gmail',
+  emailPattern: 'alerts@chase.com',
+  isActive: true,
+  createdAt: DateTime(2025, 1, 1),
+  updatedAt: DateTime(2025, 1, 1),
+);
+
+/// Reusable test fixtures for settings-related tests.
+const testCurrencies = [
+  Currency(code: 'USD', name: 'US Dollar', symbol: '\$', decimalPlaces: 2),
+  Currency(code: 'EUR', name: 'Euro', symbol: '€', decimalPlaces: 2),
+  Currency(
+    code: 'KES',
+    name: 'Kenyan Shilling',
+    symbol: 'KSh',
+    decimalPlaces: 2,
+  ),
+];
+
+const testUserSettings = UserSettings(
+  timezone: 'UTC',
+  dateFormat: 'yyyy-MM-dd',
+  baseCurrency: 'USD',
+  notificationPreferences: NotificationPreferences(),
+);
+
+const testUpdatedSettings = UserSettings(
+  timezone: 'America/New_York',
+  dateFormat: 'MM/dd/yyyy',
+  baseCurrency: 'EUR',
+  notificationPreferences: NotificationPreferences(
+    weeklyBrief: false,
+    spendingAlerts: true,
+    largeTransactionThreshold: 200,
+    monthlySpendingLimit: 5000,
+    reviewNeeded: true,
+  ),
+);
+
+final testSenders = [
+  testSender,
+  Sender(
+    id: 'sender-2',
+    userId: 'user-123',
+    providerName: 'Barclays',
+    emailProvider: 'gmail',
+    emailPattern: 'noreply@barclays.co.uk',
+    isActive: false,
+    createdAt: DateTime(2025, 1, 1),
+    updatedAt: DateTime(2025, 1, 1),
+  ),
+];
+
+/// Reusable test fixtures for dashboard-related tests.
+final testTransactions = [
+  Transaction(
+    id: 'txn-1',
+    merchantName: 'Starbucks Coffee',
+    category: 'Food & Drink',
+    amount: 5.45,
+    originalCurrency: 'USD',
+    confidenceScore: 0.95,
+    transactionDate: DateTime.now(),
+    reviewStatus: 'approved',
+  ),
+  Transaction(
+    id: 'txn-2',
+    merchantName: 'Apple Store',
+    category: 'Shopping',
+    amount: 199.00,
+    originalCurrency: 'USD',
+    confidenceScore: 0.62,
+    transactionDate: DateTime.now().subtract(const Duration(days: 1)),
+    reviewStatus: 'approved',
+  ),
+];
+
+const testCategoryBreakdown = [
+  CategoryBreakdown(
+    category: 'Food & Drink',
+    amount: 420.50,
+    percentage: 45,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  CategoryBreakdown(
+    category: 'Shopping',
+    amount: 311.42,
+    percentage: 33,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  CategoryBreakdown(
+    category: 'Transport',
+    amount: 205.75,
+    percentage: 22,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+];
+
+final testDashboardOverview = DashboardOverview(
+  currentMonthSpending: const MonthSpending(
+    total: 937.67,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  previousMonthSpending: const MonthSpending(
+    total: 1112.21,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  monthOverMonthChangePercent: -15.7,
+  categoryBreakdown: testCategoryBreakdown,
+  recentTransactions: testTransactions,
+);
+
+/// A fully-populated transaction for detail screen tests.
+final testTransactionDetail = Transaction(
+  id: 'txn-detail-1',
+  merchantName: 'KFC Westlands',
+  rawMerchantName: 'KFC* 39201 WESTLANDS RD',
+  category: 'Food & Drink',
+  subcategory: 'Dining Out',
+  amount: 5000.00,
+  originalCurrency: 'KES',
+  convertedAmount: 38.50,
+  convertedCurrency: 'USD',
+  currencySymbol: 'KES',
+  exchangeRate: 129.87,
+  confidenceScore: 0.94,
+  transactionDate: DateTime(2023, 10, 24, 19, 42),
+  reviewStatus: 'pending',
+  description: 'Dinner with client team',
+  paymentMethod: 'credit',
+  transactionType: 'debit',
+  isRecurring: false,
+  parsingMethod: 'template',
+);
+
+const testCategories = [
+  TransactionCategory(id: 'cat-1', name: 'Food & Drink'),
+  TransactionCategory(id: 'cat-2', name: 'Shopping'),
+  TransactionCategory(id: 'cat-3', name: 'Transport'),
+];
+
+final testTransactionPage = TransactionPage(
+  transactions: testTransactions,
+  cursor: 'cursor-abc',
+  hasMore: true,
+  limit: 50,
+);
+
+final testTransactionPageLast = TransactionPage(
+  transactions: [testTransactions.first],
+  cursor: null,
+  hasMore: false,
+  limit: 50,
+);
+
+const testEmptyTransactionPage = TransactionPage(
+  transactions: [],
+  cursor: null,
+  hasMore: false,
+  limit: 50,
+);
+
+/// Reusable test fixtures for email provider tests.
+const testEmailProviders = [
+  EmailProvider(
+    code: 'google',
+    name: 'Google',
+    logoUrl: 'https://example.com/google.png',
+    available: true,
+    oauthProvider: 'gmail',
+  ),
+  EmailProvider(
+    code: 'outlook',
+    name: 'Outlook',
+    logoUrl: 'https://example.com/outlook.png',
+    available: true,
+    oauthProvider: 'outlook',
+  ),
+  EmailProvider(
+    code: 'yahoo',
+    name: 'Yahoo',
+    logoUrl: 'https://example.com/yahoo.png',
+    available: false,
+  ),
+];
+
+final testEmptyDashboardOverview = const DashboardOverview(
+  currentMonthSpending: MonthSpending(
+    total: 0,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  previousMonthSpending: MonthSpending(
+    total: 0,
+    currency: 'USD',
+    currencySymbol: '\$',
+  ),
+  monthOverMonthChangePercent: 0,
+  categoryBreakdown: [],
+  recentTransactions: [],
+);

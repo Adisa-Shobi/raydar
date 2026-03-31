@@ -1,0 +1,39 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/widgets/widgets.dart';
+
+class PasswordTextField extends StatelessWidget {
+  const PasswordTextField({
+    required this.label,
+    required this.hint,
+    required this.obscureText,
+    required this.onToggleVisibility,
+    this.onChanged,
+    super.key,
+  });
+
+  final String label;
+  final String hint;
+  final bool obscureText;
+  final VoidCallback onToggleVisibility;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppTextField(
+      label: label,
+      hint: hint,
+      obscureText: obscureText,
+      onChanged: onChanged,
+      suffixIcon: IconButton(
+        icon: Icon(
+          obscureText ? Icons.visibility_off : Icons.visibility,
+          color: context.colorScheme.primary.withValues(alpha: 0.4),
+          size: 20.r,
+        ),
+        onPressed: onToggleVisibility,
+      ),
+    );
+  }
+}

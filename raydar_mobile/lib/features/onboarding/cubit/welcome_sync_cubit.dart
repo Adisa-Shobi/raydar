@@ -1,0 +1,73 @@
+import 'dart:async';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/utils/app_logger.dart';
+import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
+import 'package:raydar_mobile/features/onboarding/cubit/welcome_sync_state.dart';
+import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
+
+const welcomeTips = [
+  'Raydar scans your email to find transactions automatically',
+  'Connect the email accounts where you receive financial alerts',
+  'Add senders so Raydar knows which emails to look for',
+  'You can manage your senders anytime from Settings',
+];
+
+class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
+  WelcomeSyncCubit({
+    required OnboardingRepository onboardingRepository,
+    required AuthCubit authCubit,
+  }) : _onboardingRepo = onboardingRepository,
+       _authCubit = authCubit,
+       super(const WelcomeSyncState()) {
+    _init();
+  }
+
+  final OnboardingRepository _onboardingRepo;
+  final AuthCubit _authCubit;
+  Timer? _tipTimer;
+
+  Future<void> _init() async {
+    await _completeOnboarding();
+    if (isClosed) return;
+    emit(state.copyWith(status: WelcomeSyncStatus.ready));
+    _startTipRotation();
+  }
+
+  Future<void> _completeOnboarding() async {
+    try {
+      await _onboardingRepo.completeOnboarding();
+    } on ApiException catch (e) {
+      AppLogger.warning('Could not notify backend of onboarding: ${e.message}');
+    }
+    try {
+      await _authCubit.markOnboardingComplete();
+      if (isClosed) return;
+      emit(state.copyWith(onboardingMarked: true));
+    } catch (e, stackTrace) {
+      AppLogger.error(
+        'Could not persist onboarding state locally',
+        e,
+        stackTrace,
+      );
+    }
+  }
+
+  void _startTipRotation() {
+    _tipTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          currentTipIndex: (state.currentTipIndex + 1) % welcomeTips.length,
+        ),
+      );
+    });
+  }
+
+  @override
+  Future<void> close() {
+    _tipTimer?.cancel();
+    return super.close();
+  }
+}

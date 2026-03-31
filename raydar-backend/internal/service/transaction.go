@@ -1,0 +1,585 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/repository/currency"
+	"github.com/shobi/raydar-backend/internal/repository/merchant"
+	"github.com/shobi/raydar-backend/internal/repository/transaction"
+	"golang.org/x/sync/singleflight"
+)
+
+var spaceCollapser = regexp.MustCompile(`\s+`)
+
+func normalizeMerchantName(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	name = spaceCollapser.ReplaceAllString(name, " ")
+	name = strings.Trim(name, "-_/\\@#*.,;:!?()[]{}\"'")
+	return name
+}
+
+type TransactionService struct {
+	repo            transaction.Repository
+	merchantRepo    merchant.Repository
+	currencyRepo    currency.Repository
+	exchangeRateSvc *ExchangeRateService
+	userSettingsSvc *UserSettingsService
+	notificationSvc *NotificationService
+	spendingTracker SpendingTracker
+	logger          *slog.Logger
+	seedSF          singleflight.Group
+	currencyCache   sync.Map // code → currencyMeta
+}
+
+func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, curRepo currency.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, notificationSvc *NotificationService, spendingTracker SpendingTracker, logger *slog.Logger) *TransactionService {
+	return &TransactionService{
+		repo:            repo,
+		merchantRepo:    merchantRepo,
+		currencyRepo:    curRepo,
+		exchangeRateSvc: erSvc,
+		userSettingsSvc: usSvc,
+		notificationSvc: notificationSvc,
+		spendingTracker: spendingTracker,
+		logger:          logger,
+	}
+}
+
+// currencyMeta holds display metadata for a currency code.
+type currencyMeta struct {
+	Symbol        string
+	DecimalPlaces int
+}
+
+// lookupCurrencyMeta resolves the display symbol and decimal places for a currency code.
+// Results are cached in memory since supported currencies don't change at runtime.
+// Falls back to the code itself as the symbol and 2 decimal places.
+func (s *TransactionService) lookupCurrencyMeta(ctx context.Context, code string) currencyMeta {
+	if cached, ok := s.currencyCache.Load(code); ok {
+		return cached.(currencyMeta)
+	}
+
+	m := currencyMeta{Symbol: code, DecimalPlaces: 2}
+	if s.currencyRepo != nil {
+		cur, err := s.currencyRepo.FindByCode(ctx, code)
+		if err != nil {
+			s.logger.WarnContext(ctx, "failed to look up currency", "currency", code, "error", err)
+			return m
+		}
+		if cur != nil {
+			m.Symbol = cur.Symbol
+			m.DecimalPlaces = cur.DecimalPlaces
+		}
+	}
+
+	s.currencyCache.Store(code, m)
+	return m
+}
+
+func (s *TransactionService) applyConversion(ctx context.Context, userID string, txns []domain.Transaction) {
+	if s.exchangeRateSvc == nil || s.userSettingsSvc == nil {
+		return
+	}
+
+	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+	if provErr != nil {
+		s.logger.WarnContext(ctx, "failed to fetch user settings for conversion", "user_id", userID, "error", provErr.Message)
+		return
+	}
+	if settings.BaseCurrency == "" {
+		return
+	}
+
+	meta := s.lookupCurrencyMeta(ctx, settings.BaseCurrency)
+
+	items := make([]ConvertBatchItem, len(txns))
+	for i := range txns {
+		items[i] = ConvertBatchItem{Amount: txns[i].Amount, Currency: txns[i].OriginalCurrency}
+	}
+
+	results := s.exchangeRateSvc.ConvertBatch(ctx, items, settings.BaseCurrency)
+	for i, r := range results {
+		txns[i].CurrencySymbol = meta.Symbol
+		txns[i].DecimalPlaces = meta.DecimalPlaces
+		if r != nil {
+			txns[i].ConvertedAmount = &r.ConvertedAmount
+			txns[i].ConvertedCurrency = &settings.BaseCurrency
+			txns[i].ExchangeRate = &r.Rate
+		}
+	}
+}
+
+func (s *TransactionService) Get(ctx context.Context, userID, id string) (*domain.Transaction, *domain.ProviderError) {
+	txn, err := s.repo.FindByID(ctx, id)
+	if err != nil {
+		return nil, domain.NewInternalError("transaction", "Get", err)
+	}
+	if txn == nil || txn.UserID != userID {
+		return nil, domain.NewNotFoundError("transaction", "Get",
+			fmt.Errorf("transaction %s not found", id))
+	}
+
+	batch := []domain.Transaction{*txn}
+	s.applyConversion(ctx, userID, batch)
+	*txn = batch[0]
+
+	return txn, nil
+}
+
+func (s *TransactionService) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, bool, *domain.ProviderError) {
+	items, err := s.repo.List(ctx, userID, cursor, limit, filters)
+	if err != nil {
+		return nil, false, domain.NewInternalError("transaction", "List", err)
+	}
+
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+
+	s.applyConversion(ctx, userID, items)
+
+	return items, hasMore, nil
+}
+
+func (s *TransactionService) Review(ctx context.Context, userID, id string, params domain.ReviewTransactionParams) (*domain.Transaction, *domain.ProviderError) {
+	txn, err := s.repo.FindByID(ctx, id)
+	if err != nil {
+		return nil, domain.NewInternalError("transaction", "Review", err)
+	}
+	if txn == nil || txn.UserID != userID {
+		return nil, domain.NewNotFoundError("transaction", "Review",
+			fmt.Errorf("transaction %s not found", id))
+	}
+
+	if params.Action == domain.ReviewActionCorrect && params.CorrectedCategory == nil && params.CorrectedAmount == nil && params.CorrectedMerchant == nil {
+		return nil, domain.NewValidationError("transaction", "Review",
+			"correct action requires at least one of corrected_category, corrected_amount, or corrected_merchant", nil)
+	}
+
+	updated, err := s.repo.UpdateReview(ctx, id, string(params.Action.ReviewStatus()), params.CorrectedCategory, params.CorrectedAmount, params.CorrectedMerchant)
+	if err != nil {
+		return nil, domain.NewInternalError("transaction", "Review", err)
+	}
+
+	batch := []domain.Transaction{*updated}
+	s.applyConversion(ctx, userID, batch)
+	*updated = batch[0]
+
+	// Re-check spending alerts after amount correction
+	if params.CorrectedAmount != nil && s.notificationSvc != nil {
+		go s.CheckMonthlySpending(context.WithoutCancel(ctx), userID, nil, true)
+	}
+
+	// Best-effort merchant category lookup upsert on correction with category
+	if params.Action == domain.ReviewActionCorrect && params.CorrectedCategory != nil && s.merchantRepo != nil {
+		merchantName := ""
+		if params.CorrectedMerchant != nil {
+			merchantName = *params.CorrectedMerchant
+		} else if txn.MerchantName != nil {
+			merchantName = *txn.MerchantName
+		}
+		normalized := normalizeMerchantName(merchantName)
+		if normalized != "" {
+			if _, upsertErr := s.merchantRepo.Upsert(ctx, normalized, *params.CorrectedCategory, nil, "user_correction"); upsertErr != nil {
+				s.logger.Warn("failed to upsert merchant category lookup",
+					"merchant", normalized,
+					"category", *params.CorrectedCategory,
+					"error", upsertErr,
+				)
+			}
+		}
+	}
+
+	return updated, nil
+}
+
+func (s *TransactionService) ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, bool, int, *domain.ProviderError) {
+	type listResult struct {
+		items []domain.Transaction
+		err   error
+	}
+	type countResult struct {
+		count int
+		err   error
+	}
+
+	listCh := make(chan listResult, 1)
+	countCh := make(chan countResult, 1)
+
+	go func() {
+		items, err := s.repo.ListReviewQueue(ctx, userID, cursor, limit)
+		listCh <- listResult{items, err}
+	}()
+
+	go func() {
+		count, err := s.repo.CountReviewQueue(ctx, userID)
+		countCh <- countResult{count, err}
+	}()
+
+	lr := <-listCh
+	if lr.err != nil {
+		return nil, false, 0, domain.NewInternalError("transaction", "ListReviewQueue", lr.err)
+	}
+
+	cr := <-countCh
+	if cr.err != nil {
+		return nil, false, 0, domain.NewInternalError("transaction", "CountReviewQueue", cr.err)
+	}
+
+	hasMore := len(lr.items) > limit
+	if hasMore {
+		lr.items = lr.items[:limit]
+	}
+
+	s.applyConversion(ctx, userID, lr.items)
+
+	return lr.items, hasMore, cr.count, nil
+}
+
+// CheckLargeTransaction sends a push notification if the transaction amount
+// exceeds the user's configured threshold. Best-effort: errors are logged, never returned.
+func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID string, txn *domain.Transaction) {
+	if s.notificationSvc == nil {
+		return
+	}
+	log := s.logger.With("user_id", userID, "txn_id", txn.ID)
+
+	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+	if provErr != nil {
+		log.WarnContext(ctx, "failed to get user settings for large txn check", "error", provErr)
+		return
+	}
+
+	prefs := settings.NotificationPreferences
+	if !prefs.SpendingAlerts {
+		return
+	}
+	if prefs.LargeTransactionThreshold <= 0 {
+		return
+	}
+
+	convertedAmount := s.convertToBase(ctx, txn.Amount, txn.OriginalCurrency, settings.BaseCurrency)
+	if convertedAmount == nil {
+		return
+	}
+
+	if *convertedAmount < prefs.LargeTransactionThreshold {
+		return
+	}
+
+	s.notificationSvc.SendLargeTransactionAlert(ctx, userID, txn.ID, *convertedAmount, settings.BaseCurrency, txn.MerchantName)
+}
+
+// CheckMonthlySpending sends a push notification if the user's monthly spending
+// approaches (80%) or exceeds their configured limit. Best-effort.
+func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID string, txn *domain.Transaction, forceColdStart bool) {
+	if s.notificationSvc == nil || s.spendingTracker == nil {
+		return
+	}
+	log := s.logger.With("user_id", userID)
+	if txn != nil {
+		log = log.With("txn_id", txn.ID)
+	}
+
+	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+	if provErr != nil {
+		log.WarnContext(ctx, "failed to get user settings for monthly spending check", "error", provErr)
+		return
+	}
+
+	prefs := settings.NotificationPreferences
+	if !prefs.SpendingAlerts {
+		return
+	}
+	if prefs.MonthlySpendingLimit <= 0 {
+		return
+	}
+
+	var convertedAmount *float64
+	if !forceColdStart {
+		convertedAmount = s.convertToBase(ctx, txn.Amount, txn.OriginalCurrency, settings.BaseCurrency)
+		if convertedAmount == nil {
+			return
+		}
+	}
+
+	loc, err := time.LoadLocation(settings.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	now := time.Now().In(loc)
+	month := now.Format("2006-01")
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc)
+	monthEnd := monthStart.AddDate(0, 1, 0)
+	ttlToEndOfMonth := time.Until(monthEnd.Add(24 * time.Hour))
+
+	baseCurrency := settings.BaseCurrency
+
+	if forceColdStart {
+		if delErr := s.spendingTracker.Delete(ctx, userID, baseCurrency, month); delErr != nil {
+			log.WarnContext(ctx, "failed to delete spending cache for recheck", "error", delErr)
+		}
+	}
+
+	cachedTotal, found, getErr := s.spendingTracker.Get(ctx, userID, baseCurrency, month)
+	if getErr != nil {
+		log.WarnContext(ctx, "failed to get spending total", "error", getErr)
+		return
+	}
+
+	var newTotal float64
+
+	if !found {
+		sfKey := fmt.Sprintf("seed_spend:%s:%s:%s", userID, baseCurrency, month)
+		result, sfErr, _ := s.seedSF.Do(sfKey, func() (interface{}, error) {
+			if cachedTotal, ok, err := s.spendingTracker.Get(ctx, userID, baseCurrency, month); err == nil && ok {
+				return cachedTotal, nil
+			}
+
+			sums, sumErr := s.repo.SumByCurrency(ctx, userID, monthStart, monthEnd)
+			if sumErr != nil {
+				return nil, sumErr
+			}
+
+			var seedTotal float64
+			if len(sums) > 0 {
+				items := make([]ConvertBatchItem, 0, len(sums))
+				for currency, amount := range sums {
+					items = append(items, ConvertBatchItem{Amount: amount, Currency: currency})
+				}
+				if s.exchangeRateSvc == nil {
+					return nil, fmt.Errorf("exchange rate service unavailable")
+				}
+				results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency)
+				for _, r := range results {
+					if r != nil {
+						seedTotal += r.ConvertedAmount
+					}
+				}
+			}
+
+			if setErr := s.spendingTracker.Set(ctx, userID, baseCurrency, month, seedTotal, ttlToEndOfMonth); setErr != nil {
+				log.WarnContext(ctx, "failed to cache seeded spending total", "error", setErr)
+			}
+			return seedTotal, nil
+		})
+		if sfErr != nil {
+			log.WarnContext(ctx, "failed to seed monthly spending", "error", sfErr)
+			return
+		}
+		newTotal = result.(float64)
+	} else if forceColdStart {
+		// Concurrent process re-seeded after our Delete — use fresh total directly.
+		newTotal = cachedTotal
+	} else {
+		var addErr error
+		newTotal, addErr = s.spendingTracker.Add(ctx, userID, baseCurrency, month, *convertedAmount)
+		if addErr != nil {
+			log.WarnContext(ctx, "failed to add to spending total", "error", addErr)
+			return
+		}
+	}
+
+	limit := prefs.MonthlySpendingLimit
+	var level string
+	switch {
+	case newTotal >= limit:
+		level = "exceeded"
+	case newTotal >= limit*0.80:
+		level = "approaching"
+	default:
+		return
+	}
+
+	s.notificationSvc.SendMonthlySpendingAlert(ctx, userID, month, newTotal, limit, baseCurrency, level, ttlToEndOfMonth)
+}
+
+// convertToBase converts an amount to the user's base currency.
+// Returns nil if conversion is unavailable.
+func (s *TransactionService) convertToBase(ctx context.Context, amount float64, from, to string) *float64 {
+	if from == to {
+		return &amount
+	}
+	if s.exchangeRateSvc == nil {
+		return nil
+	}
+	result := s.exchangeRateSvc.Convert(ctx, amount, from, to)
+	if result == nil {
+		return nil
+	}
+	return &result.ConvertedAmount
+}
+
+const dashboardRecentLimit = 10
+
+// GetDashboardOverview returns the aggregate dashboard data: current/previous
+// month spending, category breakdown with percentages, and recent transactions.
+func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID string) (*domain.DashboardOverview, *domain.ProviderError) {
+	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+	if provErr != nil {
+		return nil, provErr
+	}
+	baseCurrency := settings.BaseCurrency
+
+	loc, err := time.LoadLocation(settings.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	now := time.Now().In(loc)
+	curStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc)
+	curEnd := curStart.AddDate(0, 1, 0)
+	prevStart := curStart.AddDate(0, -1, 0)
+
+	// Run independent queries concurrently.
+	type prevResult struct {
+		sums map[string]float64
+		err  error
+	}
+	type catResult struct {
+		sums []domain.CategoryCurrencySum
+		err  error
+	}
+	type txnResult struct {
+		txns    []domain.Transaction
+		hasMore bool
+		provErr *domain.ProviderError
+	}
+
+	type reviewCountResult struct {
+		count int
+		err   error
+	}
+
+	prevCh := make(chan prevResult, 1)
+	catCh := make(chan catResult, 1)
+	txnCh := make(chan txnResult, 1)
+	reviewCh := make(chan reviewCountResult, 1)
+
+	go func() {
+		sums, err := s.repo.SumByCurrency(ctx, userID, prevStart, curStart)
+		prevCh <- prevResult{sums, err}
+	}()
+
+	go func() {
+		sums, err := s.repo.SumByCategoryAndCurrency(ctx, userID, curStart, curEnd)
+		catCh <- catResult{sums, err}
+	}()
+
+	go func() {
+		txns, hasMore, provErr := s.List(ctx, userID, "", dashboardRecentLimit, domain.TransactionFilters{})
+		txnCh <- txnResult{txns, hasMore, provErr}
+	}()
+
+	go func() {
+		count, err := s.repo.CountReviewQueue(ctx, userID)
+		reviewCh <- reviewCountResult{count, err}
+	}()
+
+	prev := <-prevCh
+	if prev.err != nil {
+		return nil, domain.NewInternalError("dashboard", "GetOverview", prev.err)
+	}
+
+	cat := <-catCh
+	if cat.err != nil {
+		return nil, domain.NewInternalError("dashboard", "GetOverview", cat.err)
+	}
+
+	txn := <-txnCh
+	if txn.provErr != nil {
+		return nil, txn.provErr
+	}
+
+	review := <-reviewCh
+	if review.err != nil {
+		return nil, domain.NewInternalError("dashboard", "GetOverview", review.err)
+	}
+
+	meta := s.lookupCurrencyMeta(ctx, baseCurrency)
+	currencySymbol := meta.Symbol
+	decimalPlaces := meta.DecimalPlaces
+
+	// Convert previous month totals to base currency
+	prevTotal := s.sumToBaseCurrency(ctx, prev.sums, baseCurrency)
+
+	// Convert category breakdown to base currency and compute current month total
+	// (no separate SumByCurrency call for current month — the category breakdown
+	// already contains all the data to derive it).
+	categoryTotals := make(map[string]float64)
+	for _, cs := range cat.sums {
+		converted := s.convertToBase(ctx, cs.Total, cs.Currency, baseCurrency)
+		if converted != nil {
+			categoryTotals[cs.Category] += *converted
+		}
+	}
+
+	var curTotal float64
+	for _, amount := range categoryTotals {
+		curTotal += amount
+	}
+
+	// Compute month-over-month change
+	var changePercent float64
+	if prevTotal > 0 {
+		changePercent = (curTotal - prevTotal) / prevTotal * 100
+	}
+
+	// Build category breakdown with percentages
+	breakdown := make([]domain.CategoryBreakdown, 0, len(categoryTotals))
+	for cat, amount := range categoryTotals {
+		var pct float64
+		if curTotal > 0 {
+			pct = amount / curTotal * 100
+		}
+		breakdown = append(breakdown, domain.CategoryBreakdown{
+			Category:       cat,
+			Amount:         amount,
+			Percentage:     pct,
+			Currency:       baseCurrency,
+			CurrencySymbol: currencySymbol,
+			DecimalPlaces:  decimalPlaces,
+		})
+	}
+
+	return &domain.DashboardOverview{
+		CurrentMonthSpending:        domain.MonthSpending{Total: curTotal, Currency: baseCurrency, CurrencySymbol: currencySymbol, DecimalPlaces: decimalPlaces},
+		PreviousMonthSpending:       domain.MonthSpending{Total: prevTotal, Currency: baseCurrency, CurrencySymbol: currencySymbol, DecimalPlaces: decimalPlaces},
+		MonthOverMonthChangePercent: changePercent,
+		CategoryBreakdown:           breakdown,
+		RecentTransactions:          txn.txns,
+		PendingReviewCount:          review.count,
+	}, nil
+}
+
+// sumToBaseCurrency converts a map of currency → total to a single total in the base currency.
+func (s *TransactionService) sumToBaseCurrency(ctx context.Context, sums map[string]float64, baseCurrency string) float64 {
+	if len(sums) == 0 {
+		return 0
+	}
+	items := make([]ConvertBatchItem, 0, len(sums))
+	for currency, amount := range sums {
+		items = append(items, ConvertBatchItem{Amount: amount, Currency: currency})
+	}
+	if s.exchangeRateSvc == nil {
+		var total float64
+		for _, amount := range sums {
+			total += amount
+		}
+		return total
+	}
+	results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency)
+	var total float64
+	for _, r := range results {
+		if r != nil {
+			total += r.ConvertedAmount
+		}
+	}
+	return total
+}

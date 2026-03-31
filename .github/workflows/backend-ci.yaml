@@ -1,0 +1,36 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+    paths: ['raydar-backend/**']
+  pull_request:
+    paths: ['raydar-backend/**']
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "stable"
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          working-directory: raydar-backend
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "stable"
+      - run: go test ./...
+        working-directory: raydar-backend
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build --target builder -f raydar-backend/Dockerfile -t raydar-api:ci raydar-backend/
