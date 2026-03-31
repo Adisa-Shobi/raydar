@@ -16,17 +16,17 @@ EXPOSE 8080
 
 CMD ["air"]
 
-# --- Production build ---
+# --- Builder stage ---
 FROM base AS builder
 
 RUN CGO_ENABLED=0 GOOS=linux go build -o /api ./cmd/api
 
-FROM alpine:3.20
+FROM alpine:3.20 AS production
 
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates tzdata
 
 COPY --from=builder /api /api
 
-EXPOSE 8000
+EXPOSE 8080
 
 ENTRYPOINT ["/api"]
