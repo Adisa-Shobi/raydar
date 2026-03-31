@@ -1,15 +1,12 @@
 #cloud-config
 
-# Upgrade all packages on first boot
 package_update: true
 package_upgrade: true
 package_reboot_if_required: false
 
-# Create the docker group upfront so the user inherits it
 groups:
   - docker
 
-# Create a non-root deploy user
 users:
   - name: deploy
     lock_passwd: true
@@ -24,8 +21,6 @@ packages:
   - gnupg
   - lsb-release
 
-# Write the .env file securely to the server.
-# Notice that the physical fcm-credentials.json file is completely gone!
 write_files:
   - path: /etc/raydar/.env
     permissions: '0600'
@@ -48,7 +43,7 @@ write_files:
       PORT=${app_port}
 
 runcmd:
-  # ── Install Docker ──────────────────────────────────────────────────────────
+  # ── 1. Install Docker ──────────────────────────────────────────────────────
   - install -m 0755 -d /etc/apt/keyrings
   - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   - chmod a+r /etc/apt/keyrings/docker.asc
@@ -58,7 +53,7 @@ runcmd:
   - systemctl enable docker
   - systemctl start docker
 
-  # ── Authenticate with DigitalOcean Container Registry ──────────────────────
+  # ── 2. Authenticate with DigitalOcean Container Registry ───────────────────
   - mkdir -p /home/deploy/.docker
   - |
     cat > /home/deploy/.docker/config.json << 'DOCKERCFG'
@@ -68,10 +63,7 @@ runcmd:
   - mkdir -p /root/.docker
   - cp /home/deploy/.docker/config.json /root/.docker/config.json
 
-  # ── Pull the application image ─────────────────────────────────────────────
-  - docker pull ${registry_endpoint}/${app_name}:${image_tag}
-
-  # ── Create a systemd service ───────────────────────────────────────────────
+  # ── 3. Create the API Systemd Service (Self-Healing) ───────────────────────
   - |
     cat > /etc/systemd/system/${app_name}.service << 'SERVICE'
     [Unit]
@@ -80,14 +72,16 @@ runcmd:
     Requires=docker.service
 
     [Service]
+    # If the image is missing or the app crashes, retry every 30 seconds forever
     Restart=always
-    RestartSec=10
+    RestartSec=30
     ExecStartPre=-/usr/bin/docker stop ${app_name}
     ExecStartPre=-/usr/bin/docker rm ${app_name}
     
-    # Clean execution using ONLY the --env-file and NO volume mounts
+    # --pull always guarantees it checks for the newest image on every start
     ExecStart=/usr/bin/docker run \
       --name ${app_name} \
+      --pull always \
       --env-file /etc/raydar/.env \
       --restart unless-stopped \
       -p ${app_port}:${app_port} \
@@ -102,7 +96,20 @@ runcmd:
     WantedBy=multi-user.target
     SERVICE
 
-  # ── Start the Application ──────────────────────────────────────────────────
+  # ── 4. Enable and Start the API ────────────────────────────────────────────
   - systemctl daemon-reload
   - systemctl enable ${app_name}
   - systemctl start ${app_name}
+
+  # ── 5. Start Watchtower (The Auto-Updater) ─────────────────────────────────
+  # We mount the config.json so Watchtower has permission to read your private registry
+  - |
+    docker run -d \
+      --name watchtower \
+      --restart always \
+      -v /var/run/docker.sock:/var/run/docker.sock \
+      -v /root/.docker/config.json:/config.json \
+      containrrr/watchtower \
+      --interval 60 \
+      --cleanup \
+      ${app_name}
