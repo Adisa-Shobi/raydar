@@ -1,0 +1,107 @@
+#cloud-config
+
+# Upgrade all packages on first boot
+package_update: true
+package_upgrade: true
+package_reboot_if_required: false
+
+# Create the docker group upfront so the user inherits it
+groups:
+  - docker
+
+# Create a non-root deploy user
+users:
+  - name: deploy
+    lock_passwd: true
+    shell: /bin/bash
+    groups: docker, sudo
+    sudo: ALL=(ALL) NOPASSWD:ALL
+
+packages:
+  - apt-transport-https
+  - ca-certificates
+  - curl
+  - gnupg
+  - lsb-release
+
+# Write the .env file securely to the server.
+# Notice that the physical fcm-credentials.json file is completely gone!
+write_files:
+  - path: /etc/raydar/.env
+    permissions: '0600'
+    owner: root:root
+    content: |
+      AUTH_GOOGLE_CLIENT_ID=${auth_google_client_id}
+      AUTH_GOOGLE_CLIENT_SECRET=${auth_google_client_secret}
+      AUTH_JWT_PRIVATE_KEY="${auth_jwt_private_key}"
+      AUTH_JWT_PUBLIC_KEY="${auth_jwt_public_key}"
+      AUTH_PASSWORD_PEPPER=${auth_password_pepper}
+      BASE_URL=${base_url}
+      DATABASE_URL=${database_url}
+      GMAIL_PUBSUB_TOPIC=${gmail_pubsub_topic}
+      OAUTH_ENCRYPTION_KEY=${oauth_encryption_key}
+      OPENEXCHANGERATES_APP_ID=${openexchangerates_app_id}
+      REDIS_URL=${redis_url}
+      RESEND_API_KEY=${resend_api_key}
+      RESEND_FROM_ADDRESS=${resend_from_address}
+      FCM_CREDENTIALS_JSON=${fcm_credentials_json}
+
+runcmd:
+  # ── Install Docker ──────────────────────────────────────────────────────────
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list
+  - apt-get update -y
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable docker
+  - systemctl start docker
+
+  # ── Authenticate with DigitalOcean Container Registry ──────────────────────
+  - mkdir -p /home/deploy/.docker
+  - |
+    cat > /home/deploy/.docker/config.json << 'DOCKERCFG'
+    ${docker_auth_config}
+    DOCKERCFG
+  - chown -R deploy:deploy /home/deploy/.docker
+  - mkdir -p /root/.docker
+  - cp /home/deploy/.docker/config.json /root/.docker/config.json
+
+  # ── Pull the application image ─────────────────────────────────────────────
+  - docker pull ${registry_endpoint}/${app_name}:${image_tag}
+
+  # ── Create a systemd service ───────────────────────────────────────────────
+  - |
+    cat > /etc/systemd/system/${app_name}.service << 'SERVICE'
+    [Unit]
+    Description=${app_name} Go Application
+    After=docker.service
+    Requires=docker.service
+
+    [Service]
+    Restart=always
+    RestartSec=10
+    ExecStartPre=-/usr/bin/docker stop ${app_name}
+    ExecStartPre=-/usr/bin/docker rm ${app_name}
+    
+    # Clean execution using ONLY the --env-file and NO volume mounts
+    ExecStart=/usr/bin/docker run \
+      --name ${app_name} \
+      --env-file /etc/raydar/.env \
+      --restart unless-stopped \
+      -p ${app_port}:${app_port} \
+      --log-driver json-file \
+      --log-opt max-size=50m \
+      --log-opt max-file=3 \
+      ${registry_endpoint}/${app_name}:${image_tag}
+      
+    ExecStop=/usr/bin/docker stop ${app_name}
+
+    [Install]
+    WantedBy=multi-user.target
+    SERVICE
+
+  # ── Start the Application ──────────────────────────────────────────────────
+  - systemctl daemon-reload
+  - systemctl enable ${app_name}
+  - systemctl start ${app_name}
