@@ -1,11 +1,11 @@
-name: Deploy Raydar to Droplet
+name: Deploy Raydar API
 
 on:
   push:
     branches: [ main ]
 
 jobs:
-  deploy:
+  build-and-push:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -21,27 +21,8 @@ jobs:
           # Authenticate with DigitalOcean Container Registry
           doctl registry login --expiry-seconds 600
           
-          # Build the image using the dynamically named registry path
-          docker build --target production -t registry.digitalocean.com/raydar-api-registry/raydar-api:latest ./raydar-backend
+          # Build the image
+          docker build --target production -t registry.digitalocean.com/raydar-api-registry/raydar-api:latest .
           
           # Push the image to the registry
           docker push registry.digitalocean.com/raydar-api-registry/raydar-api:latest
-
-      - name: SSH and Restart Service
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.DROPLET_IP }}
-          username: root
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            # 1. Authenticate Docker inside the Droplet using your DO Token
-            docker login registry.digitalocean.com -u ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }} --password-stdin <<< "${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}"
-            
-            # 2. Pull the latest image we just built
-            docker pull registry.digitalocean.com/raydar-api-registry/raydar-api:latest
-            
-            # 3. Restart the systemd service (This cleanly stops the old container and starts the new one)
-            systemctl restart raydar-api.service
-            
-            # 4. Clean up old/dangling images to save disk space
-            docker image prune -af

@@ -1,9 +1,6 @@
 name: Backend CI
 
 on:
-  push:
-    branches: [main]
-    paths: ['raydar-backend/**']
   pull_request:
     paths: ['raydar-backend/**']
 
