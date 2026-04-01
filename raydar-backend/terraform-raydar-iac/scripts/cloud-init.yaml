@@ -52,7 +52,7 @@ write_files:
         --name ${app_name} \
         --restart no \
         -p ${app_port}:${app_port} \
-        --env-file <(doppler secrets download --no-file --format docker)
+        --env-file <(doppler secrets download --no-file --format docker) \
         --log-driver json-file \
         --log-opt max-size=50m \
         --log-opt max-file=3 \
