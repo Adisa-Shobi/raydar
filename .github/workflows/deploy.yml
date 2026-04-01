@@ -36,6 +36,7 @@ jobs:
         with:
           host: ${{ secrets.DROPLET_IP }}
           username: root
+          timeout: 60s
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
             echo "Waiting for cloud-init to complete..."
