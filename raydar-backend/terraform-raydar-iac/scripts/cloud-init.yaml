@@ -28,8 +28,8 @@ write_files:
     content: |
       AUTH_GOOGLE_CLIENT_ID=${auth_google_client_id}
       AUTH_GOOGLE_CLIENT_SECRET=${auth_google_client_secret}
-      AUTH_JWT_PRIVATE_KEY="${auth_jwt_private_key}"
-      AUTH_JWT_PUBLIC_KEY="${auth_jwt_public_key}"
+      AUTH_JWT_PRIVATE_KEY=${auth_jwt_private_key}
+      AUTH_JWT_PUBLIC_KEY=${auth_jwt_public_key}
       AUTH_PASSWORD_PEPPER=${auth_password_pepper}
       BASE_URL=${base_url}
       DATABASE_URL=${database_url}
@@ -42,74 +42,66 @@ write_files:
       FCM_CREDENTIALS_JSON=${fcm_credentials_json}
       PORT=${app_port}
 
+  - path: /root/.docker/config.json
+    permissions: '0600'
+    owner: root:root
+    content: |
+      ${docker_auth_config}
+
+  - path: /home/deploy/.docker/config.json
+    permissions: '0600'
+    owner: root:root
+    content: |
+      ${docker_auth_config}
+
+  - path: /etc/systemd/system/${app_name}.service
+    permissions: '0644'
+    owner: root:root
+    content: |
+      [Unit]
+      Description=${app_name} Go Application
+      After=docker.service
+      Requires=docker.service
+
+      [Service]
+      Restart=on-failure
+      RestartSec=10
+      ExecStartPre=-/usr/bin/docker stop ${app_name}
+      ExecStartPre=-/usr/bin/docker rm ${app_name}
+      ExecStart=/usr/bin/docker run \
+        --name ${app_name} \
+        --restart no \
+        --env-file /etc/raydar/.env \
+        -p ${app_port}:${app_port} \
+        --log-driver json-file \
+        --log-opt max-size=50m \
+        --log-opt max-file=3 \
+        ${registry_endpoint}/${app_name}:latest
+      ExecStop=/usr/bin/docker stop ${app_name}
+
+      [Install]
+      WantedBy=multi-user.target
+
 runcmd:
-  # ── 1. Install Docker ──────────────────────────────────────────────────────
+  # 1. Install Docker
   - install -m 0755 -d /etc/apt/keyrings
   - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   - chmod a+r /etc/apt/keyrings/docker.asc
-  - echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list
+  - |
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] \
+    https://download.docker.com/linux/ubuntu \
+    $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
+    > /etc/apt/sources.list.d/docker.list
   - apt-get update -y
   - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   - systemctl enable docker
   - systemctl start docker
 
-  # ── 2. Authenticate with DigitalOcean Container Registry ───────────────────
+  # 2. Fix ownership of deploy's Docker config
   - mkdir -p /home/deploy/.docker
-  - |
-    cat > /home/deploy/.docker/config.json << 'DOCKERCFG'
-    ${docker_auth_config}
-    DOCKERCFG
   - chown -R deploy:deploy /home/deploy/.docker
-  - mkdir -p /root/.docker
-  - cp /home/deploy/.docker/config.json /root/.docker/config.json
 
-  # ── 3. Create the API Systemd Service (Self-Healing) ───────────────────────
-  - |
-    cat > /etc/systemd/system/${app_name}.service << 'SERVICE'
-    [Unit]
-    Description=${app_name} Go Application
-    After=docker.service
-    Requires=docker.service
-
-    [Service]
-    # If the image is missing or the app crashes, retry every 30 seconds forever
-    Restart=always
-    RestartSec=30
-    ExecStartPre=-/usr/bin/docker stop ${app_name}
-    ExecStartPre=-/usr/bin/docker rm ${app_name}
-    
-    # --pull always guarantees it checks for the newest image on every start
-    ExecStart=/usr/bin/docker run \
-      --name ${app_name} \
-      --pull always \
-      --env-file /etc/raydar/.env \
-      --restart unless-stopped \
-      -p ${app_port}:${app_port} \
-      --log-driver json-file \
-      --log-opt max-size=50m \
-      --log-opt max-file=3 \
-      ${registry_endpoint}/${app_name}:${image_tag}
-      
-    ExecStop=/usr/bin/docker stop ${app_name}
-
-    [Install]
-    WantedBy=multi-user.target
-    SERVICE
-
-  # ── 4. Enable and Start the API ────────────────────────────────────────────
+  # 3. Enable and start the API
   - systemctl daemon-reload
   - systemctl enable ${app_name}
   - systemctl start ${app_name}
-
-  # ── 5. Start Watchtower (The Auto-Updater) ─────────────────────────────────
-  # We mount the config.json so Watchtower has permission to read your private registry
-  - |
-    docker run -d \
-      --name watchtower \
-      --restart always \
-      -v /var/run/docker.sock:/var/run/docker.sock \
-      -v /root/.docker/config.json:/config.json \
-      containrrr/watchtower \
-      --interval 60 \
-      --cleanup \
-      ${app_name}
