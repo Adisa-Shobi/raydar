@@ -116,7 +116,7 @@ func run() error {
 
 	// Notification providers
 	notificationProviders := provider.NewRegistry[notification.NotificationProvider]()
-	if cfg.FCM.JSONCreds != "" || cfg.FCM.CredentialsFile != "" {
+	if cfg.FCM.JSONCreds != "" {
 		fcmProvider, err := fcm.New(ctx, cfg.FCM)
 		if err != nil {
 			return fmt.Errorf("creating fcm provider: %w", err)
