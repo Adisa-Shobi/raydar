@@ -53,5 +53,5 @@ jobs:
             echo "cloud-init done, deploying..."
             doctl registry login --expiry-seconds 600
             docker pull registry.digitalocean.com/${{ secrets.APP_NAME }}-registry/${{ secrets.APP_NAME }}:latest
-            systemctl restart ${{ secrets.APP_NAME }}
-            systemctl status ${{ secrets.APP_NAME }} --no-pager
+            sudo systemctl restart ${{ secrets.APP_NAME }}
+            sudo systemctl status ${{ secrets.APP_NAME }} --no-pager
