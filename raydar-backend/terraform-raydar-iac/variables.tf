@@ -95,7 +95,7 @@ variable "ssh_public_key" {
 }
 
 variable "local_fcm_file" { 
-  description = "Absolute path on your local machine to the Firebase JSON credentials"
+  description = "Firebase JSON credentials"
   type        = string 
 }
 
