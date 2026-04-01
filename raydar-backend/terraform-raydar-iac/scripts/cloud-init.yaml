@@ -34,12 +34,12 @@ write_files:
     content: |
       ${docker_auth_config}
 
-  - path: /etc/systemd/system/${app_name}.service
+  - path: /etc/systemd/system/${app_name}-svc.service
     permissions: '0644'
     owner: root:root
     content: |
       [Unit]
-      Description=${app_name} Go Application
+      Description=raydar-api Go Application
       After=docker.service
       Requires=docker.service
 
@@ -48,6 +48,7 @@ write_files:
       RestartSec=10
       ExecStartPre=-/usr/bin/docker stop ${app_name}
       ExecStartPre=-/usr/bin/docker rm ${app_name}
+      ExecStartPre=/usr/bin/doppler secrets download --no-file --format docker > /etc/raydar.env && chmod 600 /etc/raydar.env
       ExecStart=/usr/bin/docker run \
         --name ${app_name} \
         --restart no \
@@ -100,4 +101,3 @@ runcmd:
   # 5. Enable and start the API
   - systemctl daemon-reload
   - systemctl enable ${app_name}
-  - systemctl start ${app_name}
