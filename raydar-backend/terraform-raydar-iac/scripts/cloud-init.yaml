@@ -48,10 +48,11 @@ write_files:
       RestartSec=10
       ExecStartPre=-/usr/bin/docker stop ${app_name}
       ExecStartPre=-/usr/bin/docker rm ${app_name}
-      ExecStart=/usr/bin/doppler run -- /usr/bin/docker run \
+      ExecStart=/usr/bin/docker run \
         --name ${app_name} \
         --restart no \
         -p ${app_port}:${app_port} \
+        --env-file <(doppler secrets download --no-file --format docker)
         --log-driver json-file \
         --log-opt max-size=50m \
         --log-opt max-file=3 \
@@ -83,9 +84,13 @@ runcmd:
   - systemctl start docker
 
   # 2. Install Doppler CLI
-  - curl -Ls https://cli.doppler.com/install.sh | sh
+  - sudo apt-get update && sudo apt-get install -y apt-transport-https ca-certificates curl gnupg
+  - curl -sLf --retry 3 --tlsv1.2 --proto "=https" 'https://packages.doppler.com/public/cli/gpg.DE2A7741A397C129.key' | sudo gpg --dearmor -o /usr/share/keyrings/doppler-archive-keyring.gpg
+  - echo "deb [signed-by=/usr/share/keyrings/doppler-archive-keyring.gpg] https://packages.doppler.com/public/cli/deb/debian any-version main" | sudo tee /etc/apt/sources.list.d/doppler-cli.list
+  - sudo apt-get update && sudo apt-get install doppler -y
 
   # 3. Configure Doppler with the service token
+  - export HOME=/root
   - doppler configure set token $(cat /etc/doppler/.doppler-token) --scope /
 
   # 4. Fix ownership of deploy's Docker config
