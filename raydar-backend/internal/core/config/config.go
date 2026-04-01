@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"time"
 
 	env "github.com/caarlos0/env/v11"
@@ -109,7 +110,7 @@ type ExchangeRateCacheConfig struct {
 
 type FCMConfig struct {
 	CredentialsFile string `env:"FCM_CREDENTIALS_FILE"`
-	JSONCreds string `env:"FCM_CREDENTIALS_JSON"`
+	JSONCreds       string `env:"FCM_CREDENTIALS_JSON"`
 }
 
 type ResendConfig struct {
@@ -147,6 +148,10 @@ func Load() (*Config, error) {
 	if err := env.Parse(cfg); err != nil {
 		return nil, err
 	}
+	// Replace literal "\n" with actual newlines for easier multiline env var support for all
+	cfg.Auth.JWTPrivateKey = strings.ReplaceAll(cfg.Auth.JWTPrivateKey, `\n`, "\n")
+	cfg.Auth.JWTPublicKey = strings.ReplaceAll(cfg.Auth.JWTPublicKey, `\n`, "\n")
+	cfg.FCM.JSONCreds = strings.ReplaceAll(cfg.FCM.JSONCreds, `\n`, "\n")
 	cfg.Ingestion.Validate()
 	return cfg, nil
 }

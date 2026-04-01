@@ -32,25 +32,27 @@ jobs:
           token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
 
       - name: Deploy to droplet
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.DROPLET_IP }}
           username: root
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
-            echo "Waiting for cloud-init to complete..."
+            # Wait for cloud-init to finish if droplet was just provisioned
+            cloud_init_status=$(cloud-init status)
+            if echo "$cloud_init_status" | grep -q "running"; then
+              echo "cloud-init still running, waiting..."
+              cloud-init status --wait
+            fi
 
-            if ! cloud-init status --wait; then
-              echo "cloud-init failed (non-zero exit from --wait)"
-              echo "=== Cloud-init detailed status ==="
+            if echo "$cloud_init_status" | grep -q "error"; then
+              echo "cloud-init failed, aborting deploy"
               cloud-init status --long
-              echo "=== Cloud-init logs (last 50 lines) ==="
-              sudo cat /var/log/cloud-init.log | tail -n 50 || true
               exit 1
             fi
 
-            echo "cloud-init completed successfully, proceeding with deploy..."
+            echo "cloud-init done, deploying..."
             doctl registry login --expiry-seconds 600
             docker pull registry.digitalocean.com/${{ secrets.APP_NAME }}-registry/${{ secrets.APP_NAME }}:latest
-            sudo systemctl restart ${{ secrets.APP_NAME }}
-            sudo systemctl status ${{ secrets.APP_NAME }} --no-pager
+            systemctl restart ${{ secrets.APP_NAME }}
+            systemctl status ${{ secrets.APP_NAME }} --no-pager
