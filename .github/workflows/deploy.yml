@@ -38,19 +38,18 @@ jobs:
           username: deploy
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
-            cloud_init_status=$(cloud-init status)
-            if echo "$cloud_init_status" | grep -q "running"; then
-              echo "cloud-init still running, waiting..."
-              cloud-init status --wait
-            fi
+            echo "Waiting for cloud-init to complete..."
 
-            if echo "$cloud_init_status" | grep -q "error"; then
-              echo "cloud-init failed, aborting deploy"
+            if ! cloud-init status --wait; then
+              echo "cloud-init failed (non-zero exit from --wait)"
+              echo "=== Cloud-init detailed status ==="
               cloud-init status --long
+              echo "=== Cloud-init logs (last 50 lines) ==="
+              sudo cat /var/log/cloud-init.log | tail -n 50 || true
               exit 1
             fi
 
-            echo "cloud-init done, deploying..."
+            echo "cloud-init completed successfully, proceeding with deploy..."
             doctl registry login --expiry-seconds 600
             docker pull registry.digitalocean.com/${{ secrets.APP_NAME }}-registry/${{ secrets.APP_NAME }}:latest
             sudo systemctl restart ${{ secrets.APP_NAME }}
