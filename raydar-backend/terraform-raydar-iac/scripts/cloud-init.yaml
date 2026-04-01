@@ -22,26 +22,6 @@ packages:
   - lsb-release
 
 write_files:
-  - path: /etc/raydar/.env
-    permissions: '0600'
-    owner: root:root
-    content: |
-      AUTH_GOOGLE_CLIENT_ID=${auth_google_client_id}
-      AUTH_GOOGLE_CLIENT_SECRET=${auth_google_client_secret}
-      AUTH_JWT_PRIVATE_KEY=${auth_jwt_private_key}
-      AUTH_JWT_PUBLIC_KEY=${auth_jwt_public_key}
-      AUTH_PASSWORD_PEPPER=${auth_password_pepper}
-      BASE_URL=${base_url}
-      DATABASE_URL=${database_url}
-      GMAIL_PUBSUB_TOPIC=${gmail_pubsub_topic}
-      OAUTH_ENCRYPTION_KEY=${oauth_encryption_key}
-      OPENEXCHANGERATES_APP_ID=${openexchangerates_app_id}
-      REDIS_URL=${redis_url}
-      RESEND_API_KEY=${resend_api_key}
-      RESEND_FROM_ADDRESS=${resend_from_address}
-      FCM_CREDENTIALS_JSON=${fcm_credentials_json}
-      PORT=${app_port}
-
   - path: /root/.docker/config.json
     permissions: '0600'
     owner: root:root
@@ -68,10 +48,9 @@ write_files:
       RestartSec=10
       ExecStartPre=-/usr/bin/docker stop ${app_name}
       ExecStartPre=-/usr/bin/docker rm ${app_name}
-      ExecStart=/usr/bin/docker run \
+      ExecStart=/usr/bin/doppler run -- /usr/bin/docker run \
         --name ${app_name} \
         --restart no \
-        --env-file /etc/raydar/.env \
         -p ${app_port}:${app_port} \
         --log-driver json-file \
         --log-opt max-size=50m \
@@ -81,6 +60,12 @@ write_files:
 
       [Install]
       WantedBy=multi-user.target
+
+  - path: /etc/doppler/.doppler-token
+    permissions: '0600'
+    owner: root:root
+    content: |
+      ${doppler_token}
 
 runcmd:
   # 1. Install Docker
@@ -97,11 +82,17 @@ runcmd:
   - systemctl enable docker
   - systemctl start docker
 
-  # 2. Fix ownership of deploy's Docker config
+  # 2. Install Doppler CLI
+  - curl -Ls https://cli.doppler.com/install.sh | sh
+
+  # 3. Configure Doppler with the service token
+  - doppler configure set token $(cat /etc/doppler/.doppler-token) --scope /
+
+  # 4. Fix ownership of deploy's Docker config
   - mkdir -p /home/deploy/.docker
   - chown -R deploy:deploy /home/deploy/.docker
 
-  # 3. Enable and start the API
+  # 5. Enable and start the API
   - systemctl daemon-reload
   - systemctl enable ${app_name}
   - systemctl start ${app_name}
