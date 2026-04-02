@@ -33,6 +33,12 @@ variable "app_name" {
   default     = "raydar-api"
 }
 
+variable "app_domain" {
+  description = "Domain for the api service"
+  type        = string
+  default     = "api.raydarhq.com"
+}
+
 variable "environment" {
   description = "Deployment environment: development, staging, or production"
   type        = string
