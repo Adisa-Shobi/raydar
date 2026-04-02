@@ -74,7 +74,15 @@ write_files:
     owner: root:root
     content: |
       ${app_subdomain}.${app_domain} {
-          reverse_proxy localhost:${app_port}
+        rate_limit {
+          zone global {
+            key {remote_host}
+            events 30
+            window 1m
+          }
+        }
+
+        reverse_proxy localhost:${app_port}
       }
 
   - path: /etc/doppler/.doppler-token
