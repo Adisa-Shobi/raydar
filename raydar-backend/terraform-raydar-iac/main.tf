@@ -56,5 +56,5 @@ resource "cloudflare_record" "api" {
   name    = var.app_subdomain
   content = digitalocean_reserved_ip.raydar_ip.ip_address
   type    = "A"
-  proxied = false
+  proxied = true
 }

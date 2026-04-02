@@ -73,15 +73,12 @@ write_files:
     permissions: '0644'
     owner: root:root
     content: |
-      ${app_subdomain}.${app_domain} {
-        rate_limit {
-          zone global {
-            key {remote_host}
-            events 30
-            window 1m
-          }
+      {
+        servers {
+          trusted_proxies cloudflare
         }
-
+      }
+      ${app_subdomain}.${app_domain} {
         reverse_proxy localhost:${app_port}
       }
 
@@ -140,8 +137,8 @@ runcmd:
   - ufw default deny incoming
   - ufw default allow outgoing
   - ufw allow ssh
-  - ufw allow 80/tcp
-  - ufw allow 443/tcp
+  - curl -sf https://www.cloudflare.com/ips-v4 | while read ip; do ufw allow from $ip to any port 80; ufw allow from $ip to any port 443; done
+  - curl -sf https://www.cloudflare.com/ips-v6 | while read ip; do ufw allow from $ip to any port 80; ufw allow from $ip to any port 443; done
   - ufw --force enable
 
   # 8. Disable ssh login as root
