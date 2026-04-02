@@ -35,7 +35,7 @@ jobs:
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.DROPLET_IP }}
-          username: root
+          username: deploy
           timeout: 60s
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |

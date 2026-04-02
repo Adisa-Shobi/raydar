@@ -24,10 +24,12 @@ resource "digitalocean_droplet" "raydar_api" {
   ssh_keys   = [digitalocean_ssh_key.default.fingerprint]
 
   user_data = templatefile("${path.module}/scripts/cloud-init.yaml", {
-    app_name          = var.app_name
-    app_port          = var.app_port
-    registry_endpoint = "registry.digitalocean.com/${var.app_name}-registry"
-    doppler_token     = var.doppler_token
+    app_name              = var.app_name
+    app_port              = var.app_port
+    app_domain            = var.app_domain
+    registry_endpoint     = "registry.digitalocean.com/${var.app_name}-registry"
+    doppler_token         = var.doppler_token
+    deploy_ssh_public_key = var.ssh_public_key
 
     docker_auth_config = jsonencode({
       auths = {
