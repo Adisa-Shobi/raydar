@@ -73,7 +73,7 @@ write_files:
     permissions: '0644'
     owner: root:root
     content: |
-      ${app_domain} {
+      ${app_subdomain}.${app_domain} {
           reverse_proxy localhost:${app_port}
       }
 

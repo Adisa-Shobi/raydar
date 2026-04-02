@@ -36,7 +36,13 @@ variable "app_name" {
 variable "app_domain" {
   description = "Domain for the api service"
   type        = string
-  default     = "api.raydarhq.com"
+  default     = "raydarhq.com"
+}
+
+variable "app_subdomain" {
+  description = "Domain for the api service"
+  type        = string
+  default     = "api"
 }
 
 variable "environment" {
