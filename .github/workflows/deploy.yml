@@ -26,16 +26,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-and-push
     steps:
-      - name: Install doctl
-        uses: digitalocean/action-doctl@v2
-        with:
-          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
-
       - name: Deploy to droplet
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.DROPLET_IP }}
           username: deploy
+          timeout: 60s
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
             echo "Waiting for cloud-init to complete..."
@@ -50,7 +46,6 @@ jobs:
             fi
 
             echo "cloud-init completed successfully, proceeding with deploy..."
-            doctl registry login --expiry-seconds 600
             docker pull registry.digitalocean.com/${{ secrets.APP_NAME }}-registry/${{ secrets.APP_NAME }}:latest
-            sudo systemctl restart ${{ secrets.APP_NAME }}
-            sudo systemctl status ${{ secrets.APP_NAME }} --no-pager
+            sudo systemctl restart ${{ secrets.APP_NAME }}-svc
+            sudo systemctl status ${{ secrets.APP_NAME }}-svc --no-pager

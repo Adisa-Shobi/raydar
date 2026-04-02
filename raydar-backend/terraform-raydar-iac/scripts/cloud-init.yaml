@@ -13,6 +13,8 @@ users:
     shell: /bin/bash
     groups: docker, sudo
     sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - ${deploy_ssh_public_key}
 
 packages:
   - apt-transport-https
@@ -20,28 +22,9 @@ packages:
   - curl
   - gnupg
   - lsb-release
+  - fail2ban
 
 write_files:
-  - path: /etc/raydar/.env
-    permissions: '0600'
-    owner: root:root
-    content: |
-      AUTH_GOOGLE_CLIENT_ID=${auth_google_client_id}
-      AUTH_GOOGLE_CLIENT_SECRET=${auth_google_client_secret}
-      AUTH_JWT_PRIVATE_KEY=${auth_jwt_private_key}
-      AUTH_JWT_PUBLIC_KEY=${auth_jwt_public_key}
-      AUTH_PASSWORD_PEPPER=${auth_password_pepper}
-      BASE_URL=${base_url}
-      DATABASE_URL=${database_url}
-      GMAIL_PUBSUB_TOPIC=${gmail_pubsub_topic}
-      OAUTH_ENCRYPTION_KEY=${oauth_encryption_key}
-      OPENEXCHANGERATES_APP_ID=${openexchangerates_app_id}
-      REDIS_URL=${redis_url}
-      RESEND_API_KEY=${resend_api_key}
-      RESEND_FROM_ADDRESS=${resend_from_address}
-      FCM_CREDENTIALS_JSON=${fcm_credentials_json}
-      PORT=${app_port}
-
   - path: /root/.docker/config.json
     permissions: '0600'
     owner: root:root
@@ -54,7 +37,7 @@ write_files:
     content: |
       ${docker_auth_config}
 
-  - path: /etc/systemd/system/${app_name}.service
+  - path: /etc/systemd/system/${app_name}-svc.service
     permissions: '0644'
     owner: root:root
     content: |
@@ -64,25 +47,47 @@ write_files:
       Requires=docker.service
 
       [Service]
-      Restart=on-failure
-      RestartSec=10
+      Type=oneshot
+      RemainAfterExit=yes
+      Environment=HOME=/root
       ExecStartPre=-/usr/bin/docker stop ${app_name}
       ExecStartPre=-/usr/bin/docker rm ${app_name}
+      ExecStartPre=/bin/bash -c '/usr/bin/doppler secrets download --no-file --format docker > /etc/${app_name}.env && chmod 600 /etc/${app_name}.env'
       ExecStart=/usr/bin/docker run \
         --name ${app_name} \
         --restart no \
-        --env-file /etc/raydar/.env \
+        -d \
         -p ${app_port}:${app_port} \
+        --env-file /etc/${app_name}.env \
         --log-driver json-file \
         --log-opt max-size=50m \
         --log-opt max-file=3 \
         ${registry_endpoint}/${app_name}:latest
       ExecStop=/usr/bin/docker stop ${app_name}
+      KillMode=none
 
       [Install]
       WantedBy=multi-user.target
 
+  - path: /etc/caddy/Caddyfile
+    permissions: '0644'
+    owner: root:root
+    content: |
+      ${app_domain} {
+          reverse_proxy localhost:${app_port}
+      }
+
+  - path: /etc/doppler/.doppler-token
+    permissions: '0600'
+    owner: root:root
+    content: |
+      ${doppler_token}
+
 runcmd:
+  # 0. Set non-interactive mode
+  - export DEBIAN_FRONTEND=noninteractive 
+  - echo 'debconf debconf/frontend select Noninteractive' | debconf-set-selections
+  
   # 1. Install Docker
   - install -m 0755 -d /etc/apt/keyrings
   - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
@@ -97,11 +102,42 @@ runcmd:
   - systemctl enable docker
   - systemctl start docker
 
-  # 2. Fix ownership of deploy's Docker config
+  # 2. Install Doppler CLI
+  - apt-get install -y apt-transport-https ca-certificates curl gnupg
+  - curl -sLf --retry 3 --tlsv1.2 --proto "=https" 'https://packages.doppler.com/public/cli/gpg.DE2A7741A397C129.key' | gpg --dearmor -o /usr/share/keyrings/doppler-archive-keyring.gpg
+  - echo "deb [signed-by=/usr/share/keyrings/doppler-archive-keyring.gpg] https://packages.doppler.com/public/cli/deb/debian any-version main" | tee /etc/apt/sources.list.d/doppler-cli.list
+  - apt-get update && apt-get install doppler -y
+
+  # 3. Configure Doppler
+  - export HOME=/root
+  - doppler configure set token $(cat /etc/doppler/.doppler-token) --scope /
+
+  # 4. Install Caddy
+  - apt-get install -y debian-keyring debian-archive-keyring
+  - curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  - curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list
+  - apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::="--force-confold" caddy
+  - systemctl enable caddy
+  - systemctl start caddy
+
+  # 5. Fix ownership of deploy's Docker config
   - mkdir -p /home/deploy/.docker
   - chown -R deploy:deploy /home/deploy/.docker
 
-  # 3. Enable and start the API
+  # 6. Enable the API service (no start - workflow handles that)
   - systemctl daemon-reload
-  - systemctl enable ${app_name}
-  - systemctl start ${app_name}
+  - systemctl enable ${app_name}-svc
+
+   # 7. Configure firewall
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow ssh
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw --force enable
+
+  # 8. Disable ssh login as root
+  - sed -i 's/#PermitRootLogin yes/PermitRootLogin no/' /etc/ssh/sshd_config
+  - sed -i 's/PermitRootLogin yes/PermitRootLogin no/' /etc/ssh/sshd_config
+  - echo "AllowUsers deploy" >> /etc/ssh/sshd_config
+  - systemctl restart ssh

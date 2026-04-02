@@ -24,9 +24,12 @@ resource "digitalocean_droplet" "raydar_api" {
   ssh_keys   = [digitalocean_ssh_key.default.fingerprint]
 
   user_data = templatefile("${path.module}/scripts/cloud-init.yaml", {
-    app_name          = var.app_name
-    app_port          = var.app_port
-    registry_endpoint = "registry.digitalocean.com/${var.app_name}-registry"
+    app_name              = var.app_name
+    app_port              = var.app_port
+    app_domain            = var.app_domain
+    registry_endpoint     = "registry.digitalocean.com/${var.app_name}-registry"
+    doppler_token         = var.doppler_token
+    deploy_ssh_public_key = var.ssh_public_key
 
     docker_auth_config = jsonencode({
       auths = {
@@ -35,22 +38,6 @@ resource "digitalocean_droplet" "raydar_api" {
         }
       }
     })
-
-    fcm_credentials_json = jsonencode(jsondecode(var.local_fcm_file))
-
-    auth_google_client_id     = var.auth_google_client_id
-    auth_google_client_secret = var.auth_google_client_secret
-    auth_jwt_private_key      = var.auth_jwt_private_key
-    auth_jwt_public_key       = var.auth_jwt_public_key
-    auth_password_pepper      = var.auth_password_pepper
-    base_url                  = var.base_url
-    database_url              = var.database_url
-    gmail_pubsub_topic        = var.gmail_pubsub_topic
-    oauth_encryption_key      = var.oauth_encryption_key
-    openexchangerates_app_id  = var.openexchangerates_app_id
-    redis_url                 = var.redis_url
-    resend_api_key            = var.resend_api_key
-    resend_from_address       = var.resend_from_address
   })
 
   depends_on = [digitalocean_container_registry.raydar]
