@@ -35,7 +35,7 @@ resource "digitalocean_droplet" "raydar_api" {
     docker_auth_config = jsonencode({
       auths = {
         "registry.digitalocean.com" = {
-          auth = base64encode("do-user:${var.do_token}")
+          auth = base64encode("do-registry:${var.do_registry_token}")
         }
       }
     })
@@ -57,4 +57,5 @@ resource "cloudflare_record" "api" {
   content = digitalocean_reserved_ip.raydar_ip.ip_address
   type    = "A"
   proxied = true
+  ttl     = 1
 }

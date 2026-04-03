@@ -7,6 +7,12 @@ variable "do_token" {
   sensitive   = true
 }
 
+variable "do_registry_token" {
+  description = "DigitalOcean container registry token (read-only) for the droplet"
+  type        = string
+  sensitive   = true
+}
+
 variable "cloudflare_api_token" {
   description = "Cloudflare API token"
   type        = string
@@ -83,12 +89,6 @@ variable "enable_monitoring" {
   description = "Enable DigitalOcean monitoring agent on the droplet"
   type        = bool
   default     = true
-}
-
-variable "allowed_ssh_ips" {
-  description = "List of IPs/CIDRs allowed to SSH into the droplet"
-  type        = list(string)
-  default     = ["0.0.0.0/0", "::/0"]
 }
 
 variable "app_port" {
