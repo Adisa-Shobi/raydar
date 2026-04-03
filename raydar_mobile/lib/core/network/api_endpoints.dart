@@ -1,7 +1,9 @@
+import 'package:raydar_mobile/core/config/app_config.dart';
+
 class ApiEndpoints {
   ApiEndpoints._();
 
-  static const String baseUrl = 'https://stash-buhi.onrender.com/api/v1';
+  static const String baseUrl = AppConfig.baseUrl;
 
   // Auth
   static const String signup = '/auth/signup';
