@@ -124,7 +124,7 @@ func (r *pgRepository) Delete(ctx context.Context, userID, provider string) erro
 func (r *pgRepository) ListProviders(ctx context.Context, userID string) ([]ConnectedEmail, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT provider, email FROM user_oauth_connections
-		WHERE user_id = $1 AND is_connected = true
+		WHERE user_id = $1 AND is_connected = true AND email IS NOT NULL
 		ORDER BY provider`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("listing oauth connections: %w", err)
