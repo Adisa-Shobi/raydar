@@ -68,7 +68,7 @@ func resolveTransactionType(body string, rules domain.ParsingRules) string {
 
 func normalizeTransactionType(raw string) string {
 	v := strings.ToLower(strings.TrimSpace(raw))
-	if v == "debit" || v == "credit" {
+	if v == "debit" || v == "credit" || v == "reversal" {
 		return v
 	}
 	return ""

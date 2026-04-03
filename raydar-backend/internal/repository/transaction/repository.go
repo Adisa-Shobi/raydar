@@ -278,13 +278,18 @@ func (r *pgRepository) CountReviewQueue(ctx context.Context, userID string) (int
 
 func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT original_currency, COALESCE(SUM(COALESCE(corrected_amount, amount)), 0)
+		SELECT original_currency, COALESCE(SUM(
+			CASE 
+				WHEN transaction_type = 'reversal' THEN -COALESCE(corrected_amount, amount)
+				ELSE COALESCE(corrected_amount, amount)
+			END
+		), 0)
 		FROM transactions
 		WHERE user_id = $1
 		  AND transaction_date >= $2
 		  AND transaction_date < $3
 		  AND review_status != 'rejected'
-		  AND transaction_type = 'debit'
+		  AND transaction_type IN ('debit', 'reversal')
 		GROUP BY original_currency`, userID, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("summing transactions by currency: %w", err)
@@ -305,13 +310,18 @@ func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, t
 
 func (r *pgRepository) SumByCategoryAndCurrency(ctx context.Context, userID string, from, to time.Time) ([]domain.CategoryCurrencySum, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT COALESCE(corrected_category, category), original_currency, COALESCE(SUM(COALESCE(corrected_amount, amount)), 0)
+		SELECT COALESCE(corrected_category, category), original_currency, COALESCE(SUM(
+			CASE 
+				WHEN transaction_type = 'reversal' THEN -COALESCE(corrected_amount, amount)
+				ELSE COALESCE(corrected_amount, amount)
+			END
+		), 0)
 		FROM transactions
 		WHERE user_id = $1
 		  AND transaction_date >= $2
 		  AND transaction_date < $3
 		  AND review_status != 'rejected'
-		  AND transaction_type = 'debit'
+		  AND transaction_type IN ('debit', 'reversal')
 		GROUP BY COALESCE(corrected_category, category), original_currency`, userID, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("summing transactions by category and currency: %w", err)
