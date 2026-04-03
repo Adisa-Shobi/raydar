@@ -43,7 +43,7 @@ func (w *Worker) Run(ctx context.Context) {
 			continue
 		}
 
-		if err := w.service.ProcessJob(ctx, *job); err != nil {
+		if err := w.service.ProcessJob(ctx, *job, nil); err != nil {
 			w.logger.ErrorContext(ctx, "job processing failed", "error", err)
 		}
 	}

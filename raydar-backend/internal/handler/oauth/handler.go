@@ -107,21 +107,27 @@ func (h *Handler) Disconnect(c *fiber.Ctx) error {
 	})
 }
 
+type providerStatus struct {
+	Provider string `json:"provider"`
+	Email    string `json:"email,omitempty"`
+}
+
 type statusResponse struct {
-	Providers []string `json:"providers"`
+	Providers []providerStatus `json:"providers"`
 }
 
 func (h *Handler) Status(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 
-	providers, provErr := h.service.Status(c.Context(), user.ID)
+	conns, provErr := h.service.Status(c.Context(), user.ID)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)
 	}
 
-	if providers == nil {
-		providers = []string{}
+	providers := make([]providerStatus, 0, len(conns))
+	for _, c := range conns {
+		providers = append(providers, providerStatus{Provider: c.Provider, Email: c.Email})
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, statusResponse{Providers: providers})

@@ -20,6 +20,13 @@ import (
 
 const maxMessagesPerFetch = 20
 
+// scanMaxMessages is the high limit used for onboarding scans.
+const scanMaxMessages = 500
+
+// scanAsyncThreshold is the message count above which processing is sent to the background.
+const scanAsyncThreshold = 100
+
+
 type Service struct {
 	providers       *provider.Registry[email.EmailProvider]
 	oauthSvc        *service.OAuthService
@@ -111,7 +118,9 @@ func startOfTodayUTC() int64 {
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix()
 }
 
-func (s *Service) ProcessJob(ctx context.Context, job Job) error {
+// ProcessJob fetches and processes emails for a single connected account.
+// When opts is nil, default behaviour is preserved (lastSync lookback, 20 messages).
+func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessOptions) error {
 	log := s.logger.With("provider", job.ProviderName, "email", job.EmailAddress)
 
 	userID, err := s.oauthRepo.FindUserIDByConnectedEmail(ctx, job.EmailAddress)
@@ -156,23 +165,57 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 
 	query := p.BuildSenderQuery(addresses)
 
-	lastSync, err := s.oauthRepo.GetLastSync(ctx, userID, p.OAuthProvider())
-	if err != nil {
-		log.ErrorContext(ctx, "failed to get last sync", "error", err)
-		return fmt.Errorf("get last sync: %w", err)
-	}
-	afterEpoch := startOfTodayUTC()
-	if lastSync != nil {
-		afterEpoch = lastSync.Unix()
+	// Determine the lookback epoch.
+	var afterEpoch int64
+	if opts != nil && opts.AfterEpoch > 0 {
+		afterEpoch = opts.AfterEpoch
+	} else {
+		lastSync, err := s.oauthRepo.GetLastSync(ctx, userID, p.OAuthProvider())
+		if err != nil {
+			log.ErrorContext(ctx, "failed to get last sync", "error", err)
+			return fmt.Errorf("get last sync: %w", err)
+		}
+		afterEpoch = startOfTodayUTC()
+		if lastSync != nil {
+			afterEpoch = lastSync.Unix()
+		}
 	}
 	query += fmt.Sprintf(" after:%d", afterEpoch)
 
-	messages, provErr := p.ListMessages(ctx, accessToken, query, maxMessagesPerFetch)
+	// Determine max messages to fetch.
+	maxMessages := maxMessagesPerFetch
+	if opts != nil && opts.MaxMessages > 0 {
+		maxMessages = opts.MaxMessages
+	}
+
+	messages, provErr := p.ListMessages(ctx, accessToken, query, maxMessages)
 	if provErr != nil {
 		log.ErrorContext(ctx, "failed to list messages", "error", provErr)
 		return fmt.Errorf("list messages: %s", provErr)
 	}
 
+	processed := s.processMessages(ctx, log, userID, p, accessToken, messages, configByEmail)
+
+	log.InfoContext(ctx, "ingestion batch complete",
+		"listed", len(messages), "processed", processed)
+
+	if err := s.oauthRepo.UpdateLastSync(ctx, userID, p.OAuthProvider()); err != nil {
+		log.ErrorContext(ctx, "failed to update last sync", "error", err)
+	}
+	return nil
+}
+
+// processMessages handles the dedup → fetch → parse → persist loop for a batch
+// of message stubs. Returns the number of successfully created transactions.
+func (s *Service) processMessages(
+	ctx context.Context,
+	log *slog.Logger,
+	userID string,
+	p email.EmailProvider,
+	accessToken string,
+	messages []domain.EmailMessage,
+	configByEmail map[string]domain.SenderConfiguration,
+) int {
 	var processed int
 	for _, stub := range messages {
 		exists, err := s.transactionRepo.ExistsByMessageID(ctx, userID, stub.MessageID)
@@ -255,14 +298,153 @@ func (s *Service) ProcessJob(ctx context.Context, job Job) error {
 
 		processed++
 	}
+	return processed
+}
 
-	log.InfoContext(ctx, "ingestion batch complete",
-		"listed", len(messages), "processed", processed)
+// accountWork bundles everything needed to process messages for one connected account.
+type accountWork struct {
+	providerName  string
+	provider      email.EmailProvider
+	accessToken   string
+	messages      []domain.EmailMessage
+	configByEmail map[string]domain.SenderConfiguration
+}
 
-	if err := s.oauthRepo.UpdateLastSync(ctx, userID, p.OAuthProvider()); err != nil {
-		log.ErrorContext(ctx, "failed to update last sync", "error", err)
+// ProcessUserScan fetches messages for all of a user's connected accounts, then
+// either processes them synchronously or in the background based on volume.
+func (s *Service) ProcessUserScan(ctx context.Context, userID string, afterEpoch int64) (*domain.ScanResult, error) {
+	log := s.logger.With("user_id", userID)
+
+	// 1. List user's connected email accounts.
+	conns, err := s.oauthRepo.ListProviders(ctx, userID)
+	if err != nil {
+		log.ErrorContext(ctx, "failed to list connected emails", "error", err)
+		return nil, fmt.Errorf("list connected emails: %w", err)
 	}
-	return nil
+	if len(conns) == 0 {
+		return nil, fmt.Errorf("no connected email accounts found")
+	}
+
+	// 2. For each connected account, resolve provider + fetch message stubs.
+	var work []accountWork
+	var totalMessages int
+
+	for _, conn := range conns {
+		emailProvName := s.resolveEmailProviderName(conn.Provider)
+		if emailProvName == "" {
+			log.WarnContext(ctx, "no email provider for oauth provider",
+				"oauth_provider", conn.Provider)
+			continue
+		}
+
+		p, pErr := s.providers.Get(emailProvName)
+		if pErr != nil {
+			log.ErrorContext(ctx, "failed to get email provider",
+				"provider", emailProvName, "error", pErr)
+			continue
+		}
+
+		accessToken, provErr := s.oauthSvc.GetAccessToken(ctx, userID, p.OAuthProvider(), false)
+		if provErr != nil {
+			log.ErrorContext(ctx, "failed to get access token",
+				"provider", emailProvName, "error", provErr)
+			continue
+		}
+
+		configs, cfgErr := s.senderRepo.ListActiveConfigs(ctx, userID, emailProvName)
+		if cfgErr != nil {
+			log.ErrorContext(ctx, "failed to list sender configs",
+				"provider", emailProvName, "error", cfgErr)
+			continue
+		}
+		if len(configs) == 0 {
+			continue
+		}
+
+		configByEmail := make(map[string]domain.SenderConfiguration, len(configs))
+		addresses := make([]string, 0, len(configs))
+		for _, cfg := range configs {
+			configByEmail[strings.ToLower(cfg.EmailPattern)] = cfg
+			addresses = append(addresses, cfg.EmailPattern)
+		}
+
+		query := p.BuildSenderQuery(addresses)
+		query += fmt.Sprintf(" after:%d", afterEpoch)
+
+		messages, listErr := p.ListMessages(ctx, accessToken, query, scanMaxMessages)
+		if listErr != nil {
+			log.ErrorContext(ctx, "failed to list messages",
+				"provider", emailProvName, "error", listErr)
+			continue
+		}
+
+		if len(messages) == 0 {
+			continue
+		}
+
+		work = append(work, accountWork{
+			providerName:  emailProvName,
+			provider:      p,
+			accessToken:   accessToken,
+			messages:      messages,
+			configByEmail: configByEmail,
+		})
+		totalMessages += len(messages)
+	}
+
+	if len(work) == 0 {
+		return &domain.ScanResult{Found: 0, Async: false}, nil
+	}
+
+	// 3. Decide sync vs async based on threshold.
+	if totalMessages > scanAsyncThreshold {
+		log.InfoContext(ctx, "onboarding scan exceeds threshold, processing in background",
+			"found", totalMessages, "threshold", scanAsyncThreshold)
+		go s.processWorkInBackground(context.WithoutCancel(ctx), userID, work)
+		return &domain.ScanResult{Found: totalMessages, Async: true}, nil
+	}
+
+	// 4. Process synchronously.
+	log.InfoContext(ctx, "onboarding scan processing synchronously", "found", totalMessages)
+	processed := s.processWork(ctx, userID, work)
+	return &domain.ScanResult{Found: processed, Async: false}, nil
+}
+
+func (s *Service) processWorkInBackground(ctx context.Context, userID string, work []accountWork) {
+	processed := s.processWork(ctx, userID, work)
+	s.logger.InfoContext(ctx, "background onboarding scan complete",
+		"user_id", userID, "processed", processed)
+}
+
+func (s *Service) processWork(ctx context.Context, userID string, work []accountWork) int {
+	log := s.logger.With("user_id", userID)
+	var total int
+	for _, w := range work {
+		processed := s.processMessages(ctx, log, userID, w.provider, w.accessToken, w.messages, w.configByEmail)
+		total += processed
+
+		// Update last sync for each processed account.
+		if err := s.oauthRepo.UpdateLastSync(ctx, userID, w.provider.OAuthProvider()); err != nil {
+			log.ErrorContext(ctx, "failed to update last sync",
+				"provider", w.providerName, "error", err)
+		}
+	}
+	return total
+}
+
+// resolveEmailProviderName finds the email provider whose OAuthProvider() matches
+// the given OAuth provider name (e.g. "google" → "gmail").
+func (s *Service) resolveEmailProviderName(oauthProvider string) string {
+	for _, name := range s.providers.List() {
+		p, err := s.providers.Get(name)
+		if err != nil {
+			continue
+		}
+		if p.OAuthProvider() == oauthProvider {
+			return name
+		}
+	}
+	return ""
 }
 
 func extractEmailAddr(from string) string {

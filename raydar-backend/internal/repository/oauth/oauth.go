@@ -38,7 +38,7 @@ type Repository interface {
 	FindByUserAndProvider(ctx context.Context, userID, provider string) (*Connection, error)
 	FindUserIDByConnectedEmail(ctx context.Context, email string) (string, error)
 	Delete(ctx context.Context, userID, provider string) error
-	ListProviders(ctx context.Context, userID string) ([]string, error)
+	ListProviders(ctx context.Context, userID string) ([]ConnectedEmail, error)
 	UpdateSubscription(ctx context.Context, userID, provider, subscriptionID string) error
 	UpdateLastSync(ctx context.Context, userID, provider string) error
 	GetLastSync(ctx context.Context, userID, provider string) (*time.Time, error)
@@ -121,9 +121,9 @@ func (r *pgRepository) Delete(ctx context.Context, userID, provider string) erro
 	return nil
 }
 
-func (r *pgRepository) ListProviders(ctx context.Context, userID string) ([]string, error) {
+func (r *pgRepository) ListProviders(ctx context.Context, userID string) ([]ConnectedEmail, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT provider FROM user_oauth_connections
+		SELECT provider, email FROM user_oauth_connections
 		WHERE user_id = $1 AND is_connected = true
 		ORDER BY provider`, userID)
 	if err != nil {
@@ -131,15 +131,15 @@ func (r *pgRepository) ListProviders(ctx context.Context, userID string) ([]stri
 	}
 	defer rows.Close()
 
-	var providers []string
+	var result []ConnectedEmail
 	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
+		var ce ConnectedEmail
+		if err := rows.Scan(&ce.Provider, &ce.Email); err != nil {
 			return nil, fmt.Errorf("scanning provider: %w", err)
 		}
-		providers = append(providers, p)
+		result = append(result, ce)
 	}
-	return providers, rows.Err()
+	return result, rows.Err()
 }
 
 func (r *pgRepository) UpdateSubscription(ctx context.Context, userID, provider, subscriptionID string) error {

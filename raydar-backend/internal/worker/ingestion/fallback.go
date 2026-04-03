@@ -71,7 +71,7 @@ func (w *FallbackSweepWorker) sweep(ctx context.Context) {
 		if err := w.service.ProcessJob(ctx, Job{
 			ProviderName: emailProvName,
 			EmailAddress: conn.Email,
-		}); err != nil {
+		}, nil); err != nil {
 			w.logger.ErrorContext(ctx, "fallback sweep: job failed",
 				"provider", emailProvName, "email", conn.Email, "error", err)
 		}
