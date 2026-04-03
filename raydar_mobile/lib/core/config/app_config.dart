@@ -1,6 +1,11 @@
 class AppConfig {
   AppConfig._();
 
+  static const String baseUrl = String.fromEnvironment(
+    'BASE_URL',
+    defaultValue: 'https://stash-buhi.onrender.com/api/v1',
+  );
+
   static const String googleIosClientId = String.fromEnvironment(
     'GOOGLE_IOS_CLIENT_ID',
   );
