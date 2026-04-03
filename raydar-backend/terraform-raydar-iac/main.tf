@@ -35,7 +35,7 @@ resource "digitalocean_droplet" "raydar_api" {
     docker_auth_config = jsonencode({
       auths = {
         "registry.digitalocean.com" = {
-          auth = base64encode("do-registry:${var.do_registry_token}")
+          auth = base64encode("doctl:${var.do_registry_token}")
         }
       }
     })
