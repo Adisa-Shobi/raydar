@@ -406,8 +406,8 @@ func (s *Service) ProcessUserScan(ctx context.Context, userID string, afterEpoch
 
 	// 4. Process synchronously.
 	log.InfoContext(ctx, "onboarding scan processing synchronously", "found", totalMessages)
-	processed := s.processWork(ctx, userID, work)
-	return &domain.ScanResult{Found: processed, Async: false}, nil
+	_ = s.processWork(ctx, userID, work)
+	return &domain.ScanResult{Found: totalMessages, Async: false}, nil
 }
 
 func (s *Service) processWorkInBackground(ctx context.Context, userID string, work []accountWork) {
