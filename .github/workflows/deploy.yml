@@ -3,6 +3,7 @@ name: Deploy Raydar API
 on:
   push:
     branches: [ main ]
+    paths: ['raydar-backend/**']
 
 jobs:
   build-and-push:

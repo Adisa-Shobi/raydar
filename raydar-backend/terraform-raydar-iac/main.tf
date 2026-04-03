@@ -27,6 +27,7 @@ resource "digitalocean_droplet" "raydar_api" {
     app_name              = var.app_name
     app_port              = var.app_port
     app_domain            = var.app_domain
+    app_subdomain            = var.app_subdomain
     registry_endpoint     = "registry.digitalocean.com/${var.app_name}-registry"
     doppler_token         = var.doppler_token
     deploy_ssh_public_key = var.ssh_public_key
@@ -34,7 +35,7 @@ resource "digitalocean_droplet" "raydar_api" {
     docker_auth_config = jsonencode({
       auths = {
         "registry.digitalocean.com" = {
-          auth = base64encode("do-user:${var.do_token}")
+          auth = base64encode("doctl:${var.do_registry_token}")
         }
       }
     })
@@ -52,8 +53,9 @@ resource "digitalocean_reserved_ip_assignment" "raydar_assignment" {
 # --- CLOUDFLARE DNS ---
 resource "cloudflare_record" "api" {
   zone_id = var.cloudflare_zone_id
-  name    = "api"
+  name    = var.app_subdomain
   content = digitalocean_reserved_ip.raydar_ip.ip_address
   type    = "A"
-  proxied = false
+  proxied = true
+  ttl     = 1
 }

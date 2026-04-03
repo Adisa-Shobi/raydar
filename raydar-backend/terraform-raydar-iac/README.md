@@ -1,53 +1,25 @@
 # Terraform — Dockerized Go App on DigitalOcean
 
-Deploys a Go app (as a Docker container) to a DigitalOcean Droplet, backed by DO's Container Registry.
+Deploys a Go app (as a Docker container) to a DigitalOcean Droplet, backed by DO's Container Registry, with Cloudflare DNS and Caddy.
 
 ## What gets created
 
-- **VPC** — private network for your droplet
-- **Firewall** — allows SSH, HTTP, HTTPS, and your app port
-- **Container Registry** — private registry to push your Docker image
-- **Droplet** (Ubuntu 22.04) — runs Docker, pulls your image, runs it as a systemd service
-- **Project** — groups everything in your DO dashboard
+- **Reserved IP** — static IP for the droplet.
+- **Container Registry** — private registry to push your Docker image.
+- **Droplet** (Ubuntu 24.04) — runs Docker, pulls your image, runs it as a systemd service natively managed by cloud-init.
+- **Cloudflare DNS** — a proxied A record pointing to the Reserved IP.
 
 ## Prerequisites
 
 - Terraform >= 1.5
 - A DigitalOcean account + personal access token
+- Cloudflare API Token
 - Your SSH public key
-- Docker installed locally (to build and push your image)
-- `doctl` (optional, but handy)
+- Doppler configuration injected to the droplet
 
 ## Workflow
 
-### 1. Authenticate with the registry
-
-After `terraform apply`, authenticate your local Docker with the registry:
-
-```bash
-doctl registry login
-```
-
-### 2. Build and push your image
-
-```bash
-# Build your Go app image
-docker build -t go-app:latest .
-
-# Tag it for the DO registry (use the registry_endpoint output)
-docker tag go-app:latest registry.digitalocean.com/<your-registry>/go-app:latest
-
-# Push it
-docker push registry.digitalocean.com/<your-registry>/go-app:latest
-```
-
-Or use the `docker_push_command` output directly:
-
-```bash
-terraform output -raw docker_push_command
-```
-
-### 3. Deploy infrastructure
+### 1. Provision Infrastructure
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
@@ -58,38 +30,32 @@ terraform plan
 terraform apply
 ```
 
-### 4. SSH in and check the service
+> **Warning: Droplet Recreation on Config Change**
+> Any change to the variables that go into `user_data` (like `app_domain`, `doppler_token`, etc.) or the `cloud-init.yaml` structure itself will cause Terraform to **destroy and recreate the entire Droplet**. This applies a clean state but will incur ~3-5 minutes of downtime.
+
+### 2. Deployment (CI/CD)
+
+Deployments are entirely automated using **GitHub Actions**.
+
+Whenever code is pushed to the `main` branch (in the `raydar-backend` folder), the pipeline will:
+1. Run lint and test checks.
+2. Build the Docker production image.
+3. Push the image to the DO Container Registry.
+4. SSH into the Droplet, pull the new container, and restart the backend systemd service.
+
+### 3. SSH into the Server
+
+If you need to manually inspect the server, SSH login as the root user is **disabled** via cloud-init. Secure SSH access is provided to the `deploy` user instead:
 
 ```bash
-# Use the ssh_command output
-terraform output -raw ssh_command
+ssh deploy@<droplet-ip>
 
 # Check the app is running
-ssh root@<droplet-ip> "systemctl status go-app"
+sudo systemctl status raydar-api-svc
 
-# Tail logs
-ssh root@<droplet-ip> "docker logs -f go-app"
+# View logs via Caddy or Docker
+sudo docker logs -f raydar-api
 ```
-
-### Deploying a new version
-
-Push a new image, then SSH in and restart the service:
-
-```bash
-docker build -t go-app:v2 . && docker push registry.digitalocean.com/<registry>/go-app:v2
-
-ssh root@<droplet-ip> << 'EOF'
-docker pull registry.digitalocean.com/<registry>/go-app:v2
-docker stop go-app && docker rm go-app
-systemctl start go-app
-EOF
-```
-
-For automated deploys, wire this into your CI pipeline (GitHub Actions, etc.).
-
-## Upgrading the Droplet size
-
-Change `droplet_size` in your tfvars and run `terraform apply`. The droplet will be rebuilt — make sure your app is stateless or your data lives outside the droplet.
 
 ## Tearing down
 
