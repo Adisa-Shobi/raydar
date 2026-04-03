@@ -423,7 +423,7 @@ func TestParse_TransactionType_PatternNoMatch_FallsBackToDefault(t *testing.T) {
 
 func TestParse_TransactionType_InvalidPattern_FallsBackToDebit(t *testing.T) {
 	currency := "USD"
-	typePattern := "(?i)(refund|reversal)"
+	typePattern := "(?i)(refund|withdrawal)"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		AmountPattern: `\$([\d,]+\.\d{2})`,
 		Currency:      &currency,
@@ -432,7 +432,7 @@ func TestParse_TransactionType_InvalidPattern_FallsBackToDebit(t *testing.T) {
 
 	msg := &domain.EmailMessage{
 		MessageID: "msg-type-invalid-pattern",
-		Body:      "$100.00 refund processed.",
+		Body:      "$100.00 withdrawal processed.",
 	}
 
 	result, err := parser.Parse(msg, tmpl)
@@ -441,6 +441,29 @@ func TestParse_TransactionType_InvalidPattern_FallsBackToDebit(t *testing.T) {
 	}
 	if result.TransactionType != "debit" {
 		t.Errorf("transaction_type = %q, want debit (invalid captured value should fall back)", result.TransactionType)
+	}
+}
+
+func TestParse_TransactionType_PatternExtractsReversal(t *testing.T) {
+	currency := "USD"
+	typePattern := "(?i)(credit|debit|reversal)"
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern: `\$([\d,]+\.\d{2})`,
+		Currency:      &currency,
+		TypePattern:   &typePattern,
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-type-reversal",
+		Body:      "$50.00 reversal processed.",
+	}
+
+	result, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.TransactionType != "reversal" {
+		t.Errorf("transaction_type = %q, want reversal", result.TransactionType)
 	}
 }
 
