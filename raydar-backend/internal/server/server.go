@@ -101,7 +101,7 @@ func New(deps Deps) (*Server, error) {
 	if len(deps.ExchangeRateProviders.List()) > 0 {
 		erProv, err := deps.ExchangeRateProviders.Get(deps.Config.Providers.ExchangeRate)
 		if err == nil {
-			rateCache := service.NewRedisRateCache(deps.RDB)
+			rateCache := service.NewInMemoryRateCache()
 			exchangeRateSvc = service.NewExchangeRateService(erProv, rateCache,
 				deps.Config.ExchangeRateCache.TTL, deps.Logger)
 		}
