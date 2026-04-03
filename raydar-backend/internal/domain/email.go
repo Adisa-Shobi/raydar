@@ -20,3 +20,15 @@ type PushNotification struct {
 	EmailAddress string
 	HistoryID    uint64
 }
+
+// ProcessOptions allows callers to override default processing behaviour.
+type ProcessOptions struct {
+	AfterEpoch  int64 // override the lookback; 0 = use default (lastSync / start-of-day)
+	MaxMessages int   // override maxMessagesPerFetch; 0 = use default (20)
+}
+
+// ScanResult holds the outcome of ProcessUserScan.
+type ScanResult struct {
+	Found int  // total message stubs found across all accounts
+	Async bool // true if processing was sent to background
+}

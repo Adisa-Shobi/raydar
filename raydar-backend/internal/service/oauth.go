@@ -208,12 +208,12 @@ func (s *OAuthService) GetAccessToken(ctx context.Context, userID, providerName 
 	return string(accessPlain), nil
 }
 
-func (s *OAuthService) Status(ctx context.Context, userID string) ([]string, *domain.ProviderError) {
-	providers, err := s.repo.ListProviders(ctx, userID)
+func (s *OAuthService) Status(ctx context.Context, userID string) ([]oauthrepo.ConnectedEmail, *domain.ProviderError) {
+	conns, err := s.repo.ListProviders(ctx, userID)
 	if err != nil {
 		return nil, domain.NewInternalError("oauth", "Status", err)
 	}
-	return providers, nil
+	return conns, nil
 }
 
 func (s *OAuthService) encryptState(userID string) (string, error) {

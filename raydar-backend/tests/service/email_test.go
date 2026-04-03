@@ -134,17 +134,17 @@ func (r *mockEmailRepo) Delete(_ context.Context, userID, prov string) error {
 	return nil
 }
 
-func (r *mockEmailRepo) ListProviders(_ context.Context, userID string) ([]string, error) {
+func (r *mockEmailRepo) ListProviders(_ context.Context, userID string) ([]oauthrepo.ConnectedEmail, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var providers []string
+	var result []oauthrepo.ConnectedEmail
 	prefix := userID + ":"
 	for k := range r.connections {
 		if len(k) > len(prefix) && k[:len(prefix)] == prefix {
-			providers = append(providers, k[len(prefix):])
+			result = append(result, oauthrepo.ConnectedEmail{Provider: k[len(prefix):]})
 		}
 	}
-	return providers, nil
+	return result, nil
 }
 
 func (r *mockEmailRepo) UpdateSubscription(_ context.Context, userID, prov, subscriptionID string) error {

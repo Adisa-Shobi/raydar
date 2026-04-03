@@ -94,15 +94,15 @@ func (r *mockOAuthRepo) Delete(_ context.Context, userID, provider string) error
 	return nil
 }
 
-func (r *mockOAuthRepo) ListProviders(_ context.Context, userID string) ([]string, error) {
-	var providers []string
+func (r *mockOAuthRepo) ListProviders(_ context.Context, userID string) ([]oauthrepo.ConnectedEmail, error) {
+	var result []oauthrepo.ConnectedEmail
 	prefix := userID + ":"
 	for k := range r.connections {
 		if len(k) > len(prefix) && k[:len(prefix)] == prefix {
-			providers = append(providers, k[len(prefix):])
+			result = append(result, oauthrepo.ConnectedEmail{Provider: k[len(prefix):]})
 		}
 	}
-	return providers, nil
+	return result, nil
 }
 
 func (r *mockOAuthRepo) UpdateSubscription(_ context.Context, _, _, _ string) error {
@@ -395,8 +395,13 @@ func TestStatusReturnsConnectedProviders(t *testing.T) {
 	}
 	body = parseJSON(t, resp)
 	providers = body["providers"].([]any)
-	if len(providers) != 1 || providers[0] != "gmail" {
-		t.Errorf("providers = %v, want [gmail]", providers)
+	if len(providers) != 1 {
+		t.Errorf("providers = %v, want 1 entry", providers)
+	} else {
+		p := providers[0].(map[string]any)
+		if p["provider"] != "gmail" {
+			t.Errorf("providers[0].provider = %v, want gmail", p["provider"])
+		}
 	}
 }
 

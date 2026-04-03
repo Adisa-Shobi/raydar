@@ -20,6 +20,7 @@ import (
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
 	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
+	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
 	categoryRepo "github.com/shobi/raydar-backend/internal/repository/category"
@@ -191,6 +192,7 @@ func New(deps Deps) (*Server, error) {
 			}
 
 			webhookHandler.NewHandler(ingestionSvc, deps.Logger).RegisterRoutes(api)
+			onboardingHandler.NewHandler(ingestionSvc, uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		}
 	}
 
