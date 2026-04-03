@@ -217,6 +217,7 @@ func (s *Service) processMessages(
 	configByEmail map[string]domain.SenderConfiguration,
 ) int {
 	var processed int
+	templateCache := make(map[string]*domain.ParsingTemplate)
 	for _, stub := range messages {
 		exists, err := s.transactionRepo.ExistsByMessageID(ctx, userID, stub.MessageID)
 		if err != nil {
@@ -254,11 +255,16 @@ func (s *Service) processMessages(
 			continue
 		}
 
-		tmpl, tplErr := s.templateSvc.Get(ctx, *senderCfg.TemplateID)
-		if tplErr != nil {
-			log.WarnContext(ctx, "failed to fetch template",
-				"message_id", msg.MessageID, "template_id", *senderCfg.TemplateID, "error", tplErr)
-			continue
+		tmpl, ok := templateCache[*senderCfg.TemplateID]
+		if !ok {
+			t, tplErr := s.templateSvc.Get(ctx, *senderCfg.TemplateID)
+			if tplErr != nil {
+				log.WarnContext(ctx, "failed to fetch template",
+					"message_id", msg.MessageID, "template_id", *senderCfg.TemplateID, "error", tplErr)
+				continue
+			}
+			tmpl = t
+			templateCache[*senderCfg.TemplateID] = tmpl
 		}
 
 		extracted, parseErr := parser.Parse(msg, tmpl)
