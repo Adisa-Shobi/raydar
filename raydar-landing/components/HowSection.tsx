@@ -8,19 +8,19 @@ const STEPS = [
   {
     title: "Connect your inbox",
     desc: "Link your email in one tap. Read-only access, only to senders you choose.",
-    image: "/screenshots/sender.png",
+    image: "/screenshots/sender.webp",
     alt: "Raydar sender selection screen",
   },
   {
     title: "We handle the rest",
     desc: "Every purchase is categorised and converted to your home currency automatically.",
-    image: "/screenshots/transactions.png",
+    image: "/screenshots/transactions.webp",
     alt: "Raydar transaction list",
   },
   {
     title: "Full visibility",
     desc: "View your consolidated spending across every merchant and currency in a single, clean dashboard.",
-    image: "/screenshots/dashboard.png",
+    image: "/screenshots/dashboard.webp",
     alt: "Raydar spending dashboard",
   },
 ];
