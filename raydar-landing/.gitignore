@@ -20,6 +20,9 @@ tsconfig.tsbuildinfo
 .env.test.local
 .env.production.local
 
+# ─── Source images (WebP versions committed instead) ─────────────────────────
+public/screenshots/*.png
+
 # ─── OS ──────────────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db

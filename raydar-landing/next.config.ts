@@ -2,7 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "export",
-  trailingSlash: true,   // Cloudflare Pages serves index.html from /privacy/ correctly
+  trailingSlash: true,
+  images: { unoptimized: true },
 };
 
 export default nextConfig;
