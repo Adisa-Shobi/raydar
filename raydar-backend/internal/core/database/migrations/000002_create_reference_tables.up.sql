@@ -76,7 +76,8 @@ CREATE TABLE transaction_types (
 
 INSERT INTO transaction_types (code, name) VALUES
     ('debit',  'Debit'),
-    ('credit', 'Credit');
+    ('credit', 'Credit'),
+    ('reversal', 'Reversal');
 
 -- Review statuses
 CREATE TABLE review_statuses (

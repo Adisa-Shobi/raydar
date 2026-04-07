@@ -1,0 +1,172 @@
+.page {
+  padding: var(--sp-16) 0 var(--sp-24);
+  min-height: 70vh;
+}
+
+.inner {
+  max-width: 700px;
+}
+
+/* ── Header ── */
+.header {
+  margin-bottom: var(--sp-12);
+  padding-bottom: var(--sp-8);
+  border-bottom: 1px solid var(--border-ghost);
+}
+
+.label {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--navy);
+  margin-bottom: var(--sp-3);
+}
+
+.title {
+  font-family: var(--font-playfair), Georgia, serif;
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--navy);
+  margin-bottom: var(--sp-4);
+}
+
+.meta {
+  font-size: 0.875rem;
+  color: var(--slate);
+}
+
+/* ── Table of contents ── */
+.toc {
+  padding: var(--sp-5) var(--sp-6);
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-ghost);
+  margin-bottom: var(--sp-12);
+}
+
+.tocTitle {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--slate);
+  margin-bottom: var(--sp-3);
+}
+
+.tocList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.tocList a {
+  font-size: 0.875rem;
+  color: var(--slate);
+  transition: color 150ms ease;
+}
+
+@media (hover: hover) {
+  .tocList a:hover {
+    color: var(--navy);
+  }
+}
+
+/* ── Prose ── */
+.prose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
+}
+
+.section {
+  scroll-margin-top: 80px;
+}
+
+.prose h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--navy);
+  letter-spacing: -0.01em;
+  margin-bottom: var(--sp-4);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--border-ghost);
+}
+
+.prose p {
+  font-size: 0.9375rem;
+  color: var(--slate);
+  line-height: 1.75;
+  margin-bottom: var(--sp-4);
+}
+
+.prose p:last-child {
+  margin-bottom: 0;
+}
+
+.prose ul, .prose ol {
+  padding-left: var(--sp-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+
+.prose li {
+  font-size: 0.9375rem;
+  color: var(--slate);
+  line-height: 1.65;
+}
+
+.prose strong {
+  color: var(--navy);
+  font-weight: 600;
+}
+
+.prose a {
+  color: var(--navy);
+  text-decoration: underline;
+  text-decoration-color: rgba(15, 43, 76, 0.3);
+  text-underline-offset: 2px;
+  transition: text-decoration-color 150ms ease;
+}
+
+@media (hover: hover) {
+  .prose a:hover {
+    text-decoration-color: var(--navy);
+  }
+}
+
+/* Highlighted callout — used for the Gmail API section */
+.callout {
+  padding: var(--sp-5) var(--sp-6);
+  background: rgba(15, 43, 76, 0.04);
+  border-left: 3px solid var(--navy);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  margin: var(--sp-4) 0;
+}
+
+.callout p {
+  margin-bottom: var(--sp-3);
+  font-size: 0.9375rem;
+  color: var(--slate);
+  line-height: 1.7;
+}
+
+.callout p:last-child {
+  margin-bottom: 0;
+}
+
+.callout strong {
+  color: var(--navy);
+}
+
+@media (max-width: 640px) {
+  .page {
+    padding: var(--sp-10) 0 var(--sp-16);
+  }
+}

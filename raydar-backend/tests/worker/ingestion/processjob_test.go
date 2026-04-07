@@ -217,7 +217,7 @@ func (r *processJobOAuthRepo) FindUserIDByConnectedEmail(_ context.Context, emai
 	return "user-1", nil
 }
 func (r *processJobOAuthRepo) Delete(_ context.Context, _, _ string) error { return nil }
-func (r *processJobOAuthRepo) ListProviders(_ context.Context, _ string) ([]string, error) {
+func (r *processJobOAuthRepo) ListProviders(_ context.Context, _ string) ([]oauthrepo.ConnectedEmail, error) {
 	return nil, nil
 }
 func (r *processJobOAuthRepo) UpdateSubscription(_ context.Context, _, _, _ string) error {
@@ -306,7 +306,7 @@ func TestProcessJob_UsesLastSyncInQuery(t *testing.T) {
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
 		ProviderName: "gmail",
 		EmailAddress: "user@test.com",
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatalf("ProcessJob returned unexpected error: %v", err)
 	}
 
@@ -334,7 +334,7 @@ func TestProcessJob_NoLastSync_DefaultsToToday(t *testing.T) {
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
 		ProviderName: "gmail",
 		EmailAddress: "user@test.com",
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatalf("ProcessJob returned unexpected error: %v", err)
 	}
 
@@ -400,7 +400,7 @@ func TestProcessJob_TemplateParseAndPersist(t *testing.T) {
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
 		ProviderName: "gmail",
 		EmailAddress: "user@test.com",
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatalf("ProcessJob error: %v", err)
 	}
 
@@ -463,7 +463,7 @@ func TestProcessJob_NoTemplate_SkipsMessage(t *testing.T) {
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
 		ProviderName: "gmail",
 		EmailAddress: "user@test.com",
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatalf("ProcessJob error: %v", err)
 	}
 
@@ -527,7 +527,7 @@ func TestProcessJob_ParseFailure_ContinuesToNext(t *testing.T) {
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
 		ProviderName: "gmail",
 		EmailAddress: "user@test.com",
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatalf("ProcessJob error: %v", err)
 	}
 

@@ -20,6 +20,7 @@ import (
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
 	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
+	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
 	categoryRepo "github.com/shobi/raydar-backend/internal/repository/category"
@@ -101,7 +102,7 @@ func New(deps Deps) (*Server, error) {
 	if len(deps.ExchangeRateProviders.List()) > 0 {
 		erProv, err := deps.ExchangeRateProviders.Get(deps.Config.Providers.ExchangeRate)
 		if err == nil {
-			rateCache := service.NewRedisRateCache(deps.RDB)
+			rateCache := service.NewInMemoryRateCache()
 			exchangeRateSvc = service.NewExchangeRateService(erProv, rateCache,
 				deps.Config.ExchangeRateCache.TTL, deps.Logger)
 		}
@@ -191,6 +192,7 @@ func New(deps Deps) (*Server, error) {
 			}
 
 			webhookHandler.NewHandler(ingestionSvc, deps.Logger).RegisterRoutes(api)
+			onboardingHandler.NewHandler(ingestionSvc, uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		}
 	}
 
