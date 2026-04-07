@@ -360,7 +360,7 @@ export default function CurrencyCanvas() {
       if (document.hidden) {
         running = false;
         cancelAnimationFrame(raf.current);
-      } else {
+      } else if (!reduceMotion) {
         running = true;
         draw();
       }
