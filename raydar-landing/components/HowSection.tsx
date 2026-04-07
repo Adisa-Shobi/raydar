@@ -123,6 +123,7 @@ export default function HowSection() {
                   width={940}
                   height={1920}
                   sizes="260px"
+                  loading="lazy"
                   className={styles.screenshot}
                 />
               </div>
