@@ -11,6 +11,14 @@ export const metadata: Metadata = {
 
 const WAITLIST_URL = "https://raydar.framer.website/";
 
+const TOASTS = [
+  { name: "Jumia · ₦12,500",   color: "#FF6B35" },
+  { name: "Shoprite · R245.00", color: "#E31837" },
+  { name: "Amazon · $47.99",    color: "#FF9500" },
+  { name: "MTN · GH₵85.00",    color: "#E6B800" },
+  { name: "Bolt · KSh 650",     color: "#4A5568" },
+];
+
 export default function Home() {
   return (
     <>
@@ -57,41 +65,19 @@ export default function Home() {
               </div>
 
               {/* Auto-cycling transaction toasts */}
-              <div className={`${styles.txToast} ${styles.txToast1}`} aria-hidden="true">
-                <span className={styles.txDot} style={{ background: "#FF6B35" }} />
-                <div>
-                  <p className={styles.txName}>Jumia · ₦12,500</p>
-                  <p className={styles.txSub}>Receipt detected</p>
+              {TOASTS.map((toast, i) => (
+                <div
+                  key={toast.name}
+                  className={`${styles.txToast} ${styles[`txToast${i + 1}` as keyof typeof styles]}`}
+                  aria-hidden="true"
+                >
+                  <span className={styles.txDot} style={{ background: toast.color }} />
+                  <div>
+                    <p className={styles.txName}>{toast.name}</p>
+                    <p className={styles.txSub}>Receipt detected</p>
+                  </div>
                 </div>
-              </div>
-              <div className={`${styles.txToast} ${styles.txToast2}`} aria-hidden="true">
-                <span className={styles.txDot} style={{ background: "#E31837" }} />
-                <div>
-                  <p className={styles.txName}>Shoprite · R245.00</p>
-                  <p className={styles.txSub}>Receipt detected</p>
-                </div>
-              </div>
-              <div className={`${styles.txToast} ${styles.txToast3}`} aria-hidden="true">
-                <span className={styles.txDot} style={{ background: "#FF9500" }} />
-                <div>
-                  <p className={styles.txName}>Amazon · $47.99</p>
-                  <p className={styles.txSub}>Receipt detected</p>
-                </div>
-              </div>
-              <div className={`${styles.txToast} ${styles.txToast4}`} aria-hidden="true">
-                <span className={styles.txDot} style={{ background: "#E6B800" }} />
-                <div>
-                  <p className={styles.txName}>MTN · GH₵85.00</p>
-                  <p className={styles.txSub}>Receipt detected</p>
-                </div>
-              </div>
-              <div className={`${styles.txToast} ${styles.txToast5}`} aria-hidden="true">
-                <span className={styles.txDot} style={{ background: "#4A5568" }} />
-                <div>
-                  <p className={styles.txName}>Bolt · KSh 650</p>
-                  <p className={styles.txSub}>Receipt detected</p>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
 

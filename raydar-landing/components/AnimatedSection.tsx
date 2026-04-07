@@ -22,10 +22,12 @@ export default function AnimatedSection({ children, delay = 0, className }: Prop
       return;
     }
 
+    let timeoutId: ReturnType<typeof setTimeout>;
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          setTimeout(() => {
+          timeoutId = setTimeout(() => {
             el.style.opacity = "1";
             el.style.transform = "translateY(0)";
           }, delay);
@@ -36,7 +38,10 @@ export default function AnimatedSection({ children, delay = 0, className }: Prop
     );
 
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      clearTimeout(timeoutId);
+    };
   }, [delay]);
 
   return (

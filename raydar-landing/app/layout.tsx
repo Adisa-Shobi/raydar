@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, Playfair_Display } from "next/font/google";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
+import { siteUrl } from "@/lib/siteConfig";
 import "./globals.css";
 
 const inter = Inter({
@@ -19,28 +20,37 @@ const playfair = Playfair_Display({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://raydarhq.com"),
+  metadataBase: new URL(siteUrl),
   title: {
-    default: "Raydar — Track spending from your inbox. No bank login.",
+    default: "Raydar — Spending tracking from your transaction alerts.",
     template: "%s | Raydar",
   },
   description:
-    "Raydar reads your transaction emails to give you a clear spending overview. Privacy-first personal finance — no bank credentials, no credential sharing, ever.",
+    "Turn the transaction alerts you already receive into a clear, automatic spending overview. Every purchase tracked, every currency supported.",
   authors: [{ name: "Raydar Ltd" }],
   openGraph: {
     type: "website",
     locale: "en_US",
     url: "https://raydarhq.com",
     siteName: "Raydar",
-    title: "Raydar — Track spending from your inbox. No bank login.",
+    title: "Raydar — Spending tracking from your transaction alerts.",
     description:
-      "Privacy-first personal finance. Raydar reads your transaction emails — no bank credentials, no credential sharing, ever.",
+      "Turn your transaction alerts into automatic spending insights. Every purchase tracked, every currency supported.",
+    images: [
+      {
+        url: "https://raydarhq.com/opengraph-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Raydar — Spending tracking from your transaction alerts.",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Raydar — Track spending from your inbox. No bank login.",
+    title: "Raydar — Spending tracking from your transaction alerts.",
     description:
-      "Privacy-first personal finance. No bank credentials. No credential sharing. Ever.",
+      "Turn transaction alerts into automatic spending insights. Every purchase, every currency, zero effort.",
+    images: ["https://raydarhq.com/opengraph-image.png"],
   },
   icons: {
     icon: "/logo.png",
