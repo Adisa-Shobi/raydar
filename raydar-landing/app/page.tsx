@@ -46,7 +46,7 @@ export default function Home() {
             <div className={styles.heroFloat}>
               <div className={styles.heroScreenshotWrap}>
                 <Image
-                  src="/screenshots/dashboard.png"
+                  src="/screenshots/dashboard.webp"
                   alt="Raydar spending dashboard showing categorised transactions"
                   width={940}
                   height={1920}
