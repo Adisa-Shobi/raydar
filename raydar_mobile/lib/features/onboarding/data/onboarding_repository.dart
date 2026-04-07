@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:raydar_mobile/core/models/connected_provider.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 
@@ -47,23 +48,34 @@ class OnboardingRepository {
     }
   }
 
-  /// GET /oauth/status → {"providers": ["google"]}
-  Future<List<String>> checkConnectionStatus() async {
+  /// GET /oauth/status → {"providers": [{"provider": "google", "email": "..."}]}
+  Future<List<ConnectedProvider>> checkConnectionStatus() async {
     try {
       final response = await _dio.get(ApiEndpoints.oauthStatus);
       final data = response.data as Map<String, dynamic>;
-      final providers =
-          (data['providers'] as List<dynamic>?)?.cast<String>() ?? [];
-      return providers;
+      final list = (data['providers'] as List<dynamic>?) ?? [];
+      return list
+          .whereType<Map<String, dynamic>>()
+          .where((m) => m['provider'] is String && m['email'] is String)
+          .map(ConnectedProvider.fromJson)
+          .toList();
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }
   }
 
-  /// POST /user/onboarding-complete
-  Future<void> completeOnboarding() async {
+  /// POST /onboarding/scan → {"processed": N, "message": "..."}
+  /// Returns processed count + whether scan is running asynchronously (202).
+  Future<({int processed, bool isAsync})> scanInbox({
+    int lookbackDays = 30,
+  }) async {
     try {
-      await _dio.post(ApiEndpoints.onboardingComplete);
+      final response = await _dio.post(
+        ApiEndpoints.onboardingScan,
+        data: {'lookback_days': lookbackDays},
+      );
+      final processed = response.data['processed'] as int? ?? 0;
+      return (processed: processed, isAsync: response.statusCode == 202);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }

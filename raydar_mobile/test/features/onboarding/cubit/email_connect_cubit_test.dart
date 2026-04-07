@@ -1,11 +1,22 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/models/connected_provider.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_state.dart';
 
 import '../../../helpers/mocks.dart';
+
+const _gmailConnected = ConnectedProvider(
+  provider: 'gmail',
+  email: 'user@gmail.com',
+);
+
+const _outlookConnected = ConnectedProvider(
+  provider: 'outlook',
+  email: 'user@outlook.com',
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -16,8 +27,7 @@ void main() {
     repository = MockOnboardingRepository();
   });
 
-  /// Stubs the init calls that fire in the constructor.
-  void stubInitSuccess({List<String> connected = const []}) {
+  void stubInitSuccess({List<ConnectedProvider> connected = const []}) {
     when(
       () => repository.fetchEmailProviders(),
     ).thenAnswer((_) async => testEmailProviders);
@@ -26,7 +36,6 @@ void main() {
     ).thenAnswer((_) async => connected);
   }
 
-  /// Waits for init to finish loading providers before proceeding.
   Future<void> waitForInit(EmailConnectCubit cubit) async {
     if (!cubit.state.isLoadingProviders) return;
     await cubit.stream.firstWhere((s) => !s.isLoadingProviders);
@@ -50,7 +59,7 @@ void main() {
     group('init', () {
       blocTest<EmailConnectCubit, EmailConnectState>(
         'loads providers and connected status on creation',
-        setUp: () => stubInitSuccess(connected: ['gmail']),
+        setUp: () => stubInitSuccess(connected: [_gmailConnected]),
         build: buildCubit,
         wait: const Duration(milliseconds: 50),
         expect: () => [
@@ -61,9 +70,16 @@ void main() {
                 isFalse,
               )
               .having((s) => s.providers.length, 'providers.length', 3)
-              .having((s) => s.connectedProviders, 'connectedProviders', {
-                'gmail',
-              }),
+              .having(
+                (s) => s.connectedProviders.map((c) => c.provider).toList(),
+                'connectedProviders providers',
+                ['gmail'],
+              )
+              .having(
+                (s) => s.connectedProviders.map((c) => c.email).toList(),
+                'connectedProviders emails',
+                ['user@gmail.com'],
+              ),
         ],
       );
 
@@ -94,9 +110,9 @@ void main() {
 
     group('disconnectProvider', () {
       blocTest<EmailConnectCubit, EmailConnectState>(
-        'removes provider from connected set on success',
+        'removes provider from connected list on success',
         setUp: () {
-          stubInitSuccess(connected: ['gmail']);
+          stubInitSuccess(connected: [_gmailConnected]);
           when(
             () => repository.disconnectProvider(any()),
           ).thenAnswer((_) async {});
@@ -107,15 +123,13 @@ void main() {
           cubit.disconnectProvider('google');
         },
         wait: const Duration(milliseconds: 50),
-        skip: 1, // skip init emission
+        skip: 1,
         expect: () => [
-          // disconnecting starts
           isA<EmailConnectState>().having(
             (s) => s.disconnectingProvider,
             'disconnectingProvider',
             'google',
           ),
-          // disconnect completes
           isA<EmailConnectState>()
               .having(
                 (s) => s.connectedProviders,
@@ -136,7 +150,7 @@ void main() {
       blocTest<EmailConnectCubit, EmailConnectState>(
         'uses code directly when no oauthProvider mapping exists',
         setUp: () {
-          stubInitSuccess(connected: ['outlook']);
+          stubInitSuccess(connected: [_outlookConnected]);
           when(
             () => repository.disconnectProvider(any()),
           ).thenAnswer((_) async {});
@@ -147,7 +161,7 @@ void main() {
           cubit.disconnectProvider('outlook');
         },
         wait: const Duration(milliseconds: 50),
-        skip: 1, // skip init emission
+        skip: 1,
         expect: () => [
           isA<EmailConnectState>().having(
             (s) => s.disconnectingProvider,
@@ -174,7 +188,7 @@ void main() {
       blocTest<EmailConnectCubit, EmailConnectState>(
         'emits failure on API error',
         setUp: () {
-          stubInitSuccess(connected: ['gmail']);
+          stubInitSuccess(connected: [_gmailConnected]);
           when(() => repository.disconnectProvider(any())).thenThrow(
             const ApiException(code: '404', message: 'No connection found'),
           );
@@ -185,15 +199,13 @@ void main() {
           cubit.disconnectProvider('google');
         },
         wait: const Duration(milliseconds: 50),
-        skip: 1, // skip init emission
+        skip: 1,
         expect: () => [
-          // disconnecting starts
           isA<EmailConnectState>().having(
             (s) => s.disconnectingProvider,
             'disconnectingProvider',
             'google',
           ),
-          // failure, provider still connected
           isA<EmailConnectState>()
               .having((s) => s.status, 'status', EmailConnectStatus.failure)
               .having(
@@ -206,9 +218,11 @@ void main() {
                 'disconnectingProvider',
                 isNull,
               )
-              .having((s) => s.connectedProviders, 'connectedProviders', {
-                'gmail',
-              }),
+              .having(
+                (s) => s.connectedProviders.map((c) => c.provider).toList(),
+                'connectedProviders still has gmail',
+                ['gmail'],
+              ),
         ],
       );
     });
@@ -223,7 +237,7 @@ void main() {
           cubit.proceed();
         },
         wait: const Duration(milliseconds: 50),
-        skip: 1, // skip init emission
+        skip: 1,
         expect: () => [
           isA<EmailConnectState>().having(
             (s) => s.status,

@@ -33,13 +33,11 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
       ]);
       if (isClosed) return;
 
-      final providers = results[0] as List;
-      final connected = results[1] as List<String>;
       emit(
         state.copyWith(
           isLoadingProviders: false,
-          providers: List.unmodifiable(providers),
-          connectedProviders: connected.toSet(),
+          providers: List.unmodifiable(results[0] as List),
+          connectedProviders: List.unmodifiable(results[1] as List),
         ),
       );
     } on ApiException catch (e) {
@@ -102,16 +100,17 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
       final connected = await _repository.checkConnectionStatus();
       if (isClosed) return;
 
-      final connectedSet = connected.toSet();
-      final newlyConnected = connectedSet
-          .difference(state.connectedProviders)
-          .isNotEmpty;
+      final previousCodes = state.connectedProviders
+          .map((c) => c.provider)
+          .toSet();
+      final newCodes = connected.map((c) => c.provider).toSet();
+      final newlyConnected = newCodes.difference(previousCodes).isNotEmpty;
 
       if (newlyConnected) {
         emit(
           state.copyWith(
             status: EmailConnectStatus.initial,
-            connectedProviders: connectedSet,
+            connectedProviders: List.unmodifiable(connected),
           ),
         );
       } else {
@@ -143,11 +142,12 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
       await _repository.disconnectProvider(oauthCode);
       if (isClosed) return;
 
-      final updated = Set<String>.from(state.connectedProviders)
-        ..remove(oauthCode);
+      final updated = state.connectedProviders
+          .where((c) => c.provider != oauthCode)
+          .toList();
       emit(
         state.copyWith(
-          connectedProviders: updated,
+          connectedProviders: List.unmodifiable(updated),
           disconnectingProvider: null,
         ),
       );

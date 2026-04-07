@@ -18,8 +18,8 @@ void main() {
 
   WelcomeSyncCubit buildCubit() {
     when(
-      () => onboardingRepository.completeOnboarding(),
-    ).thenAnswer((_) async {});
+      () => onboardingRepository.scanInbox(),
+    ).thenAnswer((_) async => (processed: 3, isAsync: false));
     when(() => authCubit.markOnboardingComplete()).thenAnswer((_) async {});
     return WelcomeSyncCubit(
       onboardingRepository: onboardingRepository,
@@ -33,14 +33,25 @@ void main() {
       expect(state.status, WelcomeSyncStatus.initial);
       expect(state.currentTipIndex, 0);
       expect(state.onboardingMarked, isFalse);
+      expect(state.processedCount, isNull);
+      expect(state.isAsyncScan, isFalse);
     });
 
     group('_init', () {
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
-        'completes onboarding and emits ready',
+        'emits scanning → scanDone → onboardingMarked → ready on success',
         build: buildCubit,
         wait: const Duration(milliseconds: 100),
         expect: () => [
+          isA<WelcomeSyncState>().having(
+            (s) => s.status,
+            'status',
+            WelcomeSyncStatus.scanning,
+          ),
+          isA<WelcomeSyncState>()
+              .having((s) => s.status, 'status', WelcomeSyncStatus.scanDone)
+              .having((s) => s.processedCount, 'processedCount', 3)
+              .having((s) => s.isAsyncScan, 'isAsyncScan', isFalse),
           isA<WelcomeSyncState>().having(
             (s) => s.onboardingMarked,
             'onboardingMarked',
@@ -51,18 +62,17 @@ void main() {
               .having((s) => s.onboardingMarked, 'onboardingMarked', isTrue),
         ],
         verify: (_) {
-          verify(() => onboardingRepository.completeOnboarding()).called(1);
+          verify(() => onboardingRepository.scanInbox()).called(1);
           verify(() => authCubit.markOnboardingComplete()).called(1);
         },
       );
 
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
-        'emits ready even when backend completeOnboarding fails',
+        'emits scanDone with isAsyncScan true on 202 response',
         setUp: () {
-          when(() => onboardingRepository.completeOnboarding()).thenAnswer(
-            (_) async =>
-                throw const ApiException(code: '500', message: 'Server error'),
-          );
+          when(
+            () => onboardingRepository.scanInbox(),
+          ).thenAnswer((_) async => (processed: 150, isAsync: true));
           when(
             () => authCubit.markOnboardingComplete(),
           ).thenAnswer((_) async {});
@@ -73,6 +83,15 @@ void main() {
         ),
         wait: const Duration(milliseconds: 100),
         expect: () => [
+          isA<WelcomeSyncState>().having(
+            (s) => s.status,
+            'status',
+            WelcomeSyncStatus.scanning,
+          ),
+          isA<WelcomeSyncState>()
+              .having((s) => s.status, 'status', WelcomeSyncStatus.scanDone)
+              .having((s) => s.processedCount, 'processedCount', 150)
+              .having((s) => s.isAsyncScan, 'isAsyncScan', isTrue),
           isA<WelcomeSyncState>().having(
             (s) => s.onboardingMarked,
             'onboardingMarked',
@@ -87,11 +106,49 @@ void main() {
       );
 
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
-        'emits ready but onboardingMarked stays false when markOnboardingComplete fails',
+        'emits scanFailed and still reaches ready when scan throws',
+        setUp: () {
+          when(() => onboardingRepository.scanInbox()).thenAnswer(
+            (_) async =>
+                throw const ApiException(code: '500', message: 'Server error'),
+          );
+          when(
+            () => authCubit.markOnboardingComplete(),
+          ).thenAnswer((_) async {});
+        },
+        build: () => WelcomeSyncCubit(
+          onboardingRepository: onboardingRepository,
+          authCubit: authCubit,
+        ),
+        wait: const Duration(milliseconds: 100),
+        expect: () => [
+          isA<WelcomeSyncState>().having(
+            (s) => s.status,
+            'status',
+            WelcomeSyncStatus.scanning,
+          ),
+          isA<WelcomeSyncState>()
+              .having((s) => s.status, 'status', WelcomeSyncStatus.scanFailed)
+              .having((s) => s.errorMessage, 'errorMessage', 'Server error'),
+          isA<WelcomeSyncState>().having(
+            (s) => s.onboardingMarked,
+            'onboardingMarked',
+            isTrue,
+          ),
+          isA<WelcomeSyncState>().having(
+            (s) => s.status,
+            'status',
+            WelcomeSyncStatus.ready,
+          ),
+        ],
+      );
+
+      blocTest<WelcomeSyncCubit, WelcomeSyncState>(
+        'emits ready without onboardingMarked when markOnboardingComplete fails',
         setUp: () {
           when(
-            () => onboardingRepository.completeOnboarding(),
-          ).thenAnswer((_) async {});
+            () => onboardingRepository.scanInbox(),
+          ).thenAnswer((_) async => (processed: 0, isAsync: false));
           when(
             () => authCubit.markOnboardingComplete(),
           ).thenThrow(Exception('Local storage error'));
@@ -102,6 +159,16 @@ void main() {
         ),
         wait: const Duration(milliseconds: 100),
         expect: () => [
+          isA<WelcomeSyncState>().having(
+            (s) => s.status,
+            'status',
+            WelcomeSyncStatus.scanning,
+          ),
+          isA<WelcomeSyncState>().having(
+            (s) => s.status,
+            'status',
+            WelcomeSyncStatus.scanDone,
+          ),
           isA<WelcomeSyncState>()
               .having((s) => s.status, 'status', WelcomeSyncStatus.ready)
               .having((s) => s.onboardingMarked, 'onboardingMarked', isFalse),
@@ -114,7 +181,7 @@ void main() {
         'advances currentTipIndex after timer fires',
         build: buildCubit,
         wait: const Duration(seconds: 5),
-        skip: 2, // skip onboardingMarked + ready
+        skip: 4, // scanning, scanDone, onboardingMarked, ready
         expect: () => [
           isA<WelcomeSyncState>().having(
             (s) => s.currentTipIndex,
@@ -128,9 +195,8 @@ void main() {
         'wraps around to 0 after reaching last tip',
         build: buildCubit,
         wait: Duration(seconds: welcomeTips.length * 4 + 1),
-        skip: 2, // skip onboardingMarked + ready
+        skip: 4, // scanning, scanDone, onboardingMarked, ready
         expect: () => [
-          // Tips cycle: 1, 2, 3, 0
           for (var i = 1; i <= welcomeTips.length; i++)
             isA<WelcomeSyncState>().having(
               (s) => s.currentTipIndex,
@@ -159,11 +225,15 @@ void main() {
           status: WelcomeSyncStatus.ready,
           currentTipIndex: 2,
           onboardingMarked: true,
+          processedCount: 5,
+          isAsyncScan: true,
         );
         final copy = state.copyWith();
         expect(copy.status, WelcomeSyncStatus.ready);
         expect(copy.currentTipIndex, 2);
         expect(copy.onboardingMarked, isTrue);
+        expect(copy.processedCount, 5);
+        expect(copy.isAsyncScan, isTrue);
       });
 
       test('overrides specified values', () {
@@ -172,10 +242,20 @@ void main() {
           status: WelcomeSyncStatus.ready,
           currentTipIndex: 3,
           onboardingMarked: true,
+          processedCount: 10,
+          isAsyncScan: true,
         );
         expect(copy.status, WelcomeSyncStatus.ready);
         expect(copy.currentTipIndex, 3);
         expect(copy.onboardingMarked, isTrue);
+        expect(copy.processedCount, 10);
+        expect(copy.isAsyncScan, isTrue);
+      });
+
+      test('can set processedCount to null via sentinel', () {
+        const state = WelcomeSyncState(processedCount: 5);
+        final copy = state.copyWith(processedCount: null);
+        expect(copy.processedCount, isNull);
       });
     });
   });

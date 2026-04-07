@@ -29,18 +29,41 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
   Timer? _tipTimer;
 
   Future<void> _init() async {
-    await _completeOnboarding();
+    if (isClosed) return;
+    emit(state.copyWith(status: WelcomeSyncStatus.scanning));
+
+    await _scanInbox();
+    await _markLocalComplete();
+
     if (isClosed) return;
     emit(state.copyWith(status: WelcomeSyncStatus.ready));
-    _startTipRotation();
+    if ((state.processedCount ?? 0) == 0) _startTipRotation();
   }
 
-  Future<void> _completeOnboarding() async {
+  Future<void> _scanInbox() async {
     try {
-      await _onboardingRepo.completeOnboarding();
+      final result = await _onboardingRepo.scanInbox();
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          status: WelcomeSyncStatus.scanDone,
+          processedCount: result.processed,
+          isAsyncScan: result.isAsync,
+        ),
+      );
     } on ApiException catch (e) {
-      AppLogger.warning('Could not notify backend of onboarding: ${e.message}');
+      AppLogger.warning('Inbox scan failed: ${e.message}');
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          status: WelcomeSyncStatus.scanFailed,
+          errorMessage: e.message,
+        ),
+      );
     }
+  }
+
+  Future<void> _markLocalComplete() async {
     try {
       await _authCubit.markOnboardingComplete();
       if (isClosed) return;
