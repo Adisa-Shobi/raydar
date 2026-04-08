@@ -27,6 +27,18 @@ void main() {
     );
   }
 
+  // Tip rotation only starts when processedCount == 0.
+  WelcomeSyncCubit buildCubitNoCount() {
+    when(
+      () => onboardingRepository.scanInbox(),
+    ).thenAnswer((_) async => (processed: 0, isAsync: false));
+    when(() => authCubit.markOnboardingComplete()).thenAnswer((_) async {});
+    return WelcomeSyncCubit(
+      onboardingRepository: onboardingRepository,
+      authCubit: authCubit,
+    );
+  }
+
   group('WelcomeSyncCubit', () {
     test('initial state has correct defaults', () {
       const state = WelcomeSyncState();
@@ -38,16 +50,14 @@ void main() {
     });
 
     group('_init', () {
+      // Note: the first emit(scanning) fires synchronously in the constructor
+      // before bloc_test subscribes, so it is never captured in expectations.
+
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
-        'emits scanning → scanDone → onboardingMarked → ready on success',
+        'emits scanDone → onboardingMarked → ready on success',
         build: buildCubit,
         wait: const Duration(milliseconds: 100),
         expect: () => [
-          isA<WelcomeSyncState>().having(
-            (s) => s.status,
-            'status',
-            WelcomeSyncStatus.scanning,
-          ),
           isA<WelcomeSyncState>()
               .having((s) => s.status, 'status', WelcomeSyncStatus.scanDone)
               .having((s) => s.processedCount, 'processedCount', 3)
@@ -83,11 +93,6 @@ void main() {
         ),
         wait: const Duration(milliseconds: 100),
         expect: () => [
-          isA<WelcomeSyncState>().having(
-            (s) => s.status,
-            'status',
-            WelcomeSyncStatus.scanning,
-          ),
           isA<WelcomeSyncState>()
               .having((s) => s.status, 'status', WelcomeSyncStatus.scanDone)
               .having((s) => s.processedCount, 'processedCount', 150)
@@ -122,11 +127,6 @@ void main() {
         ),
         wait: const Duration(milliseconds: 100),
         expect: () => [
-          isA<WelcomeSyncState>().having(
-            (s) => s.status,
-            'status',
-            WelcomeSyncStatus.scanning,
-          ),
           isA<WelcomeSyncState>()
               .having((s) => s.status, 'status', WelcomeSyncStatus.scanFailed)
               .having((s) => s.errorMessage, 'errorMessage', 'Server error'),
@@ -162,11 +162,6 @@ void main() {
           isA<WelcomeSyncState>().having(
             (s) => s.status,
             'status',
-            WelcomeSyncStatus.scanning,
-          ),
-          isA<WelcomeSyncState>().having(
-            (s) => s.status,
-            'status',
             WelcomeSyncStatus.scanDone,
           ),
           isA<WelcomeSyncState>()
@@ -179,9 +174,9 @@ void main() {
     group('tip rotation', () {
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
         'advances currentTipIndex after timer fires',
-        build: buildCubit,
+        build: buildCubitNoCount,
         wait: const Duration(seconds: 5),
-        skip: 4, // scanning, scanDone, onboardingMarked, ready
+        skip: 3, // scanDone, onboardingMarked, ready
         expect: () => [
           isA<WelcomeSyncState>().having(
             (s) => s.currentTipIndex,
@@ -193,9 +188,9 @@ void main() {
 
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
         'wraps around to 0 after reaching last tip',
-        build: buildCubit,
+        build: buildCubitNoCount,
         wait: Duration(seconds: welcomeTips.length * 4 + 1),
-        skip: 4, // scanning, scanDone, onboardingMarked, ready
+        skip: 3, // scanDone, onboardingMarked, ready
         expect: () => [
           for (var i = 1; i <= welcomeTips.length; i++)
             isA<WelcomeSyncState>().having(
@@ -204,6 +199,14 @@ void main() {
               i % welcomeTips.length,
             ),
         ],
+      );
+
+      blocTest<WelcomeSyncCubit, WelcomeSyncState>(
+        'does not rotate tips when transactions were found',
+        build: buildCubit, // processed: 3 → rotation suppressed
+        wait: const Duration(seconds: 5),
+        skip: 3, // scanDone, onboardingMarked, ready
+        expect: () => [],
       );
     });
 
