@@ -27,7 +27,8 @@ class OnboardingRepository {
   Future<String> getOAuthUrl(String providerCode) async {
     try {
       final response = await _dio.post(ApiEndpoints.oauthConnect(providerCode));
-      final url = response.data['url'] as String?;
+      final data = response.data as Map<String, dynamic>;
+      final url = data['url'] as String?;
       if (url == null) {
         throw const ApiException(
           code: 'missing_url',
@@ -75,7 +76,8 @@ class OnboardingRepository {
         ApiEndpoints.onboardingScan,
         data: {'lookback_days': lookbackDays},
       );
-      final processed = (response.data['processed'] as num?)?.toInt() ?? 0;
+      final data = response.data as Map<String, dynamic>;
+      final processed = (data['processed'] as num?)?.toInt() ?? 0;
       return (processed: processed, isAsync: response.statusCode == 202);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
