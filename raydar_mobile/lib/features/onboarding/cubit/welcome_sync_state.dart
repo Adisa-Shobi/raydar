@@ -1,6 +1,6 @@
 const _sentinel = Object();
 
-enum WelcomeSyncStatus { initial, scanning, scanDone, scanFailed, ready }
+enum WelcomeSyncStatus { initial, scanning, scanDone, scanFailed }
 
 class WelcomeSyncState {
   const WelcomeSyncState({

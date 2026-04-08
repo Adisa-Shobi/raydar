@@ -50,11 +50,11 @@ void main() {
     });
 
     group('_init', () {
-      // Note: the first emit(scanning) fires synchronously in the constructor
-      // before bloc_test subscribes, so it is never captured in expectations.
+      // Note: emit(scanning) fires synchronously in the constructor before
+      // bloc_test subscribes, so it is never captured in expectations.
 
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
-        'emits scanDone → onboardingMarked → ready on success',
+        'emits scanDone then onboardingMarked on success',
         build: buildCubit,
         wait: const Duration(milliseconds: 100),
         expect: () => [
@@ -62,13 +62,8 @@ void main() {
               .having((s) => s.status, 'status', WelcomeSyncStatus.scanDone)
               .having((s) => s.processedCount, 'processedCount', 3)
               .having((s) => s.isAsyncScan, 'isAsyncScan', isFalse),
-          isA<WelcomeSyncState>().having(
-            (s) => s.onboardingMarked,
-            'onboardingMarked',
-            isTrue,
-          ),
           isA<WelcomeSyncState>()
-              .having((s) => s.status, 'status', WelcomeSyncStatus.ready)
+              .having((s) => s.status, 'status', WelcomeSyncStatus.scanDone)
               .having((s) => s.onboardingMarked, 'onboardingMarked', isTrue),
         ],
         verify: (_) {
@@ -97,21 +92,14 @@ void main() {
               .having((s) => s.status, 'status', WelcomeSyncStatus.scanDone)
               .having((s) => s.processedCount, 'processedCount', 150)
               .having((s) => s.isAsyncScan, 'isAsyncScan', isTrue),
-          isA<WelcomeSyncState>().having(
-            (s) => s.onboardingMarked,
-            'onboardingMarked',
-            isTrue,
-          ),
-          isA<WelcomeSyncState>().having(
-            (s) => s.status,
-            'status',
-            WelcomeSyncStatus.ready,
-          ),
+          isA<WelcomeSyncState>()
+              .having((s) => s.status, 'status', WelcomeSyncStatus.scanDone)
+              .having((s) => s.onboardingMarked, 'onboardingMarked', isTrue),
         ],
       );
 
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
-        'emits scanFailed and still reaches ready when scan throws',
+        'emits scanFailed and persists error message through onboardingMarked',
         setUp: () {
           when(() => onboardingRepository.scanInbox()).thenAnswer(
             (_) async =>
@@ -130,21 +118,15 @@ void main() {
           isA<WelcomeSyncState>()
               .having((s) => s.status, 'status', WelcomeSyncStatus.scanFailed)
               .having((s) => s.errorMessage, 'errorMessage', 'Server error'),
-          isA<WelcomeSyncState>().having(
-            (s) => s.onboardingMarked,
-            'onboardingMarked',
-            isTrue,
-          ),
-          isA<WelcomeSyncState>().having(
-            (s) => s.status,
-            'status',
-            WelcomeSyncStatus.ready,
-          ),
+          isA<WelcomeSyncState>()
+              .having((s) => s.status, 'status', WelcomeSyncStatus.scanFailed)
+              .having((s) => s.errorMessage, 'errorMessage', 'Server error')
+              .having((s) => s.onboardingMarked, 'onboardingMarked', isTrue),
         ],
       );
 
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
-        'emits ready without onboardingMarked when markOnboardingComplete fails',
+        'emits scanDone without onboardingMarked when markOnboardingComplete fails',
         setUp: () {
           when(
             () => onboardingRepository.scanInbox(),
@@ -159,13 +141,8 @@ void main() {
         ),
         wait: const Duration(milliseconds: 100),
         expect: () => [
-          isA<WelcomeSyncState>().having(
-            (s) => s.status,
-            'status',
-            WelcomeSyncStatus.scanDone,
-          ),
           isA<WelcomeSyncState>()
-              .having((s) => s.status, 'status', WelcomeSyncStatus.ready)
+              .having((s) => s.status, 'status', WelcomeSyncStatus.scanDone)
               .having((s) => s.onboardingMarked, 'onboardingMarked', isFalse),
         ],
       );
@@ -176,7 +153,7 @@ void main() {
         'advances currentTipIndex after timer fires',
         build: buildCubitNoCount,
         wait: const Duration(seconds: 5),
-        skip: 3, // scanDone, onboardingMarked, ready
+        skip: 2, // scanDone, onboardingMarked
         expect: () => [
           isA<WelcomeSyncState>().having(
             (s) => s.currentTipIndex,
@@ -190,7 +167,7 @@ void main() {
         'wraps around to 0 after reaching last tip',
         build: buildCubitNoCount,
         wait: Duration(seconds: welcomeTips.length * 4 + 1),
-        skip: 3, // scanDone, onboardingMarked, ready
+        skip: 2, // scanDone, onboardingMarked
         expect: () => [
           for (var i = 1; i <= welcomeTips.length; i++)
             isA<WelcomeSyncState>().having(
@@ -205,7 +182,7 @@ void main() {
         'does not rotate tips when transactions were found',
         build: buildCubit, // processed: 3 → rotation suppressed
         wait: const Duration(seconds: 5),
-        skip: 3, // scanDone, onboardingMarked, ready
+        skip: 2, // scanDone, onboardingMarked
         expect: () => [],
       );
     });
@@ -225,14 +202,14 @@ void main() {
     group('WelcomeSyncState copyWith', () {
       test('preserves values when no arguments given', () {
         const state = WelcomeSyncState(
-          status: WelcomeSyncStatus.ready,
+          status: WelcomeSyncStatus.scanDone,
           currentTipIndex: 2,
           onboardingMarked: true,
           processedCount: 5,
           isAsyncScan: true,
         );
         final copy = state.copyWith();
-        expect(copy.status, WelcomeSyncStatus.ready);
+        expect(copy.status, WelcomeSyncStatus.scanDone);
         expect(copy.currentTipIndex, 2);
         expect(copy.onboardingMarked, isTrue);
         expect(copy.processedCount, 5);
@@ -242,13 +219,13 @@ void main() {
       test('overrides specified values', () {
         const state = WelcomeSyncState();
         final copy = state.copyWith(
-          status: WelcomeSyncStatus.ready,
+          status: WelcomeSyncStatus.scanDone,
           currentTipIndex: 3,
           onboardingMarked: true,
           processedCount: 10,
           isAsyncScan: true,
         );
-        expect(copy.status, WelcomeSyncStatus.ready);
+        expect(copy.status, WelcomeSyncStatus.scanDone);
         expect(copy.currentTipIndex, 3);
         expect(copy.onboardingMarked, isTrue);
         expect(copy.processedCount, 10);
@@ -259,6 +236,17 @@ void main() {
         const state = WelcomeSyncState(processedCount: 5);
         final copy = state.copyWith(processedCount: null);
         expect(copy.processedCount, isNull);
+      });
+
+      test('errorMessage persists through status change', () {
+        const state = WelcomeSyncState(
+          status: WelcomeSyncStatus.scanFailed,
+          errorMessage: 'no connected email accounts found',
+        );
+        final copy = state.copyWith(onboardingMarked: true);
+        expect(copy.status, WelcomeSyncStatus.scanFailed);
+        expect(copy.errorMessage, 'no connected email accounts found');
+        expect(copy.onboardingMarked, isTrue);
       });
     });
   });

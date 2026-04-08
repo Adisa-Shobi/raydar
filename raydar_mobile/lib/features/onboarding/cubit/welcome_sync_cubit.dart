@@ -36,7 +36,6 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
     await _markLocalComplete();
 
     if (isClosed) return;
-    emit(state.copyWith(status: WelcomeSyncStatus.ready));
     if ((state.processedCount ?? 0) == 0) _startTipRotation();
   }
 

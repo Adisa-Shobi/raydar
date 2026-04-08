@@ -142,8 +142,7 @@ class _WelcomeSyncView extends StatelessWidget {
           }
 
           final showCount =
-              (state.status == WelcomeSyncStatus.scanDone ||
-                  state.status == WelcomeSyncStatus.ready) &&
+              state.status == WelcomeSyncStatus.scanDone &&
               (state.processedCount ?? 0) > 0;
 
           Widget buildContent() {
