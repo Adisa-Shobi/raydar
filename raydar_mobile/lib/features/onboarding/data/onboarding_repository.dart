@@ -15,7 +15,8 @@ class OnboardingRepository {
       final data = response.data as Map<String, dynamic>;
       final list = (data['providers'] as List<dynamic>?) ?? [];
       return list
-          .map((e) => EmailProvider.fromJson(e as Map<String, dynamic>))
+          .whereType<Map<String, dynamic>>()
+          .map(EmailProvider.fromJson)
           .toList();
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
@@ -74,7 +75,7 @@ class OnboardingRepository {
         ApiEndpoints.onboardingScan,
         data: {'lookback_days': lookbackDays},
       );
-      final processed = response.data['processed'] as int? ?? 0;
+      final processed = (response.data['processed'] as num?)?.toInt() ?? 0;
       return (processed: processed, isAsync: response.statusCode == 202);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);

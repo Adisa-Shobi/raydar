@@ -41,7 +41,7 @@ class _WelcomeSyncView extends StatelessWidget {
         (state.processedCount ?? 0) > 0 ? 'Scan complete' : 'Inbox scanned',
       WelcomeSyncStatus.scanFailed =>
         state.errorMessage ?? 'Could not scan inbox',
-      _ => 'Setup complete',
+      WelcomeSyncStatus.initial => '', // never rendered
     };
   }
 
@@ -143,6 +143,7 @@ class _WelcomeSyncView extends StatelessWidget {
 
           final showCount =
               state.status == WelcomeSyncStatus.scanDone &&
+              !state.isAsyncScan &&
               (state.processedCount ?? 0) > 0;
 
           Widget buildContent() {

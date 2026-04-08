@@ -185,6 +185,51 @@ void main() {
         skip: 2, // scanDone, onboardingMarked
         expect: () => [],
       );
+
+      blocTest<WelcomeSyncCubit, WelcomeSyncState>(
+        'rotates tips during async scan',
+        setUp: () {
+          when(
+            () => onboardingRepository.scanInbox(),
+          ).thenAnswer((_) async => (processed: 150, isAsync: true));
+          when(
+            () => authCubit.markOnboardingComplete(),
+          ).thenAnswer((_) async {});
+        },
+        build: () => WelcomeSyncCubit(
+          onboardingRepository: onboardingRepository,
+          authCubit: authCubit,
+        ),
+        wait: const Duration(seconds: 5),
+        skip: 2, // scanDone, onboardingMarked
+        expect: () => [
+          isA<WelcomeSyncState>().having(
+            (s) => s.currentTipIndex,
+            'currentTipIndex',
+            1,
+          ),
+        ],
+      );
+
+      blocTest<WelcomeSyncCubit, WelcomeSyncState>(
+        'does not rotate tips when scan failed',
+        setUp: () {
+          when(() => onboardingRepository.scanInbox()).thenAnswer(
+            (_) async =>
+                throw const ApiException(code: '500', message: 'Server error'),
+          );
+          when(
+            () => authCubit.markOnboardingComplete(),
+          ).thenAnswer((_) async {});
+        },
+        build: () => WelcomeSyncCubit(
+          onboardingRepository: onboardingRepository,
+          authCubit: authCubit,
+        ),
+        wait: const Duration(seconds: 5),
+        skip: 2, // scanFailed, onboardingMarked
+        expect: () => [],
+      );
     });
 
     group('welcomeTips', () {
