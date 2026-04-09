@@ -36,7 +36,7 @@ class _SwipeableCardState extends State<SwipeableCard>
   double _dragX = 0;
   double _hintDx = 0;
   bool _isDragging = false;
-  bool _hintCancelled = false;
+  int _hintGeneration = 0;
   Animation<double>? _activeAnimation;
 
   static const _swipeThreshold = 0.35;
@@ -63,7 +63,7 @@ class _SwipeableCardState extends State<SwipeableCard>
   void didUpdateWidget(SwipeableCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.itemKey != widget.itemKey) {
-      _hintCancelled = true;
+      _hintGeneration++;
       _hintController.stop();
       _hintController.reset();
       setState(() {
@@ -99,9 +99,9 @@ class _SwipeableCardState extends State<SwipeableCard>
   }
 
   void _scheduleHint() async {
-    _hintCancelled = false;
+    final gen = ++_hintGeneration;
     await Future.delayed(const Duration(milliseconds: 600));
-    if (!mounted || _isDragging || _hintCancelled) return;
+    if (!mounted || _isDragging || gen != _hintGeneration) return;
 
     final primaryDx = AppSpacing.xxxl.w;
     final secondaryDx = AppSpacing.xl.w;
@@ -158,7 +158,7 @@ class _SwipeableCardState extends State<SwipeableCard>
   void _onPanStart(DragStartDetails details) {
     if (!widget.enabled) return;
     _isDragging = true;
-    _hintCancelled = true;
+    _hintGeneration++;
     _hintController.stop();
     _hintController.reset();
     setState(() => _hintDx = 0);
