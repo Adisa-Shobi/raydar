@@ -59,7 +59,7 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
         state.copyWith(
           status: ReviewQueueStatus.loaded,
           transactions: page.transactions,
-          initialCount: page.total,
+          sessionTotal: page.total,
           cursor: page.cursor,
           hasMore: page.hasMore,
           reviewedCount: 0,
@@ -89,7 +89,6 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
       emit(
         state.copyWith(
           transactions: [...state.transactions, ...page.transactions],
-          initialCount: page.total,
           cursor: page.cursor,
           hasMore: page.hasMore,
           isLoadingMore: false,
@@ -206,7 +205,7 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
     emit(
       state.copyWith(
         transactions: restored,
-        reviewedCount: (state.reviewedCount - 1).clamp(0, state.initialCount),
+        reviewedCount: (state.reviewedCount - 1).clamp(0, state.sessionTotal),
         undoTransaction: null,
         undoAction: null,
       ),

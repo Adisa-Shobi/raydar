@@ -131,7 +131,7 @@ void main() {
       final cubit = buildCubit();
       expect(cubit.state.status, ReviewQueueStatus.initial);
       expect(cubit.state.transactions, isEmpty);
-      expect(cubit.state.initialCount, 0);
+      expect(cubit.state.sessionTotal, 0);
       expect(cubit.state.cursor, isNull);
       expect(cubit.state.hasMore, isFalse);
       expect(cubit.state.isLoadingMore, isFalse);
@@ -164,7 +164,7 @@ void main() {
                 _txn2,
                 _txn3,
               ])
-              .having((s) => s.initialCount, 'initialCount', 3)
+              .having((s) => s.sessionTotal, 'sessionTotal', 3)
               .having((s) => s.cursor, 'cursor', 'cursor-1')
               .having((s) => s.hasMore, 'hasMore', isFalse)
               .having((s) => s.reviewedCount, 'reviewedCount', 0)
@@ -214,7 +214,7 @@ void main() {
           status: ReviewQueueStatus.loaded,
           transactions: [_txn1],
           reviewedCount: 5,
-          initialCount: 6,
+          sessionTotal: 6,
         ),
         act: (cubit) => cubit.loadQueue(),
         expect: () => [
@@ -235,7 +235,7 @@ void main() {
     // -----------------------------------------------------------------------
     group('loadMore', () {
       blocTest<ReviewQueueCubit, ReviewQueueState>(
-        'appends next page and updates cursor, hasMore, initialCount',
+        'appends next page, updates cursor and hasMore, preserves sessionTotal',
         setUp: () {
           when(
             () => reviewRepo.fetchReviewQueue(
@@ -250,7 +250,7 @@ void main() {
           transactions: [_txn1, _txn2],
           cursor: 'cursor-next',
           hasMore: true,
-          initialCount: 5,
+          sessionTotal: 5,
         ),
         act: (cubit) => cubit.loadMore(),
         expect: () => [
@@ -268,7 +268,7 @@ void main() {
               ])
               .having((s) => s.cursor, 'cursor', isNull)
               .having((s) => s.hasMore, 'hasMore', isFalse)
-              .having((s) => s.initialCount, 'initialCount', 5),
+              .having((s) => s.sessionTotal, 'sessionTotal', 5),
         ],
       );
 
@@ -321,7 +321,7 @@ void main() {
         seed: () => ReviewQueueState(
           status: ReviewQueueStatus.loaded,
           transactions: _makePending(15), // above threshold — no loadMore
-          initialCount: 15,
+          sessionTotal: 15,
           reviewedCount: 0,
         ),
         act: (cubit) => cubit.approveCurrentTransaction(),
@@ -341,7 +341,7 @@ void main() {
         seed: () => ReviewQueueState(
           status: ReviewQueueStatus.loaded,
           transactions: _makePending(15),
-          initialCount: 15,
+          sessionTotal: 15,
           editedCategory: 'Shopping',
           editedAmount: 50.0,
         ),
@@ -364,7 +364,7 @@ void main() {
         seed: () => ReviewQueueState(
           status: ReviewQueueStatus.loaded,
           transactions: _makePending(15),
-          initialCount: 15,
+          sessionTotal: 15,
         ),
         act: (cubit) => cubit.rejectCurrentTransaction(),
         expect: () => [
@@ -383,7 +383,7 @@ void main() {
         seed: () => ReviewQueueState(
           status: ReviewQueueStatus.loaded,
           transactions: [_txn2, _txn3],
-          initialCount: 3,
+          sessionTotal: 3,
           reviewedCount: 1,
           undoTransaction: _txn1,
           undoAction: 'approved',
@@ -423,7 +423,7 @@ void main() {
         seed: () => ReviewQueueState(
           status: ReviewQueueStatus.loaded,
           transactions: _makePending(15),
-          initialCount: 15,
+          sessionTotal: 15,
         ),
         act: (cubit) async {
           cubit.approveCurrentTransaction();
@@ -449,7 +449,7 @@ void main() {
         seed: () => ReviewQueueState(
           status: ReviewQueueStatus.loaded,
           transactions: _makePending(15),
-          initialCount: 15,
+          sessionTotal: 15,
           editedCategory: 'Dining',
           editedAmount: 99.0,
         ),
@@ -481,7 +481,7 @@ void main() {
         seed: () => ReviewQueueState(
           status: ReviewQueueStatus.loaded,
           transactions: _makePending(15),
-          initialCount: 15,
+          sessionTotal: 15,
         ),
         act: (cubit) async {
           cubit.approveCurrentTransaction(); // gen-0 → pending
@@ -508,7 +508,7 @@ void main() {
         seed: () => ReviewQueueState(
           status: ReviewQueueStatus.loaded,
           transactions: [_txn1, _txn2],
-          initialCount: 2,
+          sessionTotal: 2,
           reviewedCount: 0,
         ),
         act: (cubit) {
@@ -547,7 +547,7 @@ void main() {
           transactions: _makePending(11),
           hasMore: true,
           cursor: 'cursor-1',
-          initialCount: 15,
+          sessionTotal: 15,
         ),
         act: (cubit) => cubit.approveCurrentTransaction(),
         wait: const Duration(milliseconds: 100),
@@ -571,7 +571,7 @@ void main() {
           transactions: _makePending(12),
           hasMore: true,
           cursor: 'cursor-1',
-          initialCount: 15,
+          sessionTotal: 15,
         ),
         act: (cubit) => cubit.approveCurrentTransaction(),
         verify: (_) {

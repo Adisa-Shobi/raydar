@@ -9,7 +9,7 @@ class ReviewQueueState {
   const ReviewQueueState({
     this.status = ReviewQueueStatus.initial,
     this.transactions = const [],
-    this.initialCount = 0,
+    this.sessionTotal = 0,
     this.cursor,
     this.hasMore = false,
     this.isLoadingMore = false,
@@ -25,7 +25,7 @@ class ReviewQueueState {
 
   final ReviewQueueStatus status;
   final List<Transaction> transactions;
-  final int initialCount;
+  final int sessionTotal;
   final String? cursor;
   final bool hasMore;
   final bool isLoadingMore;
@@ -42,8 +42,8 @@ class ReviewQueueState {
       transactions.isNotEmpty ? transactions.first : null;
 
   String get progress {
-    final current = (reviewedCount + 1).clamp(1, initialCount);
-    return '$current of $initialCount';
+    final current = (reviewedCount + 1).clamp(1, sessionTotal);
+    return '$current of $sessionTotal';
   }
 
   bool get isEmpty =>
@@ -57,7 +57,7 @@ class ReviewQueueState {
   ReviewQueueState copyWith({
     ReviewQueueStatus? status,
     List<Transaction>? transactions,
-    int? initialCount,
+    int? sessionTotal,
     Object? cursor = _sentinel,
     bool? hasMore,
     bool? isLoadingMore,
@@ -73,7 +73,7 @@ class ReviewQueueState {
     return ReviewQueueState(
       status: status ?? this.status,
       transactions: transactions ?? this.transactions,
-      initialCount: initialCount ?? this.initialCount,
+      sessionTotal: sessionTotal ?? this.sessionTotal,
       cursor: cursor == _sentinel ? this.cursor : cursor as String?,
       hasMore: hasMore ?? this.hasMore,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
