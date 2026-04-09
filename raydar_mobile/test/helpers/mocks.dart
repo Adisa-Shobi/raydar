@@ -8,6 +8,7 @@ import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dar
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
+import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 
 class MockAuthRepository extends Mock implements AuthRepository {}
@@ -27,6 +28,8 @@ class MockSettingsRepository extends Mock implements SettingsRepository {}
 class MockDashboardRepository extends Mock implements DashboardRepository {}
 
 class MockTransactionRepository extends Mock implements TransactionRepository {}
+
+class MockReviewQueueRepository extends Mock implements ReviewQueueRepository {}
 
 /// A reusable fake [User] for tests.
 const testUser = User(
@@ -230,6 +233,7 @@ final testTransactionPage = TransactionPage(
   cursor: 'cursor-abc',
   hasMore: true,
   limit: 50,
+  total: 100,
 );
 
 final testTransactionPageLast = TransactionPage(
@@ -237,6 +241,7 @@ final testTransactionPageLast = TransactionPage(
   cursor: null,
   hasMore: false,
   limit: 50,
+  total: 1,
 );
 
 const testEmptyTransactionPage = TransactionPage(
@@ -244,6 +249,7 @@ const testEmptyTransactionPage = TransactionPage(
   cursor: null,
   hasMore: false,
   limit: 50,
+  total: 0,
 );
 
 /// Reusable test fixtures for email provider tests.

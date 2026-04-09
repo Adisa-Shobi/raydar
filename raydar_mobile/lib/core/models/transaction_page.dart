@@ -5,15 +5,15 @@ class TransactionPage {
     required this.transactions,
     required this.hasMore,
     required this.limit,
+    required this.total,
     this.cursor,
-    this.total,
   });
 
   final List<Transaction> transactions;
   final String? cursor;
   final bool hasMore;
   final int limit;
-  final int? total;
+  final int total;
 
   factory TransactionPage.fromJson(Map<String, dynamic> json) {
     final pagination = json['pagination'] as Map<String, dynamic>;
@@ -24,7 +24,7 @@ class TransactionPage {
       cursor: pagination['cursor'] as String?,
       hasMore: pagination['has_more'] as bool,
       limit: pagination['limit'] as int,
-      total: pagination['total'] as int?,
+      total: pagination['total'] as int,
     );
   }
 }
