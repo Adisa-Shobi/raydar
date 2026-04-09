@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/config/app_config.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
@@ -9,6 +10,7 @@ import 'package:raydar_mobile/core/utils/initials.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -78,8 +80,14 @@ class SettingsScreen extends StatelessWidget {
               AppSpacing.verticalSm,
               _MoreMenuGroup(
                 children: [
-                  _MoreMenuItem(title: 'Privacy Policy', onTap: () {}),
-                  _MoreMenuItem(title: 'Terms of Service', onTap: () {}),
+                  _MoreMenuItem(
+                    title: 'Privacy Policy',
+                    onTap: () => _launchUrl(AppConfig.privacyUrl),
+                  ),
+                  _MoreMenuItem(
+                    title: 'Terms of Service',
+                    onTap: () => _launchUrl(AppConfig.termsUrl),
+                  ),
                   const _MoreMenuItem(
                     title: 'App Version',
                     trailing: Text('0.1.0'),
@@ -117,6 +125,13 @@ class SettingsScreen extends StatelessWidget {
         },
       ),
     );
+  }
+}
+
+Future<void> _launchUrl(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri != null && uri.hasScheme) {
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 }
 
