@@ -248,6 +248,17 @@ func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.Pars
 		return nil, fmt.Errorf("inserting new template version: %w", err)
 	}
 
+	// Migrate all sender configurations that reference the old version to the new one
+	// so the ingestion worker picks up the updated parsing rules immediately.
+	if _, err := tx.Exec(ctx,
+		`UPDATE sender_configurations
+		    SET template_id = $1, template_version = $2
+		  WHERE template_id = $3`,
+		updated.ID, updated.Version, id,
+	); err != nil {
+		return nil, fmt.Errorf("migrating sender configurations to new template version: %w", err)
+	}
+
 	if err := insertRegions(ctx, tx, updated.ID, regions); err != nil {
 		return nil, err
 	}
