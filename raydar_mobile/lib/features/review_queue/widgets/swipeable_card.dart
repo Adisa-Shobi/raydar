@@ -1,6 +1,8 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 
@@ -27,10 +29,14 @@ class SwipeableCard extends StatefulWidget {
 }
 
 class _SwipeableCardState extends State<SwipeableCard>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _controller;
+  late final AnimationController _hintController;
+  Animation<double>? _hintAnimation;
   double _dragX = 0;
+  double _hintDx = 0;
   bool _isDragging = false;
+  int _hintGeneration = 0;
   Animation<double>? _activeAnimation;
 
   static const _swipeThreshold = 0.35;
@@ -43,10 +49,36 @@ class _SwipeableCardState extends State<SwipeableCard>
       duration: const Duration(milliseconds: 250),
     );
     _controller.addListener(_onAnimationTick);
+
+    _hintController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+    _hintController.addListener(_onHintTick);
+
+    _scheduleHint();
+  }
+
+  @override
+  void didUpdateWidget(SwipeableCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.itemKey != widget.itemKey) {
+      _hintGeneration++;
+      _hintController.stop();
+      _hintController.reset();
+      setState(() {
+        _dragX = 0;
+        _hintDx = 0;
+        _hintAnimation = null;
+      });
+      _scheduleHint();
+    }
   }
 
   @override
   void dispose() {
+    _hintController.removeListener(_onHintTick);
+    _hintController.dispose();
     _controller.removeListener(_onAnimationTick);
     _controller.dispose();
     super.dispose();
@@ -60,12 +92,77 @@ class _SwipeableCardState extends State<SwipeableCard>
     }
   }
 
+  void _onHintTick() {
+    if (mounted && _hintAnimation != null) {
+      setState(() => _hintDx = _hintAnimation!.value);
+    }
+  }
+
+  void _scheduleHint() async {
+    final gen = ++_hintGeneration;
+    await Future.delayed(const Duration(milliseconds: 600));
+    if (!mounted || _isDragging || gen != _hintGeneration) return;
+
+    final primaryDx = AppSpacing.xxxl.w;
+    final secondaryDx = AppSpacing.xl.w;
+    final goRightFirst = Random().nextBool();
+    final first = goRightFirst ? primaryDx : -primaryDx;
+    final second = goRightFirst ? -secondaryDx : secondaryDx;
+
+    _hintAnimation = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(
+          begin: 0.0,
+          end: first,
+        ).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 35,
+      ),
+      TweenSequenceItem(
+        tween: Tween(
+          begin: first,
+          end: 0.0,
+        ).chain(CurveTween(curve: Curves.easeIn)),
+        weight: 35,
+      ),
+      TweenSequenceItem(
+        tween: Tween(
+          begin: 0.0,
+          end: second,
+        ).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 15,
+      ),
+      TweenSequenceItem(
+        tween: Tween(
+          begin: second,
+          end: 0.0,
+        ).chain(CurveTween(curve: Curves.easeIn)),
+        weight: 15,
+      ),
+    ]).animate(_hintController);
+
+    _hintController.reset();
+    await _hintController.forward();
+
+    if (mounted) {
+      setState(() {
+        _hintDx = 0;
+        _hintAnimation = null;
+      });
+    }
+  }
+
   double get _screenWidth => MediaQuery.sizeOf(context).width;
-  double get _progress => (_dragX.abs() / _screenWidth).clamp(0.0, 1.0);
+  double get _totalDx => _dragX + _hintDx;
+  double get _progress => (_totalDx.abs() / _screenWidth).clamp(0.0, 1.0);
 
   void _onPanStart(DragStartDetails details) {
     if (!widget.enabled) return;
     _isDragging = true;
+    _hintGeneration++;
+    _hintController.stop();
+    _hintController.reset();
+    setState(() => _hintDx = 0);
+    _hintAnimation = null;
     _controller.stop();
   }
 
@@ -125,7 +222,7 @@ class _SwipeableCardState extends State<SwipeableCard>
 
   @override
   Widget build(BuildContext context) {
-    final isSwipingRight = _dragX > 0;
+    final isSwipingRight = _totalDx > 0;
     final bgColor = isSwipingRight
         ? AppColors.confidenceHigh
         : AppColors.confidenceLow;
@@ -149,7 +246,7 @@ class _SwipeableCardState extends State<SwipeableCard>
           ),
         // Card
         Transform.translate(
-          offset: Offset(_dragX, 0),
+          offset: Offset(_dragX + _hintDx, 0),
           child: GestureDetector(
             onHorizontalDragStart: _onPanStart,
             onHorizontalDragUpdate: _onPanUpdate,
@@ -191,8 +288,7 @@ class _SwipeBackground extends StatelessWidget {
           SizedBox(height: AppSpacing.sm.h),
           Text(
             label,
-            style: GoogleFonts.inter(
-              fontSize: 10.sp,
+            style: context.textTheme.labelSmall?.copyWith(
               fontWeight: FontWeight.w600,
               color: color,
               letterSpacing: 2,
