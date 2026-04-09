@@ -42,6 +42,7 @@ class ReviewQueueState {
       transactions.isNotEmpty ? transactions.first : null;
 
   String get progress {
+    if (sessionTotal == 0) return '0 of 0';
     final current = (reviewedCount + 1).clamp(1, sessionTotal);
     return '$current of $sessionTotal';
   }
