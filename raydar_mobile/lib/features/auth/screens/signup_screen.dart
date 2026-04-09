@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -8,6 +9,7 @@ import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:raydar_mobile/core/config/app_config.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
@@ -15,6 +17,7 @@ import 'package:raydar_mobile/features/auth/cubit/signup_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/signup_state.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/auth/widgets/auth_footer.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:raydar_mobile/features/auth/widgets/auth_header.dart';
 import 'package:raydar_mobile/features/auth/widgets/auth_nav_link.dart';
 import 'package:raydar_mobile/features/auth/widgets/password_strength_indicator.dart';
@@ -101,72 +104,9 @@ class _SignupView extends StatelessWidget {
           }
 
           Widget buildTermsCheckbox() {
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: EdgeInsets.only(top: AppSpacing.xs.h),
-                  child: SizedBox(
-                    width: 20.r,
-                    height: 20.r,
-                    child: Checkbox(
-                      value: state.agreedToTerms,
-                      onChanged: (v) => cubit.toggleTerms(v ?? false),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                      side: BorderSide(
-                        color: context.colorScheme.primary.withValues(
-                          alpha: 0.2,
-                        ),
-                        width: 1.5,
-                      ),
-                      fillColor: WidgetStateProperty.resolveWith((states) {
-                        if (states.contains(WidgetState.selected)) {
-                          return AppColors.accentBlue;
-                        }
-                        return context.colorScheme.surfaceContainerLow;
-                      }),
-                      checkColor: Colors.white,
-                    ),
-                  ),
-                ),
-                AppSpacing.horizontalMd,
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => cubit.toggleTerms(!state.agreedToTerms),
-                    child: Text.rich(
-                      TextSpan(
-                        style: context.textTheme.bodySmall?.copyWith(
-                          color: context.colorScheme.primary.withValues(
-                            alpha: 0.7,
-                          ),
-                          height: 1.625,
-                        ),
-                        children: [
-                          const TextSpan(text: 'I agree to the '),
-                          TextSpan(
-                            text: 'Terms of Service',
-                            style: TextStyle(
-                              color: AppColors.accentBlue,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const TextSpan(text: ' and '),
-                          TextSpan(
-                            text: 'Privacy Policy',
-                            style: TextStyle(
-                              color: AppColors.accentBlue,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const TextSpan(text: '.'),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            return _TermsCheckbox(
+              agreed: state.agreedToTerms,
+              onToggle: cubit.toggleTerms,
             );
           }
 
@@ -234,6 +174,112 @@ class _SignupView extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _TermsCheckbox extends StatefulWidget {
+  const _TermsCheckbox({required this.agreed, required this.onToggle});
+
+  final bool agreed;
+  final ValueChanged<bool> onToggle;
+
+  @override
+  State<_TermsCheckbox> createState() => _TermsCheckboxState();
+}
+
+class _TermsCheckboxState extends State<_TermsCheckbox> {
+  late final TapGestureRecognizer _termsRecognizer;
+  late final TapGestureRecognizer _privacyRecognizer;
+
+  @override
+  void initState() {
+    super.initState();
+    _termsRecognizer = TapGestureRecognizer()
+      ..onTap = () => _launch(AppConfig.termsUrl);
+    _privacyRecognizer = TapGestureRecognizer()
+      ..onTap = () => _launch(AppConfig.privacyUrl);
+  }
+
+  @override
+  void dispose() {
+    _termsRecognizer.dispose();
+    _privacyRecognizer.dispose();
+    super.dispose();
+  }
+
+  Future<void> _launch(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri != null && uri.hasScheme) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 20.r,
+          height: 20.r,
+          child: Checkbox(
+            value: widget.agreed,
+            onChanged: (v) => widget.onToggle(v ?? false),
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(2),
+            ),
+            side: BorderSide(
+              color: context.colorScheme.primary.withValues(alpha: 0.2),
+              width: 1.5,
+            ),
+            fillColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) {
+                return AppColors.accentBlue;
+              }
+              return context.colorScheme.surfaceContainerLow;
+            }),
+            checkColor: Colors.white,
+          ),
+        ),
+        AppSpacing.horizontalMd,
+        Expanded(
+          child: GestureDetector(
+            onTap: () => widget.onToggle(!widget.agreed),
+            child: Text.rich(
+              TextSpan(
+                style: context.textTheme.bodySmall?.copyWith(
+                  color: context.colorScheme.primary.withValues(alpha: 0.7),
+                  height: 1.625,
+                ),
+                children: [
+                  const TextSpan(text: 'I agree to the '),
+                  TextSpan(
+                    text: 'Terms of Service',
+                    recognizer: _termsRecognizer,
+                    style: const TextStyle(
+                      color: AppColors.accentBlue,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const TextSpan(text: ' and '),
+                  TextSpan(
+                    text: 'Privacy Policy',
+                    recognizer: _privacyRecognizer,
+                    style: const TextStyle(
+                      color: AppColors.accentBlue,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const TextSpan(text: '.'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

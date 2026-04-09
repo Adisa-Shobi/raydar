@@ -13,4 +13,10 @@ class AppConfig {
   static const String googleServerClientId = String.fromEnvironment(
     'GOOGLE_SERVER_CLIENT_ID',
   );
+
+  static const String termsUrl = String.fromEnvironment('TERMS_URL');
+
+  static const String privacyUrl = String.fromEnvironment('PRIVACY_URL');
+
+  static const String supportUrl = String.fromEnvironment('SUPPORT_URL');
 }

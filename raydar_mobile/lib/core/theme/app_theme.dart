@@ -18,21 +18,16 @@ class AppTheme {
 
   static InputDecorationTheme _inputDecorationTheme(ColorScheme colors) {
     final borderRadius = BorderRadius.circular(4);
-    final defaultBorder = BorderSide(
-      color: colors.primary.withValues(alpha: 0.1),
+    final noBorder = OutlineInputBorder(
+      borderRadius: borderRadius,
+      borderSide: BorderSide.none,
     );
 
     return InputDecorationTheme(
       filled: true,
-      fillColor: colors.surfaceContainerLow,
-      border: OutlineInputBorder(
-        borderRadius: borderRadius,
-        borderSide: defaultBorder,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: borderRadius,
-        borderSide: defaultBorder,
-      ),
+      fillColor: colors.surfaceContainerHigh,
+      border: noBorder,
+      enabledBorder: noBorder,
       focusedBorder: OutlineInputBorder(
         borderRadius: borderRadius,
         borderSide: BorderSide(color: colors.primary),
@@ -46,6 +41,7 @@ class AppTheme {
         borderSide: BorderSide(color: colors.error),
       ),
       hintStyle: TextStyle(
+        fontSize: 14.sp,
         color: colors.primary.withValues(alpha: 0.4),
         letterSpacing: 0,
       ),
