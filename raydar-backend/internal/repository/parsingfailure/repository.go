@@ -65,11 +65,10 @@ func (r *pgRepository) StatsForTemplate(ctx context.Context, templateID string) 
 		WITH txn_stats AS (
 		    SELECT
 		        COUNT(*)                                                         AS total_parsed,
-		        COUNT(*) FILTER (WHERE t.review_status = 'corrected')           AS corrected,
-		        COUNT(*) FILTER (WHERE t.review_status = 'rejected')            AS rejected
-		    FROM transactions t
-		    JOIN sender_configurations sc ON sc.id = t.sender_configuration_id
-		    WHERE sc.template_id = $1
+		        COUNT(*) FILTER (WHERE review_status = 'corrected')             AS corrected,
+		        COUNT(*) FILTER (WHERE review_status = 'rejected')              AS rejected
+		    FROM transactions
+		    WHERE template_id = $1
 		),
 		failure_counts AS (
 		    SELECT

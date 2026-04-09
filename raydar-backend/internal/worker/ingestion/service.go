@@ -276,6 +276,7 @@ func (s *Service) processMessages(
 		txn, createErr := s.transactionRepo.Create(ctx, domain.CreateTransactionParams{
 			UserID:                userID,
 			SenderConfigurationID: senderCfg.ID,
+			TemplateID:            *senderCfg.TemplateID,
 			EmailMessageID:        msg.MessageID,
 			Amount:                extracted.Amount,
 			OriginalCurrency:      extracted.Currency,

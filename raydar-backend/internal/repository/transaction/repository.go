@@ -36,7 +36,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 const txnColumns = `
-	id, user_id, sender_configuration_id, email_message_id,
+	id, user_id, sender_configuration_id, template_id, email_message_id,
 	COALESCE(corrected_amount, amount) AS amount, original_currency,
 	converted_amount, converted_currency, exchange_rate, exchange_rate_source, rate_timestamp,
 	raw_merchant_name, COALESCE(corrected_merchant, merchant_name) AS merchant_name, description,
@@ -54,7 +54,7 @@ type scanner interface {
 func scanTransaction(s scanner) (*domain.Transaction, error) {
 	var txn domain.Transaction
 	err := s.Scan(
-		&txn.ID, &txn.UserID, &txn.SenderConfigurationID, &txn.EmailMessageID,
+		&txn.ID, &txn.UserID, &txn.SenderConfigurationID, &txn.TemplateID, &txn.EmailMessageID,
 		&txn.Amount, &txn.OriginalCurrency,
 		&txn.ConvertedAmount, &txn.ConvertedCurrency, &txn.ExchangeRate, &txn.ExchangeRateSource, &txn.RateTimestamp,
 		&txn.RawMerchantName, &txn.MerchantName, &txn.Description,
@@ -86,15 +86,15 @@ func (r *pgRepository) ExistsByMessageID(ctx context.Context, userID, emailMessa
 func (r *pgRepository) Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error) {
 	row := r.db.QueryRow(ctx, `
 		INSERT INTO transactions (
-			user_id, sender_configuration_id, email_message_id,
+			user_id, sender_configuration_id, template_id, email_message_id,
 			amount, original_currency,
 			raw_merchant_name, merchant_name, description,
 			transaction_date, payment_method, is_recurring, transaction_type,
 			confidence_score, parsing_method, category
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		ON CONFLICT (user_id, email_message_id) DO NOTHING
 		RETURNING `+txnColumns,
-		params.UserID, params.SenderConfigurationID, params.EmailMessageID,
+		params.UserID, params.SenderConfigurationID, params.TemplateID, params.EmailMessageID,
 		params.Amount, params.OriginalCurrency,
 		params.RawMerchantName, params.MerchantName, params.Description,
 		params.TransactionDate, params.PaymentMethod, params.IsRecurring, params.TransactionType,

@@ -149,6 +149,7 @@ CREATE TABLE transactions (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id                 UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     sender_configuration_id UUID NOT NULL REFERENCES sender_configurations(id),
+    template_id             UUID REFERENCES parsing_templates(id),
     email_message_id        TEXT NOT NULL,
 
     -- Money: NUMERIC, never float
