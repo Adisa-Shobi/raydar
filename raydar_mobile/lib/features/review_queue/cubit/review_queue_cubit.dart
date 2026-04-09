@@ -35,6 +35,7 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
   final TransactionRepository _txnRepo;
 
   static const undoWindow = Duration(seconds: 5);
+  static const _loadMoreThreshold = 10;
 
   /// The queued API call waiting for the undo window to close.
   _PendingReview? _pendingReview;
@@ -42,7 +43,7 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
 
   /// Fetches pending review items and categories.
   Future<void> loadQueue() async {
-    emit(state.copyWith(status: ReviewQueueStatus.loading));
+    emit(state.copyWith(status: ReviewQueueStatus.loading, errorMessage: null));
 
     try {
       final results = await Future.wait([
@@ -59,6 +60,9 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
           status: ReviewQueueStatus.loaded,
           transactions: page.transactions,
           initialCount: page.total ?? page.transactions.length,
+          cursor: page.cursor,
+          hasMore: page.hasMore,
+          reviewedCount: 0,
           categories: categories,
         ),
       );
@@ -71,6 +75,28 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
           errorMessage: e.message,
         ),
       );
+    }
+  }
+
+  /// Load next page and append to queue. Mirrors TransactionListCubit.loadMore().
+  Future<void> loadMore() async {
+    if (!state.hasMore || state.isLoadingMore || state.cursor == null) return;
+
+    emit(state.copyWith(isLoadingMore: true));
+    try {
+      final page = await _reviewRepo.fetchReviewQueue(cursor: state.cursor);
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          transactions: [...state.transactions, ...page.transactions],
+          cursor: page.cursor,
+          hasMore: page.hasMore,
+          isLoadingMore: false,
+        ),
+      );
+    } on ApiException catch (e) {
+      AppLogger.error('Failed to load more review queue', e);
+      if (!isClosed) emit(state.copyWith(isLoadingMore: false));
     }
   }
 
@@ -147,35 +173,36 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
     emit(
       state.copyWith(
         transactions: updatedList,
+        reviewedCount: state.reviewedCount + 1,
         isEditing: false,
         editedCategory: null,
         editedAmount: null,
         undoTransaction: transaction,
-        undoIndex: 0,
         undoAction: action == ReviewAction.reject ? 'rejected' : 'approved',
       ),
     );
+
+    if (updatedList.length <= _loadMoreThreshold) loadMore();
   }
 
   /// Called when the user taps Undo — cancels the pending API call
   /// and re-inserts the transaction.
   void undoLastAction() {
     final transaction = state.undoTransaction;
-    final index = state.undoIndex;
-    if (transaction == null || index == null) return;
+    if (transaction == null) return;
 
     // Cancel the pending API call and timer.
     _undoTimer?.cancel();
     _pendingReview = null;
 
     final restored = List<Transaction>.from(state.transactions)
-      ..insert(index.clamp(0, state.transactions.length), transaction);
+      ..insert(0, transaction);
 
     emit(
       state.copyWith(
         transactions: restored,
+        reviewedCount: (state.reviewedCount - 1).clamp(0, state.initialCount),
         undoTransaction: null,
-        undoIndex: null,
         undoAction: null,
       ),
     );
@@ -183,9 +210,7 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
 
   /// Called when the undo snackbar expires — fires the queued API call.
   void clearUndo() {
-    emit(
-      state.copyWith(undoTransaction: null, undoIndex: null, undoAction: null),
-    );
+    emit(state.copyWith(undoTransaction: null, undoAction: null));
     _flushPendingReview();
   }
 

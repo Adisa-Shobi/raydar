@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/utils/app_logger.dart';
 
 enum ReviewAction {
   approve('approve'),
@@ -32,7 +33,8 @@ class ReviewQueueRepository {
       return TransactionPage.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
-    } catch (e) {
+    } catch (e, st) {
+      AppLogger.error('Unexpected error in fetchReviewQueue', e, st);
       throw const ApiException(
         code: 'PARSE_ERROR',
         message: 'Something went wrong. Please try again.',
@@ -62,7 +64,8 @@ class ReviewQueueRepository {
       );
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
-    } catch (e) {
+    } catch (e, st) {
+      AppLogger.error('Unexpected error in submitReview', e, st);
       throw const ApiException(
         code: 'PARSE_ERROR',
         message: 'Something went wrong. Please try again.',

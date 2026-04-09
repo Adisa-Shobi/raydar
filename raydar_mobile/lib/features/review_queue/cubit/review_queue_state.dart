@@ -10,38 +10,47 @@ class ReviewQueueState {
     this.status = ReviewQueueStatus.initial,
     this.transactions = const [],
     this.initialCount = 0,
+    this.cursor,
+    this.hasMore = false,
+    this.isLoadingMore = false,
+    this.reviewedCount = 0,
     this.isEditing = false,
     this.editedCategory,
     this.editedAmount,
     this.errorMessage,
     this.categories = const [],
     this.undoTransaction,
-    this.undoIndex,
     this.undoAction,
   });
 
   final ReviewQueueStatus status;
   final List<Transaction> transactions;
   final int initialCount;
+  final String? cursor;
+  final bool hasMore;
+  final bool isLoadingMore;
+  final int reviewedCount;
   final bool isEditing;
   final String? editedCategory;
   final double? editedAmount;
   final String? errorMessage;
   final List<TransactionCategory> categories;
   final Transaction? undoTransaction;
-  final int? undoIndex;
   final String? undoAction;
 
   Transaction? get currentTransaction =>
       transactions.isNotEmpty ? transactions.first : null;
 
   String get progress {
-    final reviewed = initialCount - transactions.length;
-    return '${reviewed + 1} of $initialCount';
+    final current = (reviewedCount + 1).clamp(1, initialCount);
+    return '$current of $initialCount';
   }
 
   bool get isEmpty =>
-      status == ReviewQueueStatus.loaded && transactions.isEmpty;
+      status == ReviewQueueStatus.loaded &&
+      transactions.isEmpty &&
+      !hasMore &&
+      !isLoadingMore;
 
   bool get hasEdits => editedCategory != null || editedAmount != null;
 
@@ -49,19 +58,26 @@ class ReviewQueueState {
     ReviewQueueStatus? status,
     List<Transaction>? transactions,
     int? initialCount,
+    Object? cursor = _sentinel,
+    bool? hasMore,
+    bool? isLoadingMore,
+    int? reviewedCount,
     bool? isEditing,
     Object? editedCategory = _sentinel,
     Object? editedAmount = _sentinel,
     Object? errorMessage = _sentinel,
     List<TransactionCategory>? categories,
     Object? undoTransaction = _sentinel,
-    Object? undoIndex = _sentinel,
     Object? undoAction = _sentinel,
   }) {
     return ReviewQueueState(
       status: status ?? this.status,
       transactions: transactions ?? this.transactions,
       initialCount: initialCount ?? this.initialCount,
+      cursor: cursor == _sentinel ? this.cursor : cursor as String?,
+      hasMore: hasMore ?? this.hasMore,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      reviewedCount: reviewedCount ?? this.reviewedCount,
       isEditing: isEditing ?? this.isEditing,
       editedCategory: editedCategory == _sentinel
           ? this.editedCategory
@@ -76,7 +92,6 @@ class ReviewQueueState {
       undoTransaction: undoTransaction == _sentinel
           ? this.undoTransaction
           : undoTransaction as Transaction?,
-      undoIndex: undoIndex == _sentinel ? this.undoIndex : undoIndex as int?,
       undoAction: undoAction == _sentinel
           ? this.undoAction
           : undoAction as String?,
