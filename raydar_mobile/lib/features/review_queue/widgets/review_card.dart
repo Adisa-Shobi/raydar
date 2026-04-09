@@ -166,9 +166,12 @@ class ReviewCard extends StatelessWidget {
 
   Widget _buildConfidencePill(BuildContext context) {
     final percentage = (transaction.confidenceScore * 100).toInt();
-    final confidenceColor = TransactionTile.confidenceColor(
-      transaction.confidenceScore,
-    );
+    final score = transaction.confidenceScore;
+    final confidenceColor = score >= 0.8
+        ? AppColors.confidenceHigh
+        : score >= 0.5
+        ? AppColors.confidenceMedium
+        : AppColors.confidenceLow;
 
     return Container(
       padding: EdgeInsets.symmetric(
