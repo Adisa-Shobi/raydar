@@ -198,8 +198,10 @@ Build depth by nesting surfaces at different tonal levels — not with borders o
 |-------|------|-------|-----|
 | 0 — Base | Page canvas | `colorScheme.surface` | Screen background |
 | 1 — Cards | Lifted feel | `colorScheme.surfaceContainerLowest` | Primary data cards |
-| 1.5 — Subtle fills | Chips, inactive inputs | `colorScheme.surfaceContainerLow` | Pills, form backgrounds |
-| 2 — Recessed | Nav, active states | `colorScheme.surfaceContainerHigh` | Bottom nav, selected items |
+| 1.5 — Inner elements | Avatars, inner card rows | `colorScheme.surfaceContainerLow` | Merchant avatars, nested row fills |
+| 2 — Interactive fills | Inputs on canvas | `colorScheme.surfaceContainerHigh` | Text fields, filter buttons, chips, toggle chips, OTP cells, bottom nav |
+
+**Key rule:** Interactive components that sit directly on the page canvas (`surface`) must use `surfaceContainerHigh` as their fill. `surfaceContainerLow` is too close to `surface` without a border — only a 7-point lightness gap. `surfaceContainerHigh` provides a clear 13-point gap.
 
 ### Primary & Accent
 
@@ -257,6 +259,13 @@ Border.all(
   color: context.colorScheme.outlineVariant.withValues(alpha: 0.15),
 )
 ```
+
+### Input Borders
+
+`AppTextField`, `FilterIconButton`, `SelectorChip`, and `ToggleChip` are all **borderless** in their resting state. The `surfaceContainerHigh` fill provides the visual separation. The only borders that appear on inputs are:
+- **Focused** — `BorderSide(color: colorScheme.primary)` — signals active input
+- **Error** — `BorderSide(color: colorScheme.error)` — validation feedback
+- **OTP cells** — always bordered, because each cell needs an explicit boundary for digit entry
 
 ---
 
@@ -548,7 +557,7 @@ AuthHeader(
 )
 ```
 
-**AuthFooter** — Centered "Privacy  •  Terms  •  Support" text in `labelSmall` / `onSurfaceVariant`.
+**AuthFooter** — Tappable "Privacy  •  Terms  •  Support" footer. Each word opens the corresponding URL from `AppConfig` via `url_launcher`. It is a `StatefulWidget` because it owns `TapGestureRecognizer` instances that must be disposed.
 
 ```dart
 const AuthFooter()  // no parameters
@@ -692,3 +701,12 @@ When building a new screen, verify:
 - **Dark mode** — Raydar does not have a dark mode
 - **Underscore-prefixed local functions** — Dart lint prohibits `_buildXxx()` inside methods; use `buildXxx()`
 - **Relative imports** — Always use `package:raydar_mobile/` imports
+- **`TapGestureRecognizer` in a `StatelessWidget`** — Recognizers must be created in `initState` and disposed in `dispose()`. Instantiating one inside `build()` or in a `StatelessWidget` leaks memory on every rebuild. Always use a `StatefulWidget`:
+  ```dart
+  class _MyWidget extends StatefulWidget { ... }
+  class _MyWidgetState extends State<_MyWidget> {
+    late final TapGestureRecognizer _recognizer;
+    @override void initState() { super.initState(); _recognizer = TapGestureRecognizer()..onTap = _handleTap; }
+    @override void dispose() { _recognizer.dispose(); super.dispose(); }
+  }
+  ```

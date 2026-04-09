@@ -1,0 +1,158 @@
+package service_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/provider/auth/custom/social"
+	"github.com/shobi/raydar-backend/internal/service"
+)
+
+// --- Mocks ---
+
+type mockIDTokenVerifier struct {
+	identity *social.Identity
+	err      error
+}
+
+func (m *mockIDTokenVerifier) VerifyIDToken(_ context.Context, _ string) (*social.Identity, error) {
+	return m.identity, m.err
+}
+
+type mockTokenIssuer struct {
+	tok       string
+	expiresAt time.Time
+	issueErr  *domain.ProviderError
+}
+
+func (m *mockTokenIssuer) IssueScoped(_ context.Context, _, _ string, _ time.Duration) (string, time.Time, *domain.ProviderError) {
+	return m.tok, m.expiresAt, m.issueErr
+}
+
+func newAdminAuthSvc(verifier *mockIDTokenVerifier, issuer *mockTokenIssuer, emails string) *service.AdminAuthService {
+	return service.NewAdminAuthService(verifier, issuer, emails, slog.New(slog.DiscardHandler))
+}
+
+// --- Tests ---
+
+func TestAdminAuthService_Success(t *testing.T) {
+	expiry := time.Now().Add(8 * time.Hour)
+	svc := newAdminAuthSvc(
+		&mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-1", Email: "admin@example.com"}},
+		&mockTokenIssuer{tok: "signed-jwt", expiresAt: expiry},
+		"admin@example.com",
+	)
+
+	tok, expiresAt, provErr := svc.AuthenticateAdmin(context.Background(), "raw-id-token")
+
+	if provErr != nil {
+		t.Fatalf("unexpected error: %v", provErr)
+	}
+	if tok != "signed-jwt" {
+		t.Errorf("token = %q, want %q", tok, "signed-jwt")
+	}
+	if !expiresAt.Equal(expiry) {
+		t.Errorf("expiresAt = %v, want %v", expiresAt, expiry)
+	}
+}
+
+func TestAdminAuthService_InvalidIDToken_ReturnsAuthenticationError(t *testing.T) {
+	svc := newAdminAuthSvc(
+		&mockIDTokenVerifier{err: errors.New("token expired")},
+		&mockTokenIssuer{},
+		"admin@example.com",
+	)
+
+	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "bad-token")
+
+	if provErr == nil {
+		t.Fatal("expected error, got nil")
+		return
+	}
+	if provErr.Kind != domain.ErrAuthentication {
+		t.Errorf("error kind = %v, want ErrAuthentication", provErr.Kind)
+	}
+}
+
+func TestAdminAuthService_EmailNotOnAllowlist_ReturnsAuthorizationError(t *testing.T) {
+	svc := newAdminAuthSvc(
+		&mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-2", Email: "stranger@example.com"}},
+		&mockTokenIssuer{},
+		"admin@example.com",
+	)
+
+	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "valid-token")
+
+	if provErr == nil {
+		t.Fatal("expected error, got nil")
+		return
+	}
+	if provErr.Kind != domain.ErrAuthorization {
+		t.Errorf("error kind = %v, want ErrAuthorization", provErr.Kind)
+	}
+}
+
+func TestAdminAuthService_AllowlistIsCaseInsensitive(t *testing.T) {
+	svc := newAdminAuthSvc(
+		&mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-3", Email: "Admin@Example.COM"}},
+		&mockTokenIssuer{tok: "jwt"},
+		"admin@example.com", // lowercase in allowlist
+	)
+
+	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "token")
+
+	if provErr != nil {
+		t.Fatalf("unexpected error for case-insensitive match: %v", provErr)
+	}
+}
+
+func TestAdminAuthService_AllowlistTrimsWhitespace(t *testing.T) {
+	svc := newAdminAuthSvc(
+		&mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-4", Email: "admin@example.com"}},
+		&mockTokenIssuer{tok: "jwt"},
+		"  admin@example.com  ,  other@example.com  ", // whitespace around emails
+	)
+
+	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "token")
+
+	if provErr != nil {
+		t.Fatalf("unexpected error for whitespace-padded allowlist: %v", provErr)
+	}
+}
+
+func TestAdminAuthService_MultipleAllowedEmails(t *testing.T) {
+	svc := newAdminAuthSvc(
+		&mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-5", Email: "second@example.com"}},
+		&mockTokenIssuer{tok: "jwt"},
+		"first@example.com,second@example.com,third@example.com",
+	)
+
+	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "token")
+
+	if provErr != nil {
+		t.Fatalf("unexpected error for second email in allowlist: %v", provErr)
+	}
+}
+
+func TestAdminAuthService_IssuerError_Propagated(t *testing.T) {
+	issuerErr := domain.NewInternalError("token", "IssueScoped", errors.New("redis unavailable"))
+	svc := newAdminAuthSvc(
+		&mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-6", Email: "admin@example.com"}},
+		&mockTokenIssuer{issueErr: issuerErr},
+		"admin@example.com",
+	)
+
+	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "valid-token")
+
+	if provErr == nil {
+		t.Fatal("expected error from issuer, got nil")
+		return
+	}
+	if provErr.Kind != domain.ErrInternal {
+		t.Errorf("error kind = %v, want ErrInternal", provErr.Kind)
+	}
+}

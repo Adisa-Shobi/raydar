@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider/auth"
@@ -63,6 +64,10 @@ func (m *mockProvider) VerifyEmail(_ context.Context, _, _ string) *domain.Provi
 
 func (m *mockProvider) ResendEmailVerification(_ context.Context, _ string) (string, *domain.ProviderError) {
 	return "", nil
+}
+
+func (m *mockProvider) IssueScoped(_ context.Context, _, _ string, _ time.Duration) (string, time.Time, *domain.ProviderError) {
+	return "", time.Time{}, nil
 }
 
 // Compile-time interface satisfaction check.

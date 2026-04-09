@@ -32,6 +32,27 @@ func NewGoogleVerifier(ctx context.Context, clientID, clientSecret, redirectURL 
 	}, nil
 }
 
+func (g *googleVerifier) VerifyIDToken(ctx context.Context, rawIDToken string) (*Identity, error) {
+	idToken, err := g.oidcVerifier.Verify(ctx, rawIDToken)
+	if err != nil {
+		return nil, fmt.Errorf("verifying google id token: %w", err)
+	}
+
+	var claims struct {
+		Email         string `json:"email"`
+		EmailVerified bool   `json:"email_verified"`
+	}
+	if err := idToken.Claims(&claims); err != nil {
+		return nil, fmt.Errorf("extracting google id token claims: %w", err)
+	}
+
+	return &Identity{
+		Subject:       idToken.Subject,
+		Email:         claims.Email,
+		EmailVerified: claims.EmailVerified,
+	}, nil
+}
+
 func (g *googleVerifier) Verify(ctx context.Context, code string) (*Identity, error) {
 	oauthToken, err := g.oauth2Config.Exchange(ctx, code)
 	if err != nil {

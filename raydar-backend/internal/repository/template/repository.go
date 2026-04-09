@@ -15,12 +15,15 @@ import (
 // ErrNotFound is returned when a parsing template does not exist.
 var ErrNotFound = errors.New("parsing template not found")
 
-// Repository owns read access to the parsing_templates table.
+
 type Repository interface {
 	FindByID(ctx context.Context, id string) (*domain.ParsingTemplate, error)
 	FindBySenderEmail(ctx context.Context, senderEmail string) (*domain.ParsingTemplate, error)
 	List(ctx context.Context, regionCode, cursor string, limit int) ([]domain.ParsingTemplate, error)
 	ListRegions(ctx context.Context) ([]domain.Region, error)
+	Create(ctx context.Context, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error)
+	UpdateRules(ctx context.Context, id string, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error)
+	Delete(ctx context.Context, id string) error
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -158,3 +161,119 @@ func (r *pgRepository) ListRegions(ctx context.Context) ([]domain.Region, error)
 	}
 	return results, rows.Err()
 }
+
+func (r *pgRepository) Create(ctx context.Context, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("beginning create template transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var created domain.ParsingTemplate
+	err = tx.QueryRow(ctx, `
+		INSERT INTO parsing_templates
+		    (provider_name, sender_email, version, is_current, category_default, logo_url, parsing_rules)
+		VALUES ($1, $2, 1, true, $3, $4, $5)
+		RETURNING id, provider_name, sender_email, version, is_current,
+		          category_default, logo_url, parsing_rules, created_at`,
+		t.ProviderName, t.SenderEmail, t.CategoryDefault, t.LogoURL, t.ParsingRules,
+	).Scan(&created.ID, &created.ProviderName, &created.SenderEmail, &created.Version, &created.IsCurrent,
+		&created.CategoryDefault, &created.LogoURL, &created.ParsingRules, &created.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("inserting parsing template: %w", err)
+	}
+
+	if err := insertRegions(ctx, tx, created.ID, regions); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("committing create template: %w", err)
+	}
+
+	created.Regions = regions
+	return &created, nil
+}
+
+func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("beginning update template transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Fetch current template to get sender_email and version.
+	var senderEmail string
+	var currentVersion int
+	err = tx.QueryRow(ctx,
+		`SELECT sender_email, version FROM parsing_templates WHERE id = $1 AND is_current = true`,
+		id,
+	).Scan(&senderEmail, &currentVersion)
+	if err == pgx.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("fetching current template for update: %w", err)
+	}
+
+	// Mark existing version as no longer current.
+	if _, err := tx.Exec(ctx,
+		`UPDATE parsing_templates SET is_current = false WHERE id = $1`, id,
+	); err != nil {
+		return nil, fmt.Errorf("marking old template version inactive: %w", err)
+	}
+
+	// Insert new version.
+	var updated domain.ParsingTemplate
+	err = tx.QueryRow(ctx, `
+		INSERT INTO parsing_templates
+		    (provider_name, sender_email, version, is_current, category_default, logo_url, parsing_rules)
+		VALUES ($1, $2, $3, true, $4, $5, $6)
+		RETURNING id, provider_name, sender_email, version, is_current,
+		          category_default, logo_url, parsing_rules, created_at`,
+		t.ProviderName, senderEmail, currentVersion+1, t.CategoryDefault, t.LogoURL, t.ParsingRules,
+	).Scan(&updated.ID, &updated.ProviderName, &updated.SenderEmail, &updated.Version, &updated.IsCurrent,
+		&updated.CategoryDefault, &updated.LogoURL, &updated.ParsingRules, &updated.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("inserting new template version: %w", err)
+	}
+
+	if err := insertRegions(ctx, tx, updated.ID, regions); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("committing update template: %w", err)
+	}
+
+	updated.Regions = regions
+	return &updated, nil
+}
+
+func (r *pgRepository) Delete(ctx context.Context, id string) error {
+	result, err := r.db.Exec(ctx, `DELETE FROM parsing_templates WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("deleting parsing template: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// insertRegions bulk-inserts region associations for a template inside an existing transaction.
+func insertRegions(ctx context.Context, tx pgx.Tx, templateID string, regions []string) error {
+	if len(regions) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx,
+		`INSERT INTO parsing_template_regions (template_id, region_code)
+		 SELECT $1, UNNEST($2::text[])`,
+		templateID, regions,
+	)
+	if err != nil {
+		return fmt.Errorf("inserting template regions: %w", err)
+	}
+	return nil
+}
+

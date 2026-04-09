@@ -12,7 +12,10 @@ import (
 	"github.com/google/uuid"
 )
 
-const ScopePasswordReset = "password_reset"
+const (
+	ScopePasswordReset  = "password_reset"
+	ScopeAdminTemplates = "admin_templates"
+)
 
 // ScopedClaims extends RegisteredClaims with an optional scope field for
 // restricted-purpose tokens (e.g. password reset).

@@ -133,6 +133,17 @@ func New(ctx context.Context, cfg config.AuthConfig, db *pgxpool.Pool, rdb *redi
 
 func (p *CustomAuthProvider) Name() string { return ProviderName }
 
+// GoogleIDTokenVerifier returns the Google OIDC verifier for raw ID token verification,
+// or nil if Google auth is not configured.
+func (p *CustomAuthProvider) GoogleIDTokenVerifier() social.IDTokenVerifier {
+	v, ok := p.socialVerifiers[domain.SocialGoogle]
+	if !ok {
+		return nil
+	}
+	idv, _ := v.(social.IDTokenVerifier)
+	return idv
+}
+
 func (p *CustomAuthProvider) Signup(ctx context.Context, email, pw string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	if err := password.Validate(pw); err != nil {
 		return nil, nil, domain.NewValidationError(ProviderName, "Signup", err.Error(), err)
@@ -341,6 +352,14 @@ func (p *CustomAuthProvider) ValidateScopedToken(ctx context.Context, tokenStr s
 		OnboardingComplete: u.OnboardingComplete,
 		CreatedAt:          u.CreatedAt,
 	}, nil
+}
+
+func (p *CustomAuthProvider) IssueScoped(ctx context.Context, userID, scope string, expiry time.Duration) (string, time.Time, *domain.ProviderError) {
+	t, expiresAt, err := p.tokens.IssueScoped(ctx, userID, scope, expiry)
+	if err != nil {
+		return "", time.Time{}, domain.NewInternalError(ProviderName, "IssueScoped", err)
+	}
+	return t, expiresAt, nil
 }
 
 func (p *CustomAuthProvider) RefreshToken(ctx context.Context, refreshToken string) (*domain.AuthToken, *domain.ProviderError) {
