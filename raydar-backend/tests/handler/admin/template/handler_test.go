@@ -448,6 +448,25 @@ func TestDelete_Success_Returns204(t *testing.T) {
 	}
 }
 
+func TestDelete_InUse_Returns409(t *testing.T) {
+	svc := &mockTemplateService{deleteErr: domain.NewConflictError("tpl", "Delete", nil)}
+	app := setupApp(svc, &mockParseFailureSvc{})
+
+	resp := doRequest(app, http.MethodDelete, "/templates/tpl-1", nil)
+
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusConflict)
+	}
+	body := readJSON(resp)
+	errMap, ok := body["error"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected error object in body, got: %v", body)
+	}
+	if errMap["code"] != "CONFLICT" {
+		t.Errorf("error.code = %q, want CONFLICT", errMap["code"])
+	}
+}
+
 func TestDelete_NotFound_Returns404(t *testing.T) {
 	svc := &mockTemplateService{deleteErr: domain.NewNotFoundError("tpl", "Delete", nil)}
 	app := setupApp(svc, &mockParseFailureSvc{})

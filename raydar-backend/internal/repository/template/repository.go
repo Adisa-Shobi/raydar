@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -14,6 +15,15 @@ import (
 
 // ErrNotFound is returned when a parsing template does not exist.
 var ErrNotFound = errors.New("parsing template not found")
+
+// ErrInUse is returned when a template cannot be deleted because it is still
+// referenced by one or more sender configurations.
+var ErrInUse = errors.New("template is referenced by sender configurations")
+
+func isFKViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
 
 
 type Repository interface {
@@ -253,6 +263,9 @@ func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.Pars
 func (r *pgRepository) Delete(ctx context.Context, id string) error {
 	result, err := r.db.Exec(ctx, `DELETE FROM parsing_templates WHERE id = $1`, id)
 	if err != nil {
+		if isFKViolation(err) {
+			return ErrInUse
+		}
 		return fmt.Errorf("deleting parsing template: %w", err)
 	}
 	if result.RowsAffected() == 0 {

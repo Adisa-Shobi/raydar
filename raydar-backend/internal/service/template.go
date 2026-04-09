@@ -139,6 +139,9 @@ func (s *TemplateService) Delete(ctx context.Context, id string) *domain.Provide
 		if err == template.ErrNotFound {
 			return domain.NewNotFoundError("template", "Delete", err)
 		}
+		if err == template.ErrInUse {
+			return domain.NewConflictError("template", "Delete", err)
+		}
 		return domain.NewInternalError("template", "Delete", err)
 	}
 	return nil
