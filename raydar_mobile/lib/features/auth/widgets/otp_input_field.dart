@@ -30,7 +30,7 @@ class OtpInputField extends StatelessWidget {
         fontWeight: FontWeight.w600,
       ),
       decoration: BoxDecoration(
-        color: context.colorScheme.surfaceContainerLow,
+        color: context.colorScheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(AppSpacing.sm.r),
         border: Border.all(
           color: context.colorScheme.outline.withValues(alpha: 0.3),
@@ -40,7 +40,7 @@ class OtpInputField extends StatelessWidget {
 
     final focusedTheme = defaultTheme.copyWith(
       decoration: BoxDecoration(
-        color: context.colorScheme.surfaceContainerLow,
+        color: context.colorScheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(AppSpacing.sm.r),
         border: Border.all(color: AppColors.accentBlue, width: 1.5),
       ),
@@ -48,7 +48,7 @@ class OtpInputField extends StatelessWidget {
 
     final disabledTheme = defaultTheme.copyWith(
       decoration: BoxDecoration(
-        color: context.colorScheme.surfaceContainerLow,
+        color: context.colorScheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(AppSpacing.sm.r),
         border: Border.all(
           color: context.colorScheme.outline.withValues(alpha: 0.15),

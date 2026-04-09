@@ -24,9 +24,8 @@ class SelectorChip extends StatelessWidget {
           vertical: AppSpacing.sm.h,
         ),
         decoration: BoxDecoration(
-          color: colors.surfaceContainerLow,
+          color: colors.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(100),
-          border: Border.all(color: colors.primary.withValues(alpha: 0.1)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -34,7 +33,7 @@ class SelectorChip extends StatelessWidget {
             Flexible(
               child: Text(
                 label,
-                style: context.textTheme.bodyLarge?.copyWith(
+                style: context.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
                 overflow: TextOverflow.ellipsis,
