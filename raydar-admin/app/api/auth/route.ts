@@ -1,5 +1,7 @@
 import { cookies } from "next/headers";
 
+export const runtime = "edge";
+
 export async function DELETE() {
   const cookieStore = await cookies();
   cookieStore.set("ray_admin_token", "", {
