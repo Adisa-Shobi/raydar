@@ -264,6 +264,18 @@ func (m *mockTemplateRepo) ListRegions(_ context.Context) ([]domain.Region, erro
 	return nil, nil
 }
 
+func (m *mockTemplateRepo) Create(_ context.Context, t domain.ParsingTemplate, _ []string) (*domain.ParsingTemplate, error) {
+	return &t, nil
+}
+
+func (m *mockTemplateRepo) UpdateRules(_ context.Context, _ string, t domain.ParsingTemplate, _ []string) (*domain.ParsingTemplate, error) {
+	return &t, nil
+}
+
+func (m *mockTemplateRepo) Delete(_ context.Context, _ string) error {
+	return nil
+}
+
 func (m *mockTemplateRepo) seed(templates ...domain.ParsingTemplate) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

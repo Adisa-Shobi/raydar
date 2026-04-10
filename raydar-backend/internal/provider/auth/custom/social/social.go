@@ -13,3 +13,9 @@ type Identity struct {
 type Verifier interface {
 	Verify(ctx context.Context, code string) (*Identity, error)
 }
+
+// IDTokenVerifier verifies a raw OIDC ID token without a code exchange.
+// Used for Google Identity Services (web sign-in) flows.
+type IDTokenVerifier interface {
+	VerifyIDToken(ctx context.Context, rawIDToken string) (*Identity, error)
+}

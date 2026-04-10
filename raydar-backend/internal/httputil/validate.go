@@ -108,8 +108,10 @@ func buildValidationMessage(err error) string {
 		return "validation failed"
 	}
 
-	required := make([]string, 0, len(ve))
-	nonBlank := make([]string, 0, len(ve))
+	required  := make([]string, 0, len(ve))
+	nonBlank  := make([]string, 0, len(ve))
+	badEmail  := make([]string, 0, len(ve))
+	badURL    := make([]string, 0, len(ve))
 
 	for _, fe := range ve {
 		switch fe.Tag() {
@@ -117,6 +119,10 @@ func buildValidationMessage(err error) string {
 			required = append(required, fe.Field())
 		case "min":
 			nonBlank = append(nonBlank, fe.Field())
+		case "email":
+			badEmail = append(badEmail, fe.Field())
+		case "url":
+			badURL = append(badURL, fe.Field())
 		default:
 			required = append(required, fe.Field())
 		}
@@ -130,6 +136,12 @@ func buildValidationMessage(err error) string {
 	if len(nonBlank) > 0 {
 		parts = append(parts, fmt.Sprintf("%s must not be blank",
 			strings.Join(nonBlank, " and ")))
+	}
+	for _, field := range badEmail {
+		parts = append(parts, fmt.Sprintf("%s must be a valid email address", field))
+	}
+	for _, field := range badURL {
+		parts = append(parts, fmt.Sprintf("%s must be a valid URL", field))
 	}
 
 	if len(parts) == 0 {

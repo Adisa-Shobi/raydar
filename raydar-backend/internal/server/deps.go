@@ -9,6 +9,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/core/config"
 	"github.com/shobi/raydar-backend/internal/provider"
 	auth "github.com/shobi/raydar-backend/internal/provider/auth"
+	"github.com/shobi/raydar-backend/internal/provider/auth/custom/social"
 	"github.com/shobi/raydar-backend/internal/provider/email"
 	"github.com/shobi/raydar-backend/internal/provider/exchangerate"
 	"github.com/shobi/raydar-backend/internal/provider/mailer"
@@ -26,7 +27,8 @@ type Deps struct {
 	Pool   *pgxpool.Pool
 	RDB    *goredis.Client
 
-	AuthProvider auth.AuthProvider
+	AuthProvider           auth.AuthProvider
+	GoogleIDTokenVerifier  social.IDTokenVerifier
 
 	OAuthProviders        *provider.Registry[oauth.OAuthProvider]
 	EmailProviders        *provider.Registry[email.EmailProvider]

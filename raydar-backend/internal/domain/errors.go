@@ -12,6 +12,7 @@ const (
 	ErrAuthorization
 	ErrNotFound
 	ErrRateLimited
+	ErrConflict
 	ErrValidation
 	ErrUnavailable
 	ErrInternal
@@ -27,6 +28,8 @@ func (k ProviderErrorKind) String() string {
 		return "not_found"
 	case ErrRateLimited:
 		return "rate_limited"
+	case ErrConflict:
+		return "conflict"
 	case ErrValidation:
 		return "validation"
 	case ErrUnavailable:
@@ -113,6 +116,17 @@ func NewRateLimitedError(provider, operation string, cause error) *ProviderError
 		Message:   "rate limited",
 		Cause:     cause,
 		Retryable: true,
+	}
+}
+
+func NewConflictError(provider, operation, message string, cause error) *ProviderError {
+	return &ProviderError{
+		Kind:      ErrConflict,
+		Provider:  provider,
+		Operation: operation,
+		Message:   message,
+		Cause:     cause,
+		Retryable: false,
 	}
 }
 

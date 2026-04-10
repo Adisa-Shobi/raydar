@@ -35,6 +35,9 @@ func MapProviderError(provErr *domain.ProviderError) (int, ErrorResponse) {
 	case domain.ErrRateLimited:
 		status = http.StatusTooManyRequests
 		code = "RATE_LIMITED"
+	case domain.ErrConflict:
+		status = http.StatusConflict
+		code = "CONFLICT"
 	case domain.ErrValidation:
 		status = http.StatusBadRequest
 		code = "VALIDATION_ERROR"

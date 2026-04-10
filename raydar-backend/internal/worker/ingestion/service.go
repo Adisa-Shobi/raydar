@@ -13,6 +13,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
 	oauthRepo "github.com/shobi/raydar-backend/internal/repository/oauth"
+	"github.com/shobi/raydar-backend/internal/repository/parsingfailure"
 	"github.com/shobi/raydar-backend/internal/repository/senderconfig"
 	"github.com/shobi/raydar-backend/internal/repository/transaction"
 	"github.com/shobi/raydar-backend/internal/service"
@@ -33,6 +34,7 @@ type Service struct {
 	oauthRepo       oauthRepo.Repository
 	senderRepo      senderconfig.Repository
 	transactionRepo transaction.Repository
+	failureRepo     parsingfailure.Repository
 	queue           Queue
 	dirtyFlags      DirtyFlagger
 	mode            string
@@ -47,6 +49,7 @@ func NewService(
 	oauthRepo oauthRepo.Repository,
 	senderRepo senderconfig.Repository,
 	transactionRepo transaction.Repository,
+	failureRepo parsingfailure.Repository,
 	queue Queue,
 	dirtyFlags DirtyFlagger,
 	mode string,
@@ -60,6 +63,7 @@ func NewService(
 		oauthRepo:       oauthRepo,
 		senderRepo:      senderRepo,
 		transactionRepo: transactionRepo,
+		failureRepo:     failureRepo,
 		queue:           queue,
 		dirtyFlags:      dirtyFlags,
 		mode:            mode,
@@ -156,13 +160,7 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 		return nil
 	}
 
-	configByEmail := make(map[string]domain.SenderConfiguration, len(configs))
-	addresses := make([]string, 0, len(configs))
-	for _, cfg := range configs {
-		configByEmail[strings.ToLower(cfg.EmailPattern)] = cfg
-		addresses = append(addresses, cfg.EmailPattern)
-	}
-
+	configByEmail, addresses := buildConfigMap(configs)
 	query := p.BuildSenderQuery(addresses)
 
 	// Determine the lookback epoch.
@@ -271,12 +269,14 @@ func (s *Service) processMessages(
 		if parseErr != nil {
 			log.WarnContext(ctx, "template parse failed",
 				"message_id", msg.MessageID, "error", parseErr)
+			s.recordFailure(ctx, tmpl.ID, senderCfg.ID, msg.MessageID, parseErr)
 			continue
 		}
 
 		txn, createErr := s.transactionRepo.Create(ctx, domain.CreateTransactionParams{
 			UserID:                userID,
 			SenderConfigurationID: senderCfg.ID,
+			TemplateID:            *senderCfg.TemplateID,
 			EmailMessageID:        msg.MessageID,
 			Amount:                extracted.Amount,
 			OriginalCurrency:      extracted.Currency,
@@ -367,13 +367,7 @@ func (s *Service) ProcessUserScan(ctx context.Context, userID string, afterEpoch
 			continue
 		}
 
-		configByEmail := make(map[string]domain.SenderConfiguration, len(configs))
-		addresses := make([]string, 0, len(configs))
-		for _, cfg := range configs {
-			configByEmail[strings.ToLower(cfg.EmailPattern)] = cfg
-			addresses = append(addresses, cfg.EmailPattern)
-		}
-
+		configByEmail, addresses := buildConfigMap(configs)
 		query := p.BuildSenderQuery(addresses)
 		query += fmt.Sprintf(" after:%d", afterEpoch)
 
@@ -451,6 +445,43 @@ func (s *Service) resolveEmailProviderName(oauthProvider string) string {
 		}
 	}
 	return ""
+}
+
+// recordFailure persists a parse failure. Errors here are only logged — they
+// must never interrupt the ingestion loop.
+func (s *Service) recordFailure(ctx context.Context, templateID, senderConfigID, messageID string, parseErr error) {
+	if s.failureRepo == nil {
+		return
+	}
+	errMsg := parseErr.Error()
+	errorType := "rules"
+	switch {
+	case strings.HasPrefix(errMsg, "extract amount"):
+		errorType = "amount"
+	case strings.HasPrefix(errMsg, "resolve currency"):
+		errorType = "currency"
+	}
+	if err := s.failureRepo.Insert(ctx, parsingfailure.Failure{
+		TemplateID:            templateID,
+		SenderConfigurationID: senderConfigID,
+		EmailMessageID:        messageID,
+		ErrorType:             errorType,
+		ErrorMessage:          errMsg,
+	}); err != nil {
+		s.logger.WarnContext(ctx, "failed to record parsing failure", "error", err)
+	}
+}
+
+// buildConfigMap indexes sender configurations by lowercased email pattern and
+// returns the map alongside a slice of the raw email patterns for query building.
+func buildConfigMap(configs []domain.SenderConfiguration) (map[string]domain.SenderConfiguration, []string) {
+	byEmail := make(map[string]domain.SenderConfiguration, len(configs))
+	addresses := make([]string, 0, len(configs))
+	for _, cfg := range configs {
+		byEmail[strings.ToLower(cfg.EmailPattern)] = cfg
+		addresses = append(addresses, cfg.EmailPattern)
+	}
+	return byEmail, addresses
 }
 
 func extractEmailAddr(from string) string {
