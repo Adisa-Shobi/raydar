@@ -306,6 +306,11 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 }
 
 func (h *Handler) Stats(c *fiber.Ctx) error {
+	if _, provErr := h.service.Get(c.Context(), c.Params("id")); provErr != nil {
+		status, body := httputil.MapProviderError(provErr)
+		return httputil.NoCacheJSON(c, status, body)
+	}
+
 	stats, err := h.failures.StatsForTemplate(c.Context(), c.Params("id"))
 	if err != nil {
 		return httputil.NoCacheJSON(c, http.StatusInternalServerError, httputil.ErrorResponse{
