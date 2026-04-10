@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
@@ -68,29 +67,12 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
     return AppScaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: GestureDetector(
-          onTap: () => context.go(Routes.home),
-          behavior: HitTestBehavior.opaque,
-          child: Row(
-            children: [
-              SizedBox(width: AppSpacing.lg.w),
-              Icon(
-                Icons.arrow_back,
-                size: 20.r,
-                color: context.colorScheme.primary,
-              ),
-              SizedBox(width: AppSpacing.sm.w),
-              Text(
-                'Close',
-                style: context.textTheme.bodyMedium?.copyWith(
-                  color: context.colorScheme.primary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        leadingWidth: 100.w,
         centerTitle: true,
+        titleTextStyle: context.textTheme.titleMedium,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.go(Routes.home),
+        ),
         title: BlocSelector<ReviewQueueCubit, ReviewQueueState, String>(
           selector: (state) =>
               state.status == ReviewQueueStatus.loaded &&
@@ -99,13 +81,7 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
               : '',
           builder: (context, progress) {
             if (progress.isEmpty) return const SizedBox.shrink();
-            return Text(
-              progress,
-              style: context.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w500,
-                color: context.colorScheme.primary,
-              ),
-            );
+            return Text(progress);
           },
         ),
         actions: [
@@ -119,18 +95,13 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
                 selector: (state) => state.isEditing,
                 builder: (context, isEditing) {
                   if (isEditing) return const SizedBox.shrink();
-                  return GestureDetector(
-                    onTap: context.read<ReviewQueueCubit>().startEditing,
-                    child: Padding(
-                      padding: EdgeInsets.only(right: AppSpacing.lg.w),
-                      child: Center(
-                        child: Text(
-                          'Edit',
-                          style: context.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.accentBlue,
-                          ),
-                        ),
+                  return TextButton(
+                    onPressed: context.read<ReviewQueueCubit>().startEditing,
+                    child: Text(
+                      'Edit',
+                      style: context.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.accentBlue,
                       ),
                     ),
                   );
@@ -220,7 +191,6 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
           Text(
             'All caught up!',
             style: context.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
               color: context.colorScheme.onSurface,
             ),
           ),
@@ -276,10 +246,9 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
   }
 
   Widget _buildSwipeHints(BuildContext context, {bool hasEdits = false}) {
-    final hintStyle = GoogleFonts.inter(
-      fontSize: 10.sp,
-      fontWeight: FontWeight.w500,
-      color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+    TextStyle labelStyle(Color color) => context.textTheme.labelSmall!.copyWith(
+      fontWeight: FontWeight.w600,
+      color: color,
       letterSpacing: 2,
     );
 
@@ -293,10 +262,14 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
         children: [
           Icon(
             Icons.chevron_left,
-            size: 14.r,
-            color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+            size: 18.r,
+            color: AppColors.confidenceLow.withValues(alpha: 0.6),
           ),
-          Text('REJECT', style: hintStyle),
+          SizedBox(width: AppSpacing.xs.w),
+          Text(
+            'REJECT',
+            style: labelStyle(AppColors.confidenceLow.withValues(alpha: 0.6)),
+          ),
           SizedBox(width: AppSpacing.xxl.w),
           Container(
             width: 4.r,
@@ -309,11 +282,15 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
             ),
           ),
           SizedBox(width: AppSpacing.xxl.w),
-          Text(hasEdits ? 'CORRECTED' : 'APPROVE', style: hintStyle),
+          Text(
+            hasEdits ? 'CORRECTED' : 'APPROVE',
+            style: labelStyle(AppColors.confidenceHigh.withValues(alpha: 0.6)),
+          ),
+          SizedBox(width: AppSpacing.xs.w),
           Icon(
             Icons.chevron_right,
-            size: 14.r,
-            color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+            size: 18.r,
+            color: AppColors.confidenceHigh.withValues(alpha: 0.6),
           ),
         ],
       ),
@@ -329,6 +306,7 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
       child: Row(
         children: [
           _buildFooterAction(
+            context,
             label: 'CANCEL',
             color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
             fontWeight: FontWeight.w500,
@@ -340,6 +318,7 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
             color: context.colorScheme.outlineVariant.withValues(alpha: 0.15),
           ),
           _buildFooterAction(
+            context,
             label: 'DONE',
             color: AppColors.accentBlue,
             fontWeight: FontWeight.w600,
@@ -350,7 +329,8 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
     );
   }
 
-  Widget _buildFooterAction({
+  Widget _buildFooterAction(
+    BuildContext context, {
     required String label,
     required Color color,
     required FontWeight fontWeight,
@@ -363,8 +343,7 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
         child: Center(
           child: Text(
             label,
-            style: GoogleFonts.inter(
-              fontSize: 12.sp,
+            style: context.textTheme.labelSmall?.copyWith(
               fontWeight: fontWeight,
               color: color,
               letterSpacing: 2,

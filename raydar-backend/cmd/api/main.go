@@ -127,11 +127,12 @@ func run() error {
 	}
 
 	srv, err := server.New(server.Deps{
-		Config:         cfg,
-		Logger:         logger,
-		Pool:           pool,
-		RDB:            rdb,
-		AuthProvider:   authProvider,
+		Config:                cfg,
+		Logger:                logger,
+		Pool:                  pool,
+		RDB:                   rdb,
+		AuthProvider:          authProvider,
+		GoogleIDTokenVerifier: authProvider.GoogleIDTokenVerifier(),
 		OAuthProviders: oauthProviders,
 		EmailProviders:        emailProviders,
 		ExchangeRateProviders: exchangeRateProviders,

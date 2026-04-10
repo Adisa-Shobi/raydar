@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
+import 'package:raydar_mobile/core/theme/app_spacing.dart';
 
 /// Square filter icon button matching the AppTextField decoration.
 class FilterIconButton extends StatelessWidget {
@@ -23,11 +24,8 @@ class FilterIconButton extends StatelessWidget {
         aspectRatio: 1,
         child: Container(
           decoration: BoxDecoration(
-            color: context.colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(
-              color: context.colorScheme.primary.withValues(alpha: 0.1),
-            ),
+            color: context.colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(AppSpacing.xs),
           ),
           child: Stack(
             alignment: Alignment.center,

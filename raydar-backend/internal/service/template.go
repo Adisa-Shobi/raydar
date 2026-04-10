@@ -2,12 +2,32 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/parser"
 	"github.com/shobi/raydar-backend/internal/repository/template"
 )
+
+type CreateTemplateInput struct {
+	ProviderName    string
+	SenderEmail     string
+	CategoryDefault *string
+	LogoURL         *string
+	Regions         []string
+	Rules           domain.ParsingRules
+}
+
+type UpdateTemplateInput struct {
+	ProviderName    string
+	CategoryDefault *string
+	LogoURL         *string
+	Regions         []string
+	Rules           domain.ParsingRules
+}
 
 type TemplateService struct {
 	repo   template.Repository
@@ -62,4 +82,87 @@ func (s *TemplateService) ListRegions(ctx context.Context) ([]domain.Region, *do
 		return nil, domain.NewInternalError("template", "ListRegions", err)
 	}
 	return regions, nil
+}
+
+func marshalRules(rules domain.ParsingRules) (json.RawMessage, *domain.ProviderError) {
+	b, err := json.Marshal(rules)
+	if err != nil {
+		return nil, domain.NewValidationError("template", "marshalRules", "invalid parsing rules", err)
+	}
+	return b, nil
+}
+
+func (s *TemplateService) Create(ctx context.Context, input CreateTemplateInput) (*domain.ParsingTemplate, *domain.ProviderError) {
+	rulesJSON, provErr := marshalRules(input.Rules)
+	if provErr != nil {
+		return nil, provErr
+	}
+	t := domain.ParsingTemplate{
+		ProviderName:    input.ProviderName,
+		SenderEmail:     input.SenderEmail,
+		CategoryDefault: input.CategoryDefault,
+		LogoURL:         input.LogoURL,
+		ParsingRules:    rulesJSON,
+	}
+	created, err := s.repo.Create(ctx, t, input.Regions)
+	if err != nil {
+		if err == template.ErrSenderEmailExists {
+			return nil, domain.NewConflictError("template", "Create",
+				"a template already exists for this sender email", err)
+		}
+		return nil, domain.NewInternalError("template", "Create", err)
+	}
+	return created, nil
+}
+
+func (s *TemplateService) Update(ctx context.Context, id string, input UpdateTemplateInput) (*domain.ParsingTemplate, *domain.ProviderError) {
+	rulesJSON, provErr := marshalRules(input.Rules)
+	if provErr != nil {
+		return nil, provErr
+	}
+	t := domain.ParsingTemplate{
+		ProviderName:    input.ProviderName,
+		CategoryDefault: input.CategoryDefault,
+		LogoURL:         input.LogoURL,
+		ParsingRules:    rulesJSON,
+	}
+	updated, err := s.repo.UpdateRules(ctx, id, t, input.Regions)
+	if err != nil {
+		if err == template.ErrNotFound {
+			return nil, domain.NewNotFoundError("template", "Update", err)
+		}
+		return nil, domain.NewInternalError("template", "Update", err)
+	}
+	return updated, nil
+}
+
+func (s *TemplateService) Delete(ctx context.Context, id string) *domain.ProviderError {
+	err := s.repo.Delete(ctx, id)
+	if err != nil {
+		if err == template.ErrNotFound {
+			return domain.NewNotFoundError("template", "Delete", err)
+		}
+		if err == template.ErrInUse {
+			return domain.NewConflictError("template", "Delete", "template is in use and cannot be deleted", err)
+		}
+		return domain.NewInternalError("template", "Delete", err)
+	}
+	return nil
+}
+
+func (s *TemplateService) Test(ctx context.Context, id string, msg *domain.EmailMessage) (*domain.ExtractedTransaction, *domain.ProviderError) {
+	tmpl, provErr := s.Get(ctx, id)
+	if provErr != nil {
+		return nil, provErr
+	}
+
+	if msg.ReceivedAt.IsZero() {
+		msg.ReceivedAt = time.Now()
+	}
+
+	extracted, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		return nil, domain.NewValidationError("template", "Test", err.Error(), err)
+	}
+	return extracted, nil
 }

@@ -17,7 +17,12 @@ void main() {
             'review_status': 'approved',
           },
         ],
-        'pagination': {'cursor': 'abc123', 'has_more': true, 'limit': 50},
+        'pagination': {
+          'cursor': 'abc123',
+          'has_more': true,
+          'limit': 50,
+          'total': 42,
+        },
       };
 
       final page = TransactionPage.fromJson(json);
@@ -32,7 +37,12 @@ void main() {
     test('parses empty transactions with null cursor', () {
       final json = {
         'transactions': <dynamic>[],
-        'pagination': {'cursor': null, 'has_more': false, 'limit': 50},
+        'pagination': {
+          'cursor': null,
+          'has_more': false,
+          'limit': 50,
+          'total': 0,
+        },
       };
 
       final page = TransactionPage.fromJson(json);

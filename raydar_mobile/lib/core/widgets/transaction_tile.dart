@@ -12,12 +12,6 @@ class TransactionTile extends StatelessWidget {
   final Transaction transaction;
   final VoidCallback? onTap;
 
-  static Color confidenceColor(double score) {
-    if (score >= 0.8) return AppColors.confidenceHigh;
-    if (score >= 0.5) return AppColors.confidenceMedium;
-    return AppColors.confidenceLow;
-  }
-
   @override
   Widget build(BuildContext context) {
     final displayName = transaction.merchantName ?? Transaction.unknownMerchant;
@@ -28,40 +22,33 @@ class TransactionTile extends StatelessWidget {
       decimalDigits: transaction.decimalPlaces,
     );
 
+    final isPositive =
+        transaction.transactionType == 'credit' ||
+        transaction.transactionType == 'reversal';
+    final sign = isPositive ? '+' : '\u2212';
+
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: AppSpacing.lg.h),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
+            _MerchantAvatar(name: displayName),
+            SizedBox(width: AppSpacing.md.w),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          displayName,
-                          style: context.textTheme.bodyLarge?.copyWith(
-                            fontWeight: FontWeight.w500,
-                            color: context.colorScheme.primary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      SizedBox(width: 6.w),
-                      Container(
-                        width: 6.r,
-                        height: 6.r,
-                        decoration: BoxDecoration(
-                          color: confidenceColor(transaction.confidenceScore),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    displayName,
+                    style: context.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: context.colorScheme.primary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   SizedBox(height: 2.h),
                   Text(
@@ -73,14 +60,93 @@ class TransactionTile extends StatelessWidget {
                 ],
               ),
             ),
-            Text(
-              '\u2212$formattedAmount',
-              style: context.textTheme.bodyLarge?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: context.colorScheme.primary,
-              ),
+            SizedBox(width: AppSpacing.md.w),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '$sign$formattedAmount',
+                  style: context.textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: context.colorScheme.primary,
+                  ),
+                ),
+                if (transaction.transactionType != null) ...[
+                  SizedBox(height: AppSpacing.xs.h),
+                  _TypeBadge(type: transaction.transactionType!),
+                ],
+              ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MerchantAvatar extends StatelessWidget {
+  const _MerchantAvatar({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    return Container(
+      width: 36.r,
+      height: 36.r,
+      decoration: BoxDecoration(
+        color: context.colorScheme.surfaceContainerLow,
+        shape: BoxShape.circle,
+      ),
+      child: Center(
+        child: Text(
+          initial,
+          style: context.textTheme.labelLarge?.copyWith(
+            color: context.colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TypeBadge extends StatelessWidget {
+  const _TypeBadge({required this.type});
+
+  final String type;
+
+  Color _color(BuildContext context) => switch (type) {
+    'credit' => AppColors.confidenceHigh,
+    'reversal' => AppColors.confidenceMedium,
+    _ => AppColors.confidenceLow,
+  };
+
+  /// snake_case → Title Case: 'bank_transfer' → 'Bank Transfer'
+  String get _label => type
+      .split('_')
+      .map(
+        (w) =>
+            w.isEmpty ? w : w[0].toUpperCase() + w.substring(1).toLowerCase(),
+      )
+      .join(' ');
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _color(context);
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: AppSpacing.sm.w, vertical: 2.h),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        _label,
+        style: context.textTheme.labelSmall?.copyWith(
+          color: color,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.3,
         ),
       ),
     );

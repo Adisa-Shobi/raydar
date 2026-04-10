@@ -20,7 +20,7 @@ This skill encodes Raydar's design language. The philosophy is **Editorial Preci
 1. **Quiet Authority** — The interface earns trust through restraint, not decoration. Fewer elements, more whitespace, precise typography.
 2. **Tonal Layering over Borders** — Separation comes from background color shifts between nested surfaces, not from lines or heavy shadows.
 3. **Intentional Asymmetry** — Not every grid cell needs filling. Rhythmic voids guide the eye toward the numbers that matter (balances, totals).
-4. **Bold is Functional** — Bold weight is reserved for currency totals and critical numeric data. Everything else uses Regular or Thin.
+4. **Bold is Functional** — `w700`/bold is reserved for currency totals and hero balances. Short action labels and primary CTAs may use `w500`/`w600`. Body text never gets bold — use color contrast for hierarchy instead.
 5. **Closure-scoped Builders** — Inside `BlocConsumer.builder`, define local `Widget buildXxx()` functions for each visual section. This keeps the build tree flat and readable without extracting a full widget for every piece.
 6. **Feature Widget Extraction** — When a UI chunk is reusable across screens or exceeds ~30 lines with its own parameters, extract it into `features/<name>/widgets/`. Shared widgets go in `core/widgets/`.
 
@@ -90,11 +90,26 @@ class _XxxView extends StatelessWidget {
 ### Key rules
 
 - **Outer widget** (`XxxScreen`) — `StatelessWidget`, provides the `BlocProvider`, passes `const _XxxView()` as child.
-- **Inner widget** (`_XxxView`) — `StatelessWidget`, wraps body in `AppScaffold` → `BlocConsumer`.
+- **Inner widget** (`_XxxView`) — `StatelessWidget` by default. Use `StatefulWidget` when the view needs its own lifecycle — e.g., `dispose` for timers, `initState` for local animation controllers.
 - **`listenWhen`** — guards side-effects (navigation, snackbars) so they only fire on status transitions.
 - **Inside `builder:`** — declare `cubit` and derived booleans (`isLoading`, etc.), then define local `Widget buildXxx()` functions, then return the widget tree.
 - **Spacing goes between builder calls** in `Column.children`, not inside the builder functions themselves.
 - **No underscore prefix** on local builder functions — Dart lint `no_leading_underscores_for_local_identifiers` prohibits it.
+
+### BlocSelector — surgical rebuilds
+
+When only a small part of the UI depends on a single field (e.g., an AppBar title or a single action button), use `BlocSelector` to rebuild only that widget instead of the whole body:
+
+```dart
+BlocSelector<XxxCubit, XxxState, String>(
+  selector: (state) => state.someField,
+  builder: (context, value) {
+    return Text(value);
+  },
+)
+```
+
+This is especially useful inside `AppBar.title` and `AppBar.actions` where you don't want to trigger a full rebuild.
 
 ---
 
@@ -102,7 +117,7 @@ class _XxxView extends StatelessWidget {
 
 | Scope | Where | Example |
 |-------|-------|---------|
-| Reusable across screens | `core/widgets/`, export via `widgets.dart` barrel | `AppButton`, `ErrorBanner` |
+| Reusable across screens | `core/widgets/`, export via `widgets.dart` barrel | `AppButton`, `StatusMessage` |
 | Feature-specific, >30 lines or has parameters | `features/<name>/widgets/` | `PasswordTextField`, `AuthHeader` |
 | Small inline chunks | Local `Widget buildXxx()` inside `builder:` | `buildEmailField()`, `buildTermsCheckbox()` |
 
@@ -162,8 +177,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 // Padding
 EdgeInsets.symmetric(horizontal: AppSpacing.xl.w, vertical: AppSpacing.lg.h)
 
-// Font size (custom one-off)
-GoogleFonts.inter(fontSize: 30.sp, fontWeight: FontWeight.w700)
+// Font size override
+context.textTheme.bodyLarge?.copyWith(fontSize: 30.sp, fontWeight: FontWeight.w700)
 
 // Square spinner
 SizedBox(width: 20.r, height: 20.r, child: CircularProgressIndicator(...))
@@ -179,11 +194,14 @@ The palette is defined in `lib/core/theme/app_colors.dart`. Access colors throug
 
 Build depth by nesting surfaces at different tonal levels — not with borders or shadows:
 
-| Level | Role | Use |
-|-------|------|-----|
-| 0 — Base | `colorScheme.surface` | The page canvas |
-| 1 — Cards | `colorScheme.surfaceContainerLowest` | Primary data cards, lifted feel |
-| 2 — Recessed | `colorScheme.surfaceContainerHigh` | Navigation areas, active states |
+| Level | Role | Token | Use |
+|-------|------|-------|-----|
+| 0 — Base | Page canvas | `colorScheme.surface` | Screen background |
+| 1 — Cards | Lifted feel | `colorScheme.surfaceContainerLowest` | Primary data cards |
+| 1.5 — Inner elements | Avatars, inner card rows | `colorScheme.surfaceContainerLow` | Merchant avatars, nested row fills |
+| 2 — Interactive fills | Inputs on canvas | `colorScheme.surfaceContainerHigh` | Text fields, filter buttons, chips, toggle chips, OTP cells, bottom nav |
+
+**Key rule:** Interactive components that sit directly on the page canvas (`surface`) must use `surfaceContainerHigh` as their fill. `surfaceContainerLow` is too close to `surface` without a border — only a 7-point lightness gap. `surfaceContainerHigh` provides a clear 13-point gap.
 
 ### Primary & Accent
 
@@ -198,8 +216,19 @@ Build depth by nesting surfaces at different tonal levels — not with borders o
 - Link text (Terms of Service, Privacy Policy)
 - Active/selected checkbox fill
 - Medium password-strength indicator
+- Primary action labels in footers (e.g., DONE)
 
 Access directly: `AppColors.accentBlue` — no `context` needed.
+
+### Confidence Colors
+
+Use these for transaction confidence scores and approve/reject semantics — not for general status:
+
+```dart
+AppColors.confidenceHigh    // 0xFF10B981 — green  (approve, high confidence)
+AppColors.confidenceMedium  // 0xFFFBBF24 — amber  (needs attention)
+AppColors.confidenceLow     // 0xFFEF4444 — red    (reject, low confidence)
+```
 
 ### Alpha-Value Ladder
 
@@ -231,6 +260,13 @@ Border.all(
 )
 ```
 
+### Input Borders
+
+`AppTextField`, `FilterIconButton`, `SelectorChip`, and `ToggleChip` are all **borderless** in their resting state. The `surfaceContainerHigh` fill provides the visual separation. The only borders that appear on inputs are:
+- **Focused** — `BorderSide(color: colorScheme.primary)` — signals active input
+- **Error** — `BorderSide(color: colorScheme.error)` — validation feedback
+- **OTP cells** — always bordered, because each cell needs an explicit boundary for digit entry
+
 ---
 
 ## 7. Typography
@@ -239,34 +275,18 @@ The font is **Inter** (configured in `lib/core/theme/app_typography.dart`). Acce
 
 `AppTypography.textTheme` is a **getter** (not a `const`) because all `fontSize` values use `.sp` internally for responsive scaling.
 
+Always use `context.textTheme` with `copyWith` — never call `GoogleFonts.inter()` directly in screen or widget code.
+
 ### Weight & Scale Rules
 
 | Use Case | Style | Weight | Notes |
 |----------|-------|--------|-------|
-| Hero balances | `displayLarge` / `displayMedium` | **Bold** | Centered, generous whitespace around them |
+| Hero balances | `displayLarge` / `displayMedium` | **w700** | Centered, generous whitespace around them |
 | Section titles | `headlineSmall` | Regular | Center-aligned on overview screens |
 | Body text | `bodyMedium` | Regular / Thin | The workhorse — never bold |
 | Secondary labels | `bodySmall` / `labelSmall` | Thin | Use `onSurfaceVariant` color for muted feel |
-| Currency totals | Any numeric display | **Bold** | The only non-display text that gets bold |
-
-### Custom One-Off Styles
-
-For titles that need specific sizing outside the text theme, use `GoogleFonts.inter()` directly:
-
-```dart
-import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-
-Text(
-  title,
-  style: GoogleFonts.inter(
-    fontSize: 30.sp,
-    fontWeight: FontWeight.w700,
-    letterSpacing: -0.75,
-    color: context.colorScheme.primary,
-  ),
-)
-```
+| Currency totals | Any numeric display | **w700** | The only non-display text that gets bold |
+| Short action labels | `labelSmall` | **w500–w600** | CANCEL, DONE, EDIT, etc. — uppercase, wide letter-spacing |
 
 ### Creating Text Hierarchy Without Bold
 
@@ -380,6 +400,8 @@ Cards, list items, sections, panels — these get their depth from tonal layerin
 
 ### Core Widgets (`core/widgets/`)
 
+All widgets below are exported from `core/widgets/widgets.dart`.
+
 **AppScaffold** — Configurable scaffold wrapper with keyboard-dismiss `GestureDetector`.
 
 ```dart
@@ -425,11 +447,82 @@ AppButton(
 
 Wrap in `SizedBox(width: double.infinity)` for full-width buttons.
 
-**ErrorBanner** — Error message container using `errorContainer` / `onErrorContainer` colors.
+**ErrorBanner** — Inline error message container using `errorContainer` / `onErrorContainer` colors. Use for field-level or form-level inline errors.
 
 ```dart
 ErrorBanner(message: 'Something went wrong')  // required
 ```
+
+**StatusMessage** — Full-screen centered state widget with icon, title, subtitle, and optional action. Use for whole-screen empty states and error states (not inline errors — use `ErrorBanner` for those).
+
+```dart
+StatusMessage(
+  icon: Icons.cloud_off_outlined,   // required
+  title: 'Something went wrong',    // required
+  subtitle: 'Could not load data',  // required
+  actionLabel: 'Try again',         // optional
+  onAction: cubit.reload,           // optional
+  actionVariant: AppButtonVariant.outlined,  // default: filled
+)
+```
+
+**SectionLabel** — Uppercase section header rendered in `labelSmall`, `onSurfaceVariant`, w700, `letterSpacing: 1.5`.
+
+```dart
+const SectionLabel('Spending by category')
+```
+
+**SelectorChip** — Pill-shaped dropdown trigger styled to match `AppTextField`. Shows a label and trailing chevron; triggers `onTap`.
+
+```dart
+SelectorChip(
+  label: 'Last 30 days',  // required
+  onTap: openDatePicker,  // required
+)
+```
+
+**DragHandle** — Standard drag handle pill for bottom sheets. No parameters.
+
+```dart
+const DragHandle()
+```
+
+**PullToRefresh** — Thin wrapper around `RefreshIndicator` with `AlwaysScrollableScrollPhysics` so the indicator works even when content is shorter than the viewport.
+
+```dart
+PullToRefresh(
+  onRefresh: cubit.refresh,  // required — Future<void> Function()
+  child: listView,           // required
+)
+```
+
+**showSelectionSheet\<T\>** — Generic modal bottom sheet with a scrollable selectable list. Returns `Selected<T>`, `Cleared<T>`, or `null` (dismissed).
+
+```dart
+final result = await showSelectionSheet<String>(
+  context: context,
+  title: 'Select Currency',         // required
+  items: [
+    SelectionItem(value: 'USD', label: 'US Dollar'),
+    SelectionItem(value: 'EUR', label: 'Euro'),
+  ],
+  selectedValue: state.currency,    // optional — pre-selects item
+  subtitle: 'Used for all totals',  // optional
+  clearLabel: 'Any currency',       // optional — shows a reset row at top
+  confirmLabel: 'Apply',            // default: 'Apply Selection'
+);
+
+if (result is Selected<String>) cubit.setCurrency(result.value);
+if (result is Cleared<String>) cubit.clearCurrency();
+```
+
+**TransactionTile / TransactionGroup** — Transaction list rendering. `TransactionGroup` wraps a date header + list of `TransactionTile`s.
+
+**TemplateCard / TemplateGrid** — Sender template browsing components.
+
+**CurrencySelector** — Currency picker widget.
+
+**ConnectedAccountsList** — Connected email account list.
 
 ### Auth Widgets (`features/auth/widgets/`)
 
@@ -464,9 +557,7 @@ AuthHeader(
 )
 ```
 
-Title uses `GoogleFonts.inter(fontSize: 30.sp, w700, letterSpacing: -0.75)`. Subtitle uses `bodyMedium` at `primary.withValues(alpha: 0.6)`.
-
-**AuthFooter** — Centered "Privacy  •  Terms  •  Support" text in `labelSmall` / `onSurfaceVariant`.
+**AuthFooter** — Tappable "Privacy  •  Terms  •  Support" footer. Each word opens the corresponding URL from `AppConfig` via `url_launcher`. It is a `StatefulWidget` because it owns `TapGestureRecognizer` instances that must be disposed.
 
 ```dart
 const AuthFooter()  // no parameters
@@ -497,7 +588,7 @@ SocialLoginButtons(
 
 - **Always use package imports**: `import 'package:raydar_mobile/...'` — never relative imports.
 - **Barrel exports**:
-  - `core/widgets/widgets.dart` — exports `AppScaffold`, `AppTextField`, `AppButton`, `ErrorBanner`
+  - `core/widgets/widgets.dart` — exports all core widgets (`AppScaffold`, `AppButton`, `AppTextField`, `ErrorBanner`, `StatusMessage`, `SectionLabel`, `SelectorChip`, `DragHandle`, `PullToRefresh`, `showSelectionSheet`, `TransactionTile`, `TransactionGroup`, etc.)
   - `core/extensions/extensions.dart` — exports `BuildContext` extensions
 - **Standard imports** for UI files:
   ```dart
@@ -524,6 +615,23 @@ if (state.status == XxxStatus.failure && state.errorMessage != null) ...[
 ],
 ```
 
+### Full-Screen Error / Empty State
+
+Use `StatusMessage` when the whole screen body is an error or empty state:
+
+```dart
+if (state.status == ReviewQueueStatus.failure) {
+  return StatusMessage(
+    icon: Icons.cloud_off_outlined,
+    title: 'Something went wrong',
+    subtitle: state.errorMessage ?? 'Could not load data',
+    actionLabel: 'Try again',
+    onAction: cubit.reload,
+    actionVariant: AppButtonVariant.outlined,
+  );
+}
+```
+
 ### Loading State
 
 Derive `isLoading` once, then thread it through:
@@ -531,16 +639,9 @@ Derive `isLoading` once, then thread it through:
 ```dart
 final isLoading = state.status == XxxStatus.loading;
 
-// Disable submit button
 AppButton(
   onPressed: isLoading || !state.isFormValid ? null : cubit.submit,
   label: 'Create Account',
-  isLoading: isLoading,
-)
-
-// Disable social login
-SocialLoginButtons(
-  onGooglePressed: cubit.signupWithGoogle,
   isLoading: isLoading,
 )
 ```
@@ -560,10 +661,11 @@ onPressed: isLoading || !state.isFormValid ? null : cubit.submit
 When building a new screen, verify:
 
 - [ ] Two-tier pattern: outer `XxxScreen` (BlocProvider) → inner `_XxxView` (AppScaffold + BlocConsumer)
+- [ ] Inner view is `StatelessWidget` unless lifecycle is needed (timers, animation controllers)
 - [ ] Route added to `core/routing/routes.dart` and `app_router.dart`
 - [ ] All colors from `context.colorScheme` or `AppColors` — not hardcoded hex
 - [ ] All alpha values via `.withValues(alpha:)` — not `.withOpacity()`
-- [ ] All text styles from `context.textTheme` — not manual `TextStyle()`
+- [ ] All text styles from `context.textTheme` with `copyWith` — not `GoogleFonts.inter()` directly
 - [ ] All spacing from `AppSpacing` — not magic numbers
 - [ ] All `fontSize` values use `.sp`
 - [ ] Horizontal padding/spacing uses `.w`, vertical uses `.h`
@@ -576,7 +678,7 @@ When building a new screen, verify:
 - [ ] No `Divider()` between list items — use spacing
 - [ ] No opaque borders — tonal layering or ghost borders only
 - [ ] No drop shadows on cards — tonal layering only
-- [ ] Bold weight only on currency/totals
+- [ ] w700/bold only on currency totals and hero balances; w500/w600 acceptable for short action labels
 - [ ] Generous whitespace between sections (48dp+)
 
 ---
@@ -585,16 +687,26 @@ When building a new screen, verify:
 
 - **Hardcoded colors** — Always use `context.colorScheme` or `AppColors`
 - **`.withOpacity()`** — Always use `.withValues(alpha:)` instead
-- **Hardcoded text styles** — Always use `context.textTheme`
+- **Hardcoded text styles** — Always use `context.textTheme` with `copyWith`
+- **`GoogleFonts.inter()` directly** — Use `context.textTheme.xxx?.copyWith(...)` instead
 - **Hardcoded spacing values** — Always use `AppSpacing`
 - **Unscaled hardcoded sizes** — Use `.w`/`.h`/`.sp`/`.r` extensions on all pixel values
 - **`const` on scaled values** — `EdgeInsets`, `SizedBox`, `TextStyle` with screenutil extensions cannot be `const`
 - **Scaling border widths** — Keep `width: 1.5` as-is; thin borders look wrong when scaled
 - **`Divider()` widgets** — Use spacing instead
-- **Bold body text** — Use color contrast for hierarchy
+- **Bolding body text** — Use color contrast for hierarchy; w700 is for numbers only
 - **Heavy drop shadows** — Use tonal layering
 - **Opaque borders** — Use ghost borders (15% opacity) only when needed
 - **Gradients** — The palette's power comes from its cool gray–to–navy tonal range
 - **Dark mode** — Raydar does not have a dark mode
 - **Underscore-prefixed local functions** — Dart lint prohibits `_buildXxx()` inside methods; use `buildXxx()`
 - **Relative imports** — Always use `package:raydar_mobile/` imports
+- **`TapGestureRecognizer` in a `StatelessWidget`** — Recognizers must be created in `initState` and disposed in `dispose()`. Instantiating one inside `build()` or in a `StatelessWidget` leaks memory on every rebuild. Always use a `StatefulWidget`:
+  ```dart
+  class _MyWidget extends StatefulWidget { ... }
+  class _MyWidgetState extends State<_MyWidget> {
+    late final TapGestureRecognizer _recognizer;
+    @override void initState() { super.initState(); _recognizer = TapGestureRecognizer()..onTap = _handleTap; }
+    @override void dispose() { _recognizer.dispose(); super.dispose(); }
+  }
+  ```

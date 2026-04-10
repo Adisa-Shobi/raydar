@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 )
@@ -19,6 +20,7 @@ type AuthProvider interface {
 
 	ValidateToken(ctx context.Context, token string) (*domain.AuthUser, *domain.ProviderError)
 	ValidateScopedToken(ctx context.Context, token string, scope string) (*domain.AuthUser, *domain.ProviderError)
+	IssueScoped(ctx context.Context, userID, scope string, expiry time.Duration) (string, time.Time, *domain.ProviderError)
 	RefreshToken(ctx context.Context, refreshToken string) (*domain.AuthToken, *domain.ProviderError)
 
 	// --- Session Management ---

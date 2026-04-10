@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/intl.dart';
-import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/section_label.dart';
@@ -72,25 +71,14 @@ class TransactionGroup extends StatelessWidget {
       children: [
         SectionLabel(label),
         SizedBox(height: AppSpacing.sm.h),
-        ...List.generate(transactions.length, (i) {
-          return Column(
-            children: [
-              TransactionTile(
-                transaction: transactions[i],
-                onTap: onTransactionTap != null
-                    ? () => onTransactionTap!(transactions[i])
-                    : null,
-              ),
-              if (i < transactions.length - 1)
-                Divider(
-                  height: 1,
-                  color: context.colorScheme.outlineVariant.withValues(
-                    alpha: 0.15,
-                  ),
-                ),
-            ],
-          );
-        }),
+        ...transactions.map(
+          (txn) => TransactionTile(
+            transaction: txn,
+            onTap: onTransactionTap != null
+                ? () => onTransactionTap!(txn)
+                : null,
+          ),
+        ),
       ],
     );
   }

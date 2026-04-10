@@ -14,9 +14,9 @@ export default function Footer() {
         </div>
 
         <nav className={styles.links} aria-label="Footer navigation">
-          <Link href="/privacy" className={styles.link}>Privacy Policy</Link>
+          <Link href="/privacy/" className={styles.link}>Privacy Policy</Link>
           <span className={styles.sep} aria-hidden="true">·</span>
-          <Link href="/terms" className={styles.link}>Terms of Service</Link>
+          <Link href="/terms/" className={styles.link}>Terms of Service</Link>
           <span className={styles.sep} aria-hidden="true">·</span>
           <a href="mailto:support@raydarhq.com" className={styles.link}>support@raydarhq.com</a>
         </nav>

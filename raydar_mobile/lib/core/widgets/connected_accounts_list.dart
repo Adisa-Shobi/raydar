@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/models/connected_provider.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/app_button.dart';
@@ -20,7 +21,7 @@ class ConnectedAccountsList extends StatelessWidget {
   });
 
   final List<EmailProvider> providers;
-  final Set<String> connectedProviders;
+  final List<ConnectedProvider> connectedProviders;
   final ValueChanged<String> onConnect;
   final ValueChanged<String>? onDisconnect;
   final String? connectingProvider;
@@ -61,7 +62,10 @@ class ConnectedAccountsList extends StatelessWidget {
   }
 
   Widget _buildCard(EmailProvider provider) {
-    final isConnected = connectedProviders.contains(provider.oauthProvider);
+    final connected = connectedProviders
+        .where((c) => c.provider == (provider.oauthProvider ?? provider.code))
+        .firstOrNull;
+    final isConnected = connected != null;
     final isThisLoading = isLoading && connectingProvider == provider.code;
     final isThisDisconnecting = disconnectingProvider == provider.code;
 
@@ -90,6 +94,7 @@ class ConnectedAccountsList extends StatelessWidget {
       icon: _ProviderIcon(url: provider.logoUrl),
       name: provider.name,
       isConnected: isConnected,
+      connectedEmail: connected?.email,
       action: action,
     );
   }
@@ -136,11 +141,13 @@ class _ProviderCard extends StatelessWidget {
     required this.name,
     required this.isConnected,
     required this.action,
+    this.connectedEmail,
   });
 
   final Widget icon;
   final String name;
   final bool isConnected;
+  final String? connectedEmail;
   final Widget action;
 
   @override
@@ -195,9 +202,22 @@ class _ProviderCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (connectedEmail != null) ...[
+                  AppSpacing.verticalXs,
+                  Text(
+                    connectedEmail!,
+                    style: context.textTheme.labelSmall?.copyWith(
+                      color: context.colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.6,
+                      ),
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ],
             ),
           ),
+          AppSpacing.horizontalMd,
           action,
         ],
       ),

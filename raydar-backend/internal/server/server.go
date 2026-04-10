@@ -10,6 +10,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/core/logging"
 	authHandler "github.com/shobi/raydar-backend/internal/handler/auth"
+	adminHandler "github.com/shobi/raydar-backend/internal/handler/admin"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	"github.com/shobi/raydar-backend/internal/provider/mailer"
 	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
@@ -27,11 +28,13 @@ import (
 	currencyRepo "github.com/shobi/raydar-backend/internal/repository/currency"
 	emailproviderRepo "github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	oauthRepo "github.com/shobi/raydar-backend/internal/repository/oauth"
+	parsingfailureRepo "github.com/shobi/raydar-backend/internal/repository/parsingfailure"
 	senderConfigRepo "github.com/shobi/raydar-backend/internal/repository/senderconfig"
 	templateRepo "github.com/shobi/raydar-backend/internal/repository/template"
 	merchantRepo "github.com/shobi/raydar-backend/internal/repository/merchant"
 	transactionRepo "github.com/shobi/raydar-backend/internal/repository/transaction"
 	userRepo "github.com/shobi/raydar-backend/internal/repository/user"
+	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
 	"github.com/shobi/raydar-backend/internal/service"
 	emailIngestion "github.com/shobi/raydar-backend/internal/worker/ingestion"
 )
@@ -129,10 +132,23 @@ func New(deps Deps) (*Server, error) {
 		epRepo := emailproviderRepo.NewPgRepository(deps.Pool)
 		oauthHandler.NewHandler(oauthSvc, emailSvc, epRepo, deps.EmailProviders, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
-		// --- Template (read-only) ---
+		// --- Template (read-only, user-facing) ---
 		tplRepo := templateRepo.NewPgRepository(deps.Pool)
 		tplSvc := service.NewTemplateService(tplRepo, deps.Logger)
 		templateHandler.NewHandler(tplSvc).RegisterRoutes(api, authH.RequireAuth())
+
+		// --- Parsing failure service (used by ingestion pipeline + admin stats) ---
+		failureRepo := parsingfailureRepo.NewPgRepository(deps.Pool)
+		failureSvc := service.NewParseFailureService(failureRepo, deps.Logger)
+
+		// --- Admin routes ---
+		if deps.Config.Admin.Emails != "" && deps.GoogleIDTokenVerifier != nil {
+			adminAuthSvc := service.NewAdminAuthService(
+				deps.GoogleIDTokenVerifier, deps.AuthProvider, deps.Config.Admin.Emails, deps.Logger,
+			)
+			adminHandler.NewHandler(adminAuthSvc, tplSvc, failureSvc).
+				RegisterRoutes(api, authH.RequireScope(token.ScopeAdminTemplates))
+		}
 
 		// --- Sender configuration CRUD ---
 		senderRepo := senderConfigRepo.NewPgRepository(deps.Pool)
@@ -171,6 +187,7 @@ func New(deps Deps) (*Server, error) {
 				repo,
 				senderConfigRepo.NewPgRepository(deps.Pool),
 				transactionRepo.NewPgRepository(deps.Pool),
+				failureRepo,
 				queue, dirtyFlags, ingestionMode,
 				tplSvc,
 				txnSvc,

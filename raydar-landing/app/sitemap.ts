@@ -1,12 +1,13 @@
 import type { MetadataRoute } from "next";
+import { siteUrl } from "@/lib/siteConfig";
 
 export const dynamic = "force-static";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const base = "https://raydarhq.com";
+  const now = new Date();
   return [
-    { url: base,                lastModified: new Date("2026-04-06"), changeFrequency: "monthly", priority: 1 },
-    { url: `${base}/privacy`,   lastModified: new Date("2026-04-06"), changeFrequency: "yearly",  priority: 0.5 },
-    { url: `${base}/terms`,     lastModified: new Date("2026-04-06"), changeFrequency: "yearly",  priority: 0.5 },
+    { url: siteUrl,                  lastModified: now, changeFrequency: "monthly", priority: 1 },
+    { url: `${siteUrl}/privacy/`,    lastModified: now, changeFrequency: "yearly",  priority: 0.5 },
+    { url: `${siteUrl}/terms/`,      lastModified: now, changeFrequency: "yearly",  priority: 0.5 },
   ];
 }

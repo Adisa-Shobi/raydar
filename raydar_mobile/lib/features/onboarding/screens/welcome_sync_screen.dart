@@ -32,6 +32,19 @@ class WelcomeSyncScreen extends StatelessWidget {
 class _WelcomeSyncView extends StatelessWidget {
   const _WelcomeSyncView();
 
+  String _subtitleFor(WelcomeSyncState state) {
+    return switch (state.status) {
+      WelcomeSyncStatus.scanning => 'Scanning your inbox...',
+      WelcomeSyncStatus.scanDone when state.isAsyncScan =>
+        'Scan started — processing in the background',
+      WelcomeSyncStatus.scanDone =>
+        (state.processedCount ?? 0) > 0 ? 'Scan complete' : 'Inbox scanned',
+      WelcomeSyncStatus.scanFailed =>
+        state.errorMessage ?? 'Could not scan inbox',
+      WelcomeSyncStatus.initial => '', // never rendered
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
@@ -67,19 +80,28 @@ class _WelcomeSyncView extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
                 SizedBox(height: AppSpacing.sm.h),
-                Text(
-                  'Setup complete',
-                  style: context.textTheme.titleSmall?.copyWith(
-                    color: context.colorScheme.tertiary,
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 400),
+                  child: Text(
+                    _subtitleFor(state),
+                    key: ValueKey(state.status),
+                    style: context.textTheme.titleSmall?.copyWith(
+                      color: context.colorScheme.tertiary,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
-                  textAlign: TextAlign.center,
                 ),
               ],
             );
           }
 
           Widget buildRadar() {
-            return Center(child: RadarSweep(size: RadarSweep.defaultSize.r));
+            return Center(
+              child: RadarSweep(
+                size: RadarSweep.defaultSize.r,
+                isActive: state.status == WelcomeSyncStatus.scanning,
+              ),
+            );
           }
 
           Widget buildTip() {
@@ -97,6 +119,40 @@ class _WelcomeSyncView extends StatelessWidget {
             );
           }
 
+          Widget buildResult() {
+            return Column(
+              key: const ValueKey('result'),
+              children: [
+                Text(
+                  '${state.processedCount}',
+                  style: context.textTheme.displayMedium?.copyWith(
+                    color: context.colorScheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                AppSpacing.verticalXs,
+                Text(
+                  'transaction${state.processedCount == 1 ? '' : 's'} found',
+                  style: context.textTheme.bodySmall?.copyWith(
+                    color: context.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            );
+          }
+
+          final showCount =
+              state.status == WelcomeSyncStatus.scanDone &&
+              !state.isAsyncScan &&
+              (state.processedCount ?? 0) > 0;
+
+          Widget buildContent() {
+            return AnimatedSwitcher(
+              duration: const Duration(milliseconds: 500),
+              child: showCount ? buildResult() : buildTip(),
+            );
+          }
+
           return SafeArea(
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
@@ -109,7 +165,7 @@ class _WelcomeSyncView extends StatelessWidget {
                   SizedBox(height: AppSpacing.xxxl.h),
                   buildRadar(),
                   SizedBox(height: AppSpacing.xxxl.h),
-                  buildTip(),
+                  buildContent(),
                   const Spacer(flex: 3),
                 ],
               ),

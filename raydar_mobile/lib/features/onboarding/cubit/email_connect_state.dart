@@ -1,3 +1,4 @@
+import 'package:raydar_mobile/core/models/connected_provider.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 
 enum EmailConnectStatus { initial, loading, launched, checking, done, failure }
@@ -7,7 +8,7 @@ class EmailConnectState {
     this.status = EmailConnectStatus.initial,
     this.isLoadingProviders = true,
     this.providers = const [],
-    this.connectedProviders = const {},
+    this.connectedProviders = const [],
     this.connectingProvider,
     this.disconnectingProvider,
     this.errorMessage,
@@ -16,7 +17,7 @@ class EmailConnectState {
   final EmailConnectStatus status;
   final bool isLoadingProviders;
   final List<EmailProvider> providers;
-  final Set<String> connectedProviders;
+  final List<ConnectedProvider> connectedProviders;
   final String? connectingProvider;
   final String? disconnectingProvider;
   final String? errorMessage;
@@ -25,7 +26,7 @@ class EmailConnectState {
     EmailConnectStatus? status,
     bool? isLoadingProviders,
     List<EmailProvider>? providers,
-    Set<String>? connectedProviders,
+    List<ConnectedProvider>? connectedProviders,
     String? connectingProvider,
     String? disconnectingProvider,
     String? errorMessage,

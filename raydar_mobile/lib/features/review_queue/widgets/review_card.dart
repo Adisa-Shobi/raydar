@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
@@ -32,7 +31,6 @@ class ReviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colorScheme;
-    final text = context.textTheme;
 
     return Container(
       width: double.infinity,
@@ -55,11 +53,11 @@ class ReviewCard extends StatelessWidget {
             ),
             child: Column(
               children: [
-                _buildMerchantSection(colors, text),
+                _buildMerchantSection(context),
                 SizedBox(height: AppSpacing.xxl.h),
-                _buildAmountSection(colors),
+                _buildAmountSection(context),
                 SizedBox(height: AppSpacing.xxl.h),
-                _buildConfidencePill(colors),
+                _buildConfidencePill(context),
               ],
             ),
           ),
@@ -109,18 +107,18 @@ class ReviewCard extends StatelessWidget {
     );
   }
 
-  Widget _buildMerchantSection(ColorScheme colors, TextTheme text) {
+  Widget _buildMerchantSection(BuildContext context) {
     final displayName = transaction.merchantName ?? Transaction.unknownMerchant;
 
     return Column(
       children: [
-        _buildLabel('Merchant', colors),
+        _buildLabel(context, 'Merchant'),
         SizedBox(height: AppSpacing.xs.h),
         Text(
           displayName,
-          style: text.headlineSmall?.copyWith(
+          style: context.textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.w500,
-            color: colors.primary,
+            color: context.colorScheme.primary,
             letterSpacing: -0.5,
           ),
           textAlign: TextAlign.center,
@@ -129,54 +127,51 @@ class ReviewCard extends StatelessWidget {
     );
   }
 
-  Widget _buildAmountSection(ColorScheme colors) {
+  Widget _buildAmountSection(BuildContext context) {
     final displayAmount = editedAmount ?? transaction.amount;
     final formattedAmount = formatCurrency(
       displayAmount,
-      symbol: transaction.originalCurrency,
+      currencyCode: transaction.originalCurrency,
       decimalDigits: transaction.decimalPlaces,
+    );
+    final amountStyle = context.textTheme.displayMedium?.copyWith(
+      fontWeight: FontWeight.w500,
+      color: context.colorScheme.primary,
+      letterSpacing: -2,
     );
 
     return Column(
       children: [
-        _buildLabel('Amount', colors),
+        _buildLabel(context, 'Amount'),
         SizedBox(height: AppSpacing.sm.h),
         if (isEditing)
           _buildCenteredInput(
+            context,
             initialValue: displayAmount.toStringAsFixed(
               transaction.decimalPlaces,
             ),
             onChanged: onAmountChanged,
-            colors: colors,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            prefix: transaction.originalCurrency,
-            style: GoogleFonts.inter(
-              fontSize: 48.sp,
-              fontWeight: FontWeight.w500,
-              color: colors.primary,
-              letterSpacing: -2,
-            ),
+            prefix: currencySymbolFor(transaction.originalCurrency),
+            style: amountStyle,
           )
         else
-          Text(
-            formattedAmount,
-            style: GoogleFonts.inter(
-              fontSize: 56.sp,
-              fontWeight: FontWeight.w500,
-              color: colors.primary,
-              letterSpacing: -2,
-            ),
-            textAlign: TextAlign.center,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(formattedAmount, style: amountStyle, maxLines: 1),
           ),
       ],
     );
   }
 
-  Widget _buildConfidencePill(ColorScheme colors) {
+  Widget _buildConfidencePill(BuildContext context) {
     final percentage = (transaction.confidenceScore * 100).toInt();
-    final confidenceColor = TransactionTile.confidenceColor(
-      transaction.confidenceScore,
-    );
+    final score = transaction.confidenceScore;
+    final confidenceColor = score >= 0.8
+        ? AppColors.confidenceHigh
+        : score >= 0.5
+        ? AppColors.confidenceMedium
+        : AppColors.confidenceLow;
 
     return Container(
       padding: EdgeInsets.symmetric(
@@ -184,9 +179,11 @@ class ReviewCard extends StatelessWidget {
         vertical: AppSpacing.sm.h,
       ),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: context.colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(20.r),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.1)),
+        border: Border.all(
+          color: context.colorScheme.outlineVariant.withValues(alpha: 0.1),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -202,10 +199,9 @@ class ReviewCard extends StatelessWidget {
           SizedBox(width: AppSpacing.sm.w),
           Text(
             '$percentage% Confidence',
-            style: GoogleFonts.inter(
-              fontSize: 10.sp,
+            style: context.textTheme.labelSmall?.copyWith(
               fontWeight: FontWeight.w600,
-              color: colors.onSurfaceVariant,
+              color: context.colorScheme.onSurfaceVariant,
               letterSpacing: 1.5,
             ),
           ),
@@ -224,13 +220,10 @@ class ReviewCard extends StatelessWidget {
     bool showChevron = false,
     bool highlighted = false,
   }) {
-    final colors = context.colorScheme;
-    final text = context.textTheme;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildLabel(label, colors, align: TextAlign.start),
+        _buildLabel(context, label, align: TextAlign.start),
         SizedBox(height: AppSpacing.sm.h),
         GestureDetector(
           onTap: onTap,
@@ -238,7 +231,9 @@ class ReviewCard extends StatelessWidget {
             width: double.infinity,
             padding: EdgeInsets.all(AppSpacing.lg.r),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLow.withValues(alpha: 0.5),
+              color: context.colorScheme.surfaceContainerLow.withValues(
+                alpha: 0.5,
+              ),
               borderRadius: BorderRadius.circular(12.r),
               border: highlighted
                   ? Border.all(
@@ -251,20 +246,24 @@ class ReviewCard extends StatelessWidget {
                 Icon(
                   icon,
                   size: 20.r,
-                  color: colors.onSurfaceVariant.withValues(alpha: 0.6),
+                  color: context.colorScheme.onSurfaceVariant.withValues(
+                    alpha: 0.6,
+                  ),
                 ),
                 SizedBox(width: AppSpacing.lg.w),
                 Expanded(
                   child: Text(
                     value,
-                    style: text.bodyLarge?.copyWith(color: colors.onSurface),
+                    style: context.textTheme.bodyLarge?.copyWith(
+                      color: context.colorScheme.onSurface,
+                    ),
                   ),
                 ),
                 if (showChevron)
                   Icon(
                     Icons.chevron_right,
                     size: 20.r,
-                    color: colors.onSurfaceVariant,
+                    color: context.colorScheme.onSurfaceVariant,
                   ),
               ],
             ),
@@ -297,16 +296,15 @@ class ReviewCard extends StatelessWidget {
   // --- Shared helpers ---
 
   Widget _buildLabel(
-    String label,
-    ColorScheme colors, {
+    BuildContext context,
+    String label, {
     TextAlign align = TextAlign.center,
   }) {
     final child = Text(
       label.toUpperCase(),
-      style: GoogleFonts.inter(
-        fontSize: 10.sp,
+      style: context.textTheme.labelSmall?.copyWith(
         fontWeight: FontWeight.w300,
-        color: colors.onSurfaceVariant.withValues(alpha: 0.7),
+        color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
         letterSpacing: 2,
       ),
       textAlign: align,
@@ -321,15 +319,17 @@ class ReviewCard extends StatelessWidget {
     return child;
   }
 
-  Widget _buildCenteredInput({
+  Widget _buildCenteredInput(
+    BuildContext context, {
     required String initialValue,
     required ValueChanged<String> onChanged,
-    required ColorScheme colors,
-    required TextStyle style,
+    required TextStyle? style,
     TextInputType? keyboardType,
     String? prefix,
   }) {
-    final underlineColor = colors.outlineVariant.withValues(alpha: 0.3);
+    final underlineColor = context.colorScheme.outlineVariant.withValues(
+      alpha: 0.3,
+    );
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,

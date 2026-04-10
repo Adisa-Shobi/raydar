@@ -109,6 +109,10 @@ func (m *mockAuthProvider) ResendEmailVerification(_ context.Context, _ string) 
 	return m.resendVerificationCode, m.resendVerificationErr
 }
 
+func (m *mockAuthProvider) IssueScoped(_ context.Context, _, _ string, _ time.Duration) (string, time.Time, *domain.ProviderError) {
+	return "", time.Time{}, nil
+}
+
 // --- Helpers ---
 
 func discardLogger() *slog.Logger {

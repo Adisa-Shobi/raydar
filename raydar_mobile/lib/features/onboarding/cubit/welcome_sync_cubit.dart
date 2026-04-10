@@ -29,18 +29,47 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
   Timer? _tipTimer;
 
   Future<void> _init() async {
-    await _completeOnboarding();
     if (isClosed) return;
-    emit(state.copyWith(status: WelcomeSyncStatus.ready));
+    emit(state.copyWith(status: WelcomeSyncStatus.scanning));
     _startTipRotation();
+
+    await _scanInbox();
+    await _markLocalComplete();
+
+    if (isClosed) return;
+    // Stop tips when there's something concrete to show: a count (sync scan
+    // with results) or an error. Keep them running for async scans and for
+    // sync scans with zero results — in both cases the user is still waiting.
+    final keepTips =
+        state.status == WelcomeSyncStatus.scanDone &&
+        (state.isAsyncScan || (state.processedCount ?? 0) == 0);
+    if (!keepTips) _tipTimer?.cancel();
   }
 
-  Future<void> _completeOnboarding() async {
+  Future<void> _scanInbox() async {
     try {
-      await _onboardingRepo.completeOnboarding();
+      final result = await _onboardingRepo.scanInbox();
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          status: WelcomeSyncStatus.scanDone,
+          processedCount: result.processed,
+          isAsyncScan: result.isAsync,
+        ),
+      );
     } on ApiException catch (e) {
-      AppLogger.warning('Could not notify backend of onboarding: ${e.message}');
+      AppLogger.warning('Inbox scan failed: ${e.message}');
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          status: WelcomeSyncStatus.scanFailed,
+          errorMessage: e.message,
+        ),
+      );
     }
+  }
+
+  Future<void> _markLocalComplete() async {
     try {
       await _authCubit.markOnboardingComplete();
       if (isClosed) return;

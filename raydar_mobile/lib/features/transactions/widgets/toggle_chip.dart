@@ -34,7 +34,7 @@ class ToggleChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: isSelected
               ? fillColor
-              : context.colorScheme.surfaceContainerLow,
+              : context.colorScheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(

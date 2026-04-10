@@ -18,11 +18,18 @@ type Config struct {
 	Gmail             GmailConfig
 	Ingestion         IngestionConfig
 	Auth              AuthConfig
+	Admin             AdminConfig
 	OpenAI            OpenAIConfig
 	OpenExchangeRates OpenExchangeRatesConfig
 	FCM               FCMConfig
 	ExchangeRateCache ExchangeRateCacheConfig
 	Resend            ResendConfig
+}
+
+type AdminConfig struct {
+	// Comma-separated list of Google account emails allowed admin access.
+	// e.g. "alice@example.com,bob@example.com"
+	Emails string `env:"ADMIN_EMAILS"`
 }
 
 type IngestionConfig struct {

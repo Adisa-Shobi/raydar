@@ -1,4 +1,5 @@
 export 'auth_token.dart';
+export 'connected_provider.dart';
 export 'currency.dart';
 export 'dashboard_overview.dart';
 export 'region.dart';
