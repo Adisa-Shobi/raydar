@@ -39,8 +39,8 @@ export function TemplateForm({ mode, initial }: Props) {
 
   const rules = initial?.rules;
   const [amountPattern, setAmountPattern] = useState(rules?.amount_pattern ?? "");
-  const [merchantType, setMerchantType] = useState(rules?.merchant_extraction.type ?? "");
-  const [merchantPattern, setMerchantPattern] = useState(rules?.merchant_extraction.pattern ?? "");
+  const [merchantType, setMerchantType] = useState(rules?.merchant_extraction?.type ?? "");
+  const [merchantPattern, setMerchantPattern] = useState(rules?.merchant_extraction?.pattern ?? "");
   const [dateFormats, setDateFormats] = useState(rules?.date_formats?.join("\n") ?? "");
   const [currency, setCurrency] = useState(rules?.currency ?? "");
   const [currencyPattern, setCurrencyPattern] = useState(rules?.currency_pattern ?? "");
