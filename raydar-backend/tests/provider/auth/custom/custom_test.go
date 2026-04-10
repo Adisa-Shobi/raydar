@@ -422,6 +422,9 @@ func TestVerifyResetPINSuccess(t *testing.T) {
 	if provErr == nil {
 		t.Error("scoped reset token should be rejected by ValidateToken")
 	}
+	if provErr != nil && provErr.Kind != domain.ErrAuthorization {
+		t.Errorf("Kind = %v, want ErrAuthorization (scoped token rejection must be distinguishable from auth failures)", provErr.Kind)
+	}
 
 	// But it should work for ValidateScopedToken.
 	user, provErr := env.provider.ValidateScopedToken(ctx, resetToken, "password_reset")

@@ -37,6 +37,9 @@ type mockAuthProvider struct {
 	validateUser *domain.AuthUser
 	validateErr  *domain.ProviderError
 
+	validateScopedUser *domain.AuthUser
+	validateScopedErr  *domain.ProviderError
+
 	refreshToken *domain.AuthToken
 	refreshErr   *domain.ProviderError
 
@@ -82,6 +85,9 @@ func (m *mockAuthProvider) Logout(_ context.Context, _ string) *domain.ProviderE
 }
 
 func (m *mockAuthProvider) ValidateScopedToken(_ context.Context, _ string, _ string) (*domain.AuthUser, *domain.ProviderError) {
+	if m.validateScopedUser != nil || m.validateScopedErr != nil {
+		return m.validateScopedUser, m.validateScopedErr
+	}
 	return m.validateUser, m.validateErr
 }
 

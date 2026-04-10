@@ -17,9 +17,9 @@ type Handler struct {
 }
 
 func NewHandler(
-	authSvc     *service.AdminAuthService,
-	tplSvc      templatesubhandler.TemplateService,
-	failureSvc  *service.ParseFailureService,
+	authSvc    *service.AdminAuthService,
+	tplSvc     templatesubhandler.TemplateService,
+	failureSvc *service.ParseFailureService,
 ) *Handler {
 	return &Handler{
 		auth:     authsubhandler.NewHandler(authSvc),
@@ -28,7 +28,7 @@ func NewHandler(
 }
 
 // RegisterRoutes mounts all admin routes under /admin on the given router.
-// templateAuth is applied only to template routes (requires admin_templates scope).
+// templateAuth is applied only to protected routes (requires admin_templates scope).
 func (h *Handler) RegisterRoutes(router fiber.Router, templateAuth fiber.Handler) {
 	g := router.Group("/admin")
 	h.auth.RegisterRoutes(g)

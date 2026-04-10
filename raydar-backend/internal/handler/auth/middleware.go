@@ -7,6 +7,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
 )
 
@@ -63,6 +64,47 @@ func (h *Handler) RequireScope(scope string) fiber.Handler {
 
 		c.Locals("user", user)
 		c.Locals("token", token)
+		return c.Next()
+	}
+}
+
+// RequireAuthOrScope returns middleware that accepts either a regular (unscoped)
+// token or a scoped token matching the given scope. Useful for endpoints that
+// are shared between regular users and admin callers.
+func (h *Handler) RequireAuthOrScope(scope string) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		rawToken, err := extractBearerToken(c)
+		if err != nil {
+			return httputil.NoCacheJSON(c, http.StatusUnauthorized, httputil.ErrorResponse{
+				Error: httputil.ErrorBody{
+					Code:    "AUTHENTICATION_ERROR",
+					Message: err.Error(),
+				},
+			})
+		}
+
+		user, provErr := h.service.ValidateToken(c.Context(), rawToken)
+		if provErr == nil {
+			c.Locals("user", user)
+			c.Locals("token", rawToken)
+			return c.Next()
+		}
+		// Only fall through to scoped validation when the token was rejected
+		// specifically because it carries a scope (ErrAuthorization). Any other
+		// failure (expired, revoked, bad signature) is returned immediately.
+		if provErr.Kind != domain.ErrAuthorization {
+			status, body := httputil.MapProviderError(provErr)
+			return httputil.NoCacheJSON(c, status, body)
+		}
+
+		user, provErr = h.service.ValidateScopedToken(c.Context(), rawToken, scope)
+		if provErr != nil {
+			status, body := httputil.MapProviderError(provErr)
+			return httputil.NoCacheJSON(c, status, body)
+		}
+
+		c.Locals("user", user)
+		c.Locals("token", rawToken)
 		return c.Next()
 	}
 }

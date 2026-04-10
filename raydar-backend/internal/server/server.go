@@ -51,7 +51,7 @@ type Server struct {
 }
 
 func New(deps Deps) (*Server, error) {
-	app := newFiberApp(deps.Config.Server.Environment)
+	app := newFiberApp(deps.Config.Server.Environment, deps.Config.Server.AllowedOrigins)
 	app.Use(logging.Middleware(deps.Logger))
 	app.Get("/health", healthHandler(deps.Pool, deps.RDB))
 
@@ -97,7 +97,7 @@ func New(deps Deps) (*Server, error) {
 		// --- Transaction categories (read-only) ---
 		catRepo := categoryRepo.NewPgRepository(deps.Pool)
 		catSvc := service.NewCategoryService(catRepo, deps.Logger)
-		categoryHandler.NewHandler(catSvc).RegisterRoutes(api, authH.RequireAuth())
+		categoryHandler.NewHandler(catSvc).RegisterRoutes(api, authH.RequireAuthOrScope(token.ScopeAdminTemplates))
 	}
 
 	// --- Exchange Rate Service ---
