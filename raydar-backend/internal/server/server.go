@@ -24,6 +24,7 @@ import (
 	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
+	adminallowlistRepo "github.com/shobi/raydar-backend/internal/repository/adminallowlist"
 	categoryRepo "github.com/shobi/raydar-backend/internal/repository/category"
 	currencyRepo "github.com/shobi/raydar-backend/internal/repository/currency"
 	emailproviderRepo "github.com/shobi/raydar-backend/internal/repository/emailprovider"
@@ -142,9 +143,10 @@ func New(deps Deps) (*Server, error) {
 		failureSvc := service.NewParseFailureService(failureRepo, deps.Logger)
 
 		// --- Admin routes ---
-		if deps.Config.Admin.Emails != "" && deps.GoogleIDTokenVerifier != nil {
+		if deps.GoogleIDTokenVerifier != nil {
+			allowlistRepo := adminallowlistRepo.NewPgRepository(deps.Pool)
 			adminAuthSvc := service.NewAdminAuthService(
-				deps.GoogleIDTokenVerifier, deps.AuthProvider, deps.Config.Admin.Emails, deps.Logger,
+				deps.GoogleIDTokenVerifier, deps.AuthProvider, allowlistRepo, deps.Logger,
 			)
 			adminHandler.NewHandler(adminAuthSvc, tplSvc, failureSvc).
 				RegisterRoutes(api, authH.RequireScope(token.ScopeAdminTemplates))
