@@ -60,7 +60,8 @@ func (s *AdminAuthService) AuthenticateAdmin(ctx context.Context, rawIDToken str
 			fmt.Errorf("email %s not on admin allowlist", identity.Email))
 	}
 
-	tok, expiresAt, provErr := s.issuer.IssueScoped(ctx, identity.Subject, token.ScopeAdminTemplates, adminTokenExpiry)
+	// Use normalized email as sub so it is recoverable from the token without a DB lookup.
+	tok, expiresAt, provErr := s.issuer.IssueScoped(ctx, strings.ToLower(identity.Email), token.ScopeAdminTemplates, adminTokenExpiry)
 	if provErr != nil {
 		return "", time.Time{}, provErr
 	}

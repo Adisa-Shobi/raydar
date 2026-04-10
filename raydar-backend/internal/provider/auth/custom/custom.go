@@ -336,6 +336,17 @@ func (p *CustomAuthProvider) ValidateScopedToken(ctx context.Context, tokenStr s
 		return nil, domain.NewAuthenticationError(ProviderName, "ValidateScopedToken", fmt.Errorf("invalid or expired code"))
 	}
 
+	// Admin tokens are not backed by a DB user row. The sub claim holds the
+	// admin's email (set by AdminAuthService.AuthenticateAdmin). Cryptographic
+	// validation and scope check above are sufficient; skip the user lookup.
+	if scope == token.ScopeAdminTemplates {
+		return &domain.AuthUser{
+			ID:       claims.Subject,
+			Email:    claims.Subject,
+			Provider: ProviderName,
+		}, nil
+	}
+
 	u, err := p.users.FindByID(ctx, claims.Subject)
 	if err != nil {
 		return nil, domain.NewInternalError(ProviderName, "ValidateScopedToken", err)

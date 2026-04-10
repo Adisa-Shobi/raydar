@@ -24,12 +24,14 @@ func (m *mockIDTokenVerifier) VerifyIDToken(_ context.Context, _ string) (*socia
 }
 
 type mockTokenIssuer struct {
-	tok       string
-	expiresAt time.Time
-	issueErr  *domain.ProviderError
+	tok        string
+	expiresAt  time.Time
+	issueErr   *domain.ProviderError
+	capturedID string // last userID passed to IssueScoped
 }
 
-func (m *mockTokenIssuer) IssueScoped(_ context.Context, _, _ string, _ time.Duration) (string, time.Time, *domain.ProviderError) {
+func (m *mockTokenIssuer) IssueScoped(_ context.Context, userID, _ string, _ time.Duration) (string, time.Time, *domain.ProviderError) {
+	m.capturedID = userID
 	return m.tok, m.expiresAt, m.issueErr
 }
 
@@ -57,6 +59,25 @@ func TestAdminAuthService_Success(t *testing.T) {
 	}
 	if !expiresAt.Equal(expiry) {
 		t.Errorf("expiresAt = %v, want %v", expiresAt, expiry)
+	}
+}
+
+func TestAdminAuthService_Success_UsesEmailAsSub(t *testing.T) {
+	issuer := &mockTokenIssuer{tok: "jwt"}
+	svc := newAdminAuthSvc(
+		// Mixed-case email from Google — sub must be normalized to lowercase.
+		&mockIDTokenVerifier{identity: &social.Identity{Subject: "google-sub-123", Email: "Admin@Example.COM"}},
+		issuer,
+		"admin@example.com",
+	)
+
+	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "raw-id-token")
+
+	if provErr != nil {
+		t.Fatalf("unexpected error: %v", provErr)
+	}
+	if issuer.capturedID != "admin@example.com" {
+		t.Errorf("IssueScoped userID = %q, want %q (lowercase email, not OIDC subject)", issuer.capturedID, "admin@example.com")
 	}
 }
 
