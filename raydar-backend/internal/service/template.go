@@ -29,7 +29,6 @@ type UpdateTemplateInput struct {
 	Rules           domain.ParsingRules
 }
 
-
 type TemplateService struct {
 	repo   template.Repository
 	logger *slog.Logger
@@ -107,6 +106,10 @@ func (s *TemplateService) Create(ctx context.Context, input CreateTemplateInput)
 	}
 	created, err := s.repo.Create(ctx, t, input.Regions)
 	if err != nil {
+		if err == template.ErrSenderEmailExists {
+			return nil, domain.NewConflictError("template", "Create",
+				"a template already exists for this sender email", err)
+		}
 		return nil, domain.NewInternalError("template", "Create", err)
 	}
 	return created, nil
@@ -140,7 +143,7 @@ func (s *TemplateService) Delete(ctx context.Context, id string) *domain.Provide
 			return domain.NewNotFoundError("template", "Delete", err)
 		}
 		if err == template.ErrInUse {
-			return domain.NewConflictError("template", "Delete", err)
+			return domain.NewConflictError("template", "Delete", "template is in use and cannot be deleted", err)
 		}
 		return domain.NewInternalError("template", "Delete", err)
 	}

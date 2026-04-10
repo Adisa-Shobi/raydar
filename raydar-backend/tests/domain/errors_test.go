@@ -127,7 +127,7 @@ func TestHelperConstructors(t *testing.T) {
 		{"Authorization", domain.NewAuthorizationError("p", "op", cause), domain.ErrAuthorization, false},
 		{"NotFound", domain.NewNotFoundError("p", "op", cause), domain.ErrNotFound, false},
 		{"RateLimited", domain.NewRateLimitedError("p", "op", cause), domain.ErrRateLimited, true},
-		{"Conflict", domain.NewConflictError("p", "op", cause), domain.ErrConflict, false},
+		{"Conflict", domain.NewConflictError("p", "op", "resource conflict", cause), domain.ErrConflict, false},
 		{"Validation", domain.NewValidationError("p", "op", "bad input", cause), domain.ErrValidation, false},
 		{"Unavailable", domain.NewUnavailableError("p", "op", cause), domain.ErrUnavailable, true},
 		{"Internal", domain.NewInternalError("p", "op", cause), domain.ErrInternal, false},

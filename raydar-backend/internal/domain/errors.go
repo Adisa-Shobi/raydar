@@ -119,12 +119,12 @@ func NewRateLimitedError(provider, operation string, cause error) *ProviderError
 	}
 }
 
-func NewConflictError(provider, operation string, cause error) *ProviderError {
+func NewConflictError(provider, operation, message string, cause error) *ProviderError {
 	return &ProviderError{
 		Kind:      ErrConflict,
 		Provider:  provider,
 		Operation: operation,
-		Message:   "resource is in use and cannot be deleted",
+		Message:   message,
 		Cause:     cause,
 		Retryable: false,
 	}

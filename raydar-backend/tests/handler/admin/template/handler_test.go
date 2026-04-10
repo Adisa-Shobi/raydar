@@ -368,6 +368,25 @@ func TestCreate_MissingRules_Returns400(t *testing.T) {
 	}
 }
 
+func TestCreate_DuplicateSenderEmail_Returns409(t *testing.T) {
+	svc := &mockTemplateService{
+		createErr: domain.NewConflictError("template", "Create",
+			"a template already exists for this sender email", nil),
+	}
+	app := setupApp(svc, &mockParseFailureSvc{})
+
+	resp := doRequest(app, http.MethodPost, "/templates/", validCreateBody())
+
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusConflict)
+	}
+	body := readJSON(resp)
+	errMap, _ := body["error"].(map[string]any)
+	if errMap["code"] != "CONFLICT" {
+		t.Errorf("error.code = %q, want CONFLICT", errMap["code"])
+	}
+}
+
 func TestCreate_ServiceError_Returns500(t *testing.T) {
 	svc := &mockTemplateService{createErr: domain.NewInternalError("tpl", "Create", nil)}
 	app := setupApp(svc, &mockParseFailureSvc{})
@@ -449,7 +468,7 @@ func TestDelete_Success_Returns204(t *testing.T) {
 }
 
 func TestDelete_InUse_Returns409(t *testing.T) {
-	svc := &mockTemplateService{deleteErr: domain.NewConflictError("tpl", "Delete", nil)}
+	svc := &mockTemplateService{deleteErr: domain.NewConflictError("tpl", "Delete", "template is in use and cannot be deleted", nil)}
 	app := setupApp(svc, &mockParseFailureSvc{})
 
 	resp := doRequest(app, http.MethodDelete, "/templates/tpl-1", nil)
