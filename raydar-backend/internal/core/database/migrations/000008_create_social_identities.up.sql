@@ -7,3 +7,8 @@ CREATE TABLE social_identities (
     CONSTRAINT uq_social_provider_subject UNIQUE (provider, subject)
 );
 CREATE INDEX idx_social_identities_user_id ON social_identities (user_id);
+
+CREATE TABLE admin_allowlist (
+    email      TEXT PRIMARY KEY CHECK (email = lower(email)),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

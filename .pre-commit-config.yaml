@@ -30,3 +30,21 @@ repos:
       files: ^raydar_mobile/
       require_serial: true
       pass_filenames: false
+
+    - id: admin-biome
+      name: admin-biome
+      description: Lint and format check for raydar-admin
+      entry: bash -c 'cd raydar-admin && pnpm exec biome check .'
+      language: system
+      files: ^raydar-admin/
+      require_serial: true
+      pass_filenames: false
+
+    - id: admin-typecheck
+      name: admin-typecheck
+      description: TypeScript type check for raydar-admin
+      entry: bash -c 'cd raydar-admin && pnpm exec tsc --noEmit'
+      language: system
+      files: ^raydar-admin/.*\.(ts|tsx)$
+      require_serial: true
+      pass_filenames: false

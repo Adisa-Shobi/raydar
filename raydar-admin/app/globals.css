@@ -1,0 +1,155 @@
+@import "tailwindcss";
+
+@theme {
+  /* Font */
+  --font-sans: var(--font-inter);
+
+  /* Primary — Deep Navy */
+  --color-primary: #0f2b4c;
+  --color-on-primary: #ffffff;
+
+  /* Surfaces — Cool Gray Tonal Range */
+  --color-surface: #f8fafb;
+  --color-surface-lowest: #ffffff;
+  --color-surface-low: #f1f4f8;
+  --color-surface-high: #e8ecf1;
+  --color-surface-highest: #dde3eb;
+
+  /* Text */
+  --color-on-surface: #1a202c;
+  --color-on-surface-variant: #6b7a8d;
+
+  /* Outlines */
+  --color-outline: #94a3b8;
+  --color-outline-variant: #cbd5e1;
+
+  /* Error */
+  --color-error: #c53030;
+  --color-error-container: #fed7d7;
+  --color-on-error-container: #63171b;
+
+  /* Accent */
+  --color-accent: #3b82f6;
+
+  /* Tertiary */
+  --color-tertiary: #1a7f6d;
+
+  /* Confidence */
+  --color-confidence-high: #10b981;
+  --color-confidence-medium: #fbbf24;
+  --color-confidence-low: #ef4444;
+
+  /* Easing curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* ── Base ───────────────────────────────────────────────────────────────────── */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+}
+
+::selection {
+  background: #0f2b4c;
+  color: #ffffff;
+}
+
+/* Disable tap highlight on mobile */
+* {
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+}
+
+/* ── Interaction ────────────────────────────────────────────────────────────── */
+
+/* Press feedback on all interactive elements */
+button,
+a[role="button"] {
+  transition:
+    transform 150ms var(--ease-out),
+    opacity 150ms var(--ease-out);
+}
+
+button:active,
+a[role="button"]:active {
+  transform: scale(0.97);
+}
+
+/* Hover-only media query — don't flash on touch */
+@media (hover: hover) and (pointer: fine) {
+  button:hover {
+    opacity: 0.9;
+  }
+}
+
+/* ── Entry animations ───────────────────────────────────────────────────────── */
+
+@keyframes fadeUp {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-enter {
+  opacity: 0;
+  transform: translateY(6px);
+  animation: fadeUp 280ms var(--ease-out) forwards;
+}
+
+/* Stagger delays for list items */
+.stagger-1 {
+  animation-delay: 0ms;
+}
+.stagger-2 {
+  animation-delay: 40ms;
+}
+.stagger-3 {
+  animation-delay: 80ms;
+}
+.stagger-4 {
+  animation-delay: 120ms;
+}
+.stagger-5 {
+  animation-delay: 160ms;
+}
+.stagger-6 {
+  animation-delay: 200ms;
+}
+.stagger-7 {
+  animation-delay: 240ms;
+}
+.stagger-8 {
+  animation-delay: 280ms;
+}
+
+/* Result card entry */
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-result {
+  animation: slideIn 320ms var(--ease-out) forwards;
+}
+
+/* ── Tabular numbers ────────────────────────────────────────────────────────── */
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
