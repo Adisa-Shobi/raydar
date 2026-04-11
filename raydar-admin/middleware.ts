@@ -1,6 +1,8 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
+export const runtime = "edge";
+
 const PUBLIC_PATHS = ["/login", "/api/auth/google"];
 
 export function middleware(request: NextRequest) {
