@@ -18,32 +18,30 @@ type scopedTokenIssuer interface {
 	IssueScoped(ctx context.Context, userID, scope string, expiry time.Duration) (string, time.Time, *domain.ProviderError)
 }
 
+type allowlistRepository interface {
+	Contains(ctx context.Context, email string) (bool, error)
+}
+
 // AdminAuthService verifies a Google ID token against an allowlist of emails
 // and issues an admin-scoped JWT on success.
 type AdminAuthService struct {
-	verifier      social.IDTokenVerifier
-	issuer        scopedTokenIssuer
-	allowedEmails map[string]struct{}
-	logger        *slog.Logger
+	verifier  social.IDTokenVerifier
+	issuer    scopedTokenIssuer
+	allowlist allowlistRepository
+	logger    *slog.Logger
 }
 
 func NewAdminAuthService(
 	verifier social.IDTokenVerifier,
 	issuer scopedTokenIssuer,
-	adminEmails string,
+	allowlist allowlistRepository,
 	logger *slog.Logger,
 ) *AdminAuthService {
-	allowed := make(map[string]struct{})
-	for _, e := range strings.Split(adminEmails, ",") {
-		if trimmed := strings.ToLower(strings.TrimSpace(e)); trimmed != "" {
-			allowed[trimmed] = struct{}{}
-		}
-	}
 	return &AdminAuthService{
-		verifier:      verifier,
-		issuer:        issuer,
-		allowedEmails: allowed,
-		logger:        logger,
+		verifier:  verifier,
+		issuer:    issuer,
+		allowlist: allowlist,
+		logger:    logger,
 	}
 }
 
@@ -52,17 +50,25 @@ func NewAdminAuthService(
 func (s *AdminAuthService) AuthenticateAdmin(ctx context.Context, rawIDToken string) (string, time.Time, *domain.ProviderError) {
 	identity, err := s.verifier.VerifyIDToken(ctx, rawIDToken)
 	if err != nil {
+		s.logger.ErrorContext(ctx, "admin id token verification failed", "error", err)
 		return "", time.Time{}, domain.NewAuthenticationError("adminAuth", "AuthenticateAdmin", err)
 	}
 
-	if _, ok := s.allowedEmails[strings.ToLower(identity.Email)]; !ok {
+	normalizedEmail := strings.ToLower(identity.Email)
+	ok, err := s.allowlist.Contains(ctx, normalizedEmail)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "admin allowlist lookup failed", "error", err)
+		return "", time.Time{}, domain.NewInternalError("adminAuth", "AuthenticateAdmin", err)
+	}
+	if !ok {
+		s.logger.WarnContext(ctx, "admin login attempt from unlisted email", "email", normalizedEmail)
 		return "", time.Time{}, domain.NewAuthorizationError("adminAuth", "AuthenticateAdmin",
-			fmt.Errorf("email %s not on admin allowlist", identity.Email))
+			fmt.Errorf("email %s not on admin allowlist", normalizedEmail))
 	}
 
-	// Use normalized email as sub so it is recoverable from the token without a DB lookup.
-	tok, expiresAt, provErr := s.issuer.IssueScoped(ctx, strings.ToLower(identity.Email), token.ScopeAdminTemplates, adminTokenExpiry)
+	tok, expiresAt, provErr := s.issuer.IssueScoped(ctx, normalizedEmail, token.ScopeAdminTemplates, adminTokenExpiry)
 	if provErr != nil {
+		s.logger.ErrorContext(ctx, "admin scoped token issuance failed", "error", provErr)
 		return "", time.Time{}, provErr
 	}
 	return tok, expiresAt, nil

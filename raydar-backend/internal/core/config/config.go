@@ -18,18 +18,11 @@ type Config struct {
 	Gmail             GmailConfig
 	Ingestion         IngestionConfig
 	Auth              AuthConfig
-	Admin             AdminConfig
 	OpenAI            OpenAIConfig
 	OpenExchangeRates OpenExchangeRatesConfig
 	FCM               FCMConfig
 	ExchangeRateCache ExchangeRateCacheConfig
 	Resend            ResendConfig
-}
-
-type AdminConfig struct {
-	// Comma-separated list of Google account emails allowed admin access.
-	// e.g. "alice@example.com,bob@example.com"
-	Emails string `env:"ADMIN_EMAILS"`
 }
 
 type IngestionConfig struct {
@@ -126,10 +119,11 @@ type ResendConfig struct {
 }
 
 type ServerConfig struct {
-	Port        int    `env:"PORT"        envDefault:"8000"`
-	BaseURL     string `env:"BASE_URL"    envDefault:"http://localhost:8000"`
-	Environment string `env:"ENVIRONMENT" envDefault:"development"`
-	LogLevel    string `env:"LOG_LEVEL"   envDefault:"info"`
+	Port           int    `env:"PORT"                envDefault:"8000"`
+	BaseURL        string `env:"BASE_URL"            envDefault:"http://localhost:8000"`
+	Environment    string `env:"ENVIRONMENT"         envDefault:"development"`
+	LogLevel       string `env:"LOG_LEVEL"           envDefault:"info"`
+	AllowedOrigins string `env:"CORS_ALLOWED_ORIGINS" envDefault:"https://admin.raydarhq.com"`
 }
 
 type DatabaseConfig struct {

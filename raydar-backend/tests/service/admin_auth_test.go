@@ -35,8 +35,25 @@ func (m *mockTokenIssuer) IssueScoped(_ context.Context, userID, _ string, _ tim
 	return m.tok, m.expiresAt, m.issueErr
 }
 
-func newAdminAuthSvc(verifier *mockIDTokenVerifier, issuer *mockTokenIssuer, emails string) *service.AdminAuthService {
-	return service.NewAdminAuthService(verifier, issuer, emails, slog.New(slog.DiscardHandler))
+type mockAllowlist struct {
+	allowed map[string]struct{}
+	err     error
+}
+
+func (m *mockAllowlist) Contains(_ context.Context, email string) (bool, error) {
+	if m.err != nil {
+		return false, m.err
+	}
+	_, ok := m.allowed[email]
+	return ok, nil
+}
+
+func newAdminAuthSvc(verifier *mockIDTokenVerifier, issuer *mockTokenIssuer, allowed ...string) *service.AdminAuthService {
+	m := make(map[string]struct{})
+	for _, e := range allowed {
+		m[e] = struct{}{}
+	}
+	return service.NewAdminAuthService(verifier, issuer, &mockAllowlist{allowed: m}, slog.New(slog.DiscardHandler))
 }
 
 // --- Tests ---
@@ -121,7 +138,7 @@ func TestAdminAuthService_AllowlistIsCaseInsensitive(t *testing.T) {
 	svc := newAdminAuthSvc(
 		&mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-3", Email: "Admin@Example.COM"}},
 		&mockTokenIssuer{tok: "jwt"},
-		"admin@example.com", // lowercase in allowlist
+		"admin@example.com", // stored lowercase in allowlist
 	)
 
 	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "token")
@@ -131,31 +148,36 @@ func TestAdminAuthService_AllowlistIsCaseInsensitive(t *testing.T) {
 	}
 }
 
-func TestAdminAuthService_AllowlistTrimsWhitespace(t *testing.T) {
-	svc := newAdminAuthSvc(
-		&mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-4", Email: "admin@example.com"}},
-		&mockTokenIssuer{tok: "jwt"},
-		"  admin@example.com  ,  other@example.com  ", // whitespace around emails
-	)
-
-	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "token")
-
-	if provErr != nil {
-		t.Fatalf("unexpected error for whitespace-padded allowlist: %v", provErr)
-	}
-}
-
 func TestAdminAuthService_MultipleAllowedEmails(t *testing.T) {
 	svc := newAdminAuthSvc(
-		&mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-5", Email: "second@example.com"}},
+		&mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-4", Email: "second@example.com"}},
 		&mockTokenIssuer{tok: "jwt"},
-		"first@example.com,second@example.com,third@example.com",
+		"first@example.com", "second@example.com", "third@example.com",
 	)
 
 	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "token")
 
 	if provErr != nil {
 		t.Fatalf("unexpected error for second email in allowlist: %v", provErr)
+	}
+}
+
+func TestAdminAuthService_AllowlistError_ReturnsInternalError(t *testing.T) {
+	verifier := &mockIDTokenVerifier{identity: &social.Identity{Subject: "sub-5", Email: "admin@example.com"}}
+	issuer := &mockTokenIssuer{}
+	svc := service.NewAdminAuthService(verifier, issuer,
+		&mockAllowlist{err: errors.New("db connection lost")},
+		slog.New(slog.DiscardHandler),
+	)
+
+	_, _, provErr := svc.AuthenticateAdmin(context.Background(), "valid-token")
+
+	if provErr == nil {
+		t.Fatal("expected error, got nil")
+		return
+	}
+	if provErr.Kind != domain.ErrInternal {
+		t.Errorf("error kind = %v, want ErrInternal", provErr.Kind)
 	}
 }
 

@@ -305,7 +305,7 @@ func (p *CustomAuthProvider) ValidateToken(ctx context.Context, tokenStr string)
 	}
 
 	if claims.Scope != "" {
-		return nil, domain.NewAuthenticationError(ProviderName, "ValidateToken", fmt.Errorf("token has restricted scope"))
+		return nil, domain.NewAuthorizationError(ProviderName, "ValidateToken", fmt.Errorf("token has restricted scope"))
 	}
 
 	u, err := p.users.FindByID(ctx, claims.Subject)
@@ -333,7 +333,7 @@ func (p *CustomAuthProvider) ValidateScopedToken(ctx context.Context, tokenStr s
 	}
 
 	if claims.Scope != scope {
-		return nil, domain.NewAuthenticationError(ProviderName, "ValidateScopedToken", fmt.Errorf("invalid or expired code"))
+		return nil, domain.NewAuthenticationError(ProviderName, "ValidateScopedToken", fmt.Errorf("token scope mismatch"))
 	}
 
 	// Admin tokens are not backed by a DB user row. The sub claim holds the

@@ -1,0 +1,30 @@
+# Next.js
+.next/
+out/
+
+# Dependencies
+node_modules/
+
+# Environment
+.env
+.env.local
+.env*.local
+.envrc
+
+# Build output
+dist/
+
+# Debug
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS
+.DS_Store
+
+# OpenNext / Wrangler
+.open-next/
+.wrangler/
+cloudflare-env.d.ts
+.dev.vars
