@@ -175,7 +175,11 @@ function TestPanel({ template }: { template: Template }) {
   const [from, setFrom] = useState(template.sender_email);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
-  const [receivedAt, setReceivedAt] = useState(() => new Date().toISOString().slice(0, 16));
+  const [receivedAt, setReceivedAt] = useState(() => {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    return now.toISOString().slice(0, 16);
+  });
 
   const testMutation = useMutation({
     mutationFn: async (payload: TestPayload): Promise<TestResult> => {
