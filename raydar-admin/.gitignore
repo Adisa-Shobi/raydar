@@ -22,3 +22,9 @@ yarn-error.log*
 
 # OS
 .DS_Store
+
+# OpenNext / Wrangler
+.open-next/
+.wrangler/
+cloudflare-env.d.ts
+.dev.vars

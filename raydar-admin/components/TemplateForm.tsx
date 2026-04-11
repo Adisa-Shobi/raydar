@@ -5,10 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Category, CreateTemplateInput, Region, Template, UpdateTemplateInput } from "@/types";
 
-interface Props {
-  mode: "create" | "edit";
-  initial?: Template;
-}
+type Props = { mode: "create"; initial?: never } | { mode: "edit"; initial: Template };
 
 async function fetchCategories(): Promise<{ categories: Category[] }> {
   const res = await fetch("/api/categories");
