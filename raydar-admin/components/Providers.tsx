@@ -14,12 +14,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
       })
   );
 
-  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-  if (!googleClientId) throw new Error("NEXT_PUBLIC_GOOGLE_CLIENT_ID is not set");
-
   return (
     <QueryClientProvider client={queryClient}>
-      <GoogleOAuthProvider clientId={googleClientId}>{children}</GoogleOAuthProvider>
+      <GoogleOAuthProvider clientId={process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? ""}>
+        {children}
+      </GoogleOAuthProvider>
     </QueryClientProvider>
   );
 }
