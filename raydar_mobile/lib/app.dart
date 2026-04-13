@@ -36,6 +36,7 @@ class App extends StatelessWidget {
           child: MaterialApp.router(
             title: 'Raydar',
             theme: AppTheme.light,
+            debugShowCheckedModeBanner: false,
             routerConfig: buildRouter(sl<AuthCubit>()),
           ),
         );
