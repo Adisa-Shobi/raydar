@@ -22,7 +22,7 @@ const playfair = Playfair_Display({
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Raydar — Spending tracking from your transaction alerts.",
+    default: "Raydar: Spending tracking from your transaction alerts.",
     template: "%s | Raydar",
   },
   description:
@@ -33,7 +33,7 @@ export const metadata: Metadata = {
     locale: "en_US",
     url: "https://raydarhq.com",
     siteName: "Raydar",
-    title: "Raydar — Spending tracking from your transaction alerts.",
+    title: "Raydar: Spending tracking from your transaction alerts.",
     description:
       "Turn your transaction alerts into automatic spending insights. Every purchase tracked, every currency supported.",
     images: [
@@ -41,13 +41,13 @@ export const metadata: Metadata = {
         url: "https://raydarhq.com/opengraph-image.png",
         width: 1200,
         height: 630,
-        alt: "Raydar — Spending tracking from your transaction alerts.",
+        alt: "Raydar: Spending tracking from your transaction alerts.",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Raydar — Spending tracking from your transaction alerts.",
+    title: "Raydar: Spending tracking from your transaction alerts.",
     description:
       "Turn transaction alerts into automatic spending insights. Every purchase, every currency, zero effort.",
     images: ["https://raydarhq.com/opengraph-image.png"],
