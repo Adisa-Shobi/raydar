@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "https://raydarhq.com/privacy" },
 };
 
-const LAST_UPDATED = "6 April 2026";
+const LAST_UPDATED = "13 April 2026";
 
 const TOC = [
   { id: "controller", label: "Data Controller" },
@@ -125,6 +125,14 @@ export default function PrivacyPage() {
                 </a>{" "}
                 and removing Raydar from the list of connected apps.
               </p>
+              <p>
+                <strong>Sharing of Google user data:</strong> We do not transfer or disclose your Google
+                user data to third parties except as described here. Stripped transaction text (with all
+                personally identifiable information removed — no email addresses, names, or account numbers)
+                may be sent to <strong>OpenAI</strong> solely to categorise transactions where our template
+                parser cannot identify a format. Raw email content is never transmitted to any third party.
+                Google user data is not sold to or shared with any other party for any purpose.
+              </p>
             </div>
             <p>
               Data obtained via the Gmail API is used solely to provide the Raydar service to you. It is
@@ -164,6 +172,10 @@ export default function PrivacyPage() {
               verification, password reset). Your email address is passed to Resend for this purpose only.
             </p>
             <p>We do not sell your personal data to any third party.</p>
+            <p>
+              In the event of a merger, acquisition, or sale of assets, Google user data will only be
+              transferred to the acquiring entity after obtaining your explicit prior consent.
+            </p>
           </section>
 
           <section id="security" className={styles.section}>
