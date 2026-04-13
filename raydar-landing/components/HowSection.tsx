@@ -7,21 +7,21 @@ import styles from "./HowSection.module.css";
 const STEPS = [
   {
     title: "Connect your inbox",
-    desc: "Link your email in one tap. Read-only access, only to senders you choose.",
-    image: "/screenshots/sender.webp",
-    alt: "Raydar sender selection screen",
+    desc: "Link your email in one tap. Read-only access, revocable at any time.",
+    image: "/screenshots/inbox.webp",
+    alt: "Raydar inbox connection screen",
+  },
+  {
+    title: "Select financial services",
+    desc: "Choose which senders to track: banks, merchants, and payment apps. Raydar works with any service that emails you receipts.",
+    image: "/screenshots/templates.webp",
+    alt: "Raydar financial service selection screen",
   },
   {
     title: "We handle the rest",
-    desc: "Every purchase is categorised and converted to your home currency automatically.",
-    image: "/screenshots/transactions.webp",
-    alt: "Raydar transaction list",
-  },
-  {
-    title: "Full visibility",
-    desc: "View your consolidated spending across every merchant and currency in a single, clean dashboard.",
-    image: "/screenshots/dashboard.webp",
-    alt: "Raydar spending dashboard",
+    desc: "Every transaction is parsed, categorised, and converted to your home currency automatically.",
+    image: "/screenshots/scan.webp",
+    alt: "Raydar scanning and processing transactions",
   },
 ];
 
@@ -120,8 +120,8 @@ export default function HowSection() {
                 <Image
                   src={step.image}
                   alt={step.alt}
-                  width={940}
-                  height={1920}
+                  width={640}
+                  height={1307}
                   sizes="260px"
                   loading="lazy"
                   className={styles.screenshot}

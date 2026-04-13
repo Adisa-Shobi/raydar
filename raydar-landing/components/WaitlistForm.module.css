@@ -1,0 +1,124 @@
+.wrapper {
+  width: 100%;
+  max-width: 480px;
+}
+
+.form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 1.0625rem 1rem;
+  border-radius: 8px;
+  border: 1.5px solid var(--border-ghost);
+  background: var(--white);
+  font-size: 1rem;
+  font-family: inherit;
+  color: var(--text);
+  transition: border-color 200ms ease;
+}
+
+.input::placeholder {
+  color: var(--text-secondary);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--navy);
+}
+
+.input:disabled {
+  opacity: 0.6;
+}
+
+.button {
+  display: inline-block;
+  background: var(--navy);
+  color: var(--white);
+  padding: 1.0625rem 2.5rem;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  box-shadow: 0 20px 40px rgba(15, 43, 76, 0.15);
+  transition: background 200ms ease, transform 200ms ease, box-shadow 200ms ease;
+  user-select: none;
+  white-space: nowrap;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+@media (hover: hover) {
+  .button:not(:disabled):hover {
+    background: var(--navy-mid);
+    transform: translateY(-2px);
+    box-shadow: 0 24px 48px rgba(15, 43, 76, 0.2);
+  }
+}
+
+.button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.success {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.successIcon {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--navy);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.successTitle {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--navy);
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+}
+
+.successBody {
+  font-size: 0.9375rem;
+  color: var(--text-secondary);
+  font-weight: 300;
+  line-height: 1.5;
+  margin-top: 2px;
+}
+
+.error {
+  font-size: 0.875rem;
+  color: #c0392b;
+  margin-top: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  .wrapper {
+    max-width: 100%;
+  }
+
+  .form {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .button {
+    width: 100%;
+    text-align: center;
+  }
+}

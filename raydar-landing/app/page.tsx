@@ -3,13 +3,12 @@ import Image from "next/image";
 import CurrencyCanvas from "@/components/CurrencyCanvas";
 import AnimatedSection from "@/components/AnimatedSection";
 import HowSection from "@/components/HowSection";
+import WaitlistForm from "@/components/WaitlistForm";
 import styles from "./page.module.css";
 
 export const metadata: Metadata = {
   alternates: { canonical: "https://raydarhq.com" },
 };
-
-const WAITLIST_URL = "https://raydar.framer.website/";
 
 const TOASTS = [
   { name: "Jumia · ₦12,500",   color: "#FF6B35" },
@@ -39,14 +38,7 @@ export default function Home() {
               clarity on your spending.
             </p>
             <div className={styles.heroActions}>
-              <a
-                href={WAITLIST_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.ctaButton}
-              >
-                Join the waitlist
-              </a>
+              <WaitlistForm />
             </div>
           </div>
 
@@ -125,14 +117,7 @@ export default function Home() {
             <p className={styles.ctaBody}>
               Join the waitlist and be first when we launch.
             </p>
-            <a
-              href={WAITLIST_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.ctaButton}
-            >
-              Join the waitlist
-            </a>
+            <WaitlistForm />
           </AnimatedSection>
         </div>
       </section>
