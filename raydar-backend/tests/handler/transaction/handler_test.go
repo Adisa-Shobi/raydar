@@ -36,17 +36,6 @@ func newMockRepo() *mockTransactionRepo {
 	return &mockTransactionRepo{}
 }
 
-func (m *mockTransactionRepo) ExistsByMessageID(_ context.Context, userID, emailMessageID string) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, txn := range m.transactions {
-		if txn.UserID == userID && txn.EmailMessageID == emailMessageID {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 func (m *mockTransactionRepo) Create(_ context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -21,6 +21,8 @@ import (
 
 const maxMessagesPerFetch = 20
 
+const SyncOverlapSeconds = 5
+
 // scanMaxMessages is the high limit used for onboarding scans.
 const scanMaxMessages = 500
 
@@ -175,7 +177,7 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 		}
 		afterEpoch = startOfTodayUTC()
 		if lastSync != nil {
-			afterEpoch = lastSync.Unix()
+			afterEpoch = lastSync.Unix() - SyncOverlapSeconds
 		}
 	}
 	query += fmt.Sprintf(" after:%d", afterEpoch)
@@ -185,6 +187,8 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 	if opts != nil && opts.MaxMessages > 0 {
 		maxMessages = opts.MaxMessages
 	}
+
+	syncPoint := time.Now()
 
 	messages, provErr := p.ListMessages(ctx, accessToken, query, maxMessages)
 	if provErr != nil {
@@ -197,14 +201,14 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 	log.InfoContext(ctx, "ingestion batch complete",
 		"listed", len(messages), "processed", processed)
 
-	if err := s.oauthRepo.UpdateLastSync(ctx, userID, p.OAuthProvider()); err != nil {
+	if err := s.oauthRepo.UpdateLastSyncTo(ctx, userID, p.OAuthProvider(), syncPoint); err != nil {
 		log.ErrorContext(ctx, "failed to update last sync", "error", err)
 	}
 	return nil
 }
 
-// processMessages handles the dedup → fetch → parse → persist loop for a batch
-// of message stubs. Returns the number of successfully created transactions.
+// processMessages fetches, parses, and persists a batch of message stubs.
+// Duplicate email_message_ids are handled by the DB unique constraint.
 func (s *Service) processMessages(
 	ctx context.Context,
 	log *slog.Logger,
@@ -217,16 +221,6 @@ func (s *Service) processMessages(
 	var processed int
 	templateCache := make(map[string]*domain.ParsingTemplate)
 	for _, stub := range messages {
-		exists, err := s.transactionRepo.ExistsByMessageID(ctx, userID, stub.MessageID)
-		if err != nil {
-			log.ErrorContext(ctx, "dedup check failed",
-				"message_id", stub.MessageID, "error", err)
-			continue
-		}
-		if exists {
-			continue
-		}
-
 		msg, provErr := p.GetMessage(ctx, accessToken, stub.MessageID)
 		if provErr != nil {
 			if provErr.Kind == domain.ErrNotFound {
@@ -332,6 +326,7 @@ func (s *Service) ProcessUserScan(ctx context.Context, userID string, afterEpoch
 	}
 
 	// 2. For each connected account, resolve provider + fetch message stubs.
+	syncPoint := time.Now()
 	var work []accountWork
 	var totalMessages int
 
@@ -400,31 +395,30 @@ func (s *Service) ProcessUserScan(ctx context.Context, userID string, afterEpoch
 	if totalMessages > scanAsyncThreshold {
 		log.InfoContext(ctx, "onboarding scan exceeds threshold, processing in background",
 			"found", totalMessages, "threshold", scanAsyncThreshold)
-		go s.processWorkInBackground(context.WithoutCancel(ctx), userID, work)
+		go s.processWorkInBackground(context.WithoutCancel(ctx), userID, syncPoint, work)
 		return &domain.ScanResult{Found: totalMessages, Async: true}, nil
 	}
 
 	// 4. Process synchronously.
 	log.InfoContext(ctx, "onboarding scan processing synchronously", "found", totalMessages)
-	_ = s.processWork(ctx, userID, work)
+	_ = s.processWork(ctx, userID, syncPoint, work)
 	return &domain.ScanResult{Found: totalMessages, Async: false}, nil
 }
 
-func (s *Service) processWorkInBackground(ctx context.Context, userID string, work []accountWork) {
-	processed := s.processWork(ctx, userID, work)
+func (s *Service) processWorkInBackground(ctx context.Context, userID string, syncPoint time.Time, work []accountWork) {
+	processed := s.processWork(ctx, userID, syncPoint, work)
 	s.logger.InfoContext(ctx, "background onboarding scan complete",
 		"user_id", userID, "processed", processed)
 }
 
-func (s *Service) processWork(ctx context.Context, userID string, work []accountWork) int {
+func (s *Service) processWork(ctx context.Context, userID string, syncPoint time.Time, work []accountWork) int {
 	log := s.logger.With("user_id", userID)
 	var total int
 	for _, w := range work {
 		processed := s.processMessages(ctx, log, userID, w.provider, w.accessToken, w.messages, w.configByEmail)
 		total += processed
 
-		// Update last sync for each processed account.
-		if err := s.oauthRepo.UpdateLastSync(ctx, userID, w.provider.OAuthProvider()); err != nil {
+		if err := s.oauthRepo.UpdateLastSyncTo(ctx, userID, w.provider.OAuthProvider(), syncPoint); err != nil {
 			log.ErrorContext(ctx, "failed to update last sync",
 				"provider", w.providerName, "error", err)
 		}

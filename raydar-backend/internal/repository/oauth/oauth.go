@@ -41,6 +41,7 @@ type Repository interface {
 	ListProviders(ctx context.Context, userID string) ([]ConnectedEmail, error)
 	UpdateSubscription(ctx context.Context, userID, provider, subscriptionID string) error
 	UpdateLastSync(ctx context.Context, userID, provider string) error
+	UpdateLastSyncTo(ctx context.Context, userID, provider string, t time.Time) error
 	GetLastSync(ctx context.Context, userID, provider string) (*time.Time, error)
 	ListConnected(ctx context.Context) ([]Connection, error)
 	ListConnectedEmails(ctx context.Context) ([]ConnectedEmail, error)
@@ -162,6 +163,19 @@ func (r *pgRepository) UpdateLastSync(ctx context.Context, userID, provider stri
 		userID, provider)
 	if err != nil {
 		return fmt.Errorf("updating last sync: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) UpdateLastSyncTo(ctx context.Context, userID, provider string, t time.Time) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE user_oauth_connections
+		SET last_sync = $3, updated_at = now()
+		WHERE user_id = $1 AND provider = $2
+		  AND (last_sync IS NULL OR last_sync < $3)`,
+		userID, provider, t)
+	if err != nil {
+		return fmt.Errorf("updating last sync to: %w", err)
 	}
 	return nil
 }

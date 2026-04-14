@@ -109,7 +109,8 @@ func (r *mockOAuthRepo) UpdateSubscription(_ context.Context, _, _, _ string) er
 	return nil
 }
 
-func (r *mockOAuthRepo) UpdateLastSync(_ context.Context, _, _ string) error {
+func (r *mockOAuthRepo) UpdateLastSync(_ context.Context, _, _ string) error { return nil }
+func (r *mockOAuthRepo) UpdateLastSyncTo(_ context.Context, _, _ string, _ time.Time) error {
 	return nil
 }
 
