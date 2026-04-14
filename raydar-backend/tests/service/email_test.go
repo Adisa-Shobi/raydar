@@ -154,7 +154,8 @@ func (r *mockEmailRepo) UpdateSubscription(_ context.Context, userID, prov, subs
 	return nil
 }
 
-func (r *mockEmailRepo) UpdateLastSync(_ context.Context, _, _ string) error {
+func (r *mockEmailRepo) UpdateLastSync(_ context.Context, _, _ string) error { return nil }
+func (r *mockEmailRepo) UpdateLastSyncTo(_ context.Context, _, _ string, _ time.Time) error {
 	return nil
 }
 

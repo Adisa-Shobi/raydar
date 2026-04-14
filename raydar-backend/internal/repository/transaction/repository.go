@@ -14,7 +14,6 @@ import (
 )
 
 type Repository interface {
-	ExistsByMessageID(ctx context.Context, userID, emailMessageID string) (bool, error)
 	Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error)
 	FindByID(ctx context.Context, id string) (*domain.Transaction, error)
 	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
@@ -68,19 +67,6 @@ func scanTransaction(s scanner) (*domain.Transaction, error) {
 		return nil, err
 	}
 	return &txn, nil
-}
-
-func (r *pgRepository) ExistsByMessageID(ctx context.Context, userID, emailMessageID string) (bool, error) {
-	var exists bool
-	err := r.db.QueryRow(ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM transactions
-			WHERE user_id = $1 AND email_message_id = $2
-		)`, userID, emailMessageID).Scan(&exists)
-	if err != nil {
-		return false, fmt.Errorf("checking message existence: %w", err)
-	}
-	return exists, nil
 }
 
 func (r *pgRepository) Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error) {
