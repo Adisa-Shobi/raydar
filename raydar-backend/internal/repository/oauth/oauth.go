@@ -171,7 +171,8 @@ func (r *pgRepository) UpdateLastSyncTo(ctx context.Context, userID, provider st
 	_, err := r.db.Exec(ctx, `
 		UPDATE user_oauth_connections
 		SET last_sync = $3, updated_at = now()
-		WHERE user_id = $1 AND provider = $2`,
+		WHERE user_id = $1 AND provider = $2
+		  AND (last_sync IS NULL OR last_sync < $3)`,
 		userID, provider, t)
 	if err != nil {
 		return fmt.Errorf("updating last sync to: %w", err)

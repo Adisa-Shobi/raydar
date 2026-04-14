@@ -779,3 +779,56 @@ func (r *conflictTransactionRepo) SumByCategoryAndCurrency(_ context.Context, _ 
 }
 
 var _ txnrepo.Repository = (*conflictTransactionRepo)(nil)
+
+// TestProcessJob_UpdateLastSyncTo_IsMonotonic verifies that if last_sync has
+// already been advanced by a concurrent job, a stale syncPoint does not
+// overwrite it. The mock simulates the conditional SQL predicate.
+func TestProcessJob_UpdateLastSyncTo_IsMonotonic(t *testing.T) {
+	newerSync := time.Now().Add(10 * time.Second)
+	oauthRepo := &monotonicOAuthRepo{currentLastSync: newerSync}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &capturingEmailProvider{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+
+	// UpdateLastSyncTo was called, but the stored value should not have regressed.
+	if oauthRepo.storedLastSync.Before(newerSync) {
+		t.Errorf("last_sync regressed: stored %v is before the pre-existing %v", oauthRepo.storedLastSync, newerSync)
+	}
+}
+
+// monotonicOAuthRepo simulates the SQL monotonic predicate: UpdateLastSyncTo
+// is a no-op when the incoming time is not newer than the current value.
+type monotonicOAuthRepo struct {
+	processJobOAuthRepo
+	currentLastSync time.Time
+	storedLastSync  time.Time
+}
+
+func (r *monotonicOAuthRepo) GetLastSync(_ context.Context, _, _ string) (*time.Time, error) {
+	return &r.currentLastSync, nil
+}
+
+func (r *monotonicOAuthRepo) UpdateLastSyncTo(_ context.Context, _, _ string, t time.Time) error {
+	if t.After(r.currentLastSync) {
+		r.storedLastSync = t
+	} else {
+		r.storedLastSync = r.currentLastSync // no-op: keep current
+	}
+	return nil
+}
