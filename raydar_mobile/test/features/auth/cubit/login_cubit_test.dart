@@ -16,6 +16,7 @@ void main() {
     repository = MockAuthRepository();
     authCubit = MockAuthCubit();
     googleSignIn = MockGoogleSignIn();
+    when(() => googleSignIn.signOut()).thenAnswer((_) async => null);
   });
 
   LoginCubit buildCubit() => LoginCubit(

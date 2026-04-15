@@ -2,6 +2,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/models/models.dart';
+import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
@@ -14,6 +15,8 @@ import 'package:raydar_mobile/features/transactions/data/transaction_repository.
 class MockAuthRepository extends Mock implements AuthRepository {}
 
 class MockAuthCubit extends Mock implements AuthCubit {}
+
+class MockNotificationService extends Mock implements NotificationService {}
 
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 

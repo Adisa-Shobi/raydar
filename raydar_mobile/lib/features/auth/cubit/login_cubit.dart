@@ -62,6 +62,11 @@ class LoginCubit extends Cubit<LoginState> {
     emit(state.copyWith(status: LoginStatus.loading));
 
     try {
+      // Best-effort cache clear so the picker is shown and a fresh
+      try {
+        await _googleSignIn.signOut();
+      } catch (_) {}
+
       final googleUser = await _googleSignIn.signIn();
       if (googleUser == null) {
         emit(state.copyWith(status: LoginStatus.initial));

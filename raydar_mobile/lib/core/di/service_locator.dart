@@ -1,10 +1,16 @@
 import 'dart:io';
 
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:get_it/get_it.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raydar_mobile/core/config/config.dart';
 import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/notifications/notifications.dart';
+import 'package:raydar_mobile/core/routing/app_router.dart';
 import 'package:raydar_mobile/core/storage/storage.dart';
+import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
@@ -13,15 +19,22 @@ import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart'
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
+import 'package:raydar_mobile/firebase_options.dart';
 
 final sl = GetIt.instance;
 
 Future<void> setupDependencies() async {
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
   // Storage
   sl.registerLazySingleton<SecureStorageService>(() => SecureStorageService());
 
   // Network
   sl.registerLazySingleton<DioClient>(() => DioClient());
+
+  // Notifications
+  sl.registerLazySingleton<NotificationService>(() => NotificationService());
 
   // Google Sign-In
   sl.registerLazySingleton<GoogleSignIn>(
@@ -70,7 +83,10 @@ Future<void> setupDependencies() async {
 
   // App-level cubits
   sl.registerLazySingleton<AuthCubit>(
-    () => AuthCubit(repository: sl<AuthRepository>()),
+    () => AuthCubit(
+      repository: sl<AuthRepository>(),
+      notifications: sl<NotificationService>(),
+    ),
   );
 
   // Interceptor wiring (imperative — not a get_it registration)
@@ -82,8 +98,18 @@ Future<void> setupDependencies() async {
     ),
   );
 
-  // Check existing session before launch
+  sl.registerLazySingleton<GoRouter>(() => buildRouter(sl<AuthCubit>()));
+
+  // Awaited so the cold-start deep link (post-frame callback inside
+  // initialize) fires after checkAuthStatus has set the router state.
+  try {
+    await sl<NotificationService>().initialize(onDeepLink: sl<GoRouter>().go);
+  } catch (err, stack) {
+    AppLogger.error('Failed to initialize NotificationService', err, stack);
+  }
+
   // TODO: remove this once we have a proper splash/loading screen
   // await sl<AuthCubit>().logout();
+  // Check existing session before launch
   await sl<AuthCubit>().checkAuthStatus();
 }
