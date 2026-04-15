@@ -15,6 +15,10 @@ void main() {
   late _MockFirebaseMessaging messaging;
   late _MockLocalNotifications localNotifications;
 
+  setUpAll(() {
+    registerFallbackValue(const NotificationDetails());
+  });
+
   setUp(() {
     messaging = _MockFirebaseMessaging();
     localNotifications = _MockLocalNotifications();
@@ -24,6 +28,15 @@ void main() {
     when(
       () => messaging.requestPermission(),
     ).thenAnswer((_) async => _FakeNotificationSettings());
+    when(
+      () => localNotifications.show(
+        id: any(named: 'id'),
+        title: any(named: 'title'),
+        body: any(named: 'body'),
+        notificationDetails: any(named: 'notificationDetails'),
+        payload: any(named: 'payload'),
+      ),
+    ).thenAnswer((_) async {});
   });
 
   NotificationService buildService() => NotificationService(
@@ -32,18 +45,15 @@ void main() {
   );
 
   group('NotificationService.attachTo', () {
-    test(
-      'subscribes to the topic and requests permission on first call',
-      () async {
-        final service = buildService();
+    test('subscribes to the topic without requesting permission', () async {
+      final service = buildService();
 
-        await service.attachTo('user-1-alerts');
+      await service.attachTo('user-1-alerts');
 
-        verify(() => messaging.requestPermission()).called(1);
-        verify(() => messaging.subscribeToTopic('user-1-alerts')).called(1);
-        verifyNever(() => messaging.unsubscribeFromTopic(any()));
-      },
-    );
+      verify(() => messaging.subscribeToTopic('user-1-alerts')).called(1);
+      verifyNever(() => messaging.unsubscribeFromTopic(any()));
+      verifyNever(() => messaging.requestPermission());
+    });
 
     test('does not re-subscribe when the same topic is passed again', () async {
       final service = buildService();
@@ -66,7 +76,6 @@ void main() {
 
       verify(() => messaging.unsubscribeFromTopic('user-1-alerts')).called(1);
       verify(() => messaging.subscribeToTopic('user-2-alerts')).called(1);
-      verifyNever(() => messaging.requestPermission());
     });
 
     test('ignores empty topics', () async {
@@ -76,6 +85,16 @@ void main() {
 
       verifyNever(() => messaging.subscribeToTopic(any()));
       verifyNever(() => messaging.requestPermission());
+    });
+  });
+
+  group('NotificationService.requestPermission', () {
+    test('calls through to FirebaseMessaging', () async {
+      final service = buildService();
+
+      await service.requestPermission();
+
+      verify(() => messaging.requestPermission()).called(1);
     });
   });
 
@@ -107,6 +126,137 @@ void main() {
       await service.attachTo('user-1-alerts');
 
       verify(() => messaging.subscribeToTopic('user-1-alerts')).called(1);
+    });
+  });
+
+  group('NotificationService.handleForegroundMessage', () {
+    test('shows a local notification using the notification block', () async {
+      final service = buildService();
+      final message = RemoteMessage(
+        messageId: 'msg-1',
+        notification: const RemoteNotification(title: 'Hi', body: 'There'),
+      );
+
+      await service.handleForegroundMessage(message);
+
+      verify(
+        () => localNotifications.show(
+          id: any(named: 'id'),
+          title: 'Hi',
+          body: 'There',
+          notificationDetails: any(named: 'notificationDetails'),
+          payload: any(named: 'payload'),
+        ),
+      ).called(1);
+    });
+
+    test(
+      'falls back to data.title/data.body when notification is null',
+      () async {
+        final service = buildService();
+        final message = RemoteMessage(
+          messageId: 'msg-2',
+          data: const {'title': 'DataTitle', 'body': 'DataBody'},
+        );
+
+        await service.handleForegroundMessage(message);
+
+        verify(
+          () => localNotifications.show(
+            id: any(named: 'id'),
+            title: 'DataTitle',
+            body: 'DataBody',
+            notificationDetails: any(named: 'notificationDetails'),
+            payload: any(named: 'payload'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test('drops messages with no title or body', () async {
+      final service = buildService();
+
+      await service.handleForegroundMessage(RemoteMessage(messageId: 'msg-3'));
+
+      verifyNever(
+        () => localNotifications.show(
+          id: any(named: 'id'),
+          title: any(named: 'title'),
+          body: any(named: 'body'),
+          notificationDetails: any(named: 'notificationDetails'),
+          payload: any(named: 'payload'),
+        ),
+      );
+    });
+
+    test('clamps notification id to 32-bit positive range', () async {
+      final service = buildService();
+      await service.handleForegroundMessage(
+        RemoteMessage(
+          messageId: 'msg-very-long-identifier-that-hashes-big',
+          notification: const RemoteNotification(title: 't', body: 'b'),
+        ),
+      );
+
+      final captured =
+          verify(
+                () => localNotifications.show(
+                  id: captureAny(named: 'id'),
+                  title: any(named: 'title'),
+                  body: any(named: 'body'),
+                  notificationDetails: any(named: 'notificationDetails'),
+                  payload: any(named: 'payload'),
+                ),
+              ).captured.single
+              as int;
+
+      expect(captured, inInclusiveRange(0, 0x7FFFFFFF));
+    });
+  });
+
+  group('NotificationService tap handlers', () {
+    test('handleNotificationTap fires onDeepLink for a valid route', () {
+      final service = buildService();
+      String? routed;
+      service.onDeepLinkForTesting = (p) => routed = p;
+
+      service.handleNotificationTap(
+        RemoteMessage(data: const {'route': '/transactions/42'}),
+      );
+
+      expect(routed, '/transactions/42');
+    });
+
+    test('handleLocalNotificationTap decodes payload and routes', () {
+      final service = buildService();
+      String? routed;
+      service.onDeepLinkForTesting = (p) => routed = p;
+
+      service.handleLocalNotificationTap(
+        const NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotification,
+          payload: '{"route":"/review-queue"}',
+        ),
+      );
+
+      expect(routed, '/review-queue');
+    });
+
+    test('handleLocalNotificationTap swallows malformed JSON', () {
+      final service = buildService();
+      String? routed;
+      service.onDeepLinkForTesting = (p) => routed = p;
+
+      service.handleLocalNotificationTap(
+        const NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotification,
+          payload: 'not-json',
+        ),
+      );
+
+      expect(routed, isNull);
     });
   });
 }

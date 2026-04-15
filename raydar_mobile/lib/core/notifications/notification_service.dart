@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:raydar_mobile/core/notifications/notification_route_resolver.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
+import 'package:raydar_mobile/firebase_options.dart';
 
 class NotificationService {
   NotificationService({
@@ -26,40 +28,45 @@ class NotificationService {
 
   StreamSubscription<RemoteMessage>? _onMessageSub;
   StreamSubscription<RemoteMessage>? _onOpenedSub;
+  // Set by [initialize] — resolves the circular dep between
+  // NotificationService → GoRouter → AuthCubit → NotificationService.
   void Function(String path)? _onDeepLink;
   String? _currentTopic;
   bool _initialized = false;
-  bool _permissionRequested = false;
   Future<void> _topicQueue = Future.value();
 
-  /// Sets up FCM listeners and the local-notifications plugin. Safe to call
-  /// multiple times — subsequent calls are no-ops.
   Future<void> initialize({
     required void Function(String path) onDeepLink,
   }) async {
     if (_initialized) return;
-    _initialized = true;
     _onDeepLink = onDeepLink;
 
     await _configureLocalNotifications();
 
-    _onMessageSub = FirebaseMessaging.onMessage.listen(
-      _handleForegroundMessage,
-    );
+    _onMessageSub = FirebaseMessaging.onMessage.listen(handleForegroundMessage);
     _onOpenedSub = FirebaseMessaging.onMessageOpenedApp.listen(
-      _handleNotificationTap,
+      handleNotificationTap,
     );
 
     final initial = await _messaging.getInitialMessage();
     if (initial != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _handleNotificationTap(initial);
+        handleNotificationTap(initial);
       });
+    }
+
+    _initialized = true;
+  }
+
+  Future<void> requestPermission() async {
+    try {
+      await _messaging.requestPermission();
+    } catch (err, stack) {
+      AppLogger.error('Failed to request FCM permission', err, stack);
     }
   }
 
-  /// Subscribes the device to [topic], unsubscribing any previous topic.
-  /// Also triggers the OS permission prompt on first call.
+  /// Subscribes to [topic], unsubscribing the previous one.
   Future<void> attachTo(String topic) {
     if (topic.isEmpty) {
       AppLogger.warning('attachTo called with empty topic — skipping');
@@ -68,15 +75,16 @@ class NotificationService {
     return _enqueue(() => _attachTo(topic));
   }
 
-  /// Unsubscribes the device from the current topic, if any.
   Future<void> detach() => _enqueue(_detach);
 
   Future<void> _enqueue(Future<void> Function() op) {
-    final next = _topicQueue.then((_) => op()).catchError((Object err, stack) {
-      AppLogger.error('Topic queue operation failed', err, stack as StackTrace);
+    _topicQueue = _topicQueue.then((_) => op()).catchError((
+      Object err,
+      StackTrace stack,
+    ) {
+      AppLogger.error('Topic queue operation failed', err, stack);
     });
-    _topicQueue = next;
-    return next;
+    return _topicQueue;
   }
 
   Future<void> _attachTo(String topic) async {
@@ -90,15 +98,6 @@ class NotificationService {
         await _messaging.unsubscribeFromTopic(previous);
       } catch (err, stack) {
         AppLogger.error('Failed to unsubscribe from FCM topic', err, stack);
-      }
-    }
-
-    if (!_permissionRequested) {
-      _permissionRequested = true;
-      try {
-        await _messaging.requestPermission();
-      } catch (err, stack) {
-        AppLogger.error('Failed to request FCM permission', err, stack);
       }
     }
 
@@ -131,6 +130,8 @@ class NotificationService {
 
   Future<void> _configureLocalNotifications() async {
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    // iOS permission is driven by [requestPermission] — don't duplicate the
+    // prompt here.
     const darwin = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -138,7 +139,7 @@ class NotificationService {
     );
     await _localNotifications.initialize(
       settings: const InitializationSettings(android: android, iOS: darwin),
-      onDidReceiveNotificationResponse: _handleLocalNotificationTap,
+      onDidReceiveNotificationResponse: handleLocalNotificationTap,
     );
 
     if (Platform.isAndroid) {
@@ -156,14 +157,21 @@ class NotificationService {
     }
   }
 
-  Future<void> _handleForegroundMessage(RemoteMessage message) async {
+  @visibleForTesting
+  set onDeepLinkForTesting(void Function(String path) callback) {
+    _onDeepLink = callback;
+  }
+
+  @visibleForTesting
+  Future<void> handleForegroundMessage(RemoteMessage message) async {
     final notification = message.notification;
-    final title = notification?.title ?? message.data['title'];
-    final body = notification?.body ?? message.data['body'];
+    final title = notification?.title ?? message.data['title'] as String?;
+    final body = notification?.body ?? message.data['body'] as String?;
     if (title == null && body == null) return;
 
     await _localNotifications.show(
-      id: message.hashCode,
+      // Clamp the FCM messageId hash to 32-bit positive for Android's int id.
+      id: (message.messageId ?? '').hashCode & 0x7FFFFFFF,
       title: title,
       body: body,
       notificationDetails: const NotificationDetails(
@@ -180,22 +188,33 @@ class NotificationService {
     );
   }
 
-  void _handleNotificationTap(RemoteMessage message) {
-    final path = resolveNotificationRoute(message.data);
-    if (path != null) _onDeepLink?.call(path);
-  }
+  @visibleForTesting
+  void handleNotificationTap(RemoteMessage message) => _routeTo(message.data);
 
-  void _handleLocalNotificationTap(NotificationResponse response) {
+  @visibleForTesting
+  void handleLocalNotificationTap(NotificationResponse response) {
     final raw = response.payload;
     if (raw == null || raw.isEmpty) return;
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map) return;
-      final data = Map<String, dynamic>.from(decoded);
-      final path = resolveNotificationRoute(data);
-      if (path != null) _onDeepLink?.call(path);
+      if (decoded is Map) _routeTo(Map<String, dynamic>.from(decoded));
     } catch (err, stack) {
       AppLogger.error('Failed to decode notification payload', err, stack);
     }
   }
+
+  void _routeTo(Map<String, dynamic> data) {
+    final path = resolveNotificationRoute(data);
+    if (path != null) _onDeepLink?.call(path);
+  }
+}
+
+// Runs in a separate isolate: initializes Firebase itself and uses
+// debugPrint since AppLogger's devtools channel is bound to the main
+// isolate. The FCM `notification` block is rendered by the OS, so we
+// don't re-show via flutter_local_notifications here.
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  debugPrint('Background FCM received: ${message.messageId}');
 }

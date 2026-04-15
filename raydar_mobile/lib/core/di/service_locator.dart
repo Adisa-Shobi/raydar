@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
@@ -24,15 +23,9 @@ import 'package:raydar_mobile/firebase_options.dart';
 
 final sl = GetIt.instance;
 
-@pragma('vm:entry-point')
-Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  AppLogger.info('Background FCM received: ${message.messageId}');
-}
-
 Future<void> setupDependencies() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
   // Storage
   sl.registerLazySingleton<SecureStorageService>(() => SecureStorageService());
@@ -107,20 +100,16 @@ Future<void> setupDependencies() async {
 
   sl.registerLazySingleton<GoRouter>(() => buildRouter(sl<AuthCubit>()));
 
-  unawaited(
-    sl<NotificationService>()
-        .initialize(onDeepLink: sl<GoRouter>().go)
-        .catchError((Object err, stack) {
-          AppLogger.error(
-            'Failed to initialize NotificationService',
-            err,
-            stack as StackTrace,
-          );
-        }),
-  );
+  // Awaited so the cold-start deep link (post-frame callback inside
+  // initialize) fires after checkAuthStatus has set the router state.
+  try {
+    await sl<NotificationService>().initialize(onDeepLink: sl<GoRouter>().go);
+  } catch (err, stack) {
+    AppLogger.error('Failed to initialize NotificationService', err, stack);
+  }
 
-  // Check existing session before launch
   // TODO: remove this once we have a proper splash/loading screen
   // await sl<AuthCubit>().logout();
+  // Check existing session before launch
   await sl<AuthCubit>().checkAuthStatus();
 }
