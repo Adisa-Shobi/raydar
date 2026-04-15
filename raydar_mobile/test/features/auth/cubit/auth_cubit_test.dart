@@ -8,12 +8,17 @@ import '../../../helpers/mocks.dart';
 
 void main() {
   late MockAuthRepository repository;
+  late MockNotificationService notifications;
 
   setUp(() {
     repository = MockAuthRepository();
+    notifications = MockNotificationService();
+    when(() => notifications.attachTo(any())).thenAnswer((_) async {});
+    when(() => notifications.detach()).thenAnswer((_) async {});
   });
 
-  AuthCubit buildCubit() => AuthCubit(repository: repository);
+  AuthCubit buildCubit() =>
+      AuthCubit(repository: repository, notifications: notifications);
 
   group('AuthCubit', () {
     test('initial state is correct', () {
@@ -57,11 +62,31 @@ void main() {
               .having((s) => s.user, 'user', isNull),
         ],
       );
+
+      blocTest<AuthCubit, AuthState>(
+        'attaches notification topic when session is restored',
+        setUp: () {
+          when(
+            () => repository.hasExistingSession(),
+          ).thenAnswer((_) async => true);
+          when(
+            () => repository.getStoredUser(),
+          ).thenAnswer((_) async => testUser);
+        },
+        build: buildCubit,
+        act: (cubit) => cubit.checkAuthStatus(),
+        verify: (_) {
+          verify(
+            () => notifications.attachTo(testUser.notificationTopic),
+          ).called(1);
+          verifyNever(() => notifications.detach());
+        },
+      );
     });
 
     group('onAuthenticated', () {
       blocTest<AuthCubit, AuthState>(
-        'emits authenticated with user',
+        'emits authenticated with user and attaches topic',
         build: buildCubit,
         act: (cubit) => cubit.onAuthenticated(testUser),
         expect: () => [
@@ -69,12 +94,17 @@ void main() {
               .having((s) => s.status, 'status', AuthStatus.authenticated)
               .having((s) => s.user, 'user', testUser),
         ],
+        verify: (_) {
+          verify(
+            () => notifications.attachTo(testUser.notificationTopic),
+          ).called(1);
+        },
       );
     });
 
     group('onUnauthenticated', () {
       blocTest<AuthCubit, AuthState>(
-        'emits unauthenticated with no user',
+        'emits unauthenticated with no user and detaches',
         build: buildCubit,
         seed: () => AuthState(status: AuthStatus.authenticated, user: testUser),
         act: (cubit) => cubit.onUnauthenticated(),
@@ -83,6 +113,9 @@ void main() {
               .having((s) => s.status, 'status', AuthStatus.unauthenticated)
               .having((s) => s.user, 'user', isNull),
         ],
+        verify: (_) {
+          verify(() => notifications.detach()).called(1);
+        },
       );
     });
 
@@ -127,7 +160,7 @@ void main() {
 
     group('logout', () {
       blocTest<AuthCubit, AuthState>(
-        'emits [loggingOut, unauthenticated]',
+        'emits [loggingOut, unauthenticated] and detaches notifications',
         setUp: () {
           when(() => repository.logout()).thenAnswer((_) async {});
         },
@@ -146,6 +179,7 @@ void main() {
         ],
         verify: (_) {
           verify(() => repository.logout()).called(1);
+          verify(() => notifications.detach()).called(1);
         },
       );
     });

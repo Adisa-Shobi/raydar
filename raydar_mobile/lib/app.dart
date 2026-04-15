@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
-import 'package:raydar_mobile/core/routing/app_router.dart';
 import 'package:raydar_mobile/core/theme/app_theme.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
@@ -37,7 +37,7 @@ class App extends StatelessWidget {
             title: 'Raydar',
             theme: AppTheme.light,
             debugShowCheckedModeBanner: false,
-            routerConfig: buildRouter(sl<AuthCubit>()),
+            routerConfig: sl<GoRouter>(),
           ),
         );
       },
