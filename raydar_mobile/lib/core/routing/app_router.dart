@@ -84,21 +84,21 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
           return Routes.onboarding;
         }
 
-        // PIN gate: onboarded user with a PIN must unlock once per session.
         final onboarded = authState.user?.onboardingComplete == true;
-        if (onboarded &&
-            lockState.hasPin &&
-            !lockState.isUnlocked &&
-            location != Routes.lock) {
-          return Routes.lock;
-        }
 
-        // PIN setup gate: onboarded user without a PIN must create one.
-        if (onboarded &&
-            !lockState.hasPin &&
-            location != Routes.pinSetup &&
-            location != Routes.lock) {
-          return Routes.pinSetup;
+        // Lock gates only fire once LockCubit has hydrated; defaults would
+        // route a real-PIN user to /pin-setup over their existing PIN.
+        if (onboarded && lockState.isReady) {
+          if (lockState.hasPin &&
+              !lockState.isUnlocked &&
+              location != Routes.lock) {
+            return Routes.lock;
+          }
+          if (!lockState.hasPin &&
+              location != Routes.pinSetup &&
+              location != Routes.lock) {
+            return Routes.pinSetup;
+          }
         }
       }
 
