@@ -58,6 +58,7 @@ class PinSetupCubit extends Cubit<PinSetupState> {
   }
 
   void resetAfterMismatch() {
+    if (isClosed) return;
     if (state.status != PinSetupStatus.mismatch) return;
     emit(
       state.copyWith(
@@ -91,10 +92,12 @@ class PinSetupCubit extends Cubit<PinSetupState> {
     try {
       await _repository.setPin(pin);
       await _repository.setBiometricEnabled(state.biometricOptIn);
+      if (isClosed) return;
       _lockCubit.onPinSet(biometricEnabled: state.biometricOptIn);
       emit(state.copyWith(status: PinSetupStatus.complete));
     } catch (err, stack) {
       AppLogger.error('PIN setup save failed', err, stack);
+      if (isClosed) return;
       emit(
         state.copyWith(
           status: PinSetupStatus.error,

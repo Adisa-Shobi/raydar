@@ -83,6 +83,7 @@ class PinUnlockCubit extends Cubit<PinUnlockState> {
   }
 
   void reset() {
+    if (isClosed) return;
     if (state.status == PinUnlockStatus.success) return;
     if (state.status == PinUnlockStatus.lockedOut) return;
     emit(state.copyWith(entry: '', status: PinUnlockStatus.idle));

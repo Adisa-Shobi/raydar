@@ -23,6 +23,7 @@ class LockCubit extends Cubit<LockState> {
       final kind = canCheck
           ? await _biometric.primaryKind()
           : BiometricKind.none;
+      if (isClosed) return;
       emit(
         state.copyWith(
           isReady: true,
@@ -32,8 +33,9 @@ class LockCubit extends Cubit<LockState> {
         ),
       );
     } catch (err, stack) {
-      // Mark ready with safe defaults so the splash doesn't hang on max-wait.
       AppLogger.error('LockCubit.load failed', err, stack);
+      if (isClosed) return;
+      // Mark ready with safe defaults so the splash doesn't hang on max-wait.
       emit(state.copyWith(isReady: true));
     }
   }
