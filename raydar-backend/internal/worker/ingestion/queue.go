@@ -10,7 +10,11 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-const redisKey = "raydar:email_ingestion:jobs"
+const (
+	redisKey       = "raydar:email_ingestion:jobs"
+	inflightTTL    = 60 * time.Second
+	inflightPrefix = "raydar:ingestion:inflight:"
+)
 
 // Queue abstracts job enqueueing and dequeueing for the ingestion pipeline.
 type Queue interface {
@@ -27,12 +31,31 @@ func NewRedisQueue(rdb *goredis.Client) *RedisQueue {
 	return &RedisQueue{rdb: rdb}
 }
 
+func inflightKey(job Job) string {
+	return inflightPrefix + job.ProviderName + ":" + job.EmailAddress
+}
+
 func (q *RedisQueue) Enqueue(ctx context.Context, job Job) error {
+	res, err := q.rdb.SetArgs(ctx, inflightKey(job), "1", goredis.SetArgs{
+		Mode: "nx",
+		TTL:  inflightTTL,
+	}).Result()
+	if err != nil && !errors.Is(err, goredis.Nil) {
+		return fmt.Errorf("checking inflight key: %w", err)
+	}
+	if res != "OK" {
+		return nil // already queued, coalesce
+	}
 	data, err := json.Marshal(job)
 	if err != nil {
+		_ = q.rdb.Del(ctx, inflightKey(job)).Err()
 		return fmt.Errorf("marshalling job: %w", err)
 	}
-	return q.rdb.LPush(ctx, redisKey, data).Err()
+	if err := q.rdb.LPush(ctx, redisKey, data).Err(); err != nil {
+		_ = q.rdb.Del(ctx, inflightKey(job)).Err()
+		return fmt.Errorf("enqueueing job: %w", err)
+	}
+	return nil
 }
 
 func (q *RedisQueue) Dequeue(ctx context.Context, timeout time.Duration) (*Job, error) {
@@ -53,5 +76,6 @@ func (q *RedisQueue) Dequeue(ctx context.Context, timeout time.Duration) (*Job, 
 	if err := json.Unmarshal([]byte(result[1]), &job); err != nil {
 		return nil, fmt.Errorf("unmarshalling job: %w", err)
 	}
+	_ = q.rdb.Del(ctx, inflightKey(job)).Err()
 	return &job, nil
 }

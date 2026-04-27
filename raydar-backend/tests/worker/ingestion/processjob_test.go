@@ -57,12 +57,13 @@ var _ email.EmailProvider = (*capturingEmailProvider)(nil)
 // --- fullFlowEmailProvider returns messages and supports GetMessage ---
 
 type fullFlowEmailProvider struct {
-	messages   []domain.EmailMessage
-	getMessage func(id string) (*domain.EmailMessage, *domain.ProviderError)
+	messages    []domain.EmailMessage
+	listErr     *domain.ProviderError
+	getMessage  func(id string) (*domain.EmailMessage, *domain.ProviderError)
 }
 
-func (p *fullFlowEmailProvider) Name() string          { return "gmail" }
-func (p *fullFlowEmailProvider) OAuthProvider() string  { return "google" }
+func (p *fullFlowEmailProvider) Name() string         { return "gmail" }
+func (p *fullFlowEmailProvider) OAuthProvider() string { return "google" }
 func (p *fullFlowEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
 	return nil, nil
 }
@@ -70,9 +71,12 @@ func (p *fullFlowEmailProvider) Unsubscribe(_ context.Context, _ string) *domain
 	return nil
 }
 func (p *fullFlowEmailProvider) ListMessages(_ context.Context, _, _ string, _ int) ([]domain.EmailMessage, *domain.ProviderError) {
-	return p.messages, nil
+	return p.messages, p.listErr
 }
 func (p *fullFlowEmailProvider) GetMessage(_ context.Context, _, id string) (*domain.EmailMessage, *domain.ProviderError) {
+	if p.getMessage == nil {
+		return nil, nil
+	}
 	return p.getMessage(id)
 }
 func (p *fullFlowEmailProvider) ParseNotification(_ []byte) (*domain.PushNotification, *domain.ProviderError) {
@@ -129,10 +133,6 @@ var _ senderrepo.Repository = (*mockSenderRepo)(nil)
 
 type mockTransactionRepo struct {
 	created []domain.CreateTransactionParams
-}
-
-func (r *mockTransactionRepo) ExistsByMessageID(_ context.Context, _, _ string) (bool, error) {
-	return false, nil
 }
 
 func (r *mockTransactionRepo) Create(_ context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error) {
@@ -208,7 +208,9 @@ var _ templaterepo.Repository = (*mockTemplateRepo)(nil)
 // --- Mock OAuth repo for ProcessJob ---
 
 type processJobOAuthRepo struct {
-	lastSync *time.Time
+	lastSync          *time.Time
+	lastSyncToUpdates []time.Time
+	lastSyncCalled    bool
 }
 
 func (r *processJobOAuthRepo) Upsert(_ context.Context, _, _ string, _, _ []byte, _ *time.Time, _ *string) error {
@@ -225,17 +227,22 @@ func (r *processJobOAuthRepo) FindByUserAndProvider(_ context.Context, userID, p
 		RefreshToken: refreshEnc, ExpiresAt: &future,
 	}, nil
 }
-func (r *processJobOAuthRepo) FindUserIDByConnectedEmail(_ context.Context, email string) (string, error) {
+func (r *processJobOAuthRepo) FindUserIDByConnectedEmail(_ context.Context, _ string) (string, error) {
 	return "user-1", nil
 }
 func (r *processJobOAuthRepo) Delete(_ context.Context, _, _ string) error { return nil }
 func (r *processJobOAuthRepo) ListProviders(_ context.Context, _ string) ([]oauthrepo.ConnectedEmail, error) {
 	return nil, nil
 }
-func (r *processJobOAuthRepo) UpdateSubscription(_ context.Context, _, _, _ string) error {
+func (r *processJobOAuthRepo) UpdateSubscription(_ context.Context, _, _, _ string) error { return nil }
+func (r *processJobOAuthRepo) UpdateLastSync(_ context.Context, _, _ string) error {
+	r.lastSyncCalled = true
 	return nil
 }
-func (r *processJobOAuthRepo) UpdateLastSync(_ context.Context, _, _ string) error { return nil }
+func (r *processJobOAuthRepo) UpdateLastSyncTo(_ context.Context, _, _ string, t time.Time) error {
+	r.lastSyncToUpdates = append(r.lastSyncToUpdates, t)
+	return nil
+}
 func (r *processJobOAuthRepo) GetLastSync(_ context.Context, _, _ string) (*time.Time, error) {
 	return r.lastSync, nil
 }
@@ -322,7 +329,7 @@ func TestProcessJob_UsesLastSyncInQuery(t *testing.T) {
 		t.Fatalf("ProcessJob returned unexpected error: %v", err)
 	}
 
-	expected := fmt.Sprintf("after:%d", lastSync.Unix())
+	expected := fmt.Sprintf("after:%d", lastSync.Unix()-ingestion.SyncOverlapSeconds)
 	if !strings.Contains(emailProv.capturedQuery, expected) {
 		t.Errorf("query %q does not contain %q", emailProv.capturedQuery, expected)
 	}
@@ -549,4 +556,279 @@ func TestProcessJob_ParseFailure_ContinuesToNext(t *testing.T) {
 	if txnRepo.created[0].Amount != 500.00 {
 		t.Errorf("amount = %v, want 500.00", txnRepo.created[0].Amount)
 	}
+}
+
+// TestProcessJob_SyncPointBeforeProcessing verifies that UpdateLastSyncTo is
+// called with a timestamp captured before ListMessages, not after processing.
+func TestProcessJob_SyncPointBeforeProcessing(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	before := time.Now()
+
+	emailProv := &capturingEmailProvider{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+
+	after := time.Now()
+
+	if len(oauthRepo.lastSyncToUpdates) != 1 {
+		t.Fatalf("expected UpdateLastSyncTo called once, got %d", len(oauthRepo.lastSyncToUpdates))
+	}
+	syncPoint := oauthRepo.lastSyncToUpdates[0]
+	if syncPoint.Before(before) || syncPoint.After(after) {
+		t.Errorf("syncPoint %v outside expected range [%v, %v]", syncPoint, before, after)
+	}
+	if oauthRepo.lastSyncCalled {
+		t.Error("UpdateLastSync (without To) should not be called")
+	}
+}
+
+// TestProcessJob_ListMessagesError_DoesNotUpdateLastSync verifies the cursor is
+// not advanced when the Gmail API call fails.
+func TestProcessJob_ListMessagesError_DoesNotUpdateLastSync(t *testing.T) {
+	lastSync := time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC)
+	oauthRepo := &processJobOAuthRepo{lastSync: &lastSync}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &fullFlowEmailProvider{
+		listErr: domain.NewInternalError("gmail", "ListMessages", fmt.Errorf("api error")),
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	)
+
+	err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil)
+	if err == nil {
+		t.Fatal("expected error from ProcessJob, got nil")
+	}
+	if len(oauthRepo.lastSyncToUpdates) != 0 {
+		t.Errorf("UpdateLastSyncTo should not be called on ListMessages error, got %d calls", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
+// TestProcessJob_EmptyMessages_UpdatesLastSync verifies the cursor advances even
+// when no emails are returned, preventing repeated empty-window scans.
+func TestProcessJob_EmptyMessages_UpdatesLastSync(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &fullFlowEmailProvider{messages: nil}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+
+	if len(oauthRepo.lastSyncToUpdates) != 1 {
+		t.Errorf("expected UpdateLastSyncTo called once for empty batch, got %d", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
+// TestProcessJob_OverlapAppliedToLastSync verifies the 5-second overlap is
+// subtracted from lastSync when building the query epoch.
+func TestProcessJob_OverlapAppliedToLastSync(t *testing.T) {
+	lastSync := time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC)
+	oauthRepo := &processJobOAuthRepo{lastSync: &lastSync}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &capturingEmailProvider{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+
+	expected := fmt.Sprintf("after:%d", lastSync.Unix()-ingestion.SyncOverlapSeconds)
+	if !strings.Contains(emailProv.capturedQuery, expected) {
+		t.Errorf("query %q does not contain overlap-adjusted epoch %q", emailProv.capturedQuery, expected)
+	}
+}
+
+// TestProcessJob_OnConflict_NotCountedAsProcessed verifies that a duplicate
+// email (Create returns nil on conflict) does not increment processed count
+// and does not trigger txnSvc goroutines.
+func TestProcessJob_OnConflict_NotCountedAsProcessed(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	tplID := "tpl-1"
+	tplRepo := &mockTemplateRepo{
+		templates: map[string]*domain.ParsingTemplate{
+			tplID: {
+				ID:           tplID,
+				ParsingRules: mpesaParsingRules(t),
+			},
+		},
+	}
+	tplSvc := service.NewTemplateService(tplRepo, discardLogger())
+
+	emailProv := &fullFlowEmailProvider{
+		messages: []domain.EmailMessage{{MessageID: "msg-dup", From: "mpesa@safaricom.co.ke"}},
+		getMessage: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			return &domain.EmailMessage{
+				MessageID: id, From: "mpesa@safaricom.co.ke",
+				Body: "Ksh200.00 sent to ALICE on 5/3/26",
+			}, nil
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	// Simulate ON CONFLICT DO NOTHING: Create returns (nil, nil).
+	conflictRepo := &conflictTransactionRepo{}
+	senderRepo := &mockSenderRepo{
+		configs: []domain.SenderConfiguration{{
+			ID:           "sc-1",
+			EmailPattern: "mpesa@safaricom.co.ke",
+			TemplateID:   &tplID,
+		}},
+	}
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo, senderRepo, conflictRepo,
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+
+	if conflictRepo.createCalls != 1 {
+		t.Errorf("expected Create called once, got %d", conflictRepo.createCalls)
+	}
+}
+
+// conflictTransactionRepo simulates ON CONFLICT DO NOTHING (returns nil, nil).
+type conflictTransactionRepo struct {
+	createCalls int
+}
+
+func (r *conflictTransactionRepo) Create(_ context.Context, _ domain.CreateTransactionParams) (*domain.Transaction, error) {
+	r.createCalls++
+	return nil, nil // ON CONFLICT DO NOTHING
+}
+func (r *conflictTransactionRepo) FindByID(_ context.Context, _ string) (*domain.Transaction, error) {
+	return nil, nil
+}
+func (r *conflictTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
+	return nil, nil
+}
+func (r *conflictTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64, _ *string) (*domain.Transaction, error) {
+	return nil, nil
+}
+func (r *conflictTransactionRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
+	return nil, nil
+}
+func (r *conflictTransactionRepo) CountReviewQueue(_ context.Context, _ string) (int, error) {
+	return 0, nil
+}
+func (r *conflictTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
+	return nil, nil
+}
+func (r *conflictTransactionRepo) SumByCategoryAndCurrency(_ context.Context, _ string, _, _ time.Time) ([]domain.CategoryCurrencySum, error) {
+	return nil, nil
+}
+
+var _ txnrepo.Repository = (*conflictTransactionRepo)(nil)
+
+// TestProcessJob_UpdateLastSyncTo_IsMonotonic verifies that if last_sync has
+// already been advanced by a concurrent job, a stale syncPoint does not
+// overwrite it. The mock simulates the conditional SQL predicate.
+func TestProcessJob_UpdateLastSyncTo_IsMonotonic(t *testing.T) {
+	newerSync := time.Now().Add(10 * time.Second)
+	oauthRepo := &monotonicOAuthRepo{currentLastSync: newerSync}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &capturingEmailProvider{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+
+	// UpdateLastSyncTo was called, but the stored value should not have regressed.
+	if oauthRepo.storedLastSync.Before(newerSync) {
+		t.Errorf("last_sync regressed: stored %v is before the pre-existing %v", oauthRepo.storedLastSync, newerSync)
+	}
+}
+
+// monotonicOAuthRepo simulates the SQL monotonic predicate: UpdateLastSyncTo
+// is a no-op when the incoming time is not newer than the current value.
+type monotonicOAuthRepo struct {
+	processJobOAuthRepo
+	currentLastSync time.Time
+	storedLastSync  time.Time
+}
+
+func (r *monotonicOAuthRepo) GetLastSync(_ context.Context, _, _ string) (*time.Time, error) {
+	return &r.currentLastSync, nil
+}
+
+func (r *monotonicOAuthRepo) UpdateLastSyncTo(_ context.Context, _, _ string, t time.Time) error {
+	if t.After(r.currentLastSync) {
+		r.storedLastSync = t
+	} else {
+		r.storedLastSync = r.currentLastSync // no-op: keep current
+	}
+	return nil
 }

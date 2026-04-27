@@ -191,9 +191,6 @@ type mockTxnRepo struct {
 	sumCalls         atomic.Int32
 }
 
-func (r *mockTxnRepo) ExistsByMessageID(_ context.Context, _, _ string) (bool, error) {
-	return false, nil
-}
 func (r *mockTxnRepo) Create(_ context.Context, _ domain.CreateTransactionParams) (*domain.Transaction, error) {
 	return nil, nil
 }

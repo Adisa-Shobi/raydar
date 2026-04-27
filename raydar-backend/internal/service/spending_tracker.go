@@ -43,12 +43,8 @@ func (t *RedisSpendingTracker) Add(ctx context.Context, userID, baseCurrency, mo
 		return 0, fmt.Errorf("redis INCRBYFLOAT: %w", err)
 	}
 
-	// Ensure TTL is set (idempotent — only sets if no TTL exists).
-	ttl, err := t.rdb.TTL(ctx, key).Result()
-	if err == nil && ttl == -1 {
-		// No expiry set — set to end of next month + 1 day as safety margin.
-		t.rdb.Expire(ctx, key, 45*24*time.Hour)
-	}
+	// Always refresh the TTL — idempotent, eliminates a TTL read per transaction.
+	t.rdb.Expire(ctx, key, 45*24*time.Hour)
 
 	return newTotal, nil
 }

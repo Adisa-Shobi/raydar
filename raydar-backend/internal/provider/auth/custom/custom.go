@@ -85,7 +85,7 @@ func New(ctx context.Context, cfg config.AuthConfig, db *pgxpool.Pool, rdb *redi
 		return nil, fmt.Errorf("creating password hasher: %w", err)
 	}
 
-	tokenStore := token.NewRedisStore(rdb)
+	tokenStore := token.NewRedisStore(rdb, cfg.AccessTokenExpiry)
 	tokens, err := token.NewManager(token.ManagerConfig{
 		PrivateKeyPEM: cfg.JWTPrivateKey,
 		PublicKeyPEM:  cfg.JWTPublicKey,
