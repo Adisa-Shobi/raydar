@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:get_it/get_it.dart';
@@ -5,6 +6,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raydar_mobile/core/config/config.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/storage/storage.dart';
+import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
@@ -82,8 +84,14 @@ Future<void> setupDependencies() async {
     ),
   );
 
-  // Check existing session before launch
-  // TODO: remove this once we have a proper splash/loading screen
-  // await sl<AuthCubit>().logout();
-  await sl<AuthCubit>().checkAuthStatus();
+  // Kick off session check non-blocking; the splash screen waits on the
+  // AuthCubit to leave its initial `unknown` state before navigating.
+  // On error, force unauthenticated so the splash exits to /login instead
+  // of hanging until the max-wait timeout.
+  unawaited(
+    sl<AuthCubit>().checkAuthStatus().catchError((Object error, StackTrace st) {
+      AppLogger.error('Initial auth check failed', error, st);
+      sl<AuthCubit>().onUnauthenticated();
+    }),
+  );
 }

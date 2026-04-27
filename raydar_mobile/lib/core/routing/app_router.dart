@@ -18,6 +18,7 @@ import 'package:raydar_mobile/features/onboarding/screens/welcome_sync_screen.da
 import 'package:raydar_mobile/features/senders/screens/add_sender_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/manage_senders_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/template_library_screen.dart';
+import 'package:raydar_mobile/features/splash/splash.dart';
 import 'package:raydar_mobile/features/settings/screens/account_profile_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/connected_accounts_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/currency_display_screen.dart';
@@ -34,12 +35,15 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>();
 GoRouter buildRouter(AuthCubit authCubit) {
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
-    initialLocation: Routes.home,
+    initialLocation: Routes.splash,
     refreshListenable: _AuthRefreshListenable(authCubit.stream),
     redirect: (context, state) {
       final authState = authCubit.state;
       final authStatus = authState.status;
       final location = state.matchedLocation;
+
+      // Splash owns its own exit (waits on min hold + auth resolution).
+      if (location == Routes.splash) return null;
 
       final isOnAuthRoute =
           location == Routes.login ||
@@ -79,6 +83,11 @@ GoRouter buildRouter(AuthCubit authCubit) {
       return null;
     },
     routes: [
+      GoRoute(
+        path: Routes.splash,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const SplashScreen(),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
             BottomNavBar(navigationShell: navigationShell),
