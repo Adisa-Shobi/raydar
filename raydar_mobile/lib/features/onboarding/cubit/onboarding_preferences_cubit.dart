@@ -1,17 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_preferences_state.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 
 class OnboardingPreferencesCubit extends Cubit<OnboardingPreferencesState> {
-  OnboardingPreferencesCubit({required SettingsRepository settingsRepository})
-    : _settingsRepo = settingsRepository,
-      super(const OnboardingPreferencesState()) {
+  OnboardingPreferencesCubit({
+    required SettingsRepository settingsRepository,
+    required NotificationService notifications,
+  }) : _settingsRepo = settingsRepository,
+       _notifications = notifications,
+       super(const OnboardingPreferencesState()) {
     _init();
   }
 
   final SettingsRepository _settingsRepo;
+  final NotificationService _notifications;
 
   Future<void> _init() async {
     emit(state.copyWith(status: OnboardingPreferencesStatus.loading));
@@ -83,6 +90,9 @@ class OnboardingPreferencesCubit extends Cubit<OnboardingPreferencesState> {
 
     if (isClosed) return;
     emit(state.copyWith(status: OnboardingPreferencesStatus.done));
+    // Fire-and-forget: OS prompt overlays the next screen, no need to block
+    // navigation on the user's response.
+    unawaited(_notifications.requestPermission());
   }
 
   Future<void> skip() async {
