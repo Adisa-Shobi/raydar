@@ -8,6 +8,8 @@ import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
+import 'package:raydar_mobile/features/lock/cubit/lock_cubit.dart';
+import 'package:raydar_mobile/features/lock/cubit/lock_state.dart' as lock;
 
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
@@ -69,7 +71,7 @@ class _SplashViewState extends State<_SplashView>
     _minimumHoldTimer = Timer(_minimumHold, () {
       if (!mounted) return;
       _minimumElapsed = true;
-      _maybeExit(context.read<AuthCubit>().state);
+      _maybeExit();
     });
 
     // Defense: if auth never resolves (storage hang, throw), exit anyway.
@@ -87,10 +89,13 @@ class _SplashViewState extends State<_SplashView>
     super.dispose();
   }
 
-  void _maybeExit(AuthState authState) {
-    if (!_minimumElapsed) return;
-    if (authState.status == AuthStatus.unknown) return;
-    _forceExit(authState.status);
+  void _maybeExit() {
+    if (!_minimumElapsed || _exited || !mounted) return;
+    final authStatus = context.read<AuthCubit>().state.status;
+    final lockReady = context.read<LockCubit>().state.isReady;
+    if (authStatus == AuthStatus.unknown) return;
+    if (!lockReady) return;
+    _forceExit(authStatus);
   }
 
   void _forceExit(AuthStatus status) {
@@ -104,9 +109,17 @@ class _SplashViewState extends State<_SplashView>
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<AuthCubit, AuthState>(
-      listenWhen: (prev, curr) => prev.status != curr.status,
-      listener: (context, state) => _maybeExit(state),
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<AuthCubit, AuthState>(
+          listenWhen: (prev, curr) => prev.status != curr.status,
+          listener: (context, _) => _maybeExit(),
+        ),
+        BlocListener<LockCubit, lock.LockState>(
+          listenWhen: (prev, curr) => prev.isReady != curr.isReady,
+          listener: (context, _) => _maybeExit(),
+        ),
+      ],
       child: PopScope(
         canPop: false,
         child: Scaffold(

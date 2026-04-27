@@ -18,6 +18,7 @@ import 'package:raydar_mobile/features/onboarding/screens/welcome_sync_screen.da
 import 'package:raydar_mobile/features/senders/screens/add_sender_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/manage_senders_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/template_library_screen.dart';
+import 'package:raydar_mobile/features/lock/lock.dart';
 import 'package:raydar_mobile/features/splash/splash.dart';
 import 'package:raydar_mobile/features/settings/screens/account_profile_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/connected_accounts_screen.dart';
@@ -32,14 +33,18 @@ import 'routes.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 
-GoRouter buildRouter(AuthCubit authCubit) {
+GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: Routes.splash,
-    refreshListenable: _AuthRefreshListenable(authCubit.stream),
+    refreshListenable: _RouterRefreshListenable([
+      authCubit.stream,
+      lockCubit.stream,
+    ]),
     redirect: (context, state) {
       final authState = authCubit.state;
       final authStatus = authState.status;
+      final lockState = lockCubit.state;
       final location = state.matchedLocation;
 
       // Splash owns its own exit (waits on min hold + auth resolution).
@@ -78,6 +83,23 @@ GoRouter buildRouter(AuthCubit authCubit) {
         if (authState.user?.onboardingComplete == false && !isOnOnboarding) {
           return Routes.onboarding;
         }
+
+        final onboarded = authState.user?.onboardingComplete == true;
+
+        // Lock gates only fire once LockCubit has hydrated; defaults would
+        // route a real-PIN user to /pin-setup over their existing PIN.
+        if (onboarded && lockState.isReady) {
+          if (lockState.hasPin &&
+              !lockState.isUnlocked &&
+              location != Routes.lock) {
+            return Routes.lock;
+          }
+          if (!lockState.hasPin &&
+              location != Routes.pinSetup &&
+              location != Routes.lock) {
+            return Routes.pinSetup;
+          }
+        }
       }
 
       return null;
@@ -87,6 +109,16 @@ GoRouter buildRouter(AuthCubit authCubit) {
         path: Routes.splash,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: Routes.lock,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const PinUnlockScreen(),
+      ),
+      GoRoute(
+        path: Routes.pinSetup,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const PinSetupScreen(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
@@ -224,16 +256,20 @@ GoRouter buildRouter(AuthCubit authCubit) {
   );
 }
 
-class _AuthRefreshListenable extends ChangeNotifier {
-  _AuthRefreshListenable(Stream<AuthState> stream) {
-    _subscription = stream.listen((_) => notifyListeners());
+class _RouterRefreshListenable extends ChangeNotifier {
+  _RouterRefreshListenable(List<Stream<Object?>> streams) {
+    _subscriptions = streams
+        .map((stream) => stream.listen((_) => notifyListeners()))
+        .toList(growable: false);
   }
 
-  late final StreamSubscription<AuthState> _subscription;
+  late final List<StreamSubscription<Object?>> _subscriptions;
 
   @override
   void dispose() {
-    _subscription.cancel();
+    for (final sub in _subscriptions) {
+      sub.cancel();
+    }
     super.dispose();
   }
 }

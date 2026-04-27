@@ -95,5 +95,85 @@ class SecureStorageService {
     return token != null;
   }
 
+  // ── PIN / biometric ──
+
+  Future<void> savePinHash({required String hash, required String salt}) async {
+    // Sequential + rollback: partial save (hash without salt) breaks verifyPin.
+    await _storage.write(key: StorageKeys.pinHash, value: hash);
+    try {
+      await _storage.write(key: StorageKeys.pinSalt, value: salt);
+    } catch (_) {
+      await _storage.delete(key: StorageKeys.pinHash);
+      rethrow;
+    }
+  }
+
+  Future<String?> getPinHash() => _storage.read(key: StorageKeys.pinHash);
+
+  Future<String?> getPinSalt() => _storage.read(key: StorageKeys.pinSalt);
+
+  Future<bool> hasPin() async {
+    final hash = await getPinHash();
+    final salt = await getPinSalt();
+    return hash != null && salt != null;
+  }
+
+  Future<void> clearPin() async {
+    await Future.wait([
+      _storage.delete(key: StorageKeys.pinHash),
+      _storage.delete(key: StorageKeys.pinSalt),
+      _storage.delete(key: StorageKeys.biometricEnabled),
+    ]);
+    await clearPinAttemptState();
+  }
+
+  Future<int> getPinAttemptCount() async {
+    final value = await _storage.read(key: StorageKeys.pinAttemptCount);
+    return int.tryParse(value ?? '') ?? 0;
+  }
+
+  Future<void> setPinAttemptCount(int count) async {
+    await _storage.write(
+      key: StorageKeys.pinAttemptCount,
+      value: count.toString(),
+    );
+  }
+
+  Future<DateTime?> getPinLockoutUntil() async {
+    final value = await _storage.read(key: StorageKeys.pinLockoutUntil);
+    if (value == null) return null;
+    return DateTime.tryParse(value);
+  }
+
+  Future<void> setPinLockoutUntil(DateTime? until) async {
+    if (until == null) {
+      await _storage.delete(key: StorageKeys.pinLockoutUntil);
+    } else {
+      await _storage.write(
+        key: StorageKeys.pinLockoutUntil,
+        value: until.toUtc().toIso8601String(),
+      );
+    }
+  }
+
+  Future<void> clearPinAttemptState() async {
+    await Future.wait([
+      _storage.delete(key: StorageKeys.pinAttemptCount),
+      _storage.delete(key: StorageKeys.pinLockoutUntil),
+    ]);
+  }
+
+  Future<void> setBiometricEnabled(bool enabled) async {
+    await _storage.write(
+      key: StorageKeys.biometricEnabled,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+
+  Future<bool> getBiometricEnabled() async {
+    final value = await _storage.read(key: StorageKeys.biometricEnabled);
+    return value == 'true';
+  }
+
   Future<void> clearAll() => _storage.deleteAll();
 }

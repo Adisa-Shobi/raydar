@@ -13,10 +13,12 @@ import 'package:raydar_mobile/core/routing/app_router.dart';
 import 'package:raydar_mobile/core/storage/storage.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
+import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
+import 'package:raydar_mobile/features/lock/lock.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
@@ -82,13 +84,39 @@ Future<void> setupDependencies() async {
     () => ReviewQueueRepository(dio: sl<DioClient>().dio),
   );
 
+  // Biometric + Lock
+  sl.registerLazySingleton<BiometricService>(() => BiometricService());
+  sl.registerLazySingleton<LockRepository>(
+    () => LockRepository(
+      storage: sl<SecureStorageService>(),
+      biometric: sl<BiometricService>(),
+    ),
+  );
+
   // App-level cubits
+  sl.registerLazySingleton<LockCubit>(
+    () => LockCubit(
+      repository: sl<LockRepository>(),
+      biometric: sl<BiometricService>(),
+    ),
+  );
   sl.registerLazySingleton<AuthCubit>(
     () => AuthCubit(
       repository: sl<AuthRepository>(),
       notifications: sl<NotificationService>(),
     ),
   );
+
+  // Lock reacts to auth, not the other way around.
+  sl<AuthCubit>().stream.listen((authState) async {
+    if (authState.status != AuthStatus.unauthenticated) return;
+    try {
+      await sl<LockRepository>().clearPin();
+      sl<LockCubit>().onPinCleared();
+    } catch (err, stack) {
+      AppLogger.error('Auth-lock cleanup failed', err, stack);
+    }
+  });
 
   // Interceptor wiring (imperative — not a get_it registration)
   sl<DioClient>().addInterceptor(
@@ -99,7 +127,9 @@ Future<void> setupDependencies() async {
     ),
   );
 
-  sl.registerLazySingleton<GoRouter>(() => buildRouter(sl<AuthCubit>()));
+  sl.registerLazySingleton<GoRouter>(
+    () => buildRouter(sl<AuthCubit>(), sl<LockCubit>()),
+  );
 
   // Awaited so the cold-start deep link (post-frame callback inside
   // initialize) fires after checkAuthStatus has set the router state.
@@ -117,6 +147,12 @@ Future<void> setupDependencies() async {
     sl<AuthCubit>().checkAuthStatus().catchError((Object error, StackTrace st) {
       AppLogger.error('Initial auth check failed', error, st);
       sl<AuthCubit>().onUnauthenticated();
+    }),
+  );
+
+  unawaited(
+    sl<LockCubit>().load().catchError((Object error, StackTrace st) {
+      AppLogger.error('Initial lock state load failed', error, st);
     }),
   );
 }

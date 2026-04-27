@@ -9,4 +9,9 @@ class StorageKeys {
   static const String emailVerified = 'email_verified';
   static const String notificationTopic = 'notification_topic';
   static const String onboardingComplete = 'onboarding_complete';
+  static const String pinHash = 'pin_hash';
+  static const String pinSalt = 'pin_salt';
+  static const String biometricEnabled = 'biometric_enabled';
+  static const String pinAttemptCount = 'pin_attempt_count';
+  static const String pinLockoutUntil = 'pin_lockout_until';
 }

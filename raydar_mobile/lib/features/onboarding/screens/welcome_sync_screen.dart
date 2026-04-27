@@ -183,15 +183,23 @@ class _BottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<WelcomeSyncCubit, WelcomeSyncState>(
-      buildWhen: (prev, curr) => prev.onboardingMarked != curr.onboardingMarked,
+      buildWhen: (prev, curr) => prev.status != curr.status,
       builder: (context, state) {
+        final canProceed =
+            state.status == WelcomeSyncStatus.scanDone ||
+            state.status == WelcomeSyncStatus.scanFailed;
         return OnboardingBottomBar(
           child: SizedBox(
             width: double.infinity,
             child: AppButton(
               label: 'Go to Dashboard',
-              onPressed: state.onboardingMarked
-                  ? () => context.go(Routes.home)
+              onPressed: canProceed
+                  ? () async {
+                      await context
+                          .read<WelcomeSyncCubit>()
+                          .completeOnboarding();
+                      if (context.mounted) context.go(Routes.home);
+                    }
                   : null,
             ),
           ),

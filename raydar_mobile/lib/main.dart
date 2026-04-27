@@ -1,5 +1,8 @@
 import 'dart:async';
 
+// Imported so the plugin auto-registers; pulls PBKDF2 off the UI thread.
+// ignore: unused_import
+import 'package:cryptography_flutter/cryptography_flutter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';

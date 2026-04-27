@@ -3,8 +3,13 @@ import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
+import 'package:bloc_test/bloc_test.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
+import 'package:raydar_mobile/features/lock/cubit/lock_cubit.dart';
+import 'package:raydar_mobile/features/lock/cubit/lock_state.dart';
+import 'package:raydar_mobile/features/lock/data/lock_repository.dart';
+import 'package:raydar_mobile/features/lock/services/biometric_service.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
@@ -33,6 +38,12 @@ class MockDashboardRepository extends Mock implements DashboardRepository {}
 class MockTransactionRepository extends Mock implements TransactionRepository {}
 
 class MockReviewQueueRepository extends Mock implements ReviewQueueRepository {}
+
+class MockLockRepository extends Mock implements LockRepository {}
+
+class MockBiometricService extends Mock implements BiometricService {}
+
+class MockLockCubit extends MockCubit<LockState> implements LockCubit {}
 
 /// A reusable fake [User] for tests.
 const testUser = User(

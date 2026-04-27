@@ -34,7 +34,6 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
     _startTipRotation();
 
     await _scanInbox();
-    await _markLocalComplete();
 
     if (isClosed) return;
     // Stop tips when there's something concrete to show: a count (sync scan
@@ -69,7 +68,8 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
     }
   }
 
-  Future<void> _markLocalComplete() async {
+  Future<void> completeOnboarding() async {
+    if (state.onboardingMarked) return;
     try {
       await _authCubit.markOnboardingComplete();
       if (isClosed) return;
