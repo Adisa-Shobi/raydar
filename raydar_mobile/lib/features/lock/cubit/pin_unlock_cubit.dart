@@ -70,22 +70,12 @@ class PinUnlockCubit extends Cubit<PinUnlockState> {
   }
 
   Future<void> tryBiometric({String reason = 'Sign in to Raydar'}) async {
-    // Biometric bypasses PIN lockout; OS rate-limits separately.
-    final wasLockedOut = state.status == PinUnlockStatus.lockedOut;
-    if (state.isBusy && !wasLockedOut) return;
-    // Don't pre-empt the 700ms error message with a biometric prompt.
+    if (state.isBusy) return;
     if (state.status == PinUnlockStatus.error) return;
-
     emit(state.copyWith(status: PinUnlockStatus.biometricScanning));
     final ok = await _repository.authenticateWithBiometric(reason: reason);
     if (!ok) {
-      emit(
-        state.copyWith(
-          status: state.isLockedOut
-              ? PinUnlockStatus.lockedOut
-              : PinUnlockStatus.idle,
-        ),
-      );
+      emit(state.copyWith(status: PinUnlockStatus.idle));
       return;
     }
     await _onSuccess();
@@ -125,6 +115,7 @@ class PinUnlockCubit extends Cubit<PinUnlockState> {
     } catch (err, stack) {
       AppLogger.warning('clearLockoutState failed: $err\n$stack');
     }
+    if (isClosed) return;
     _lockoutTimer?.cancel();
     _lockCubit.markUnlocked();
     emit(

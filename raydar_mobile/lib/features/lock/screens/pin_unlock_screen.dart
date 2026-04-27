@@ -166,8 +166,6 @@ class _PinUnlockViewState extends State<_PinUnlockView> {
                       onBiometric: showBio ? () => cubit.tryBiometric() : null,
                       bioKind: bioKind,
                       disabled: state.isBusy,
-                      // Bio stays live during lockout (PIN-only cooldown).
-                      biometricDisabled: isLockedOut ? false : null,
                     ),
                     AppSpacing.verticalXl,
                   ],

@@ -263,7 +263,7 @@ void main() {
     );
 
     blocTest<PinUnlockCubit, PinUnlockState>(
-      'tryBiometric works while locked out',
+      'tryBiometric is ignored while locked out',
       setUp: () {
         when(() => repository.getLockoutState()).thenAnswer(
           (_) async => LockoutState(
@@ -285,8 +285,13 @@ void main() {
         await cubit.tryBiometric();
       },
       verify: (cubit) {
-        expect(cubit.state.status, PinUnlockStatus.success);
-        verify(() => lockCubit.markUnlocked()).called(1);
+        expect(cubit.state.status, PinUnlockStatus.lockedOut);
+        verifyNever(() => lockCubit.markUnlocked());
+        verifyNever(
+          () => repository.authenticateWithBiometric(
+            reason: any(named: 'reason'),
+          ),
+        );
       },
     );
   });
