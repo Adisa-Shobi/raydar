@@ -237,6 +237,32 @@ void main() {
     );
 
     blocTest<PinUnlockCubit, PinUnlockState>(
+      'tryBiometric is ignored during error state',
+      setUp: () {
+        when(
+          () => repository.authenticateWithBiometric(
+            reason: any(named: 'reason'),
+          ),
+        ).thenAnswer((_) async => true);
+      },
+      build: buildCubit,
+      seed: () => const PinUnlockState(
+        entry: '999999',
+        status: PinUnlockStatus.error,
+        attemptCount: 1,
+      ),
+      act: (cubit) => cubit.tryBiometric(),
+      expect: () => [],
+      verify: (_) {
+        verifyNever(
+          () => repository.authenticateWithBiometric(
+            reason: any(named: 'reason'),
+          ),
+        );
+      },
+    );
+
+    blocTest<PinUnlockCubit, PinUnlockState>(
       'tryBiometric works while locked out',
       setUp: () {
         when(() => repository.getLockoutState()).thenAnswer(

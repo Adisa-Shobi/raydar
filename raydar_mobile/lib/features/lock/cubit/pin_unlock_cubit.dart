@@ -73,6 +73,8 @@ class PinUnlockCubit extends Cubit<PinUnlockState> {
     // Biometric bypasses PIN lockout; OS rate-limits separately.
     final wasLockedOut = state.status == PinUnlockStatus.lockedOut;
     if (state.isBusy && !wasLockedOut) return;
+    // Don't pre-empt the 700ms error message with a biometric prompt.
+    if (state.status == PinUnlockStatus.error) return;
 
     emit(state.copyWith(status: PinUnlockStatus.biometricScanning));
     final ok = await _repository.authenticateWithBiometric(reason: reason);
