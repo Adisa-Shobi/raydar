@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
@@ -108,8 +109,14 @@ Future<void> setupDependencies() async {
     AppLogger.error('Failed to initialize NotificationService', err, stack);
   }
 
-  // TODO: remove this once we have a proper splash/loading screen
-  // await sl<AuthCubit>().logout();
-  // Check existing session before launch
-  await sl<AuthCubit>().checkAuthStatus();
+  // Kick off session check non-blocking; the splash screen waits on the
+  // AuthCubit to leave its initial `unknown` state before navigating.
+  // On error, force unauthenticated so the splash exits to /login instead
+  // of hanging until the max-wait timeout.
+  unawaited(
+    sl<AuthCubit>().checkAuthStatus().catchError((Object error, StackTrace st) {
+      AppLogger.error('Initial auth check failed', error, st);
+      sl<AuthCubit>().onUnauthenticated();
+    }),
+  );
 }
