@@ -2,7 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- TEMP: Removed for personal-team device signing.
+	     Restore before shipping to App Store / TestFlight.
 	<key>aps-environment</key>
 	<string>$(APS_ENVIRONMENT)</string>
+	-->
 </dict>
 </plist>

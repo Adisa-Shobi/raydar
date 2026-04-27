@@ -1,0 +1,60 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/utils/app_logger.dart';
+import 'package:raydar_mobile/features/lock/cubit/lock_state.dart';
+import 'package:raydar_mobile/features/lock/data/lock_repository.dart';
+import 'package:raydar_mobile/features/lock/services/biometric_service.dart';
+
+class LockCubit extends Cubit<LockState> {
+  LockCubit({
+    required LockRepository repository,
+    required BiometricService biometric,
+  }) : _repository = repository,
+       _biometric = biometric,
+       super(const LockState());
+
+  final LockRepository _repository;
+  final BiometricService _biometric;
+
+  Future<void> load() async {
+    try {
+      final hasPin = await _repository.hasPin();
+      final biometricEnabled = await _repository.getBiometricEnabled();
+      final canCheck = await _biometric.canCheck();
+      final kind = canCheck
+          ? await _biometric.primaryKind()
+          : BiometricKind.none;
+      emit(
+        state.copyWith(
+          isReady: true,
+          hasPin: hasPin,
+          biometric: kind,
+          biometricEnabled: biometricEnabled,
+        ),
+      );
+    } catch (err, stack) {
+      // Mark ready with safe defaults so the splash doesn't hang on max-wait.
+      AppLogger.error('LockCubit.load failed', err, stack);
+      emit(state.copyWith(isReady: true));
+    }
+  }
+
+  void markUnlocked() {
+    emit(state.copyWith(isUnlocked: true));
+  }
+
+  void onPinSet({required bool biometricEnabled}) {
+    emit(
+      state.copyWith(
+        hasPin: true,
+        isUnlocked: true,
+        biometricEnabled: biometricEnabled,
+      ),
+    );
+  }
+
+  void onPinCleared() {
+    emit(
+      state.copyWith(hasPin: false, isUnlocked: false, biometricEnabled: false),
+    );
+  }
+}
