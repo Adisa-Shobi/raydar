@@ -74,6 +74,7 @@ class PinUnlockCubit extends Cubit<PinUnlockState> {
     if (state.status == PinUnlockStatus.error) return;
     emit(state.copyWith(status: PinUnlockStatus.biometricScanning));
     final ok = await _repository.authenticateWithBiometric(reason: reason);
+    if (isClosed) return;
     if (!ok) {
       emit(state.copyWith(status: PinUnlockStatus.idle));
       return;
@@ -151,6 +152,7 @@ class PinUnlockCubit extends Cubit<PinUnlockState> {
       }
     } catch (err, stack) {
       AppLogger.warning('recordFailedAttempt failed: $err\n$stack');
+      if (isClosed) return;
       emit(state.copyWith(status: PinUnlockStatus.error));
     }
   }
