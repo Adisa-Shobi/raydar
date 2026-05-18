@@ -152,10 +152,10 @@ func (r *mockTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *st
 	return nil, nil
 }
 
-func (r *mockTransactionRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
+func (r *mockTransactionRepo) ListTransactionReview(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
 	return nil, nil
 }
-func (r *mockTransactionRepo) CountReviewQueue(_ context.Context, _ string) (int, error) {
+func (r *mockTransactionRepo) CountTransactionReview(_ context.Context, _ string) (int, error) {
 	return 0, nil
 }
 
@@ -765,10 +765,10 @@ func (r *conflictTransactionRepo) List(_ context.Context, _, _ string, _ int, _ 
 func (r *conflictTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64, _ *string) (*domain.Transaction, error) {
 	return nil, nil
 }
-func (r *conflictTransactionRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
+func (r *conflictTransactionRepo) ListTransactionReview(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
 	return nil, nil
 }
-func (r *conflictTransactionRepo) CountReviewQueue(_ context.Context, _ string) (int, error) {
+func (r *conflictTransactionRepo) CountTransactionReview(_ context.Context, _ string) (int, error) {
 	return 0, nil
 }
 func (r *conflictTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {

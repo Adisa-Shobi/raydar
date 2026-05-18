@@ -200,7 +200,7 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 	return updated, nil
 }
 
-func (s *TransactionService) ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, bool, int, *domain.ProviderError) {
+func (s *TransactionService) ListTransactionReview(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, bool, int, *domain.ProviderError) {
 	type listResult struct {
 		items []domain.Transaction
 		err   error
@@ -214,23 +214,23 @@ func (s *TransactionService) ListReviewQueue(ctx context.Context, userID, cursor
 	countCh := make(chan countResult, 1)
 
 	go func() {
-		items, err := s.repo.ListReviewQueue(ctx, userID, cursor, limit)
+		items, err := s.repo.ListTransactionReview(ctx, userID, cursor, limit)
 		listCh <- listResult{items, err}
 	}()
 
 	go func() {
-		count, err := s.repo.CountReviewQueue(ctx, userID)
+		count, err := s.repo.CountTransactionReview(ctx, userID)
 		countCh <- countResult{count, err}
 	}()
 
 	lr := <-listCh
 	if lr.err != nil {
-		return nil, false, 0, domain.NewInternalError("transaction", "ListReviewQueue", lr.err)
+		return nil, false, 0, domain.NewInternalError("transaction", "ListTransactionReview", lr.err)
 	}
 
 	cr := <-countCh
 	if cr.err != nil {
-		return nil, false, 0, domain.NewInternalError("transaction", "CountReviewQueue", cr.err)
+		return nil, false, 0, domain.NewInternalError("transaction", "CountTransactionReview", cr.err)
 	}
 
 	hasMore := len(lr.items) > limit
@@ -478,7 +478,7 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 	}()
 
 	go func() {
-		count, err := s.repo.CountReviewQueue(ctx, userID)
+		count, err := s.repo.CountTransactionReview(ctx, userID)
 		reviewCh <- reviewCountResult{count, err}
 	}()
 

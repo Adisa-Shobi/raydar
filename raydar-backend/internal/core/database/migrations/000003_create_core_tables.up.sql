@@ -216,7 +216,7 @@ CREATE INDEX idx_txn_user_date     ON transactions (user_id, transaction_date DE
 CREATE INDEX idx_txn_user_category ON transactions (user_id, category);
 CREATE INDEX idx_txn_sender_config ON transactions (sender_configuration_id);
 
-CREATE INDEX idx_txn_review_queue  ON transactions (user_id, confidence_score)
+CREATE INDEX idx_txn_transaction_review  ON transactions (user_id, confidence_score)
     WHERE review_status = 'pending';
 
 CREATE TRIGGER trg_txn_updated_at

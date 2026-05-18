@@ -203,10 +203,10 @@ func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.Trans
 func (r *mockTxnRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64, _ *string) (*domain.Transaction, error) {
 	return nil, nil
 }
-func (r *mockTxnRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
+func (r *mockTxnRepo) ListTransactionReview(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
 	return nil, nil
 }
-func (r *mockTxnRepo) CountReviewQueue(_ context.Context, _ string) (int, error) {
+func (r *mockTxnRepo) CountTransactionReview(_ context.Context, _ string) (int, error) {
 	return 0, nil
 }
 func (r *mockTxnRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {

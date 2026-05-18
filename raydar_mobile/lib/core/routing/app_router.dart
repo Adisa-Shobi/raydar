@@ -25,7 +25,7 @@ import 'package:raydar_mobile/features/settings/screens/connected_accounts_scree
 import 'package:raydar_mobile/features/settings/screens/currency_display_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/notification_settings_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
-import 'package:raydar_mobile/features/review_queue/review_queue_screen.dart';
+import 'package:raydar_mobile/features/transaction_review/transaction_review_screen.dart';
 import 'package:raydar_mobile/features/transactions/transaction_list_screen.dart';
 import 'package:raydar_mobile/features/transactions/transaction_detail_screen.dart';
 
@@ -156,9 +156,9 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
         },
       ),
       GoRoute(
-        path: Routes.reviewQueue,
+        path: Routes.transactionReview,
         parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const ReviewQueueScreen(),
+        builder: (context, state) => const TransactionReviewScreen(),
       ),
       GoRoute(
         path: Routes.notificationSettings,

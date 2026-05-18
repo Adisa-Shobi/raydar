@@ -165,7 +165,7 @@ func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus s
 	return nil, nil
 }
 
-func (m *mockTransactionRepo) ListReviewQueue(_ context.Context, userID, cursor string, limit int) ([]domain.Transaction, error) {
+func (m *mockTransactionRepo) ListTransactionReview(_ context.Context, userID, cursor string, limit int) ([]domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -211,7 +211,7 @@ func (m *mockTransactionRepo) ListReviewQueue(_ context.Context, userID, cursor 
 	return results, nil
 }
 
-func (m *mockTransactionRepo) CountReviewQueue(_ context.Context, userID string) (int, error) {
+func (m *mockTransactionRepo) CountTransactionReview(_ context.Context, userID string) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -741,25 +741,25 @@ func TestReviewTransaction_WrongUser(t *testing.T) {
 	}
 }
 
-// --- Review Queue Tests ---
+// --- Transaction Review Tests ---
 
-func makeReviewQueueTransaction(id, userID string, score float64) domain.Transaction {
+func makeTransactionReviewItem(id, userID string, score float64) domain.Transaction {
 	txn := makeTransaction(id, userID, "sc-1", 100, "food", time.Now())
 	txn.ConfidenceScore = score
 	txn.ReviewStatus = string(domain.ReviewStatusPending)
 	return txn
 }
 
-func TestListReviewQueue(t *testing.T) {
+func TestListTransactionReview(t *testing.T) {
 	repo := newMockRepo()
 	repo.seed(
-		makeReviewQueueTransaction("txn-1", "user-1", 0.30),
-		makeReviewQueueTransaction("txn-2", "user-1", 0.50),
-		makeReviewQueueTransaction("txn-3", "user-1", 0.90), // above threshold — excluded
+		makeTransactionReviewItem("txn-1", "user-1", 0.30),
+		makeTransactionReviewItem("txn-2", "user-1", 0.50),
+		makeTransactionReviewItem("txn-3", "user-1", 0.90), // above threshold — excluded
 	)
 	app := setupApp(repo)
 
-	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/review-queue")
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/transaction-review")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
@@ -781,17 +781,17 @@ func TestListReviewQueue(t *testing.T) {
 	}
 }
 
-func TestListReviewQueue_Pagination(t *testing.T) {
+func TestListTransactionReview_Pagination(t *testing.T) {
 	repo := newMockRepo()
 	repo.seed(
-		makeReviewQueueTransaction("txn-1", "user-1", 0.20),
-		makeReviewQueueTransaction("txn-2", "user-1", 0.40),
-		makeReviewQueueTransaction("txn-3", "user-1", 0.60),
+		makeTransactionReviewItem("txn-1", "user-1", 0.20),
+		makeTransactionReviewItem("txn-2", "user-1", 0.40),
+		makeTransactionReviewItem("txn-3", "user-1", 0.60),
 	)
 	app := setupApp(repo)
 
 	// Page 1
-	resp1 := doRequest(app, http.MethodGet, "/api/v1/transactions/review-queue?limit=2")
+	resp1 := doRequest(app, http.MethodGet, "/api/v1/transactions/transaction-review?limit=2")
 	body1 := parseJSON(t, resp1)
 	txns1 := body1["transactions"].([]any)
 	if len(txns1) != 2 {
@@ -804,7 +804,7 @@ func TestListReviewQueue_Pagination(t *testing.T) {
 	cursor := pagination1["cursor"].(string)
 
 	// Page 2
-	resp2 := doRequest(app, http.MethodGet, "/api/v1/transactions/review-queue?limit=2&cursor="+cursor)
+	resp2 := doRequest(app, http.MethodGet, "/api/v1/transactions/transaction-review?limit=2&cursor="+cursor)
 	if resp2.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want %d", resp2.StatusCode, http.StatusOK)
 	}
@@ -819,10 +819,10 @@ func TestListReviewQueue_Pagination(t *testing.T) {
 	}
 }
 
-func TestListReviewQueue_Empty(t *testing.T) {
+func TestListTransactionReview_Empty(t *testing.T) {
 	app := setupApp(newMockRepo())
 
-	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/review-queue")
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/transaction-review")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
@@ -1084,11 +1084,11 @@ func TestGetTransaction_WithConversion(t *testing.T) {
 	}
 }
 
-func TestListReviewQueue_WithConversion(t *testing.T) {
+func TestListTransactionReview_WithConversion(t *testing.T) {
 	repo := newMockRepo()
 	repo.seed(
-		makeReviewQueueTransaction("txn-1", "user-1", 0.30),
-		makeReviewQueueTransaction("txn-2", "user-1", 0.50),
+		makeTransactionReviewItem("txn-1", "user-1", 0.30),
+		makeTransactionReviewItem("txn-2", "user-1", 0.50),
 	)
 
 	cache := newMockRateCache()
@@ -1098,7 +1098,7 @@ func TestListReviewQueue_WithConversion(t *testing.T) {
 	erProv := &mockExchangeRateProvider{}
 	app := setupAppWithConversion(repo, uRepo, cache, erProv)
 
-	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/review-queue")
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/transaction-review")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}

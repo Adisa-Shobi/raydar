@@ -21,7 +21,7 @@ import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/lock/lock.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
-import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
+import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 import 'package:raydar_mobile/firebase_options.dart';
 
@@ -84,8 +84,8 @@ Future<void> setupDependencies() async {
     () => TransactionRepository(dio: sl<DioClient>().dio),
   );
 
-  sl.registerLazySingleton<ReviewQueueRepository>(
-    () => ReviewQueueRepository(dio: sl<DioClient>().dio),
+  sl.registerLazySingleton<TransactionReviewRepository>(
+    () => TransactionReviewRepository(dio: sl<DioClient>().dio),
   );
 
   // Biometric + Lock

@@ -29,7 +29,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 	txns := router.Group("/transactions", requireAuth)
 	txns.Get("/", h.List)
 	txns.Get("/search", h.Search)
-	txns.Get("/review-queue", h.ListReviewQueue)
+	txns.Get("/transaction-review", h.ListTransactionReview)
 	txns.Get("/:id", h.Get)
 	txns.Post("/:id/review", h.Review)
 }
@@ -220,7 +220,7 @@ func (h *Handler) Review(c *fiber.Ctx) error {
 	return httputil.NoCacheJSON(c, http.StatusOK, dto.ToTransactionResponse(txn))
 }
 
-func (h *Handler) ListReviewQueue(c *fiber.Ctx) error {
+func (h *Handler) ListTransactionReview(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	pp := httputil.ParsePagination(c)
 
@@ -230,7 +230,7 @@ func (h *Handler) ListReviewQueue(c *fiber.Ctx) error {
 		})
 	}
 
-	items, hasMore, total, provErr := h.service.ListReviewQueue(c.Context(), user.ID, pp.Cursor, pp.Limit)
+	items, hasMore, total, provErr := h.service.ListTransactionReview(c.Context(), user.ID, pp.Cursor, pp.Limit)
 	if provErr != nil {
 		status, body := httputil.MapProviderError(provErr)
 		return httputil.NoCacheJSON(c, status, body)

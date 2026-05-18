@@ -30,5 +30,5 @@ class Routes {
   static const String accountProfile = '/settings/account';
   static const String transactions = '/transactions';
   static const String transactionDetail = '/transactions/:id';
-  static const String reviewQueue = '/review-queue';
+  static const String transactionReview = '/transaction-review';
 }
