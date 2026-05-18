@@ -15,6 +15,7 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           working-directory: raydar-backend
+          version: v2.12.2
 
   test:
     needs: lint
