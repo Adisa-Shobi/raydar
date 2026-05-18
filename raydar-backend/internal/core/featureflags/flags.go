@@ -1,0 +1,62 @@
+// Package featureflags wraps GrowthBook. See docs/feature-flags.md.
+package featureflags
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"time"
+)
+
+type FeatureFlags interface {
+	IsEnabled(ctx context.Context, flag Flag, evalCtx EvalContext) bool
+	Close() error
+}
+
+// Flag carries its default so call sites can't swap polarity. Kill-switches
+// use Default: true to fail closed when the SDK is unreachable.
+type Flag struct {
+	Key     string
+	Default bool
+}
+
+var FlagPlusPaywall = Flag{Key: "enable_plus_paywall", Default: false}
+
+var AllFlags = []Flag{
+	FlagPlusPaywall,
+}
+
+type EvalContext struct {
+	UserHash           string
+	CountryOfResidence string
+	CountriesOfBanking []string
+	PlanTier           string
+}
+
+type errorDedupe struct {
+	last sync.Map
+}
+
+const dedupeWindow = 5 * time.Minute
+
+func (d *errorDedupe) shouldLog(flagKey, errKind string) bool {
+	key := flagKey + "|" + errKind
+	now := time.Now()
+	prev, loaded := d.last.LoadOrStore(key, now)
+	if !loaded {
+		return true
+	}
+	if last, ok := prev.(time.Time); ok && now.Sub(last) >= dedupeWindow {
+		d.last.Store(key, now)
+		return true
+	}
+	return false
+}
+
+func logOnce(d *errorDedupe, logger *slog.Logger, flag Flag, errKind, msg string, kvs ...any) {
+	if d == nil || logger == nil || !d.shouldLog(flag.Key, errKind) {
+		return
+	}
+	args := append([]any{"flag", flag.Key, "err_kind", errKind}, kvs...)
+	logger.Warn(msg, args...)
+}

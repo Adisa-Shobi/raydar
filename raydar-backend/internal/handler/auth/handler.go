@@ -6,6 +6,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
@@ -13,14 +14,28 @@ import (
 )
 
 type Handler struct {
-	service *service.AuthService
-	logger  *slog.Logger
+	service      *service.AuthService
+	logger       *slog.Logger
+	userIDSecret string
 }
 
-func NewHandler(svc *service.AuthService, logger *slog.Logger) *Handler {
+func NewHandler(svc *service.AuthService, logger *slog.Logger, userIDSecret string) *Handler {
 	return &Handler{
-		service: svc,
-		logger:  logger,
+		service:      svc,
+		logger:       logger,
+		userIDSecret: userIDSecret,
+	}
+}
+
+func (h *Handler) toUserResponse(u *domain.AuthUser) userResponse {
+	return userResponse{
+		ID:                 u.ID,
+		Email:              u.Email,
+		Provider:           u.Provider,
+		EmailVerified:      u.EmailVerified,
+		OnboardingComplete: u.OnboardingComplete,
+		NotificationTopic:  u.AlertTopic(),
+		UserHash:           featureflags.HashUserID(u.ID, h.userIDSecret),
 	}
 }
 
@@ -95,6 +110,7 @@ type userResponse struct {
 	EmailVerified      bool   `json:"email_verified"`
 	OnboardingComplete bool   `json:"onboarding_complete"`
 	NotificationTopic  string `json:"notification_topic"`
+	UserHash           string `json:"user_hash,omitempty"`
 }
 
 type tokenResponse struct {
@@ -157,7 +173,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, authResponse{
-		User:  toUserResponse(user),
+		User:  h.toUserResponse(user),
 		Token: toTokenResponse(token),
 	})
 }
@@ -177,7 +193,7 @@ func (h *Handler) SocialLogin(c *fiber.Ctx) error {
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, authResponse{
-		User:  toUserResponse(user),
+		User:  h.toUserResponse(user),
 		Token: toTokenResponse(token),
 	})
 }
@@ -306,16 +322,6 @@ func (h *Handler) Logout(c *fiber.Ctx) error {
 
 // --- Helpers ---
 
-func toUserResponse(u *domain.AuthUser) userResponse {
-	return userResponse{
-		ID:                 u.ID,
-		Email:              u.Email,
-		Provider:           u.Provider,
-		EmailVerified:      u.EmailVerified,
-		OnboardingComplete: u.OnboardingComplete,
-		NotificationTopic:  u.AlertTopic(),
-	}
-}
 
 func toTokenResponse(t *domain.AuthToken) tokenResponse {
 	return tokenResponse{

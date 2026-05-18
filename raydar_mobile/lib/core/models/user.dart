@@ -6,6 +6,7 @@ class User {
     required this.emailVerified,
     required this.onboardingComplete,
     required this.notificationTopic,
+    this.userHash = '',
   });
 
   final String id;
@@ -14,6 +15,7 @@ class User {
   final bool emailVerified;
   final bool onboardingComplete;
   final String notificationTopic;
+  final String userHash;
 
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
@@ -23,6 +25,7 @@ class User {
       emailVerified: json['email_verified'] as bool,
       onboardingComplete: json['onboarding_complete'] as bool,
       notificationTopic: json['notification_topic'] as String,
+      userHash: json['user_hash'] as String? ?? '',
     );
   }
 
@@ -33,6 +36,7 @@ class User {
     bool? emailVerified,
     bool? onboardingComplete,
     String? notificationTopic,
+    String? userHash,
   }) {
     return User(
       id: id ?? this.id,
@@ -41,6 +45,7 @@ class User {
       emailVerified: emailVerified ?? this.emailVerified,
       onboardingComplete: onboardingComplete ?? this.onboardingComplete,
       notificationTopic: notificationTopic ?? this.notificationTopic,
+      userHash: userHash ?? this.userHash,
     );
   }
 }

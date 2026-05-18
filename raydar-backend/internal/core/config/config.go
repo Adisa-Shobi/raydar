@@ -23,6 +23,16 @@ type Config struct {
 	FCM               FCMConfig
 	ExchangeRateCache ExchangeRateCacheConfig
 	Resend            ResendConfig
+	FeatureFlags      FeatureFlagsConfig
+}
+
+type FeatureFlagsConfig struct {
+	APIHost        string        `env:"GROWTHBOOK_API_HOST"        envDefault:"https://cdn.growthbook.io"`
+	ClientKey      string        `env:"GROWTHBOOK_CLIENT_KEY"`
+	EnableSSE      bool          `env:"GROWTHBOOK_ENABLE_SSE"      envDefault:"true"`
+	InitTimeout    time.Duration `env:"GROWTHBOOK_INIT_TIMEOUT"    envDefault:"10s"`
+	UserIDSecret   string        `env:"GROWTHBOOK_USER_ID_SECRET"`
+	OverrideString string        `env:"FEATURE_FLAGS_OVERRIDE"`
 }
 
 type IngestionConfig struct {

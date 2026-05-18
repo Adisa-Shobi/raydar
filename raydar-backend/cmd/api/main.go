@@ -10,6 +10,7 @@ import (
 
 	"github.com/shobi/raydar-backend/internal/core/config"
 	"github.com/shobi/raydar-backend/internal/core/database"
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/core/logging"
 	"github.com/shobi/raydar-backend/internal/core/redis"
 	"github.com/shobi/raydar-backend/internal/provider"
@@ -72,6 +73,13 @@ func run() error {
 	defer func() { _ = rdb.Close() }()
 	logger.Info("connected to redis")
 
+	// Feature flags
+	ff, err := featureflags.New(ctx, cfg.FeatureFlags, logger)
+	if err != nil {
+		return fmt.Errorf("initializing feature flags: %w", err)
+	}
+	defer func() { _ = ff.Close() }()
+
 	// --- Providers (composition root) ---
 	authProvider, err := custom.New(ctx, cfg.Auth, pool, rdb)
 	if err != nil {
@@ -133,7 +141,7 @@ func run() error {
 		RDB:                   rdb,
 		AuthProvider:          authProvider,
 		GoogleIDTokenVerifier: authProvider.GoogleIDTokenVerifier(),
-		OAuthProviders: oauthProviders,
+		OAuthProviders:        oauthProviders,
 		EmailProviders:        emailProviders,
 		ExchangeRateProviders: exchangeRateProviders,
 		NotificationProviders: notificationProviders,

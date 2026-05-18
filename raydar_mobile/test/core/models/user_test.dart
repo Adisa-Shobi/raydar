@@ -52,6 +52,44 @@ void main() {
 
       expect(user.emailVerified, isFalse);
     });
+
+    test('parses user_hash when present', () {
+      final json = {
+        'id': 'u-4',
+        'email': 'h@example.com',
+        'provider': 'email',
+        'email_verified': true,
+        'onboarding_complete': true,
+        'notification_topic': 'topic-h',
+        'user_hash': 'abc123',
+      };
+      expect(User.fromJson(json).userHash, 'abc123');
+    });
+
+    test('defaults user_hash to empty when key absent', () {
+      final json = {
+        'id': 'u-5',
+        'email': 'h@example.com',
+        'provider': 'email',
+        'email_verified': true,
+        'onboarding_complete': true,
+        'notification_topic': 'topic-h',
+      };
+      expect(User.fromJson(json).userHash, '');
+    });
+
+    test('defaults user_hash to empty when value is null', () {
+      final json = {
+        'id': 'u-6',
+        'email': 'h@example.com',
+        'provider': 'email',
+        'email_verified': true,
+        'onboarding_complete': true,
+        'notification_topic': 'topic-h',
+        'user_hash': null,
+      };
+      expect(User.fromJson(json).userHash, '');
+    });
   });
 
   group('User.copyWith', () {
@@ -86,6 +124,14 @@ void main() {
       expect(copy.email, 'new@example.com');
       expect(copy.onboardingComplete, user.onboardingComplete);
       expect(copy.id, user.id);
+    });
+
+    test('updates userHash without affecting other fields', () {
+      final copy = user.copyWith(userHash: 'h-new');
+
+      expect(copy.userHash, 'h-new');
+      expect(copy.id, user.id);
+      expect(copy.email, user.email);
     });
   });
 }
