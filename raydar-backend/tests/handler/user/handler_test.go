@@ -79,6 +79,12 @@ func (m *mockUserRepo) UpdateSettings(_ context.Context, userID string, params d
 	if params.BaseCurrency != nil {
 		s.BaseCurrency = *params.BaseCurrency
 	}
+	if params.CountryOfResidence != nil {
+		s.CountryOfResidence = *params.CountryOfResidence
+	}
+	if params.CountriesOfBanking != nil {
+		s.CountriesOfBanking = append([]string(nil), (*params.CountriesOfBanking)...)
+	}
 	if params.NotificationPreferences != nil {
 		s.NotificationPreferences = *params.NotificationPreferences
 	}
@@ -172,6 +178,16 @@ func TestGetSettings(t *testing.T) {
 	}
 	if body["base_currency"] != "USD" {
 		t.Errorf("base_currency = %v, want %q", body["base_currency"], "USD")
+	}
+	if body["country_of_residence"] != "" {
+		t.Errorf("country_of_residence = %v, want empty string", body["country_of_residence"])
+	}
+	banking, ok := body["countries_of_banking"].([]any)
+	if !ok {
+		t.Fatalf("countries_of_banking is not an array: %v", body["countries_of_banking"])
+	}
+	if len(banking) != 0 {
+		t.Errorf("countries_of_banking = %v, want empty array", banking)
 	}
 
 	notif, ok := body["notification_preferences"].(map[string]any)
@@ -341,3 +357,224 @@ func TestUpdateSettings_EmptyBody(t *testing.T) {
 		t.Errorf("base_currency = %v, want %q (unchanged)", body["base_currency"], "USD")
 	}
 }
+
+func TestUpdateSettings_CountryOfResidence(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed("user-1", defaultSettings())
+	app := setupApp(repo)
+
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"country_of_residence": "US",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	if body["country_of_residence"] != "US" {
+		t.Errorf("country_of_residence = %v, want %q", body["country_of_residence"], "US")
+	}
+}
+
+func TestUpdateSettings_CountriesOfBanking(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed("user-1", defaultSettings())
+	app := setupApp(repo)
+
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"countries_of_banking": []string{"US", "NG"},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	banking, ok := body["countries_of_banking"].([]any)
+	if !ok {
+		t.Fatalf("countries_of_banking is not array: %v", body["countries_of_banking"])
+	}
+	if len(banking) != 2 || banking[0] != "US" || banking[1] != "NG" {
+		t.Errorf("countries_of_banking = %v, want [US NG]", banking)
+	}
+}
+
+func TestUpdateSettings_CountryOfResidence_LowercaseRejected(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed("user-1", defaultSettings())
+	app := setupApp(repo)
+
+	// Strict alpha-2: lowercase is rejected by go-playground/validator.
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"country_of_residence": "us",
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestUpdateSettings_CountryOfResidence_TooLongRejected(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed("user-1", defaultSettings())
+	app := setupApp(repo)
+
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"country_of_residence": "USA",
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestUpdateSettings_CountryOfResidence_UnknownCodeRejected(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed("user-1", defaultSettings())
+	app := setupApp(repo)
+
+	// "ZZ" is well-formed but not a real ISO 3166-1 alpha-2 code.
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"country_of_residence": "ZZ",
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestUpdateSettings_CountriesOfBanking_BadElementRejected(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed("user-1", defaultSettings())
+	app := setupApp(repo)
+
+	// dive,iso3166_1_alpha2 should reject the whole request when any element
+	// is invalid.
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"countries_of_banking": []string{"US", "X"},
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestUpdateSettings_CountriesOfBanking_Dedupes(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed("user-1", defaultSettings())
+	app := setupApp(repo)
+
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"countries_of_banking": []string{"US", "US", "NG"},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	banking := body["countries_of_banking"].([]any)
+	if len(banking) != 2 || banking[0] != "US" || banking[1] != "NG" {
+		t.Errorf("countries_of_banking = %v, want [US NG] after dedupe", banking)
+	}
+}
+
+func TestUpdateSettings_CountryFields_PartialPreserves(t *testing.T) {
+	repo := newMockRepo()
+	seeded := defaultSettings()
+	seeded.CountryOfResidence = "GB"
+	seeded.CountriesOfBanking = []string{"GB", "NG"}
+	repo.seed("user-1", seeded)
+	app := setupApp(repo)
+
+	// Update only country_of_residence — countries_of_banking must remain.
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"country_of_residence": "US",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	if body["country_of_residence"] != "US" {
+		t.Errorf("country_of_residence = %v, want US", body["country_of_residence"])
+	}
+	banking := body["countries_of_banking"].([]any)
+	if len(banking) != 2 || banking[0] != "GB" || banking[1] != "NG" {
+		t.Errorf("countries_of_banking = %v, want [GB NG] (preserved)", banking)
+	}
+}
+
+func TestUpdateSettings_CountryOfResidence_EmptyStringRejected(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed("user-1", defaultSettings())
+	app := setupApp(repo)
+
+	// Empty string is well-formed JSON but not a valid ISO code. validator
+	// dereferences the non-nil pointer and iso3166_1_alpha2 rejects "".
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"country_of_residence": "",
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestUpdateSettings_CountriesOfBanking_EmptyArrayClears(t *testing.T) {
+	repo := newMockRepo()
+	seeded := defaultSettings()
+	seeded.CountriesOfBanking = []string{"US", "NG"}
+	repo.seed("user-1", seeded)
+	app := setupApp(repo)
+
+	// PATCH semantic: explicit empty array replaces the existing list.
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"countries_of_banking": []string{},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	banking := body["countries_of_banking"].([]any)
+	if len(banking) != 0 {
+		t.Errorf("countries_of_banking = %v, want empty after clear", banking)
+	}
+}
+
+func TestUpdateSettings_CountryOfResidence_WhitespaceTrimmed(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed("user-1", defaultSettings())
+	app := setupApp(repo)
+
+	// trimStrings strips surrounding whitespace from *string fields before
+	// validation. The validator then accepts the trimmed "US".
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"country_of_residence": " US ",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	if body["country_of_residence"] != "US" {
+		t.Errorf("country_of_residence = %v, want US", body["country_of_residence"])
+	}
+}
+
+func TestUpdateSettings_CountriesOfBanking_WhitespaceTrimmed(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed("user-1", defaultSettings())
+	app := setupApp(repo)
+
+	// trimStrings also walks string slice elements (and the slice inside
+	// *[]string). Without that, " US " would reach the iso3166 check raw
+	// and fail.
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"countries_of_banking": []string{" US ", " NG "},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	banking := body["countries_of_banking"].([]any)
+	if len(banking) != 2 || banking[0] != "US" || banking[1] != "NG" {
+		t.Errorf("countries_of_banking = %v, want [US NG]", banking)
+	}
+}
+

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 class NotificationPreferences {
   const NotificationPreferences({
     this.weeklyBrief = true,
@@ -75,19 +77,28 @@ class UserSettings {
     this.timezone = 'UTC',
     this.dateFormat = 'yyyy-MM-dd',
     this.baseCurrency = 'USD',
+    this.countryOfResidence = '',
+    this.countriesOfBanking = const [],
     this.notificationPreferences = const NotificationPreferences(),
   });
 
   final String timezone;
   final String dateFormat;
   final String baseCurrency;
+  final String countryOfResidence;
+  final List<String> countriesOfBanking;
   final NotificationPreferences notificationPreferences;
 
   factory UserSettings.fromJson(Map<String, dynamic> json) {
+    final banking = json['countries_of_banking'];
     return UserSettings(
       timezone: json['timezone'] as String? ?? 'UTC',
       dateFormat: json['date_format'] as String? ?? 'yyyy-MM-dd',
       baseCurrency: json['base_currency'] as String? ?? 'USD',
+      countryOfResidence: json['country_of_residence'] as String? ?? '',
+      countriesOfBanking: banking is List
+          ? List<String>.unmodifiable(banking.cast<String>())
+          : const [],
       notificationPreferences: json['notification_preferences'] != null
           ? NotificationPreferences.fromJson(
               json['notification_preferences'] as Map<String, dynamic>,
@@ -100,6 +111,8 @@ class UserSettings {
     'timezone': timezone,
     'date_format': dateFormat,
     'base_currency': baseCurrency,
+    'country_of_residence': countryOfResidence,
+    'countries_of_banking': countriesOfBanking,
     'notification_preferences': notificationPreferences.toJson(),
   };
 
@@ -107,12 +120,16 @@ class UserSettings {
     String? timezone,
     String? dateFormat,
     String? baseCurrency,
+    String? countryOfResidence,
+    List<String>? countriesOfBanking,
     NotificationPreferences? notificationPreferences,
   }) {
     return UserSettings(
       timezone: timezone ?? this.timezone,
       dateFormat: dateFormat ?? this.dateFormat,
       baseCurrency: baseCurrency ?? this.baseCurrency,
+      countryOfResidence: countryOfResidence ?? this.countryOfResidence,
+      countriesOfBanking: countriesOfBanking ?? this.countriesOfBanking,
       notificationPreferences:
           notificationPreferences ?? this.notificationPreferences,
     );
@@ -125,9 +142,17 @@ class UserSettings {
           timezone == other.timezone &&
           dateFormat == other.dateFormat &&
           baseCurrency == other.baseCurrency &&
+          countryOfResidence == other.countryOfResidence &&
+          listEquals(countriesOfBanking, other.countriesOfBanking) &&
           notificationPreferences == other.notificationPreferences;
 
   @override
-  int get hashCode =>
-      Object.hash(timezone, dateFormat, baseCurrency, notificationPreferences);
+  int get hashCode => Object.hash(
+    timezone,
+    dateFormat,
+    baseCurrency,
+    countryOfResidence,
+    Object.hashAll(countriesOfBanking),
+    notificationPreferences,
+  );
 }

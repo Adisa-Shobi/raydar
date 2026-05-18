@@ -60,9 +60,10 @@ func BindAndValidate[T any](c *fiber.Ctx) (T, error) {
 	return req, nil
 }
 
-// trimStrings walks a struct via reflection and TrimSpaces all string and
-// *string fields, recursing into struct slices. Fields tagged `notrim:"true"`
-// are left unchanged (e.g. passwords where whitespace is intentional).
+// trimStrings walks a struct via reflection and TrimSpaces every string it
+// finds: scalar strings, *string fields, string slices, *[]string fields,
+// and strings inside struct slices. Fields tagged `notrim:"true"` are
+// skipped (e.g. passwords where whitespace is intentional).
 func trimStrings(v any) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() == reflect.Pointer {
@@ -85,18 +86,36 @@ func trimStrings(v any) {
 		case reflect.String:
 			fv.SetString(strings.TrimSpace(fv.String()))
 		case reflect.Pointer:
-			if fv.Type().Elem().Kind() == reflect.String && !fv.IsNil() {
-				s := strings.TrimSpace(fv.Elem().String())
-				fv.Elem().SetString(s)
+			if fv.IsNil() {
+				continue
+			}
+			inner := fv.Elem()
+			switch inner.Kind() {
+			case reflect.String:
+				inner.SetString(strings.TrimSpace(inner.String()))
+			case reflect.Slice:
+				if inner.Type().Elem().Kind() == reflect.String {
+					trimStringSlice(inner)
+				}
 			}
 		case reflect.Slice:
-			for j := range fv.Len() {
-				elem := fv.Index(j)
-				if elem.Kind() == reflect.Struct {
+			switch fv.Type().Elem().Kind() {
+			case reflect.String:
+				trimStringSlice(fv)
+			case reflect.Struct:
+				for j := range fv.Len() {
+					elem := fv.Index(j)
 					trimStrings(elem.Addr().Interface())
 				}
 			}
 		}
+	}
+}
+
+func trimStringSlice(v reflect.Value) {
+	for j := range v.Len() {
+		el := v.Index(j)
+		el.SetString(strings.TrimSpace(el.String()))
 	}
 }
 
@@ -108,10 +127,11 @@ func buildValidationMessage(err error) string {
 		return "validation failed"
 	}
 
-	required  := make([]string, 0, len(ve))
-	nonBlank  := make([]string, 0, len(ve))
-	badEmail  := make([]string, 0, len(ve))
-	badURL    := make([]string, 0, len(ve))
+	required := make([]string, 0, len(ve))
+	nonBlank := make([]string, 0, len(ve))
+	badEmail := make([]string, 0, len(ve))
+	badURL := make([]string, 0, len(ve))
+	badCountry := make([]string, 0, len(ve))
 
 	for _, fe := range ve {
 		switch fe.Tag() {
@@ -123,6 +143,8 @@ func buildValidationMessage(err error) string {
 			badEmail = append(badEmail, fe.Field())
 		case "url":
 			badURL = append(badURL, fe.Field())
+		case "iso3166_1_alpha2":
+			badCountry = append(badCountry, fe.Field())
 		default:
 			required = append(required, fe.Field())
 		}
@@ -142,6 +164,10 @@ func buildValidationMessage(err error) string {
 	}
 	for _, field := range badURL {
 		parts = append(parts, fmt.Sprintf("%s must be a valid URL", field))
+	}
+	for _, field := range badCountry {
+		parts = append(parts, fmt.Sprintf(
+			"%s must be an ISO 3166-1 alpha-2 country code (e.g. \"US\")", field))
 	}
 
 	if len(parts) == 0 {

@@ -24,6 +24,8 @@ type UserSettings struct {
 	Timezone                string
 	DateFormat              string
 	BaseCurrency            string
+	CountryOfResidence      string
+	CountriesOfBanking      []string
 	NotificationPreferences NotificationPreferences
 }
 
@@ -31,5 +33,7 @@ type UpdateSettingsParams struct {
 	Timezone                *string
 	DateFormat              *string
 	BaseCurrency            *string
+	CountryOfResidence      *string
+	CountriesOfBanking      *[]string
 	NotificationPreferences *NotificationPreferences
 }
