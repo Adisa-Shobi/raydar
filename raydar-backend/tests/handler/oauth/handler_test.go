@@ -165,6 +165,7 @@ func (m *mockEmailProvider) ParseNotification(_ []byte) (*domain.PushNotificatio
 	return nil, nil
 }
 func (m *mockEmailProvider) BuildSenderQuery(_ []string) string { return "" }
+func (m *mockEmailProvider) BuildSubjectQuery(_ string) string  { return "" }
 
 var _ email.EmailProvider = (*mockEmailProvider)(nil)
 

@@ -49,7 +49,17 @@ func (p *capturingEmailProvider) ParseNotification(_ []byte) (*domain.PushNotifi
 	return nil, nil
 }
 func (p *capturingEmailProvider) BuildSenderQuery(addresses []string) string {
+	if len(addresses) == 0 {
+		return ""
+	}
 	return "from:" + strings.Join(addresses, " OR from:")
+}
+func (p *capturingEmailProvider) BuildSubjectQuery(prefix string) string {
+	trimmed := strings.TrimRight(prefix, "-")
+	if trimmed == "" {
+		return ""
+	}
+	return "subject:" + trimmed
 }
 
 var _ email.EmailProvider = (*capturingEmailProvider)(nil)
@@ -83,7 +93,16 @@ func (p *fullFlowEmailProvider) ParseNotification(_ []byte) (*domain.PushNotific
 	return nil, nil
 }
 func (p *fullFlowEmailProvider) BuildSenderQuery(addresses []string) string {
+	if len(addresses) == 0 {
+		return ""
+	}
 	return "from:" + strings.Join(addresses, " OR from:")
+}
+func (p *fullFlowEmailProvider) BuildSubjectQuery(prefix string) string {
+	if prefix == "" {
+		return ""
+	}
+	return "subject:" + prefix
 }
 
 var _ email.EmailProvider = (*fullFlowEmailProvider)(nil)
@@ -987,5 +1006,93 @@ func TestProcessJob_SubmissionFork_StaleTokenIsBenign(t *testing.T) {
 	}
 	if len(txnRepo.created) != 0 {
 		t.Fatalf("stale tokens must not fall through to txn parser, got %d txns", len(txnRepo.created))
+	}
+}
+
+// TestProcessJob_QueryIncludesSubmissionSubject verifies the Gmail query
+// includes a subject:RDR- filter when the submission fork is wired, so
+// forwarded emails from the user's own mailbox aren't filtered server-side.
+func TestProcessJob_QueryIncludesSubmissionSubject(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &capturingEmailProvider{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithSubmissions(&recordingSubmissionIngester{}, service.ExtractSubmissionToken)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail", EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob: %v", err)
+	}
+	if !strings.Contains(emailProv.capturedQuery, "subject:RDR") {
+		t.Fatalf("query missing submission subject filter: %q", emailProv.capturedQuery)
+	}
+	if !strings.Contains(emailProv.capturedQuery, "from:sender@example.com") {
+		t.Fatalf("query missing sender filter: %q", emailProv.capturedQuery)
+	}
+}
+
+// TestProcessJob_RunsWithNoSenderConfigs_WhenSubmissionsEnabled verifies the
+// onboarding case: a user with zero sender configs can still submit templates
+// via forwarded emails.
+func TestProcessJob_RunsWithNoSenderConfigs_WhenSubmissionsEnabled(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &capturingEmailProvider{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: nil}, // zero configs
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithSubmissions(&recordingSubmissionIngester{}, service.ExtractSubmissionToken)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail", EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob: %v", err)
+	}
+	if emailProv.capturedQuery == "" {
+		t.Fatal("ProcessJob short-circuited even though submissions are enabled")
+	}
+	if !strings.Contains(emailProv.capturedQuery, "subject:RDR") {
+		t.Fatalf("query missing submission subject filter: %q", emailProv.capturedQuery)
+	}
+}
+
+// TestProcessJob_StillSkipsWhenNeitherSenderNorSubmission preserves the
+// existing short-circuit when nothing is wired.
+func TestProcessJob_StillSkipsWhenNeitherSenderNorSubmission(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &capturingEmailProvider{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: nil}, &mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	) // no WithSubmissions
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail", EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob: %v", err)
+	}
+	if emailProv.capturedQuery != "" {
+		t.Fatalf("ProcessJob should have skipped, but captured query: %q", emailProv.capturedQuery)
 	}
 }

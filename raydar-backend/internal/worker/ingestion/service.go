@@ -24,6 +24,10 @@ const maxMessagesPerFetch = 20
 
 const SyncOverlapSeconds = 5
 
+// dispatchTimeout bounds the async notification dispatch so a stuck Redis
+// can't accumulate goroutines indefinitely under burst load.
+const dispatchTimeout = 10 * time.Second
+
 // scanMaxMessages is the high limit used for onboarding scans.
 const scanMaxMessages = 500
 
@@ -92,13 +96,23 @@ func NewService(
 }
 
 // WithSubmissions activates the template-submission fork. Both args must be
-// non-nil; otherwise messages flow to the normal parsing path.
+// non-nil; otherwise messages flow to the normal parsing path. Must be called
+// during startup before HandleNotification / ProcessJob run — these fields
+// are read without synchronisation.
 func (s *Service) WithSubmissions(submissions SubmissionIngester, extractor SubmissionTokenExtractor) *Service {
 	s.submissions = submissions
 	s.extractToken = extractor
 	return s
 }
 
+// submissionsEnabled reports whether the template-submission fork is wired.
+func (s *Service) submissionsEnabled() bool {
+	return s.submissions != nil && s.extractToken != nil
+}
+
+// HandleNotification validates a push payload and fires the dispatch
+// asynchronously so the webhook can 200 quickly. Validation errors
+// (unknown provider, malformed body) are returned synchronously.
 func (s *Service) HandleNotification(ctx context.Context, providerName string, data []byte) *domain.ProviderError {
 	p, err := s.providers.Get(providerName)
 	if err != nil {
@@ -116,11 +130,30 @@ func (s *Service) HandleNotification(ctx context.Context, providerName string, d
 		"email", notification.EmailAddress,
 		"history_id", notification.HistoryID)
 
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchTimeout)
+	go func() {
+		defer cancel()
+		defer func() {
+			if r := recover(); r != nil {
+				s.logger.ErrorContext(detached, "notification dispatch panic", "panic", r)
+			}
+		}()
+		if err := s.Dispatch(detached, providerName, notification.EmailAddress); err != nil {
+			s.logger.ErrorContext(detached, "notification dispatch failed",
+				"provider", providerName, "email", notification.EmailAddress, "error", err)
+		}
+	}()
+	return nil
+}
+
+// Dispatch routes a parsed notification to the sweep or immediate path.
+// Exposed so tests can drive the routing synchronously.
+func (s *Service) Dispatch(ctx context.Context, providerName, emailAddr string) *domain.ProviderError {
 	switch s.mode {
 	case "sweep":
-		return s.markDirty(ctx, providerName, notification.EmailAddress)
-	default: // "immediate" or unknown
-		return s.enqueueImmediate(ctx, providerName, notification.EmailAddress)
+		return s.markDirty(ctx, providerName, emailAddr)
+	default:
+		return s.enqueueImmediate(ctx, providerName, emailAddr)
 	}
 }
 
@@ -181,13 +214,8 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 		log.ErrorContext(ctx, "failed to list sender configs", "error", err)
 		return fmt.Errorf("list sender configs: %w", err)
 	}
-	if len(configs) == 0 {
-		log.InfoContext(ctx, "no active sender configurations, skipping")
-		return nil
-	}
 
 	configByEmail, addresses := buildConfigMap(configs)
-	query := p.BuildSenderQuery(addresses)
 
 	// Determine the lookback epoch.
 	var afterEpoch int64
@@ -204,7 +232,12 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 			afterEpoch = lastSync.Unix() - SyncOverlapSeconds
 		}
 	}
-	query += fmt.Sprintf(" after:%d", afterEpoch)
+
+	query := s.buildIngestionQuery(p, addresses, afterEpoch)
+	if query == "" {
+		log.InfoContext(ctx, "no sender configs and no submission fork, skipping")
+		return nil
+	}
 
 	// Determine max messages to fetch.
 	maxMessages := maxMessagesPerFetch
@@ -260,7 +293,7 @@ func (s *Service) processMessages(
 		// Tokenised forwards bypass the transaction parser. Failure
 		// semantics match the parser path: real errors don't increment
 		// processed; stale-token no-ops do.
-		if s.submissions != nil && s.extractToken != nil {
+		if s.submissionsEnabled() {
 			if token := s.extractToken(msg.Subject); token != "" {
 				err := s.submissions.AttachForward(ctx, userID, token, msg)
 				switch {
@@ -403,13 +436,12 @@ func (s *Service) ProcessUserScan(ctx context.Context, userID string, afterEpoch
 				"provider", emailProvName, "error", cfgErr)
 			continue
 		}
-		if len(configs) == 0 {
-			continue
-		}
 
 		configByEmail, addresses := buildConfigMap(configs)
-		query := p.BuildSenderQuery(addresses)
-		query += fmt.Sprintf(" after:%d", afterEpoch)
+		query := s.buildIngestionQuery(p, addresses, afterEpoch)
+		if query == "" {
+			continue
+		}
 
 		messages, listErr := p.ListMessages(ctx, accessToken, query, scanMaxMessages)
 		if listErr != nil {
@@ -509,6 +541,30 @@ func (s *Service) recordFailure(ctx context.Context, templateID, senderConfigID,
 	}); err != nil {
 		s.logger.WarnContext(ctx, "failed to record parsing failure", "error", err)
 	}
+}
+
+// buildIngestionQuery composes the Gmail query: sender match OR submission
+// token in subject, then ANDed with the lookback. Returns "" when no path
+// is active so the caller can skip the job.
+func (s *Service) buildIngestionQuery(p email.EmailProvider, addresses []string, afterEpoch int64) string {
+	senderQ := p.BuildSenderQuery(addresses)
+	var submissionQ string
+	if s.submissionsEnabled() {
+		submissionQ = p.BuildSubjectQuery(service.SubmissionTokenPrefix)
+	}
+
+	var filter string
+	switch {
+	case senderQ != "" && submissionQ != "":
+		filter = "(" + senderQ + ") OR (" + submissionQ + ")"
+	case senderQ != "":
+		filter = senderQ
+	case submissionQ != "":
+		filter = submissionQ
+	default:
+		return ""
+	}
+	return filter + fmt.Sprintf(" after:%d", afterEpoch)
 }
 
 // buildConfigMap indexes sender configurations by lowercased email pattern and

@@ -13,8 +13,11 @@ import (
 // Combined with the per-user lookup in FindActiveByToken, brute force is not
 // a meaningful threat.
 const (
-	submissionTokenBytes  = 8 // 64 random bits; first 12 base32 chars (60 bits) used
-	submissionTokenPrefix = "RDR-"
+	submissionTokenBytes = 8 // 64 random bits; first 12 base32 chars (60 bits) used
+
+	// SubmissionTokenPrefix is the displayed-form prefix; ingestion uses it
+	// to build a Gmail subject filter so forwarded emails are discoverable.
+	SubmissionTokenPrefix = "RDR-"
 
 	SubmissionTokenLifetime = 24 * time.Hour
 )
@@ -30,7 +33,7 @@ func GenerateSubmissionToken() (string, error) {
 		return "", fmt.Errorf("submission token rng: %w", err)
 	}
 	raw := submissionTokenEncoding.EncodeToString(b[:])
-	return submissionTokenPrefix + raw[:4] + "-" + raw[4:8] + "-" + raw[8:12], nil
+	return SubmissionTokenPrefix + raw[:4] + "-" + raw[4:8] + "-" + raw[8:12], nil
 }
 
 // ExtractSubmissionToken returns the first token in subject (canonical
@@ -40,5 +43,5 @@ func ExtractSubmissionToken(subject string) string {
 	if len(m) < 4 {
 		return ""
 	}
-	return strings.ToUpper(submissionTokenPrefix + m[1] + "-" + m[2] + "-" + m[3])
+	return strings.ToUpper(SubmissionTokenPrefix + m[1] + "-" + m[2] + "-" + m[3])
 }
