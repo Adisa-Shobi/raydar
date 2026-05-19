@@ -293,6 +293,20 @@ func TestRedact_HTML_PreservesStructureAndCSS(t *testing.T) {
 	}
 }
 
+// Void element inside a dangerous subtree must not push dropDepth — otherwise
+// the counter never decrements and trailing content is silently swallowed.
+func TestRedact_HTML_VoidElementInsideDangerousSubtree(t *testing.T) {
+	r := newRedactor()
+	in := `<form><br>swallowed</form><p>visible after</p>`
+	out, _, _ := r.Redact(in)
+	if !strings.Contains(out, "visible after") {
+		t.Fatalf("content after dangerous subtree was dropped: %q", out)
+	}
+	if strings.Contains(out, "swallowed") || strings.Contains(out, "<form") || strings.Contains(out, "<br") {
+		t.Fatalf("dangerous subtree leaked: %q", out)
+	}
+}
+
 func TestRedact_HTML_DangerousTagsStripped(t *testing.T) {
 	r := newRedactor()
 	in := `<html><head>` +

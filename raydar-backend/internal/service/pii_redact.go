@@ -138,11 +138,7 @@ func (r *regexRedactor) redactHTML(body string, meta *domain.RedactionMetadata) 
 			name, hasAttr := z.TagName()
 			tag := strings.ToLower(string(name))
 			if dropDepth > 0 || dangerousTags[tag] {
-				// Self-closing dangerous tags have no end token, so don't
-				// enter drop mode — they're dropped in place.
-				if dangerousTags[tag] && !selfClosingDangerous[tag] {
-					dropDepth++
-				} else if !dangerousTags[tag] {
+				if !voidElements[tag] {
 					dropDepth++
 				}
 				continue
@@ -153,9 +149,7 @@ func (r *regexRedactor) redactHTML(body string, meta *domain.RedactionMetadata) 
 			name, _ := z.TagName()
 			tag := strings.ToLower(string(name))
 			if dropDepth > 0 {
-				if dangerousTags[tag] && !selfClosingDangerous[tag] {
-					dropDepth--
-				} else if !dangerousTags[tag] {
+				if !voidElements[tag] {
 					dropDepth--
 				}
 				continue
@@ -192,10 +186,12 @@ func (r *regexRedactor) redactHTML(body string, meta *domain.RedactionMetadata) 
 	}
 }
 
-// Dangerous tags with no matching end token; treated as in-place drop, not
-// subtree drop, so dropDepth stays balanced.
-var selfClosingDangerous = map[string]bool{
-	"input": true, "meta": true, "link": true, "embed": true,
+// HTML5 void elements: no end token ever follows, so drop-mode mustn't push.
+var voidElements = map[string]bool{
+	"area": true, "base": true, "br": true, "col": true,
+	"embed": true, "hr": true, "img": true, "input": true,
+	"keygen": true, "link": true, "meta": true, "param": true,
+	"source": true, "track": true, "wbr": true,
 }
 
 // writeTag re-emits a non-dangerous tag, redacting attribute values and
