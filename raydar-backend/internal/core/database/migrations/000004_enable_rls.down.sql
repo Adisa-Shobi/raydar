@@ -21,11 +21,21 @@ DROP POLICY IF EXISTS txn_insert    ON transactions;
 DROP POLICY IF EXISTS txn_update    ON transactions;
 DROP POLICY IF EXISTS txn_delete    ON transactions;
 
+DROP POLICY IF EXISTS tsub_select       ON template_submissions;
+DROP POLICY IF EXISTS tsub_insert       ON template_submissions;
+DROP POLICY IF EXISTS tsub_update       ON template_submissions;
+DROP POLICY IF EXISTS tsub_delete       ON template_submissions;
+DROP POLICY IF EXISTS tsub_email_select ON template_submission_emails;
+DROP POLICY IF EXISTS tsub_email_insert ON template_submission_emails;
+DROP POLICY IF EXISTS tsub_email_delete ON template_submission_emails;
+
 -- Disable RLS
 ALTER TABLE users DISABLE ROW LEVEL SECURITY;
 ALTER TABLE user_oauth_connections DISABLE ROW LEVEL SECURITY;
 ALTER TABLE sender_configurations DISABLE ROW LEVEL SECURITY;
 ALTER TABLE transactions DISABLE ROW LEVEL SECURITY;
+ALTER TABLE template_submissions DISABLE ROW LEVEL SECURITY;
+ALTER TABLE template_submission_emails DISABLE ROW LEVEL SECURITY;
 
 -- Revoke permissions
 ALTER DEFAULT PRIVILEGES IN SCHEMA public

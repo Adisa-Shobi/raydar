@@ -49,6 +49,11 @@ func MapProviderError(provErr *domain.ProviderError) (int, ErrorResponse) {
 		code = "INTERNAL_ERROR"
 	}
 
+	// Kind drives status; service-specified Code wins in the body.
+	if provErr.Code != "" {
+		code = provErr.Code
+	}
+
 	return status, ErrorResponse{
 		Error: ErrorBody{
 			Code:    code,

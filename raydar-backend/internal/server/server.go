@@ -9,6 +9,7 @@ import (
 
 	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/core/logging"
+	"github.com/shobi/raydar-backend/internal/domain"
 	authHandler "github.com/shobi/raydar-backend/internal/handler/auth"
 	adminHandler "github.com/shobi/raydar-backend/internal/handler/admin"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
@@ -19,6 +20,7 @@ import (
 	categoryHandler "github.com/shobi/raydar-backend/internal/handler/category"
 	currencyHandler "github.com/shobi/raydar-backend/internal/handler/currency"
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
+	templatesubmissionHandler "github.com/shobi/raydar-backend/internal/handler/templatesubmission"
 	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
 	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
@@ -32,6 +34,7 @@ import (
 	parsingfailureRepo "github.com/shobi/raydar-backend/internal/repository/parsingfailure"
 	senderConfigRepo "github.com/shobi/raydar-backend/internal/repository/senderconfig"
 	templateRepo "github.com/shobi/raydar-backend/internal/repository/template"
+	templatesubmissionRepo "github.com/shobi/raydar-backend/internal/repository/templatesubmission"
 	merchantRepo "github.com/shobi/raydar-backend/internal/repository/merchant"
 	transactionRepo "github.com/shobi/raydar-backend/internal/repository/transaction"
 	userRepo "github.com/shobi/raydar-backend/internal/repository/user"
@@ -47,6 +50,7 @@ type Server struct {
 	ingestionWorker      *emailIngestion.Worker
 	sweepWorker          *emailIngestion.SweepWorker
 	fallbackSweepWorker  *emailIngestion.FallbackSweepWorker
+	submissionRepo       templatesubmissionRepo.Repository
 	config               *Deps
 	logger               *slog.Logger
 }
@@ -117,6 +121,7 @@ func New(deps Deps) (*Server, error) {
 	var ingestionWorker *emailIngestion.Worker
 	var sweepWorker *emailIngestion.SweepWorker
 	var fallbackSweepWorker *emailIngestion.FallbackSweepWorker
+	var submRepo templatesubmissionRepo.Repository
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
 		if err != nil {
@@ -137,6 +142,24 @@ func New(deps Deps) (*Server, error) {
 		tplRepo := templateRepo.NewPgRepository(deps.Pool)
 		tplSvc := service.NewTemplateService(tplRepo, deps.Logger)
 		templateHandler.NewHandler(tplSvc).RegisterRoutes(api, authH.RequireAuth())
+
+		// --- Template Submissions (forward-based intake) ---
+		submRepo = templatesubmissionRepo.NewPgRepository(deps.Pool)
+		redactor := service.NewRegexPIIRedactor()
+		submSvc := service.NewTemplateSubmissionService(submRepo, redactor, deps.Logger)
+		// Rate limiter sits behind requireAuth, so c.Locals("user") is always set.
+		intentRL := ratelimit.Middleware(ratelimit.Config{
+			Group:  "template_submissions_intent",
+			Limit:  10,
+			Window: 24 * time.Hour,
+			KeyFunc: func(c *fiber.Ctx) string {
+				return c.Locals("user").(*domain.AuthUser).ID
+			},
+			Store:  ratelimit.NewRedisStore(deps.RDB),
+			Logger: deps.Logger,
+		})
+		templatesubmissionHandler.NewHandler(submSvc).
+			RegisterRoutes(api, authH.RequireAuth(), intentRL)
 
 		// --- Parsing failure service (used by ingestion pipeline + admin stats) ---
 		failureRepo := parsingfailureRepo.NewPgRepository(deps.Pool)
@@ -194,7 +217,7 @@ func New(deps Deps) (*Server, error) {
 				tplSvc,
 				txnSvc,
 				deps.Logger,
-			)
+			).WithSubmissions(submSvc, service.ExtractSubmissionToken)
 
 			switch ingestionMode {
 			case "sweep":
@@ -221,6 +244,7 @@ func New(deps Deps) (*Server, error) {
 		ingestionWorker:      ingestionWorker,
 		sweepWorker:          sweepWorker,
 		fallbackSweepWorker:  fallbackSweepWorker,
+		submissionRepo:       submRepo,
 		config:               &deps,
 		logger:               deps.Logger,
 	}, nil
@@ -262,6 +286,40 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 	}
 	if s.fallbackSweepWorker != nil {
 		go s.fallbackSweepWorker.Run(ctx)
+	}
+	if s.submissionRepo != nil {
+		go s.runSubmissionCleanup(ctx)
+	}
+}
+
+// runSubmissionCleanup garbage-collects expired awaiting_forward rows. Read
+// paths already filter at query time; this just keeps the table bounded.
+func (s *Server) runSubmissionCleanup(ctx context.Context) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.submissionCleanupTick(ctx)
+		}
+	}
+}
+
+func (s *Server) submissionCleanupTick(ctx context.Context) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.logger.ErrorContext(ctx, "submission cleanup panic recovered", "panic", r)
+		}
+	}()
+	n, err := s.submissionRepo.DeleteExpired(ctx)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "submission cleanup failed", "error", err)
+		return
+	}
+	if n > 0 {
+		s.logger.InfoContext(ctx, "submission cleanup ran", "deleted", n)
 	}
 }
 

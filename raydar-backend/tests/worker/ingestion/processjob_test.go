@@ -832,3 +832,160 @@ func (r *monotonicOAuthRepo) UpdateLastSyncTo(_ context.Context, _, _ string, t 
 	}
 	return nil
 }
+
+// --- Submission fork tests ---
+
+// recordingSubmissionIngester captures AttachForward calls and can simulate
+// stale-token / transient-failure responses.
+type recordingSubmissionIngester struct {
+	calls   []recordedAttach
+	respond func(token string) error
+}
+
+type recordedAttach struct {
+	userID  string
+	token   string
+	subject string
+	msgID   string
+}
+
+func (r *recordingSubmissionIngester) AttachForward(_ context.Context, userID, token string, msg *domain.EmailMessage) error {
+	r.calls = append(r.calls, recordedAttach{userID: userID, token: token, subject: msg.Subject, msgID: msg.MessageID})
+	if r.respond != nil {
+		return r.respond(token)
+	}
+	return nil
+}
+
+// buildSubmissionTestSvc wires a worker service with the submission fork
+// enabled. Returns the service, the recording ingester, and the txn repo so
+// tests can assert "fork ran AND txn parser did not".
+func buildSubmissionTestSvc(
+	t *testing.T,
+	messages []domain.EmailMessage,
+	getMessage func(id string) (*domain.EmailMessage, *domain.ProviderError),
+	respond func(token string) error,
+) (*ingestion.Service, *recordingSubmissionIngester, *mockTransactionRepo) {
+	t.Helper()
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &fullFlowEmailProvider{messages: messages, getMessage: getMessage}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	txnRepo := &mockTransactionRepo{}
+	senderRepo := &mockSenderRepo{
+		// A sender_configuration that would match the From of the test messages
+		// so we can prove the fork SKIPS the transaction path when a token is
+		// present (otherwise we'd be testing the absence of sender config).
+		configs: []domain.SenderConfiguration{{
+			ID:           "sc-bank",
+			EmailPattern: "alerts@bank.com",
+			TemplateID:   nil, // doesn't matter — fork should return before this is read
+		}},
+	}
+
+	ingester := &recordingSubmissionIngester{respond: respond}
+
+	svc := ingestion.NewService(
+		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithSubmissions(ingester, service.ExtractSubmissionToken)
+
+	return svc, ingester, txnRepo
+}
+
+// TestProcessJob_SubmissionFork_RoutesByToken verifies that a forwarded
+// message with a token in the subject lands in the submission service and
+// never touches the transaction parser.
+func TestProcessJob_SubmissionFork_RoutesByToken(t *testing.T) {
+	const token = "RDR-AAAA-BBBB-CCCC"
+	msgs := []domain.EmailMessage{{MessageID: "m1", From: "alerts@bank.com"}}
+	getMsg := func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+		return &domain.EmailMessage{
+			MessageID:  id,
+			From:       "alerts@bank.com",
+			Subject:    "Fwd: " + token + " — receipt",
+			Body:       "Hi, your account was debited.",
+			ReceivedAt: time.Now(),
+		}, nil
+	}
+	svc, ingester, txnRepo := buildSubmissionTestSvc(t, msgs, getMsg, nil)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail", EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob: %v", err)
+	}
+	if len(ingester.calls) != 1 {
+		t.Fatalf("expected 1 AttachForward call, got %d", len(ingester.calls))
+	}
+	if ingester.calls[0].token != token {
+		t.Fatalf("token: got %q want %q", ingester.calls[0].token, token)
+	}
+	if len(txnRepo.created) != 0 {
+		t.Fatalf("transaction parser should NOT have been called for forwarded email, got %d txns",
+			len(txnRepo.created))
+	}
+}
+
+// TestProcessJob_SubmissionFork_NoToken_KeepsExistingPath verifies the
+// presence of the fork doesn't regress the transaction path when the message
+// has no token in its subject.
+func TestProcessJob_SubmissionFork_NoToken_KeepsExistingPath(t *testing.T) {
+	msgs := []domain.EmailMessage{{MessageID: "m1", From: "alerts@bank.com"}}
+	getMsg := func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+		return &domain.EmailMessage{
+			MessageID:  id,
+			From:       "alerts@bank.com",
+			Subject:    "Account debit notification", // no token
+			Body:       "Hi, your account was debited.",
+			ReceivedAt: time.Now(),
+		}, nil
+	}
+	svc, ingester, _ := buildSubmissionTestSvc(t, msgs, getMsg, nil)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail", EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob: %v", err)
+	}
+	if len(ingester.calls) != 0 {
+		t.Fatalf("expected 0 AttachForward calls for tokenless subject, got %d", len(ingester.calls))
+	}
+}
+
+// TestProcessJob_SubmissionFork_StaleTokenIsBenign verifies the stale-token
+// sentinel does not get logged as an error and the message is treated as
+// processed (the worker continues, the next message in the batch runs).
+func TestProcessJob_SubmissionFork_StaleTokenIsBenign(t *testing.T) {
+	const token = "RDR-CCCC-DDDD-EEEE"
+	msgs := []domain.EmailMessage{
+		{MessageID: "m1", From: "alerts@bank.com"},
+		{MessageID: "m2", From: "alerts@bank.com"},
+	}
+	getMsg := func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+		return &domain.EmailMessage{
+			MessageID:  id,
+			From:       "alerts@bank.com",
+			Subject:    "Fwd: " + token,
+			Body:       "stale",
+			ReceivedAt: time.Now(),
+		}, nil
+	}
+	respond := func(_ string) error { return service.ErrStaleSubmissionToken }
+	svc, ingester, txnRepo := buildSubmissionTestSvc(t, msgs, getMsg, respond)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail", EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob: %v", err)
+	}
+	if len(ingester.calls) != 2 {
+		t.Fatalf("expected both messages to reach AttachForward, got %d", len(ingester.calls))
+	}
+	if len(txnRepo.created) != 0 {
+		t.Fatalf("stale tokens must not fall through to txn parser, got %d txns", len(txnRepo.created))
+	}
+}

@@ -63,6 +63,8 @@ ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_oauth_connections ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sender_configurations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE template_submissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE template_submission_emails ENABLE ROW LEVEL SECURITY;
 
 -- ============================================================
 -- Policies: users
@@ -143,3 +145,51 @@ CREATE POLICY txn_update ON transactions
 CREATE POLICY txn_delete ON transactions
     FOR DELETE TO raydar_app
     USING (user_id = current_setting('app.current_user_id', true)::uuid);
+
+-- ============================================================
+-- Policies: template_submissions (user-submitted bank templates)
+-- ============================================================
+CREATE POLICY tsub_select ON template_submissions
+    FOR SELECT TO raydar_app
+    USING (user_id = current_setting('app.current_user_id', true)::uuid);
+
+CREATE POLICY tsub_insert ON template_submissions
+    FOR INSERT TO raydar_app
+    WITH CHECK (user_id = current_setting('app.current_user_id', true)::uuid);
+
+CREATE POLICY tsub_update ON template_submissions
+    FOR UPDATE TO raydar_app
+    USING (user_id = current_setting('app.current_user_id', true)::uuid)
+    WITH CHECK (user_id = current_setting('app.current_user_id', true)::uuid);
+
+CREATE POLICY tsub_delete ON template_submissions
+    FOR DELETE TO raydar_app
+    USING (user_id = current_setting('app.current_user_id', true)::uuid);
+
+-- ============================================================
+-- Policies: template_submission_emails (ownership via parent join)
+-- No UPDATE policy — rows are append-only, deny-by-default is intentional.
+-- ============================================================
+CREATE POLICY tsub_email_select ON template_submission_emails
+    FOR SELECT TO raydar_app
+    USING (EXISTS (
+        SELECT 1 FROM template_submissions ts
+        WHERE ts.id = template_submission_emails.submission_id
+          AND ts.user_id = current_setting('app.current_user_id', true)::uuid
+    ));
+
+CREATE POLICY tsub_email_insert ON template_submission_emails
+    FOR INSERT TO raydar_app
+    WITH CHECK (EXISTS (
+        SELECT 1 FROM template_submissions ts
+        WHERE ts.id = template_submission_emails.submission_id
+          AND ts.user_id = current_setting('app.current_user_id', true)::uuid
+    ));
+
+CREATE POLICY tsub_email_delete ON template_submission_emails
+    FOR DELETE TO raydar_app
+    USING (EXISTS (
+        SELECT 1 FROM template_submissions ts
+        WHERE ts.id = template_submission_emails.submission_id
+          AND ts.user_id = current_setting('app.current_user_id', true)::uuid
+    ));

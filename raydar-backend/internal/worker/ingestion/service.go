@@ -2,6 +2,7 @@ package ingestion
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/mail"
@@ -30,6 +31,16 @@ const scanMaxMessages = 500
 const scanAsyncThreshold = 100
 
 
+// SubmissionIngester routes forwarded emails matched by token. A nil
+// ingester makes the fork a no-op. userID is required to prevent cross-user
+// binding via a leaked token.
+type SubmissionIngester interface {
+	AttachForward(ctx context.Context, userID, token string, msg *domain.EmailMessage) error
+}
+
+// SubmissionTokenExtractor returns the token in subject, or "" if none.
+type SubmissionTokenExtractor func(subject string) string
+
 type Service struct {
 	providers       *provider.Registry[email.EmailProvider]
 	oauthSvc        *service.OAuthService
@@ -42,7 +53,12 @@ type Service struct {
 	mode            string
 	templateSvc *service.TemplateService
 	txnSvc      *service.TransactionService
-	logger      *slog.Logger
+
+	// Optional template-submission fork; both nil disables it.
+	submissions  SubmissionIngester
+	extractToken SubmissionTokenExtractor
+
+	logger *slog.Logger
 }
 
 func NewService(
@@ -73,6 +89,14 @@ func NewService(
 		txnSvc:          txnSvc,
 		logger:          logger,
 	}
+}
+
+// WithSubmissions activates the template-submission fork. Both args must be
+// non-nil; otherwise messages flow to the normal parsing path.
+func (s *Service) WithSubmissions(submissions SubmissionIngester, extractor SubmissionTokenExtractor) *Service {
+	s.submissions = submissions
+	s.extractToken = extractor
+	return s
 }
 
 func (s *Service) HandleNotification(ctx context.Context, providerName string, data []byte) *domain.ProviderError {
@@ -231,6 +255,27 @@ func (s *Service) processMessages(
 			log.ErrorContext(ctx, "failed to get message",
 				"message_id", stub.MessageID, "error", provErr)
 			continue
+		}
+
+		// Tokenised forwards bypass the transaction parser. Failure
+		// semantics match the parser path: real errors don't increment
+		// processed; stale-token no-ops do.
+		if s.submissions != nil && s.extractToken != nil {
+			if token := s.extractToken(msg.Subject); token != "" {
+				err := s.submissions.AttachForward(ctx, userID, token, msg)
+				switch {
+				case err == nil:
+					processed++
+				case errors.Is(err, service.ErrStaleSubmissionToken):
+					log.InfoContext(ctx, "forwarded email matched no active intent — dropping",
+						"message_id", msg.MessageID, "token", token)
+					processed++
+				default:
+					log.ErrorContext(ctx, "template submission attach failed",
+						"message_id", msg.MessageID, "token", token, "error", err)
+				}
+				continue
+			}
 		}
 
 		normalizedFrom := extractEmailAddr(msg.From)
