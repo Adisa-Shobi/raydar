@@ -154,6 +154,10 @@ func (r *regexRedactor) redactHTML(body string, meta *domain.RedactionMetadata) 
 				}
 				continue
 			}
+			// Orphan dangerous end-tag (no matching open) — drop, don't emit.
+			if dangerousTags[tag] {
+				continue
+			}
 			buf.WriteString("</")
 			buf.WriteString(tag)
 			buf.WriteString(">")

@@ -307,6 +307,29 @@ func TestRedact_HTML_VoidElementInsideDangerousSubtree(t *testing.T) {
 	}
 }
 
+// Orphan dangerous end-tags (no matching open) must be dropped, otherwise
+// a stray </script> in the body could prematurely close a script block
+// in the surrounding document context.
+func TestRedact_HTML_OrphanDangerousEndTagDropped(t *testing.T) {
+	r := newRedactor()
+	cases := []string{
+		`<p>hello</script>world</p>`,
+		`<p>hello</style>world</p>`,
+		`<p>hello</iframe>world</p>`,
+		`<p>hello</noscript>world</p>`,
+	}
+	for _, in := range cases {
+		out, _, _ := r.Redact(in)
+		if strings.Contains(out, "</script>") || strings.Contains(out, "</style>") ||
+			strings.Contains(out, "</iframe>") || strings.Contains(out, "</noscript>") {
+			t.Fatalf("orphan dangerous end-tag leaked in %q -> %q", in, out)
+		}
+		if !strings.Contains(out, "hello") || !strings.Contains(out, "world") {
+			t.Fatalf("benign content lost while stripping orphan end-tag: %q -> %q", in, out)
+		}
+	}
+}
+
 func TestRedact_HTML_DangerousTagsStripped(t *testing.T) {
 	r := newRedactor()
 	in := `<html><head>` +
