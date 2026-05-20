@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 )
 
@@ -52,7 +53,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, error) {
-	row := r.db.QueryRow(ctx, `
+	row := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT id, email, auth_provider, auth_provider_id,
 		       base_currency, timezone, date_format, password_hash,
 		       email_verified, onboarding_complete, created_at, updated_at, notification_preferences
@@ -74,7 +75,7 @@ func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, er
 }
 
 func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
-	row := r.db.QueryRow(ctx, `
+	row := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT id, email, auth_provider, auth_provider_id,
 		       base_currency, timezone, date_format, password_hash,
 		       email_verified, onboarding_complete, created_at, updated_at, notification_preferences
@@ -97,7 +98,7 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 
 func (r *pgRepository) Insert(ctx context.Context, email, passwordHash string) (string, error) {
 	var id string
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		INSERT INTO users (email, auth_provider, auth_provider_id, password_hash)
 		VALUES ($1, 'custom', $1, $2)
 		RETURNING id`, email, passwordHash).Scan(&id)
@@ -109,7 +110,7 @@ func (r *pgRepository) Insert(ctx context.Context, email, passwordHash string) (
 
 func (r *pgRepository) InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error) {
 	var id string
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		INSERT INTO users (email, auth_provider, auth_provider_id, email_verified)
 		VALUES ($1, $2, $3, true)
 		RETURNING id`, email, provider, providerID).Scan(&id)
@@ -120,7 +121,7 @@ func (r *pgRepository) InsertSocialUser(ctx context.Context, email, provider, pr
 }
 
 func (r *pgRepository) UpdatePasswordHash(ctx context.Context, userID, hash string) error {
-	_, err := r.db.Exec(ctx, `
+	_, err := database.From(ctx, r.db).Exec(ctx, `
 		UPDATE users SET password_hash = $1 WHERE id = $2`, hash, userID)
 	if err != nil {
 		return fmt.Errorf("updating password hash: %w", err)
@@ -129,7 +130,7 @@ func (r *pgRepository) UpdatePasswordHash(ctx context.Context, userID, hash stri
 }
 
 func (r *pgRepository) SetEmailVerified(ctx context.Context, userID string, verified bool) error {
-	_, err := r.db.Exec(ctx, `
+	_, err := database.From(ctx, r.db).Exec(ctx, `
 		UPDATE users SET email_verified = $1 WHERE id = $2`, verified, userID)
 	if err != nil {
 		return fmt.Errorf("setting email verified: %w", err)
@@ -138,7 +139,7 @@ func (r *pgRepository) SetEmailVerified(ctx context.Context, userID string, veri
 }
 
 func (r *pgRepository) SetOnboardingComplete(ctx context.Context, userID string, complete bool) error {
-	_, err := r.db.Exec(ctx, `
+	_, err := database.From(ctx, r.db).Exec(ctx, `
 		UPDATE users SET onboarding_complete = $1 WHERE id = $2`, complete, userID)
 	if err != nil {
 		return fmt.Errorf("setting onboarding complete: %w", err)
@@ -152,7 +153,7 @@ func (r *pgRepository) GetSettings(ctx context.Context, userID string) (*domain.
 	var countriesOfBanking []string
 	var notifJSON []byte
 
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT timezone, date_format, base_currency,
 		       country_of_residence, countries_of_banking,
 		       notification_preferences
@@ -213,7 +214,7 @@ func (r *pgRepository) UpdateSettings(ctx context.Context, userID string, params
 	var countriesOfBanking []string
 	var resultNotifJSON []byte
 
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		UPDATE users
 		SET timezone                 = COALESCE($2, timezone),
 		    date_format              = COALESCE($3, date_format),

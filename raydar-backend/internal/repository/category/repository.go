@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 )
 
@@ -25,7 +26,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 func (r *pgRepository) List(ctx context.Context) ([]domain.TransactionCategory, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT id, name
 		FROM transaction_categories
 		ORDER BY name`)

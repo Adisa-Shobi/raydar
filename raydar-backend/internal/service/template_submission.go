@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+	"unicode/utf8"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/repository/templatesubmission"
@@ -71,7 +72,7 @@ func (s *TemplateSubmissionService) CreateIntent(ctx context.Context, userID str
 		if !errors.Is(err, templatesubmission.ErrTokenCollision) {
 			return nil, domain.NewInternalError("template_submission", "CreateIntent", err)
 		}
-		s.logger.Warn("submission token collision, retrying", "attempt", attempt+1)
+		s.logger.WarnContext(ctx, "submission token collision, retrying", "attempt", attempt+1)
 		lastErr = err
 	}
 	return nil, domain.NewInternalError("template_submission", "CreateIntent", lastErr)
@@ -97,13 +98,11 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 	if bodyToRedact == "" {
 		bodyToRedact = msg.Body
 	}
-	if len(bodyToRedact) > MaxForwardBodyBytes {
-		bodyToRedact = bodyToRedact[:MaxForwardBodyBytes]
-	}
+	bodyToRedact = truncateUTF8(bodyToRedact, MaxForwardBodyBytes)
 	redactedBody, meta, err := s.redactor.Redact(bodyToRedact)
 	if err != nil {
-		s.logger.Error("pii redaction failed on forwarded email",
-			"intent_id", intent.ID, "message_id", msg.MessageID, "err", err)
+		s.logger.ErrorContext(ctx, "pii redaction failed on forwarded email",
+			"intent_id", intent.ID, "message_id", msg.MessageID, "error", err)
 		return err
 	}
 
@@ -127,9 +126,21 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 		}
 		return err
 	}
-	s.logger.Info("forwarded email attached to intent",
+	s.logger.InfoContext(ctx, "forwarded email attached to intent",
 		"intent_id", intent.ID, "message_id", msg.MessageID)
 	return nil
+}
+
+// truncateUTF8 trims s to at most maxBytes while never splitting a rune.
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	// Walk back to the start of the rune that straddles the cut point.
+	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
+		maxBytes--
+	}
+	return s[:maxBytes]
 }
 
 func (s *TemplateSubmissionService) Get(ctx context.Context, userID, intentID string) (*domain.TemplateSubmission, *domain.ProviderError) {

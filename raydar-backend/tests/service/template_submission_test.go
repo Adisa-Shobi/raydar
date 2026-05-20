@@ -5,181 +5,14 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/repository/templatesubmission"
 	"github.com/shobi/raydar-backend/internal/service"
+	"github.com/shobi/raydar-backend/tests/testhelpers/tsubrepo"
 )
-
-// --- Mock repo ---
-
-type mockRepo struct {
-	mu            sync.Mutex
-	intents       map[string]*domain.TemplateSubmission // by id
-	approvedByKey map[string]bool                       // key = user|bank|country
-	createErr     error
-	confirmErr    error
-	discardErr    error
-	createCalls   int
-	confirmCalls  int
-	discardCalls  int
-	attachCalls   int
-}
-
-func newMockRepo() *mockRepo {
-	return &mockRepo{
-		intents:       map[string]*domain.TemplateSubmission{},
-		approvedByKey: map[string]bool{},
-	}
-}
-
-func approvedKey(user, bank, country string) string { return user + "|" + bank + "|" + country }
-
-func (m *mockRepo) CreateIntent(_ context.Context, p templatesubmission.CreateIntentParams) (*domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.createCalls++
-	if m.createErr != nil {
-		return nil, m.createErr
-	}
-	// Mirror the partial unique index: at most one approved row per (user, bank, country).
-	if m.approvedByKey[approvedKey(p.UserID, p.BankName, p.Country)] {
-		return nil, templatesubmission.ErrBankAlreadyApproved
-	}
-	sub := &domain.TemplateSubmission{
-		ID:             "intent-" + p.Token,
-		UserID:         p.UserID,
-		BankName:       p.BankName,
-		Country:        p.Country,
-		Status:         domain.SubmissionStatusAwaitingForward,
-		Token:          p.Token,
-		TokenExpiresAt: p.TokenExpiresAt,
-		SubmittedAt:    time.Now(),
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
-	}
-	m.intents[sub.ID] = sub
-	return sub, nil
-}
-
-func (m *mockRepo) FindActiveByToken(_ context.Context, userID, token string) (*domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, in := range m.intents {
-		if in.UserID == userID && in.Token == token && in.Status == domain.SubmissionStatusAwaitingForward && in.TokenExpiresAt.After(time.Now()) {
-			cp := *in
-			return &cp, nil
-		}
-	}
-	return nil, templatesubmission.ErrNotFound
-}
-
-func (m *mockRepo) AttachRedactedEmail(_ context.Context, intentID string, p templatesubmission.AttachEmailParams) (*domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.attachCalls++
-	in, ok := m.intents[intentID]
-	if !ok || in.Status != domain.SubmissionStatusAwaitingForward {
-		return nil, templatesubmission.ErrNotFound
-	}
-	in.Status = domain.SubmissionStatusRedactedPreview
-	in.Emails = []domain.TemplateSubmissionEmail{{
-		ID:                "email-1",
-		SubmissionID:      intentID,
-		Subject:           p.Subject,
-		Body:              p.Body,
-		SenderEmail:       p.SenderEmail,
-		RedactionMetadata: p.RedactionMetadata,
-	}}
-	cp := *in
-	return &cp, nil
-}
-
-func (m *mockRepo) Confirm(_ context.Context, userID, intentID string) (*domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.confirmCalls++
-	if m.confirmErr != nil {
-		return nil, m.confirmErr
-	}
-	in, ok := m.intents[intentID]
-	if !ok || in.UserID != userID {
-		return nil, templatesubmission.ErrNotFound
-	}
-	if in.Status != domain.SubmissionStatusRedactedPreview {
-		return nil, templatesubmission.ErrWrongState
-	}
-	in.Status = domain.SubmissionStatusPending
-	cp := *in
-	return &cp, nil
-}
-
-func (m *mockRepo) Discard(_ context.Context, userID, intentID string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.discardCalls++
-	if m.discardErr != nil {
-		return m.discardErr
-	}
-	in, ok := m.intents[intentID]
-	if !ok || in.UserID != userID {
-		return templatesubmission.ErrNotFound
-	}
-	if in.Status != domain.SubmissionStatusAwaitingForward && in.Status != domain.SubmissionStatusRedactedPreview {
-		return templatesubmission.ErrWrongState
-	}
-	delete(m.intents, intentID)
-	return nil
-}
-
-func (m *mockRepo) Get(_ context.Context, userID, intentID string) (*domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	in, ok := m.intents[intentID]
-	if !ok || in.UserID != userID {
-		return nil, templatesubmission.ErrNotFound
-	}
-	cp := *in
-	return &cp, nil
-}
-
-func (m *mockRepo) ListByUser(_ context.Context, userID string) ([]domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []domain.TemplateSubmission
-	now := time.Now()
-	for _, in := range m.intents {
-		if in.UserID != userID {
-			continue
-		}
-		// Only awaiting_forward rows drop out when the token expires; redacted
-		// previews survive so the user can still confirm.
-		if in.Status == domain.SubmissionStatusAwaitingForward && !in.TokenExpiresAt.After(now) {
-			continue
-		}
-		out = append(out, *in)
-	}
-	return out, nil
-}
-
-func (m *mockRepo) DeleteExpired(_ context.Context) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var deleted int64
-	now := time.Now()
-	for id, in := range m.intents {
-		if in.Status == domain.SubmissionStatusAwaitingForward && !in.TokenExpiresAt.After(now) {
-			delete(m.intents, id)
-			deleted++
-		}
-	}
-	return deleted, nil
-}
-
-var _ templatesubmission.Repository = (*mockRepo)(nil)
 
 type failingRedactor struct{}
 
@@ -196,7 +29,7 @@ func newSvc(repo templatesubmission.Repository) *service.TemplateSubmissionServi
 // --- CreateIntent ---
 
 func TestCreateIntent_HappyPath(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 
 	sub, provErr := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
@@ -218,8 +51,8 @@ func TestCreateIntent_HappyPath(t *testing.T) {
 }
 
 func TestCreateIntent_BlockedWhenApproved(t *testing.T) {
-	repo := newMockRepo()
-	repo.approvedByKey[approvedKey("user-1", "Equity Bank", "KE")] = true
+	repo := tsubrepo.New()
+	repo.ApprovedByKey[tsubrepo.Key("user-1", "Equity Bank", "KE")] = true
 	svc := newSvc(repo)
 
 	_, provErr := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
@@ -236,7 +69,7 @@ func TestCreateIntent_BlockedWhenApproved(t *testing.T) {
 // --- AttachForward ---
 
 func TestAttachForward_MatchesActiveIntent(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
 		BankName: "Equity Bank", Country: "KE",
@@ -251,8 +84,8 @@ func TestAttachForward_MatchesActiveIntent(t *testing.T) {
 	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
 		t.Fatalf("AttachForward err: %v", err)
 	}
-	if repo.attachCalls != 1 {
-		t.Fatalf("expected 1 attach call, got %d", repo.attachCalls)
+	if repo.AttachCalls != 1 {
+		t.Fatalf("expected 1 attach call, got %d", repo.AttachCalls)
 	}
 
 	got, provErr := svc.Get(context.Background(), "user-1", sub.ID)
@@ -278,7 +111,7 @@ func TestAttachForward_MatchesActiveIntent(t *testing.T) {
 }
 
 func TestAttachForward_StaleTokenReturnsSentinel(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	msg := &domain.EmailMessage{Subject: "[RDR-AAAA-AAAA] Receipt"}
 	// No intent exists; the worker hand-off should return the typed sentinel
@@ -288,13 +121,13 @@ func TestAttachForward_StaleTokenReturnsSentinel(t *testing.T) {
 	if !errors.Is(err, service.ErrStaleSubmissionToken) {
 		t.Fatalf("expected ErrStaleSubmissionToken, got %v", err)
 	}
-	if repo.attachCalls != 0 {
-		t.Fatalf("expected no attach on stale token, got %d calls", repo.attachCalls)
+	if repo.AttachCalls != 0 {
+		t.Fatalf("expected no attach on stale token, got %d calls", repo.AttachCalls)
 	}
 }
 
 func TestAttachForward_RedactorFailurePropagates(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := service.NewTemplateSubmissionService(repo, failingRedactor{}, discardLog())
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
 		BankName: "Equity", Country: "KE",
@@ -303,15 +136,15 @@ func TestAttachForward_RedactorFailurePropagates(t *testing.T) {
 	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err == nil {
 		t.Fatal("expected redactor failure to propagate, got nil")
 	}
-	if repo.attachCalls != 0 {
-		t.Fatalf("expected no attach when redaction fails, got %d", repo.attachCalls)
+	if repo.AttachCalls != 0 {
+		t.Fatalf("expected no attach when redaction fails, got %d", repo.AttachCalls)
 	}
 }
 
 // --- Confirm ---
 
 func TestConfirm_FlipsRedactedPreviewToPending(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
 		BankName: "Equity", Country: "KE",
@@ -328,7 +161,7 @@ func TestConfirm_FlipsRedactedPreviewToPending(t *testing.T) {
 }
 
 func TestConfirm_WrongState(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
 		BankName: "Equity", Country: "KE",
@@ -344,7 +177,7 @@ func TestConfirm_WrongState(t *testing.T) {
 }
 
 func TestConfirm_NotFound(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	_, provErr := svc.Confirm(context.Background(), "user-1", "nonexistent")
 	if provErr == nil || provErr.Code != service.CodeIntentNotFound {
@@ -355,7 +188,7 @@ func TestConfirm_NotFound(t *testing.T) {
 // --- Discard ---
 
 func TestDiscard_AwaitingForward(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
 		BankName: "Equity", Country: "KE",
@@ -363,13 +196,13 @@ func TestDiscard_AwaitingForward(t *testing.T) {
 	if provErr := svc.Discard(context.Background(), "user-1", sub.ID); provErr != nil {
 		t.Fatalf("Discard err: %+v", provErr)
 	}
-	if _, ok := repo.intents[sub.ID]; ok {
+	if _, ok := repo.Intents[sub.ID]; ok {
 		t.Fatal("intent should have been deleted")
 	}
 }
 
 func TestDiscard_WrongState(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
 		BankName: "Equity", Country: "KE",
@@ -387,15 +220,13 @@ func TestDiscard_WrongState(t *testing.T) {
 // --- ListMine ---
 
 func TestListMine_FiltersExpiredAwaitingIntents(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
 		BankName: "Equity", Country: "KE",
 	})
 	// Force the row to be expired.
-	repo.mu.Lock()
-	repo.intents[sub.ID].TokenExpiresAt = time.Now().Add(-1 * time.Hour)
-	repo.mu.Unlock()
+	repo.ExpireIntent(sub.ID)
 
 	got, provErr := svc.ListMine(context.Background(), "user-1")
 	if provErr != nil {
@@ -407,7 +238,7 @@ func TestListMine_FiltersExpiredAwaitingIntents(t *testing.T) {
 }
 
 func TestListMine_KeepsTerminalAndPendingRegardlessOfTokenAge(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
 		BankName: "Equity", Country: "KE",
@@ -415,9 +246,7 @@ func TestListMine_KeepsTerminalAndPendingRegardlessOfTokenAge(t *testing.T) {
 	_ = svc.AttachForward(context.Background(), "user-1", sub.Token, &domain.EmailMessage{Body: "x"})
 	_, _ = svc.Confirm(context.Background(), "user-1", sub.ID)
 
-	repo.mu.Lock()
-	repo.intents[sub.ID].TokenExpiresAt = time.Now().Add(-1 * time.Hour)
-	repo.mu.Unlock()
+	repo.ExpireIntent(sub.ID)
 
 	got, _ := svc.ListMine(context.Background(), "user-1")
 	if len(got) != 1 || got[0].Status != domain.SubmissionStatusPending {
@@ -430,16 +259,14 @@ func TestListMine_KeepsTerminalAndPendingRegardlessOfTokenAge(t *testing.T) {
 // awaiting_forward rows drop out when the token expires. Regression on this
 // would erase users' previews before they can confirm.
 func TestListMine_KeepsRedactedPreviewAfterTokenExpiry(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
 		BankName: "Equity", Country: "KE",
 	})
 	_ = svc.AttachForward(context.Background(), "user-1", sub.Token, &domain.EmailMessage{Body: "x"})
 
-	repo.mu.Lock()
-	repo.intents[sub.ID].TokenExpiresAt = time.Now().Add(-1 * time.Hour)
-	repo.mu.Unlock()
+	repo.ExpireIntent(sub.ID)
 
 	got, _ := svc.ListMine(context.Background(), "user-1")
 	if len(got) != 1 || got[0].Status != domain.SubmissionStatusRedactedPreview {

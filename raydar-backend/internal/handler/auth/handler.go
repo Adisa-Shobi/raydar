@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -17,13 +18,18 @@ type Handler struct {
 	service      *service.AuthService
 	logger       *slog.Logger
 	userIDSecret string
+	// pool is used by RequireAuth/RequireScope to open the per-request RLS tx.
+	// May be nil in tests that don't touch the DB; middleware then skips the
+	// tx step.
+	pool *pgxpool.Pool
 }
 
-func NewHandler(svc *service.AuthService, logger *slog.Logger, userIDSecret string) *Handler {
+func NewHandler(svc *service.AuthService, logger *slog.Logger, userIDSecret string, pool *pgxpool.Pool) *Handler {
 	return &Handler{
 		service:      svc,
 		logger:       logger,
 		userIDSecret: userIDSecret,
+		pool:         pool,
 	}
 }
 
@@ -149,8 +155,7 @@ func (h *Handler) Signup(c *fiber.Ctx) error {
 				Message: domain.MsgVerificationSent,
 			})
 		}
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	// Success — return the same shape as the duplicate-email case so
@@ -168,8 +173,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 
 	user, token, provErr := h.service.Login(c.Context(), req.Email, req.Password)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, authResponse{
@@ -188,8 +192,7 @@ func (h *Handler) SocialLogin(c *fiber.Ctx) error {
 
 	user, token, provErr := h.service.SocialLogin(c.Context(), provider, req.Code)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, authResponse{
@@ -206,8 +209,7 @@ func (h *Handler) RefreshToken(c *fiber.Ctx) error {
 
 	token, provErr := h.service.RefreshToken(c.Context(), req.RefreshToken)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, tokenResponse{
@@ -243,8 +245,7 @@ func (h *Handler) VerifyResetPIN(c *fiber.Ctx) error {
 
 	resetToken, provErr := h.service.VerifyResetPIN(c.Context(), req.Email, req.Code)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, resetTokenResponse{
@@ -264,8 +265,7 @@ func (h *Handler) ResetPassword(c *fiber.Ctx) error {
 
 	provErr := h.service.ResetPassword(c.Context(), user.ID, resetToken, req.NewPassword)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
@@ -281,8 +281,7 @@ func (h *Handler) VerifyEmail(c *fiber.Ctx) error {
 
 	provErr := h.service.VerifyEmail(c.Context(), req.Email, req.Code)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
@@ -311,8 +310,7 @@ func (h *Handler) Logout(c *fiber.Ctx) error {
 
 	provErr := h.service.Logout(c.Context(), token)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{

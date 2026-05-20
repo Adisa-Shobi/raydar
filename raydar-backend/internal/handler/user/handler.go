@@ -67,8 +67,7 @@ func (h *Handler) GetSettings(c *fiber.Ctx) error {
 
 	settings, provErr := h.service.Get(c.Context(), user.ID)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, toSettingsResponse(settings))
@@ -79,8 +78,7 @@ func (h *Handler) CompleteOnboarding(c *fiber.Ctx) error {
 
 	provErr := h.service.CompleteOnboarding(c.Context(), user.ID)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
@@ -118,8 +116,7 @@ func (h *Handler) UpdateSettings(c *fiber.Ctx) error {
 
 	settings, provErr := h.service.Update(c.Context(), user.ID, params)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, toSettingsResponse(settings))

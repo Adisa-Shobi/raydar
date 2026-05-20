@@ -114,8 +114,7 @@ func (h *Handler) CreateIntent(c *fiber.Ctx) error {
 		Country:  req.Country,
 	})
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusCreated, toSubmissionResponse(sub))
 }
@@ -124,8 +123,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	sub, provErr := h.service.Get(c.Context(), user.ID, c.Params("id"))
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, toSubmissionResponse(sub))
 }
@@ -134,8 +132,7 @@ func (h *Handler) Confirm(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	sub, provErr := h.service.Confirm(c.Context(), user.ID, c.Params("id"))
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, toSubmissionResponse(sub))
 }
@@ -143,8 +140,7 @@ func (h *Handler) Confirm(c *fiber.Ctx) error {
 func (h *Handler) Discard(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	if provErr := h.service.Discard(c.Context(), user.ID, c.Params("id")); provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return c.SendStatus(http.StatusNoContent)
 }
@@ -153,8 +149,7 @@ func (h *Handler) ListMine(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	submissions, provErr := h.service.ListMine(c.Context(), user.ID)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	out := make([]submissionResponse, len(submissions))
 	for i := range submissions {

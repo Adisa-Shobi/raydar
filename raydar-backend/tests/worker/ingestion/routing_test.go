@@ -12,36 +12,8 @@ import (
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
 	"github.com/shobi/raydar-backend/internal/worker/ingestion"
+	"github.com/shobi/raydar-backend/tests/testhelpers/emailprov"
 )
-
-// --- Mock EmailProvider ---
-
-type mockEmailProvider struct {
-	parseNotif *domain.PushNotification
-	parseErr   *domain.ProviderError
-}
-
-func (m *mockEmailProvider) Name() string          { return "gmail" }
-func (m *mockEmailProvider) OAuthProvider() string  { return "google" }
-func (m *mockEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) Unsubscribe(_ context.Context, _ string) *domain.ProviderError {
-	return nil
-}
-func (m *mockEmailProvider) ListMessages(_ context.Context, _, _ string, _ int) ([]domain.EmailMessage, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) GetMessage(_ context.Context, _, _ string) (*domain.EmailMessage, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) ParseNotification(_ []byte) (*domain.PushNotification, *domain.ProviderError) {
-	return m.parseNotif, m.parseErr
-}
-func (m *mockEmailProvider) BuildSenderQuery(_ []string) string { return "" }
-func (m *mockEmailProvider) BuildSubjectQuery(_ string) string  { return "" }
-
-var _ email.EmailProvider = (*mockEmailProvider)(nil)
 
 // --- Mock Queue ---
 
@@ -101,7 +73,8 @@ func TestDispatch_ImmediateMode(t *testing.T) {
 	q := &mockQueue{}
 	df := &mockDirtyFlagger{}
 	svc := ingestion.NewService(
-		newTestProviderRegistry(&mockEmailProvider{}), nil, nil, nil, nil,
+		nil, // pool — tests skip the RLS tx
+		newTestProviderRegistry(&emailprov.Fake{}), nil, nil, nil, nil,
 		nil, q, df, "immediate", nil, nil, discardLogger(),
 	)
 
@@ -120,7 +93,8 @@ func TestDispatch_SweepMode(t *testing.T) {
 	q := &mockQueue{}
 	df := &mockDirtyFlagger{}
 	svc := ingestion.NewService(
-		newTestProviderRegistry(&mockEmailProvider{}), nil, nil, nil, nil,
+		nil, // pool — tests skip the RLS tx
+		newTestProviderRegistry(&emailprov.Fake{}), nil, nil, nil, nil,
 		nil, q, df, "sweep", nil, nil, discardLogger(),
 	)
 
@@ -145,7 +119,8 @@ func TestDispatch_SweepWithZeroInterval_FallsBackToImmediate(t *testing.T) {
 	q := &mockQueue{}
 	df := &mockDirtyFlagger{}
 	svc := ingestion.NewService(
-		newTestProviderRegistry(&mockEmailProvider{}), nil, nil, nil, nil,
+		nil, // pool — tests skip the RLS tx
+		newTestProviderRegistry(&emailprov.Fake{}), nil, nil, nil, nil,
 		nil, q, df, cfg.Mode, nil, nil, discardLogger(),
 	)
 
@@ -164,7 +139,8 @@ func TestDispatch_UnknownModeFallsBackToImmediate(t *testing.T) {
 	q := &mockQueue{}
 	df := &mockDirtyFlagger{}
 	svc := ingestion.NewService(
-		newTestProviderRegistry(&mockEmailProvider{}), nil, nil, nil, nil,
+		nil, // pool — tests skip the RLS tx
+		newTestProviderRegistry(&emailprov.Fake{}), nil, nil, nil, nil,
 		nil, q, df, "bogus", nil, nil, discardLogger(),
 	)
 
@@ -186,10 +162,11 @@ func TestHandleNotification_ReturnsBeforeDispatchCompletes(t *testing.T) {
 	q := &mockQueue{enqueueBlock: enqueueGate}
 	defer close(enqueueGate)
 
-	prov := &mockEmailProvider{
-		parseNotif: &domain.PushNotification{EmailAddress: "user@test.com", HistoryID: 1},
+	prov := &emailprov.Fake{
+		ParseNotif: &domain.PushNotification{EmailAddress: "user@test.com", HistoryID: 1},
 	}
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		newTestProviderRegistry(prov), nil, nil, nil, nil,
 		nil, q, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
 	)
@@ -208,10 +185,11 @@ func TestHandleNotification_ReturnsBeforeDispatchCompletes(t *testing.T) {
 // eventually reaches the queue without the caller waiting on it.
 func TestHandleNotification_DispatchesAsync(t *testing.T) {
 	q := &mockQueue{}
-	prov := &mockEmailProvider{
-		parseNotif: &domain.PushNotification{EmailAddress: "user@test.com", HistoryID: 1},
+	prov := &emailprov.Fake{
+		ParseNotif: &domain.PushNotification{EmailAddress: "user@test.com", HistoryID: 1},
 	}
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		newTestProviderRegistry(prov), nil, nil, nil, nil,
 		nil, q, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
 	)

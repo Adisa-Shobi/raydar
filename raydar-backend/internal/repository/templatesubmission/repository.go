@@ -9,9 +9,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/pgerr"
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 )
 
@@ -82,7 +83,7 @@ func scanSubmission(row pgx.Row) (*domain.TemplateSubmission, error) {
 }
 
 func (r *pgRepository) CreateIntent(ctx context.Context, p CreateIntentParams) (*domain.TemplateSubmission, error) {
-	row := r.db.QueryRow(ctx, `
+	row := database.From(ctx, r.db).QueryRow(ctx, `
 		INSERT INTO template_submissions
 		    (user_id, bank_name, country, status, submission_token, token_expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
@@ -92,11 +93,11 @@ func (r *pgRepository) CreateIntent(ctx context.Context, p CreateIntentParams) (
 	)
 	sub, err := scanSubmission(row)
 	if err != nil {
-		if isUniqueViolation(err) {
-			// Per-token UNIQUE → retry; partial bank index → BANK_ALREADY_APPROVED.
-			if isApprovedBankConflict(err) {
-				return nil, ErrBankAlreadyApproved
-			}
+		// Partial bank index → BANK_ALREADY_APPROVED; per-token UNIQUE → retry.
+		if pgerr.IsUniqueViolationOn(err, oneApprovedPerBankIndex) {
+			return nil, ErrBankAlreadyApproved
+		}
+		if pgerr.IsUniqueViolation(err) {
 			return nil, ErrTokenCollision
 		}
 		return nil, fmt.Errorf("creating intent: %w", err)
@@ -105,7 +106,7 @@ func (r *pgRepository) CreateIntent(ctx context.Context, p CreateIntentParams) (
 }
 
 func (r *pgRepository) FindActiveByToken(ctx context.Context, userID, token string) (*domain.TemplateSubmission, error) {
-	row := r.db.QueryRow(ctx, `
+	row := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT `+baseSubmissionColumns+`
 		FROM template_submissions
 		WHERE user_id = $1
@@ -125,7 +126,7 @@ func (r *pgRepository) FindActiveByToken(ctx context.Context, userID, token stri
 }
 
 func (r *pgRepository) AttachRedactedEmail(ctx context.Context, intentID string, email AttachEmailParams) (*domain.TemplateSubmission, error) {
-	tx, err := r.db.Begin(ctx)
+	tx, err := database.From(ctx, r.db).Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("beginning attach-email tx: %w", err)
 	}
@@ -179,7 +180,7 @@ func (r *pgRepository) Confirm(ctx context.Context, userID, intentID string) (*d
 }
 
 func (r *pgRepository) Discard(ctx context.Context, userID, intentID string) error {
-	tx, err := r.db.Begin(ctx)
+	tx, err := database.From(ctx, r.db).Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("beginning discard tx: %w", err)
 	}
@@ -219,7 +220,7 @@ func (r *pgRepository) transition(
 	allowedFrom []string,
 	to string,
 ) (*domain.TemplateSubmission, error) {
-	tx, err := r.db.Begin(ctx)
+	tx, err := database.From(ctx, r.db).Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("beginning transition tx: %w", err)
 	}
@@ -264,7 +265,7 @@ func (r *pgRepository) transition(
 }
 
 func (r *pgRepository) Get(ctx context.Context, userID, intentID string) (*domain.TemplateSubmission, error) {
-	sub, err := scanSubmission(r.db.QueryRow(ctx, `
+	sub, err := scanSubmission(database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT `+baseSubmissionColumns+`
 		FROM template_submissions
 		WHERE id = $1 AND user_id = $2
@@ -287,7 +288,7 @@ func (r *pgRepository) Get(ctx context.Context, userID, intentID string) (*domai
 // ListByUser returns submissions newest-first. Expired awaiting_forward rows
 // drop out; redacted_preview survives expiry so the user can still confirm.
 func (r *pgRepository) ListByUser(ctx context.Context, userID string) ([]domain.TemplateSubmission, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT `+baseSubmissionColumns+`
 		FROM template_submissions
 		WHERE user_id = $1
@@ -333,7 +334,7 @@ func (r *pgRepository) ListByUser(ctx context.Context, userID string) ([]domain.
 // DeleteExpired removes abandoned awaiting_forward rows. Redacted previews
 // are preserved — the user may still confirm or discard.
 func (r *pgRepository) DeleteExpired(ctx context.Context) (int64, error) {
-	tag, err := r.db.Exec(ctx, `
+	tag, err := database.From(ctx, r.db).Exec(ctx, `
 		DELETE FROM template_submissions
 		 WHERE status = $1
 		   AND token_expires_at <= now()`,
@@ -350,7 +351,7 @@ func (r *pgRepository) fetchEmailsForSubmissions(ctx context.Context, submission
 	if len(submissionIDs) == 0 {
 		return out, nil
 	}
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT id, submission_id, subject, body, sender_email, received_at,
 		       redaction_metadata, created_at
 		FROM template_submission_emails
@@ -387,17 +388,3 @@ func scanSubmissionEmail(row pgx.Row) (*domain.TemplateSubmissionEmail, error) {
 	return &e, nil
 }
 
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
-}
-
-// isApprovedBankConflict reports whether a unique-violation tripped the
-// per-bank partial index (vs the per-token UNIQUE).
-func isApprovedBankConflict(err error) bool {
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) {
-		return false
-	}
-	return pgErr.ConstraintName == oneApprovedPerBankIndex
-}

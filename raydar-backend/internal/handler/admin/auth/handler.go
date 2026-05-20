@@ -49,8 +49,7 @@ func (h *Handler) GoogleAuth(c *fiber.Ctx) error {
 
 	tok, expiresAt, provErr := h.svc.AuthenticateAdmin(c.Context(), req.IDToken)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, adminTokenResponse{

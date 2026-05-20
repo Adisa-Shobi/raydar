@@ -26,6 +26,7 @@ import (
 	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	adminallowlistRepo "github.com/shobi/raydar-backend/internal/repository/adminallowlist"
 	categoryRepo "github.com/shobi/raydar-backend/internal/repository/category"
 	currencyRepo "github.com/shobi/raydar-backend/internal/repository/currency"
@@ -86,7 +87,7 @@ func New(deps Deps) (*Server, error) {
 			Logger: deps.Logger,
 		})
 
-		authH = authHandler.NewHandler(authSvc, deps.Logger, deps.Config.FeatureFlags.UserIDSecret)
+		authH = authHandler.NewHandler(authSvc, deps.Logger, deps.Config.FeatureFlags.UserIDSecret, deps.Pool)
 		authH.RegisterRoutes(api, authRL)
 
 		// --- User settings ---
@@ -198,7 +199,7 @@ func New(deps Deps) (*Server, error) {
 		txnRepo := transactionRepo.NewPgRepository(deps.Pool)
 		mRepo := merchantRepo.NewPgRepository(deps.Pool)
 		txnCurRepo := currencyRepo.NewPgRepository(deps.Pool)
-		txnSvc := service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Logger)
+		txnSvc := service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Pool, deps.Logger)
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		dashboardHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
@@ -208,6 +209,7 @@ func New(deps Deps) (*Server, error) {
 			queue := emailIngestion.NewRedisQueue(deps.RDB)
 			dirtyFlags := emailIngestion.NewRedisDirtyFlags(deps.RDB)
 			ingestionSvc := emailIngestion.NewService(
+				deps.Pool,
 				deps.EmailProviders, oauthSvc,
 				repo,
 				senderConfigRepo.NewPgRepository(deps.Pool),
@@ -230,7 +232,7 @@ func New(deps Deps) (*Server, error) {
 			// Fallback sweep runs in all modes (unless interval=0)
 			if deps.Config.Ingestion.FallbackSweepIntervalSeconds > 0 {
 				fallbackInterval := time.Duration(deps.Config.Ingestion.FallbackSweepIntervalSeconds) * time.Second
-				fallbackSweepWorker = emailIngestion.NewFallbackSweepWorker(repo, deps.EmailProviders, ingestionSvc, fallbackInterval, deps.Logger)
+				fallbackSweepWorker = emailIngestion.NewFallbackSweepWorker(repo, ingestionSvc, fallbackInterval, deps.Logger)
 			}
 
 			webhookHandler.NewHandler(ingestionSvc, deps.Logger).RegisterRoutes(api)
@@ -313,13 +315,20 @@ func (s *Server) submissionCleanupTick(ctx context.Context) {
 			s.logger.ErrorContext(ctx, "submission cleanup panic recovered", "panic", r)
 		}
 	}()
-	n, err := s.submissionRepo.DeleteExpired(ctx)
+	// Cleanup acts on rows across users — run as admin so RLS read+delete
+	// policies don't filter by app.current_user_id (which isn't meaningful here).
+	err := rls.RunAsAdmin(ctx, s.config.Pool, func(ctx context.Context) error {
+		n, err := s.submissionRepo.DeleteExpired(ctx)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			s.logger.InfoContext(ctx, "submission cleanup ran", "deleted", n)
+		}
+		return nil
+	})
 	if err != nil {
 		s.logger.ErrorContext(ctx, "submission cleanup failed", "error", err)
-		return
-	}
-	if n > 0 {
-		s.logger.InfoContext(ctx, "submission cleanup ran", "deleted", n)
 	}
 }
 

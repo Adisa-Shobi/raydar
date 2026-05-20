@@ -104,8 +104,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	sc, provErr := h.service.Create(c.Context(), user.ID, req.ProviderName, req.EmailProvider, req.EmailPattern)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusCreated, toSenderResponse(sc))
@@ -117,8 +116,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 
 	sc, provErr := h.service.Get(c.Context(), user.ID, id)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, toSenderResponse(sc))
@@ -134,8 +132,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 
 	items, hasMore, provErr := h.service.List(c.Context(), user.ID, pp.Cursor, pp.Limit)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	senders := make([]senderResponse, len(items))
@@ -170,8 +167,7 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 
 	sc, provErr := h.service.Update(c.Context(), user.ID, id, req.ProviderName, req.EmailProvider, req.EmailPattern, req.IsActive)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, toSenderResponse(sc))
@@ -183,8 +179,7 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 
 	provErr := h.service.Delete(c.Context(), user.ID, id)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{Message: "sender configuration deleted"})
@@ -208,8 +203,7 @@ func (h *Handler) BulkCreate(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	results, provErr := h.service.BulkCreate(c.Context(), user.ID, items)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	senders := make([]senderResponse, len(results))
@@ -230,8 +224,7 @@ func (h *Handler) ImportFromTemplates(c *fiber.Ctx) error {
 	for _, id := range req.TemplateIDs {
 		tpl, provErr := h.templateSvc.Get(c.Context(), id)
 		if provErr != nil {
-			status, body := httputil.MapProviderError(provErr)
-			return httputil.NoCacheJSON(c, status, body)
+			return httputil.WriteProviderError(c, provErr)
 		}
 		templates = append(templates, *tpl)
 	}
@@ -239,8 +232,7 @@ func (h *Handler) ImportFromTemplates(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	results, provErr := h.service.ImportFromTemplates(c.Context(), user.ID, req.EmailProvider, templates)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	senders := make([]senderResponse, len(results))

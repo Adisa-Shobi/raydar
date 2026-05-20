@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
@@ -18,140 +17,14 @@ import (
 	templatesubmissionHandler "github.com/shobi/raydar-backend/internal/handler/templatesubmission"
 	"github.com/shobi/raydar-backend/internal/repository/templatesubmission"
 	"github.com/shobi/raydar-backend/internal/service"
+	"github.com/shobi/raydar-backend/tests/testhelpers/tsubrepo"
 )
-
-// --- Mock repo (covers the full Repository surface) ---
-
-type mockRepo struct {
-	mu       sync.Mutex
-	intents  map[string]*domain.TemplateSubmission
-	approved map[string]bool // key = user|bank|country
-}
-
-func newMockRepo() *mockRepo {
-	return &mockRepo{
-		intents:  map[string]*domain.TemplateSubmission{},
-		approved: map[string]bool{},
-	}
-}
-
-func approvedKey(u, b, c string) string { return u + "|" + b + "|" + c }
-
-func (m *mockRepo) CreateIntent(_ context.Context, p templatesubmission.CreateIntentParams) (*domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.approved[approvedKey(p.UserID, p.BankName, p.Country)] {
-		return nil, templatesubmission.ErrBankAlreadyApproved
-	}
-	sub := &domain.TemplateSubmission{
-		ID:             "intent-" + p.Token,
-		UserID:         p.UserID,
-		BankName:       p.BankName,
-		Country:        p.Country,
-		Status:         domain.SubmissionStatusAwaitingForward,
-		Token:          p.Token,
-		TokenExpiresAt: p.TokenExpiresAt,
-		SubmittedAt:    time.Now(),
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
-	}
-	m.intents[sub.ID] = sub
-	return sub, nil
-}
-
-func (m *mockRepo) FindActiveByToken(_ context.Context, userID, token string) (*domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, in := range m.intents {
-		if in.UserID == userID && in.Token == token && in.Status == domain.SubmissionStatusAwaitingForward {
-			cp := *in
-			return &cp, nil
-		}
-	}
-	return nil, templatesubmission.ErrNotFound
-}
-
-func (m *mockRepo) AttachRedactedEmail(_ context.Context, intentID string, p templatesubmission.AttachEmailParams) (*domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	in, ok := m.intents[intentID]
-	if !ok {
-		return nil, templatesubmission.ErrNotFound
-	}
-	in.Status = domain.SubmissionStatusRedactedPreview
-	in.Emails = []domain.TemplateSubmissionEmail{{
-		ID:                "email-1",
-		SubmissionID:      intentID,
-		Subject:           p.Subject,
-		Body:              p.Body,
-		SenderEmail:       p.SenderEmail,
-		RedactionMetadata: p.RedactionMetadata,
-	}}
-	cp := *in
-	return &cp, nil
-}
-
-func (m *mockRepo) Confirm(_ context.Context, u, id string) (*domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	in, ok := m.intents[id]
-	if !ok || in.UserID != u {
-		return nil, templatesubmission.ErrNotFound
-	}
-	if in.Status != domain.SubmissionStatusRedactedPreview {
-		return nil, templatesubmission.ErrWrongState
-	}
-	in.Status = domain.SubmissionStatusPending
-	cp := *in
-	return &cp, nil
-}
-
-func (m *mockRepo) Discard(_ context.Context, u, id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	in, ok := m.intents[id]
-	if !ok || in.UserID != u {
-		return templatesubmission.ErrNotFound
-	}
-	if in.Status != domain.SubmissionStatusAwaitingForward && in.Status != domain.SubmissionStatusRedactedPreview {
-		return templatesubmission.ErrWrongState
-	}
-	delete(m.intents, id)
-	return nil
-}
-
-func (m *mockRepo) Get(_ context.Context, u, id string) (*domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	in, ok := m.intents[id]
-	if !ok || in.UserID != u {
-		return nil, templatesubmission.ErrNotFound
-	}
-	cp := *in
-	return &cp, nil
-}
-
-func (m *mockRepo) ListByUser(_ context.Context, u string) ([]domain.TemplateSubmission, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []domain.TemplateSubmission
-	for _, in := range m.intents {
-		if in.UserID == u {
-			out = append(out, *in)
-		}
-	}
-	return out, nil
-}
-
-func (m *mockRepo) DeleteExpired(_ context.Context) (int64, error) { return 0, nil }
-
-var _ templatesubmission.Repository = (*mockRepo)(nil)
 
 // --- App setup ---
 
 func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
-func setupApp(repo *mockRepo, userID string) *fiber.App {
+func setupApp(repo *tsubrepo.Mock, userID string) *fiber.App {
 	svc := service.NewTemplateSubmissionService(repo, service.NewRegexPIIRedactor(), discardLogger())
 	h := templatesubmissionHandler.NewHandler(svc)
 
@@ -201,7 +74,7 @@ func validIntentRequest() map[string]any {
 // --- Tests ---
 
 func TestCreateIntent_HappyPath(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	app := setupApp(repo, "user-1")
 
 	resp := doPost(app, "/api/v1/templates/submissions/intents", validIntentRequest())
@@ -219,8 +92,8 @@ func TestCreateIntent_HappyPath(t *testing.T) {
 }
 
 func TestCreateIntent_BlockedWhenApproved(t *testing.T) {
-	repo := newMockRepo()
-	repo.approved[approvedKey("user-1", "Equity Bank", "KE")] = true
+	repo := tsubrepo.New()
+	repo.ApprovedByKey[tsubrepo.Key("user-1", "Equity Bank", "KE")] = true
 	app := setupApp(repo, "user-1")
 
 	resp := doPost(app, "/api/v1/templates/submissions/intents", validIntentRequest())
@@ -234,7 +107,7 @@ func TestCreateIntent_BlockedWhenApproved(t *testing.T) {
 }
 
 func TestCreateIntent_ValidationErrors(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	app := setupApp(repo, "user-1")
 
 	cases := []struct {
@@ -256,21 +129,8 @@ func TestCreateIntent_ValidationErrors(t *testing.T) {
 	}
 }
 
-// seedRedactedPreview mutates an existing intent into the redacted_preview
-// state with one attached redacted email — direct repo manipulation so the
-// handler test doesn't need a separate service instance to drive AttachForward.
-func (m *mockRepo) seedRedactedPreview(intentID, redactedBody string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	in := m.intents[intentID]
-	in.Status = domain.SubmissionStatusRedactedPreview
-	in.Emails = []domain.TemplateSubmissionEmail{{
-		ID: "email-seed", SubmissionID: intentID, Body: redactedBody,
-	}}
-}
-
 func TestGet_AwaitingForwardThenAfterAttach(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	app := setupApp(repo, "user-1")
 
 	createResp := doPost(app, "/api/v1/templates/submissions/intents", validIntentRequest())
@@ -289,7 +149,7 @@ func TestGet_AwaitingForwardThenAfterAttach(t *testing.T) {
 	// Simulate the worker having attached a redacted forward by seeding
 	// the repo directly (the redaction itself is covered by the service-level
 	// tests in tests/service/pii_redact_test.go).
-	repo.seedRedactedPreview(intentID, "Hi [NAME], you sent KES 1,200.00 from account XXXXXXXXXX.")
+	repo.SeedRedactedPreview(intentID, "Hi [NAME], you sent KES 1,200.00 from account XXXXXXXXXX.")
 
 	getResp = doGet(app, "/api/v1/templates/submissions/"+intentID)
 	body := readBody(getResp)
@@ -303,12 +163,12 @@ func TestGet_AwaitingForwardThenAfterAttach(t *testing.T) {
 }
 
 func TestConfirm_FlipsPreviewToPending(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	app := setupApp(repo, "user-1")
 
 	created := readBody(doPost(app, "/api/v1/templates/submissions/intents", validIntentRequest()))
 	intentID := created["id"].(string)
-	repo.seedRedactedPreview(intentID, "redacted body")
+	repo.SeedRedactedPreview(intentID, "redacted body")
 
 	resp := doPost(app, "/api/v1/templates/submissions/"+intentID+"/confirm", nil)
 	if resp.StatusCode != http.StatusOK {
@@ -320,7 +180,7 @@ func TestConfirm_FlipsPreviewToPending(t *testing.T) {
 }
 
 func TestConfirm_WrongState(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	app := setupApp(repo, "user-1")
 
 	created := readBody(doPost(app, "/api/v1/templates/submissions/intents", validIntentRequest()))
@@ -342,14 +202,14 @@ func TestConfirm_WrongState(t *testing.T) {
 // that drops the user_id filter at the repo or service layer would silently
 // expose / mutate other users' data; this test catches it at the HTTP edge.
 func TestCrossUser_GetConfirmDiscard_ReturnsNotFound(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	// Seed an intent owned by user-2 directly.
 	_, _ = repo.CreateIntent(context.Background(), templatesubmission.CreateIntentParams{
 		UserID: "user-2", BankName: "GTBank", Country: "NG",
 		Token: "RDR-VVVV-WWWW-XXXX", TokenExpiresAt: time.Now().Add(time.Hour),
 	})
 	var victimID string
-	for id := range repo.intents {
+	for id := range repo.Intents {
 		victimID = id
 	}
 
@@ -365,7 +225,7 @@ func TestCrossUser_GetConfirmDiscard_ReturnsNotFound(t *testing.T) {
 		t.Fatalf("DELETE other user's intent: expected 404, got %d", resp.StatusCode)
 	}
 	// Victim row must still exist.
-	if _, ok := repo.intents[victimID]; !ok {
+	if _, ok := repo.Intents[victimID]; !ok {
 		t.Fatal("cross-user DELETE removed victim's intent")
 	}
 }
@@ -375,7 +235,7 @@ func TestCrossUser_GetConfirmDiscard_ReturnsNotFound(t *testing.T) {
 // endpoints). A regression that pushes intentRL to the group level would
 // throttle reads.
 func TestRegisterRoutes_RateLimitOnlyOnCreateIntent(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	svc := service.NewTemplateSubmissionService(repo, service.NewRegexPIIRedactor(), discardLogger())
 	h := templatesubmissionHandler.NewHandler(svc)
 
@@ -400,7 +260,7 @@ func TestRegisterRoutes_RateLimitOnlyOnCreateIntent(t *testing.T) {
 }
 
 func TestDiscard_OnAwaitingForward(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	app := setupApp(repo, "user-1")
 
 	created := readBody(doPost(app, "/api/v1/templates/submissions/intents", validIntentRequest()))
@@ -418,7 +278,7 @@ func TestDiscard_OnAwaitingForward(t *testing.T) {
 }
 
 func TestListMine_IsolatesUsers(t *testing.T) {
-	repo := newMockRepo()
+	repo := tsubrepo.New()
 	// Seed both users with intents directly through the repo.
 	_, _ = repo.CreateIntent(context.Background(), templatesubmission.CreateIntentParams{
 		UserID: "user-1", BankName: "Equity", Country: "KE",

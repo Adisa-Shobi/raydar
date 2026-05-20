@@ -20,92 +20,10 @@ import (
 	txnrepo "github.com/shobi/raydar-backend/internal/repository/transaction"
 	"github.com/shobi/raydar-backend/internal/service"
 	"github.com/shobi/raydar-backend/internal/worker/ingestion"
+	"github.com/shobi/raydar-backend/tests/testhelpers/emailprov"
 )
 
 const testKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-
-// --- capturingEmailProvider records the query passed to ListMessages ---
-
-type capturingEmailProvider struct {
-	capturedQuery string
-}
-
-func (p *capturingEmailProvider) Name() string          { return "gmail" }
-func (p *capturingEmailProvider) OAuthProvider() string  { return "google" }
-func (p *capturingEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
-	return nil, nil
-}
-func (p *capturingEmailProvider) Unsubscribe(_ context.Context, _ string) *domain.ProviderError {
-	return nil
-}
-func (p *capturingEmailProvider) ListMessages(_ context.Context, _, query string, _ int) ([]domain.EmailMessage, *domain.ProviderError) {
-	p.capturedQuery = query
-	return nil, nil
-}
-func (p *capturingEmailProvider) GetMessage(_ context.Context, _, _ string) (*domain.EmailMessage, *domain.ProviderError) {
-	return nil, nil
-}
-func (p *capturingEmailProvider) ParseNotification(_ []byte) (*domain.PushNotification, *domain.ProviderError) {
-	return nil, nil
-}
-func (p *capturingEmailProvider) BuildSenderQuery(addresses []string) string {
-	if len(addresses) == 0 {
-		return ""
-	}
-	return "from:" + strings.Join(addresses, " OR from:")
-}
-func (p *capturingEmailProvider) BuildSubjectQuery(prefix string) string {
-	trimmed := strings.TrimRight(prefix, "-")
-	if trimmed == "" {
-		return ""
-	}
-	return "subject:" + trimmed
-}
-
-var _ email.EmailProvider = (*capturingEmailProvider)(nil)
-
-// --- fullFlowEmailProvider returns messages and supports GetMessage ---
-
-type fullFlowEmailProvider struct {
-	messages    []domain.EmailMessage
-	listErr     *domain.ProviderError
-	getMessage  func(id string) (*domain.EmailMessage, *domain.ProviderError)
-}
-
-func (p *fullFlowEmailProvider) Name() string         { return "gmail" }
-func (p *fullFlowEmailProvider) OAuthProvider() string { return "google" }
-func (p *fullFlowEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
-	return nil, nil
-}
-func (p *fullFlowEmailProvider) Unsubscribe(_ context.Context, _ string) *domain.ProviderError {
-	return nil
-}
-func (p *fullFlowEmailProvider) ListMessages(_ context.Context, _, _ string, _ int) ([]domain.EmailMessage, *domain.ProviderError) {
-	return p.messages, p.listErr
-}
-func (p *fullFlowEmailProvider) GetMessage(_ context.Context, _, id string) (*domain.EmailMessage, *domain.ProviderError) {
-	if p.getMessage == nil {
-		return nil, nil
-	}
-	return p.getMessage(id)
-}
-func (p *fullFlowEmailProvider) ParseNotification(_ []byte) (*domain.PushNotification, *domain.ProviderError) {
-	return nil, nil
-}
-func (p *fullFlowEmailProvider) BuildSenderQuery(addresses []string) string {
-	if len(addresses) == 0 {
-		return ""
-	}
-	return "from:" + strings.Join(addresses, " OR from:")
-}
-func (p *fullFlowEmailProvider) BuildSubjectQuery(prefix string) string {
-	if prefix == "" {
-		return ""
-	}
-	return "subject:" + prefix
-}
-
-var _ email.EmailProvider = (*fullFlowEmailProvider)(nil)
 
 // --- Mock sender config repo ---
 
@@ -330,11 +248,12 @@ func TestProcessJob_UsesLastSyncInQuery(t *testing.T) {
 	oauthRepo := &processJobOAuthRepo{lastSync: &lastSync}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &capturingEmailProvider{}
+	emailProv := &emailprov.Fake{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc,
 		oauthRepo, &mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
@@ -349,8 +268,8 @@ func TestProcessJob_UsesLastSyncInQuery(t *testing.T) {
 	}
 
 	expected := fmt.Sprintf("after:%d", lastSync.Unix()-ingestion.SyncOverlapSeconds)
-	if !strings.Contains(emailProv.capturedQuery, expected) {
-		t.Errorf("query %q does not contain %q", emailProv.capturedQuery, expected)
+	if !strings.Contains(emailProv.CapturedQuery(), expected) {
+		t.Errorf("query %q does not contain %q", emailProv.CapturedQuery(), expected)
 	}
 }
 
@@ -358,11 +277,12 @@ func TestProcessJob_NoLastSync_DefaultsToToday(t *testing.T) {
 	oauthRepo := &processJobOAuthRepo{lastSync: nil}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &capturingEmailProvider{}
+	emailProv := &emailprov.Fake{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc,
 		oauthRepo, &mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
@@ -379,8 +299,8 @@ func TestProcessJob_NoLastSync_DefaultsToToday(t *testing.T) {
 	now := time.Now().UTC()
 	startOfToday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix()
 	expected := fmt.Sprintf("after:%d", startOfToday)
-	if !strings.Contains(emailProv.capturedQuery, expected) {
-		t.Errorf("query %q does not contain %q", emailProv.capturedQuery, expected)
+	if !strings.Contains(emailProv.CapturedQuery(), expected) {
+		t.Errorf("query %q does not contain %q", emailProv.CapturedQuery(), expected)
 	}
 }
 
@@ -406,9 +326,9 @@ func TestProcessJob_TemplateParseAndPersist(t *testing.T) {
 	tplSvc := service.NewTemplateService(tplRepo, slog.New(slog.DiscardHandler))
 
 	msgBody := "Ksh1,234.56 sent to JOHN DOE on 5/3/26 at 10:00 AM."
-	emailProv := &fullFlowEmailProvider{
-		messages: []domain.EmailMessage{{MessageID: "msg-1", From: "M-PESA <mpesa@safaricom.co.ke>"}},
-		getMessage: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+	emailProv := &emailprov.Fake{
+		Messages:    []domain.EmailMessage{{MessageID: "msg-1", From: "M-PESA <mpesa@safaricom.co.ke>"}},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
 			return &domain.EmailMessage{
 				MessageID:  id,
 				From:       "M-PESA <mpesa@safaricom.co.ke>",
@@ -431,6 +351,7 @@ func TestProcessJob_TemplateParseAndPersist(t *testing.T) {
 	}
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, nil, discardLogger(),
 	)
@@ -471,9 +392,9 @@ func TestProcessJob_NoTemplate_SkipsMessage(t *testing.T) {
 	oauthRepo := &processJobOAuthRepo{lastSync: nil}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &fullFlowEmailProvider{
-		messages: []domain.EmailMessage{{MessageID: "msg-1", From: "mpesa@safaricom.co.ke"}},
-		getMessage: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+	emailProv := &emailprov.Fake{
+		Messages:    []domain.EmailMessage{{MessageID: "msg-1", From: "mpesa@safaricom.co.ke"}},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
 			return &domain.EmailMessage{
 				MessageID: id, From: "mpesa@safaricom.co.ke",
 				Subject: "test", Body: "Ksh100.00 sent",
@@ -494,6 +415,7 @@ func TestProcessJob_NoTemplate_SkipsMessage(t *testing.T) {
 	}
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
 	)
@@ -525,12 +447,12 @@ func TestProcessJob_ParseFailure_ContinuesToNext(t *testing.T) {
 	}
 	tplSvc := service.NewTemplateService(tplRepo, slog.New(slog.DiscardHandler))
 
-	emailProv := &fullFlowEmailProvider{
-		messages: []domain.EmailMessage{
+	emailProv := &emailprov.Fake{
+		Messages:    []domain.EmailMessage{
 			{MessageID: "msg-bad", From: "mpesa@safaricom.co.ke"},
 			{MessageID: "msg-good", From: "mpesa@safaricom.co.ke"},
 		},
-		getMessage: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
 			if id == "msg-bad" {
 				return &domain.EmailMessage{
 					MessageID: id, From: "mpesa@safaricom.co.ke",
@@ -558,6 +480,7 @@ func TestProcessJob_ParseFailure_ContinuesToNext(t *testing.T) {
 	}
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, nil, discardLogger(),
 	)
@@ -585,11 +508,12 @@ func TestProcessJob_SyncPointBeforeProcessing(t *testing.T) {
 
 	before := time.Now()
 
-	emailProv := &capturingEmailProvider{}
+	emailProv := &emailprov.Fake{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo,
 		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
@@ -624,13 +548,14 @@ func TestProcessJob_ListMessagesError_DoesNotUpdateLastSync(t *testing.T) {
 	oauthRepo := &processJobOAuthRepo{lastSync: &lastSync}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &fullFlowEmailProvider{
-		listErr: domain.NewInternalError("gmail", "ListMessages", fmt.Errorf("api error")),
+	emailProv := &emailprov.Fake{
+		ListErr:     domain.NewInternalError("gmail", "ListMessages", fmt.Errorf("api error")),
 	}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo,
 		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
@@ -655,11 +580,12 @@ func TestProcessJob_EmptyMessages_UpdatesLastSync(t *testing.T) {
 	oauthRepo := &processJobOAuthRepo{lastSync: nil}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &fullFlowEmailProvider{messages: nil}
+	emailProv := &emailprov.Fake{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo,
 		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
@@ -685,11 +611,12 @@ func TestProcessJob_OverlapAppliedToLastSync(t *testing.T) {
 	oauthRepo := &processJobOAuthRepo{lastSync: &lastSync}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &capturingEmailProvider{}
+	emailProv := &emailprov.Fake{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo,
 		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
@@ -704,8 +631,8 @@ func TestProcessJob_OverlapAppliedToLastSync(t *testing.T) {
 	}
 
 	expected := fmt.Sprintf("after:%d", lastSync.Unix()-ingestion.SyncOverlapSeconds)
-	if !strings.Contains(emailProv.capturedQuery, expected) {
-		t.Errorf("query %q does not contain overlap-adjusted epoch %q", emailProv.capturedQuery, expected)
+	if !strings.Contains(emailProv.CapturedQuery(), expected) {
+		t.Errorf("query %q does not contain overlap-adjusted epoch %q", emailProv.CapturedQuery(), expected)
 	}
 }
 
@@ -727,9 +654,9 @@ func TestProcessJob_OnConflict_NotCountedAsProcessed(t *testing.T) {
 	}
 	tplSvc := service.NewTemplateService(tplRepo, discardLogger())
 
-	emailProv := &fullFlowEmailProvider{
-		messages: []domain.EmailMessage{{MessageID: "msg-dup", From: "mpesa@safaricom.co.ke"}},
-		getMessage: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+	emailProv := &emailprov.Fake{
+		Messages:    []domain.EmailMessage{{MessageID: "msg-dup", From: "mpesa@safaricom.co.ke"}},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
 			return &domain.EmailMessage{
 				MessageID: id, From: "mpesa@safaricom.co.ke",
 				Body: "Ksh200.00 sent to ALICE on 5/3/26",
@@ -750,6 +677,7 @@ func TestProcessJob_OnConflict_NotCountedAsProcessed(t *testing.T) {
 	}
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo, senderRepo, conflictRepo,
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, nil, discardLogger(),
 	)
@@ -807,11 +735,12 @@ func TestProcessJob_UpdateLastSyncTo_IsMonotonic(t *testing.T) {
 	oauthRepo := &monotonicOAuthRepo{currentLastSync: newerSync}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &capturingEmailProvider{}
+	emailProv := &emailprov.Fake{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo,
 		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
@@ -889,7 +818,7 @@ func buildSubmissionTestSvc(
 	oauthRepo := &processJobOAuthRepo{lastSync: nil}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &fullFlowEmailProvider{messages: messages, getMessage: getMessage}
+	emailProv := &emailprov.Fake{Messages:    messages, GetMessageFn: getMessage}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
@@ -908,6 +837,7 @@ func buildSubmissionTestSvc(
 	ingester := &recordingSubmissionIngester{respond: respond}
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
 	).WithSubmissions(ingester, service.ExtractSubmissionToken)
@@ -1016,11 +946,12 @@ func TestProcessJob_QueryIncludesSubmissionSubject(t *testing.T) {
 	oauthRepo := &processJobOAuthRepo{lastSync: nil}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &capturingEmailProvider{}
+	emailProv := &emailprov.Fake{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo,
 		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
@@ -1032,11 +963,11 @@ func TestProcessJob_QueryIncludesSubmissionSubject(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatalf("ProcessJob: %v", err)
 	}
-	if !strings.Contains(emailProv.capturedQuery, "subject:RDR") {
-		t.Fatalf("query missing submission subject filter: %q", emailProv.capturedQuery)
+	if !strings.Contains(emailProv.CapturedQuery(), "subject:RDR") {
+		t.Fatalf("query missing submission subject filter: %q", emailProv.CapturedQuery())
 	}
-	if !strings.Contains(emailProv.capturedQuery, "from:sender@example.com") {
-		t.Fatalf("query missing sender filter: %q", emailProv.capturedQuery)
+	if !strings.Contains(emailProv.CapturedQuery(), "from:sender@example.com") {
+		t.Fatalf("query missing sender filter: %q", emailProv.CapturedQuery())
 	}
 }
 
@@ -1047,11 +978,12 @@ func TestProcessJob_RunsWithNoSenderConfigs_WhenSubmissionsEnabled(t *testing.T)
 	oauthRepo := &processJobOAuthRepo{lastSync: nil}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &capturingEmailProvider{}
+	emailProv := &emailprov.Fake{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo,
 		&mockSenderRepo{configs: nil}, // zero configs
 		&mockTransactionRepo{},
@@ -1063,11 +995,11 @@ func TestProcessJob_RunsWithNoSenderConfigs_WhenSubmissionsEnabled(t *testing.T)
 	}, nil); err != nil {
 		t.Fatalf("ProcessJob: %v", err)
 	}
-	if emailProv.capturedQuery == "" {
+	if emailProv.CapturedQuery() == "" {
 		t.Fatal("ProcessJob short-circuited even though submissions are enabled")
 	}
-	if !strings.Contains(emailProv.capturedQuery, "subject:RDR") {
-		t.Fatalf("query missing submission subject filter: %q", emailProv.capturedQuery)
+	if !strings.Contains(emailProv.CapturedQuery(), "subject:RDR") {
+		t.Fatalf("query missing submission subject filter: %q", emailProv.CapturedQuery())
 	}
 }
 
@@ -1077,11 +1009,12 @@ func TestProcessJob_StillSkipsWhenNeitherSenderNorSubmission(t *testing.T) {
 	oauthRepo := &processJobOAuthRepo{lastSync: nil}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &capturingEmailProvider{}
+	emailProv := &emailprov.Fake{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
 	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
 		emailReg, oauthSvc, oauthRepo,
 		&mockSenderRepo{configs: nil}, &mockTransactionRepo{},
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
@@ -1092,7 +1025,7 @@ func TestProcessJob_StillSkipsWhenNeitherSenderNorSubmission(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatalf("ProcessJob: %v", err)
 	}
-	if emailProv.capturedQuery != "" {
-		t.Fatalf("ProcessJob should have skipped, but captured query: %q", emailProv.capturedQuery)
+	if emailProv.CapturedQuery() != "" {
+		t.Fatalf("ProcessJob should have skipped, but captured query: %q", emailProv.CapturedQuery())
 	}
 }
