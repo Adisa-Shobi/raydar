@@ -416,6 +416,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_widget_from_html_core:
+    dependency: "direct main"
+    description:
+      name: flutter_widget_from_html_core
+      sha256: "7ff010b116f6abc16429923e616fbc727f3f65ef4cee12ffdb280aeecbc21e7f"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.17.2"
   frontend_server_client:
     dependency: transitive
     description:
@@ -592,6 +600,30 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.12.0"
+  l10n_countries:
+    dependency: transitive
+    description:
+      name: l10n_countries
+      sha256: d2e976d43018659d06f8747994dd9ab158fcddb3b2c9458f8360ebfb37956172
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.0.2"
+  l10n_currencies:
+    dependency: transitive
+    description:
+      name: l10n_currencies
+      sha256: fe98cf87fc7eb759a0483bf7c5c3671d777b448ddf4740155979f76fe8af11b0
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.0.2"
+  l10n_languages:
+    dependency: transitive
+    description:
+      name: l10n_languages
+      sha256: "16b0026dc7261a712d3176595e7622138dace92e9cf1efc00989ef45b47725dd"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.0.2"
   leak_tracker:
     dependency: transitive
     description:
@@ -888,6 +920,30 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.2.2"
+  sealed_countries:
+    dependency: transitive
+    description:
+      name: sealed_countries
+      sha256: "96bd4672bef676c480406faa53312291ffbad3678ead597466c17cd9766cd518"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.0"
+  sealed_currencies:
+    dependency: transitive
+    description:
+      name: sealed_currencies
+      sha256: "1102f8b204a908ed1f6a709bc6e9f82405f954faec92f8c89607577d66dc0453"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.0"
+  sealed_languages:
+    dependency: transitive
+    description:
+      name: sealed_languages
+      sha256: "9cead7a49e28059366dfa333e9c0c782c314de3f84f867e7ecdd531d9c7dbc39"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.0"
   shared_preferences:
     dependency: transitive
     description:
@@ -1229,6 +1285,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "5.15.0"
+  world_countries:
+    dependency: "direct main"
+    description:
+      name: world_countries
+      sha256: "598250ba4b1e3cb94e162f65b053ce39270dfa9304b965e865b5f8271668de18"
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.2.0"
+  world_flags:
+    dependency: transitive
+    description:
+      name: world_flags
+      sha256: "94665c3ad0ddf68d9c76e7381273b58c398421d47ec08177b1634e4474ce7ffa"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.0"
   xdg_directories:
     dependency: transitive
     description:

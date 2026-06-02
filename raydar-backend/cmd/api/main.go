@@ -141,6 +141,7 @@ func run() error {
 		RDB:                   rdb,
 		AuthProvider:          authProvider,
 		GoogleIDTokenVerifier: authProvider.GoogleIDTokenVerifier(),
+		FeatureFlags:          ff,
 		OAuthProviders:        oauthProviders,
 		EmailProviders:        emailProviders,
 		ExchangeRateProviders: exchangeRateProviders,

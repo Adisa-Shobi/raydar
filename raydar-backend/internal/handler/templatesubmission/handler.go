@@ -28,8 +28,8 @@ func NewHandler(svc *service.TemplateSubmissionService) *Handler {
 }
 
 // intentRL caps how often a user can create new intents (token pollution).
-func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth, intentRL fiber.Handler) {
-	g := router.Group("/templates/submissions", requireAuth)
+func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth, gate, intentRL fiber.Handler) {
+	g := router.Group("/templates/submissions", requireAuth, gate)
 	g.Post("/intents", intentRL, h.CreateIntent)
 	// /mine MUST precede /:id — fiber matches in registration order.
 	g.Get("/mine", h.ListMine)

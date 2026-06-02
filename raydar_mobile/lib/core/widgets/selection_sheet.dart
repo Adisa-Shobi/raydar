@@ -36,6 +36,8 @@ Future<SelectionResult<T>?> showSelectionSheet<T>({
   String? subtitle,
   String? clearLabel,
   String confirmLabel = 'Apply Selection',
+  bool searchable = false,
+  String searchHint = 'Search',
 }) {
   final colors = context.colorScheme;
 
@@ -44,19 +46,27 @@ Future<SelectionResult<T>?> showSelectionSheet<T>({
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
     builder: (sheetContext) {
-      return Container(
-        constraints: BoxConstraints(maxHeight: 0.85.sh),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLowest,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+      return Padding(
+        // Keep the search field above the keyboard.
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
         ),
-        child: _SelectionSheetBody<T>(
-          title: title,
-          subtitle: subtitle,
-          items: items,
-          initialValue: selectedValue,
-          clearLabel: clearLabel,
-          confirmLabel: confirmLabel,
+        child: Container(
+          constraints: BoxConstraints(maxHeight: 0.85.sh),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLowest,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+          ),
+          child: _SelectionSheetBody<T>(
+            title: title,
+            subtitle: subtitle,
+            items: items,
+            initialValue: selectedValue,
+            clearLabel: clearLabel,
+            confirmLabel: confirmLabel,
+            searchable: searchable,
+            searchHint: searchHint,
+          ),
         ),
       );
     },
@@ -71,6 +81,8 @@ class _SelectionSheetBody<T> extends StatefulWidget {
     required this.initialValue,
     this.clearLabel,
     required this.confirmLabel,
+    this.searchable = false,
+    this.searchHint = 'Search',
   });
 
   final String title;
@@ -79,6 +91,8 @@ class _SelectionSheetBody<T> extends StatefulWidget {
   final T? initialValue;
   final String? clearLabel;
   final String confirmLabel;
+  final bool searchable;
+  final String searchHint;
 
   @override
   State<_SelectionSheetBody<T>> createState() => _SelectionSheetBodyState<T>();
@@ -86,11 +100,20 @@ class _SelectionSheetBody<T> extends StatefulWidget {
 
 class _SelectionSheetBodyState<T> extends State<_SelectionSheetBody<T>> {
   late T? _selected;
+  String _query = '';
 
   @override
   void initState() {
     super.initState();
     _selected = widget.initialValue;
+  }
+
+  List<SelectionItem<T>> get _visibleItems {
+    if (_query.trim().isEmpty) return widget.items;
+    final q = _query.trim().toLowerCase();
+    return widget.items
+        .where((i) => i.label.toLowerCase().contains(q))
+        .toList();
   }
 
   @override
@@ -156,6 +179,25 @@ class _SelectionSheetBodyState<T> extends State<_SelectionSheetBody<T>> {
           ),
         ),
 
+        // Search field
+        if (widget.searchable)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.xl.w,
+              AppSpacing.lg.h,
+              AppSpacing.xl.w,
+              0,
+            ),
+            child: TextField(
+              autofocus: false,
+              onChanged: (v) => setState(() => _query = v),
+              decoration: InputDecoration(
+                hintText: widget.searchHint,
+                prefixIcon: const Icon(Icons.search),
+              ),
+            ),
+          ),
+
         // Scrollable list
         Flexible(
           child: ListView(
@@ -165,7 +207,7 @@ class _SelectionSheetBodyState<T> extends State<_SelectionSheetBody<T>> {
               vertical: AppSpacing.lg.h,
             ),
             children: [
-              if (widget.clearLabel != null)
+              if (widget.clearLabel != null && _query.trim().isEmpty)
                 _buildItem(
                   label: widget.clearLabel!,
                   isSelected: _selected == null,
@@ -173,7 +215,7 @@ class _SelectionSheetBodyState<T> extends State<_SelectionSheetBody<T>> {
                   colors: colors,
                   text: text,
                 ),
-              ...widget.items.map(
+              ..._visibleItems.map(
                 (item) => _buildItem(
                   label: item.label,
                   isSelected: item.value == _selected,

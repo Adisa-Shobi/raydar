@@ -11,7 +11,6 @@ import 'package:raydar_mobile/features/onboarding/cubit/welcome_sync_cubit.dart'
 import 'package:raydar_mobile/features/onboarding/cubit/welcome_sync_state.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
-import 'package:raydar_mobile/features/onboarding/widgets/radar_sweep.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 
 class WelcomeSyncScreen extends StatelessWidget {

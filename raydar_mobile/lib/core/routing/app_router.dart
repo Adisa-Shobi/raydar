@@ -15,8 +15,11 @@ import 'package:raydar_mobile/features/onboarding/screens/email_connect_screen.d
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_preferences_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_senders_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/welcome_sync_screen.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/features/senders/screens/add_sender_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/manage_senders_screen.dart';
+import 'package:raydar_mobile/features/senders/screens/my_submissions_screen.dart';
+import 'package:raydar_mobile/features/senders/screens/submit_bank_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/template_library_screen.dart';
 import 'package:raydar_mobile/features/lock/lock.dart';
 import 'package:raydar_mobile/features/splash/splash.dart';
@@ -214,6 +217,17 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
         path: Routes.templateLibrary,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const TemplateLibraryScreen(),
+      ),
+      GoRoute(
+        path: Routes.submitBank,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) =>
+            SubmitBankScreen(resume: state.extra as TemplateSubmission?),
+      ),
+      GoRoute(
+        path: Routes.mySubmissions,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const MySubmissionsScreen(),
       ),
       GoRoute(
         path: Routes.signup,

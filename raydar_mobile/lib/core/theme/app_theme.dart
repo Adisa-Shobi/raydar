@@ -17,7 +17,7 @@ class AppTheme {
   );
 
   static InputDecorationTheme _inputDecorationTheme(ColorScheme colors) {
-    final borderRadius = BorderRadius.circular(4);
+    final borderRadius = BorderRadius.circular(8);
     final noBorder = OutlineInputBorder(
       borderRadius: borderRadius,
       borderSide: BorderSide.none,
@@ -28,10 +28,9 @@ class AppTheme {
       fillColor: colors.surfaceContainerHigh,
       border: noBorder,
       enabledBorder: noBorder,
-      focusedBorder: OutlineInputBorder(
-        borderRadius: borderRadius,
-        borderSide: BorderSide(color: colors.primary),
-      ),
+      // No focus outline — fields stay flat-filled like the design. Errors
+      // still get a red border for validation feedback.
+      focusedBorder: noBorder,
       errorBorder: OutlineInputBorder(
         borderRadius: borderRadius,
         borderSide: BorderSide(color: colors.error),
@@ -41,11 +40,11 @@ class AppTheme {
         borderSide: BorderSide(color: colors.error),
       ),
       hintStyle: TextStyle(
-        fontSize: 14.sp,
+        fontSize: 15.sp,
         color: colors.primary.withValues(alpha: 0.4),
         letterSpacing: 0,
       ),
-      contentPadding: EdgeInsets.all(16.w),
+      contentPadding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 16.h),
     );
   }
 

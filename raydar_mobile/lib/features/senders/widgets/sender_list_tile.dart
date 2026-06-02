@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
+import 'package:raydar_mobile/core/widgets/widgets.dart';
 
 class SenderListTile extends StatelessWidget {
   const SenderListTile({
@@ -115,133 +116,26 @@ class SenderListTile extends StatelessWidget {
     );
   }
 
-  Future<bool> _showDeleteSheet(BuildContext context) async {
+  Future<bool> _showDeleteSheet(BuildContext context) {
     final colors = context.colorScheme;
-    final text = context.textTheme;
-
-    final result = await showModalBottomSheet<bool>(
+    return showConfirmationSheet(
       context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return Container(
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(32.r)),
-          ),
-          child: SafeArea(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.xl.w,
-                AppSpacing.sm.h,
-                AppSpacing.xl.w,
-                AppSpacing.xl.h,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Drag handle
-                  Container(
-                    width: 40.w,
-                    height: 4.h,
-                    margin: EdgeInsets.only(bottom: AppSpacing.lg.h),
-                    decoration: BoxDecoration(
-                      color: colors.outlineVariant.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(2.r),
-                    ),
-                  ),
-
-                  SizedBox(height: AppSpacing.lg.h),
-
-                  // Icon
-                  Container(
-                    width: 64.r,
-                    height: 64.r,
-                    decoration: BoxDecoration(
-                      color: colors.error.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.delete_outline,
-                      color: colors.error,
-                      size: 32.r,
-                    ),
-                  ),
-
-                  SizedBox(height: AppSpacing.lg.h),
-
-                  // Title
-                  Text(
-                    'Delete ${sender.providerName}?',
-                    style: text.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colors.primary,
-                    ),
-                  ),
-
-                  SizedBox(height: AppSpacing.sm.h),
-
-                  // Description
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg.w),
-                    child: RichText(
-                      textAlign: TextAlign.center,
-                      text: TextSpan(
-                        style: text.bodyMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          height: 1.5,
-                        ),
-                        children: [
-                          const TextSpan(
-                            text:
-                                'This will stop tracking all future automated expense emails from ',
-                          ),
-                          TextSpan(
-                            text: sender.providerName,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: colors.primary,
-                            ),
-                          ),
-                          const TextSpan(text: '.'),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  SizedBox(height: AppSpacing.xxl.h),
-
-                  // Delete button
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(sheetContext, true),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: colors.error,
-                        foregroundColor: colors.onError,
-                      ),
-                      child: Text('Delete ${sender.providerName}'),
-                    ),
-                  ),
-
-                  SizedBox(height: AppSpacing.md.h),
-
-                  // Keep button
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(sheetContext, false),
-                      child: const Text('Keep Sender'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      icon: Icons.delete_outline,
+      title: 'Delete ${sender.providerName}?',
+      messageSpans: [
+        const TextSpan(
+          text:
+              'This will stop tracking all future automated expense emails from ',
+        ),
+        TextSpan(
+          text: sender.providerName,
+          style: TextStyle(fontWeight: FontWeight.w600, color: colors.primary),
+        ),
+        const TextSpan(text: '.'),
+      ],
+      confirmLabel: 'Delete ${sender.providerName}',
+      cancelLabel: 'Keep Sender',
     );
-    return result ?? false;
   }
 }
 
