@@ -102,8 +102,7 @@ func (h *Handler) Overview(c *fiber.Ctx) error {
 
 	overview, provErr := h.service.GetDashboardOverview(c.Context(), user.ID)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, toOverviewResponse(overview))

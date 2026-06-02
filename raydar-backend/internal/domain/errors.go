@@ -48,6 +48,9 @@ type ProviderError struct {
 	Message   string
 	Cause     error
 	Retryable bool
+	// Code overrides the Kind-derived code in the HTTP response body when
+	// set, so clients can branch on fine-grained failures within a Kind.
+	Code string
 }
 
 // Error returns a safe string that never includes the internal Cause.

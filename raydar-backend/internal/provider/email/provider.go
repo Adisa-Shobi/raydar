@@ -18,4 +18,5 @@ type EmailProvider interface {
 
 	ParseNotification(data []byte) (*domain.PushNotification, *domain.ProviderError)
 	BuildSenderQuery(addresses []string) string
+	BuildSubjectQuery(prefix string) string
 }

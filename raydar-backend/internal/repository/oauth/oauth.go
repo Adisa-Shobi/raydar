@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shobi/raydar-backend/internal/core/database"
 )
 
 // ErrNotFound is returned when an oauth connection does not exist or is already disconnected.
@@ -58,7 +60,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 func (r *pgRepository) Upsert(ctx context.Context, userID, provider string, accessToken, refreshToken []byte, expiresAt *time.Time, email *string) error {
-	_, err := r.db.Exec(ctx, `
+	_, err := database.From(ctx, r.db).Exec(ctx, `
 		INSERT INTO user_oauth_connections (user_id, provider, is_connected, access_token_enc, refresh_token_enc, token_expires_at, email)
 		VALUES ($1, $2, true, $3, $4, $5, $6)
 		ON CONFLICT (user_id, provider) DO UPDATE SET
@@ -76,7 +78,7 @@ func (r *pgRepository) Upsert(ctx context.Context, userID, provider string, acce
 }
 
 func (r *pgRepository) FindByUserAndProvider(ctx context.Context, userID, provider string) (*Connection, error) {
-	row := r.db.QueryRow(ctx, `
+	row := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT id, user_id, provider, is_connected, access_token_enc, refresh_token_enc,
 		       token_expires_at, email, created_at, updated_at
 		FROM user_oauth_connections
@@ -96,7 +98,7 @@ func (r *pgRepository) FindByUserAndProvider(ctx context.Context, userID, provid
 
 func (r *pgRepository) FindUserIDByConnectedEmail(ctx context.Context, email string) (string, error) {
 	var userID string
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT user_id FROM user_oauth_connections
 		WHERE email = $1 AND is_connected = true`, email).Scan(&userID)
 	if err != nil {
@@ -109,7 +111,7 @@ func (r *pgRepository) FindUserIDByConnectedEmail(ctx context.Context, email str
 }
 
 func (r *pgRepository) Delete(ctx context.Context, userID, provider string) error {
-	result, err := r.db.Exec(ctx, `
+	result, err := database.From(ctx, r.db).Exec(ctx, `
 		UPDATE user_oauth_connections
 		SET is_connected = false, access_token_enc = NULL, refresh_token_enc = NULL, updated_at = now()
 		WHERE user_id = $1 AND provider = $2 AND is_connected = true`, userID, provider)
@@ -123,7 +125,7 @@ func (r *pgRepository) Delete(ctx context.Context, userID, provider string) erro
 }
 
 func (r *pgRepository) ListProviders(ctx context.Context, userID string) ([]ConnectedEmail, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT provider, email FROM user_oauth_connections
 		WHERE user_id = $1 AND is_connected = true AND email IS NOT NULL
 		ORDER BY provider`, userID)
@@ -144,7 +146,7 @@ func (r *pgRepository) ListProviders(ctx context.Context, userID string) ([]Conn
 }
 
 func (r *pgRepository) UpdateSubscription(ctx context.Context, userID, provider, subscriptionID string) error {
-	_, err := r.db.Exec(ctx, `
+	_, err := database.From(ctx, r.db).Exec(ctx, `
 		UPDATE user_oauth_connections
 		SET push_subscription_id = $3, updated_at = now()
 		WHERE user_id = $1 AND provider = $2`,
@@ -156,7 +158,7 @@ func (r *pgRepository) UpdateSubscription(ctx context.Context, userID, provider,
 }
 
 func (r *pgRepository) UpdateLastSync(ctx context.Context, userID, provider string) error {
-	_, err := r.db.Exec(ctx, `
+	_, err := database.From(ctx, r.db).Exec(ctx, `
 		UPDATE user_oauth_connections
 		SET last_sync = now(), updated_at = now()
 		WHERE user_id = $1 AND provider = $2`,
@@ -168,7 +170,7 @@ func (r *pgRepository) UpdateLastSync(ctx context.Context, userID, provider stri
 }
 
 func (r *pgRepository) UpdateLastSyncTo(ctx context.Context, userID, provider string, t time.Time) error {
-	_, err := r.db.Exec(ctx, `
+	_, err := database.From(ctx, r.db).Exec(ctx, `
 		UPDATE user_oauth_connections
 		SET last_sync = $3, updated_at = now()
 		WHERE user_id = $1 AND provider = $2
@@ -182,7 +184,7 @@ func (r *pgRepository) UpdateLastSyncTo(ctx context.Context, userID, provider st
 
 func (r *pgRepository) GetLastSync(ctx context.Context, userID, provider string) (*time.Time, error) {
 	var lastSync *time.Time
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT last_sync FROM user_oauth_connections
 		WHERE user_id = $1 AND provider = $2 AND is_connected = true`,
 		userID, provider).Scan(&lastSync)
@@ -196,7 +198,7 @@ func (r *pgRepository) GetLastSync(ctx context.Context, userID, provider string)
 }
 
 func (r *pgRepository) ListConnectedEmails(ctx context.Context) ([]ConnectedEmail, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT provider, email
 		FROM user_oauth_connections
 		WHERE is_connected = true AND email IS NOT NULL`)
@@ -217,7 +219,7 @@ func (r *pgRepository) ListConnectedEmails(ctx context.Context) ([]ConnectedEmai
 }
 
 func (r *pgRepository) ListConnected(ctx context.Context) ([]Connection, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT id, user_id, provider, is_connected, access_token_enc, refresh_token_enc,
 		       token_expires_at, email, created_at, updated_at
 		FROM user_oauth_connections

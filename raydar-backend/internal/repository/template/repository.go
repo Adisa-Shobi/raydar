@@ -6,9 +6,10 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/pgerr"
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
 )
@@ -23,16 +24,6 @@ var ErrInUse = errors.New("template is referenced by active records")
 // ErrSenderEmailExists is returned when Create is called for a sender_email that
 // already has at least one template version in the database.
 var ErrSenderEmailExists = errors.New("a template already exists for this sender email")
-
-func isFKViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23503"
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
-}
 
 type Repository interface {
 	FindByID(ctx context.Context, id string) (*domain.ParsingTemplate, error)
@@ -56,7 +47,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 
 func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.ParsingTemplate, error) {
 	var t domain.ParsingTemplate
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
 		       t.category_default, t.logo_url, t.parsing_rules, t.created_at,
 		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
@@ -77,7 +68,7 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.Parsing
 
 func (r *pgRepository) FindBySenderEmail(ctx context.Context, senderEmail string) (*domain.ParsingTemplate, error) {
 	var t domain.ParsingTemplate
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
 		       t.category_default, t.logo_url, t.parsing_rules, t.created_at,
 		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
@@ -144,7 +135,7 @@ func (r *pgRepository) List(ctx context.Context, regionCode, cursor string, limi
 
 	query += ` GROUP BY t.id ORDER BY t.created_at DESC, t.id DESC LIMIT ` + nextArg(limit+1)
 
-	rows, err := r.db.Query(ctx, query, args...)
+	rows, err := database.From(ctx, r.db).Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing parsing templates: %w", err)
 	}
@@ -163,7 +154,7 @@ func (r *pgRepository) List(ctx context.Context, regionCode, cursor string, limi
 }
 
 func (r *pgRepository) ListRegions(ctx context.Context) ([]domain.Region, error) {
-	rows, err := r.db.Query(ctx, `SELECT code, name FROM regions ORDER BY name`)
+	rows, err := database.From(ctx, r.db).Query(ctx, `SELECT code, name FROM regions ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("listing regions: %w", err)
 	}
@@ -181,7 +172,7 @@ func (r *pgRepository) ListRegions(ctx context.Context) ([]domain.Region, error)
 }
 
 func (r *pgRepository) Create(ctx context.Context, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error) {
-	tx, err := r.db.Begin(ctx)
+	tx, err := database.From(ctx, r.db).Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("beginning create template transaction: %w", err)
 	}
@@ -198,7 +189,7 @@ func (r *pgRepository) Create(ctx context.Context, t domain.ParsingTemplate, reg
 	).Scan(&created.ID, &created.ProviderName, &created.SenderEmail, &created.Version, &created.IsCurrent,
 		&created.CategoryDefault, &created.LogoURL, &created.ParsingRules, &created.CreatedAt)
 	if err != nil {
-		if isUniqueViolation(err) {
+		if pgerr.IsUniqueViolation(err) {
 			return nil, ErrSenderEmailExists
 		}
 		return nil, fmt.Errorf("inserting parsing template: %w", err)
@@ -217,7 +208,7 @@ func (r *pgRepository) Create(ctx context.Context, t domain.ParsingTemplate, reg
 }
 
 func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error) {
-	tx, err := r.db.Begin(ctx)
+	tx, err := database.From(ctx, r.db).Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("beginning update template transaction: %w", err)
 	}
@@ -287,13 +278,13 @@ func (r *pgRepository) Delete(ctx context.Context, id string) error {
 	// (is_current=false) are invisible in the admin dashboard and must not be left
 	// as orphans. If the id doesn't exist, the subquery returns NULL, the WHERE
 	// clause matches nothing, and RowsAffected()==0 returns ErrNotFound.
-	result, err := r.db.Exec(ctx, `
+	result, err := database.From(ctx, r.db).Exec(ctx, `
 		DELETE FROM parsing_templates
 		WHERE sender_email = (SELECT sender_email FROM parsing_templates WHERE id = $1)`,
 		id,
 	)
 	if err != nil {
-		if isFKViolation(err) {
+		if pgerr.IsForeignKeyViolation(err) {
 			return ErrInUse
 		}
 		return fmt.Errorf("deleting parsing template: %w", err)

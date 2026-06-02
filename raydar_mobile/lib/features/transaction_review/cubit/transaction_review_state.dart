@@ -1,13 +1,13 @@
 import 'package:raydar_mobile/core/models/models.dart';
 
-enum ReviewQueueStatus { initial, loading, loaded, failure }
+enum TransactionReviewStatus { initial, loading, loaded, failure }
 
 /// Sentinel for nullable copyWith fields.
 const _sentinel = Object();
 
-class ReviewQueueState {
-  const ReviewQueueState({
-    this.status = ReviewQueueStatus.initial,
+class TransactionReviewState {
+  const TransactionReviewState({
+    this.status = TransactionReviewStatus.initial,
     this.transactions = const [],
     this.sessionTotal = 0,
     this.cursor,
@@ -23,7 +23,7 @@ class ReviewQueueState {
     this.undoAction,
   });
 
-  final ReviewQueueStatus status;
+  final TransactionReviewStatus status;
   final List<Transaction> transactions;
   final int sessionTotal;
   final String? cursor;
@@ -48,15 +48,15 @@ class ReviewQueueState {
   }
 
   bool get isEmpty =>
-      status == ReviewQueueStatus.loaded &&
+      status == TransactionReviewStatus.loaded &&
       transactions.isEmpty &&
       !hasMore &&
       !isLoadingMore;
 
   bool get hasEdits => editedCategory != null || editedAmount != null;
 
-  ReviewQueueState copyWith({
-    ReviewQueueStatus? status,
+  TransactionReviewState copyWith({
+    TransactionReviewStatus? status,
     List<Transaction>? transactions,
     int? sessionTotal,
     Object? cursor = _sentinel,
@@ -71,7 +71,7 @@ class ReviewQueueState {
     Object? undoTransaction = _sentinel,
     Object? undoAction = _sentinel,
   }) {
-    return ReviewQueueState(
+    return TransactionReviewState(
       status: status ?? this.status,
       transactions: transactions ?? this.transactions,
       sessionTotal: sessionTotal ?? this.sessionTotal,

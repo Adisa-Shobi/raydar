@@ -16,7 +16,7 @@ class ReviewBanner extends StatelessWidget {
     if (reviewCount <= 0) return const SizedBox.shrink();
 
     return GestureDetector(
-      onTap: () => context.push(Routes.reviewQueue),
+      onTap: () => context.push(Routes.transactionReview),
       child: Container(
         margin: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
         padding: EdgeInsets.symmetric(

@@ -4,8 +4,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
-import 'package:raydar_mobile/features/review_queue/cubit/review_queue_state.dart';
-import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
+import 'package:raydar_mobile/features/transaction_review/cubit/transaction_review_state.dart';
+import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 
 /// Holds the deferred API call data for a swipe action.
@@ -23,15 +23,15 @@ class _PendingReview {
   final double? correctedAmount;
 }
 
-class ReviewQueueCubit extends Cubit<ReviewQueueState> {
-  ReviewQueueCubit({
-    required ReviewQueueRepository reviewRepository,
+class TransactionReviewCubit extends Cubit<TransactionReviewState> {
+  TransactionReviewCubit({
+    required TransactionReviewRepository reviewRepository,
     required TransactionRepository transactionRepository,
   }) : _reviewRepo = reviewRepository,
        _txnRepo = transactionRepository,
-       super(const ReviewQueueState());
+       super(const TransactionReviewState());
 
-  final ReviewQueueRepository _reviewRepo;
+  final TransactionReviewRepository _reviewRepo;
   final TransactionRepository _txnRepo;
 
   static const undoWindow = Duration(seconds: 5);
@@ -42,12 +42,17 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
   Timer? _undoTimer;
 
   /// Fetches pending review items and categories.
-  Future<void> loadQueue() async {
-    emit(state.copyWith(status: ReviewQueueStatus.loading, errorMessage: null));
+  Future<void> load() async {
+    emit(
+      state.copyWith(
+        status: TransactionReviewStatus.loading,
+        errorMessage: null,
+      ),
+    );
 
     try {
       final results = await Future.wait([
-        _reviewRepo.fetchReviewQueue(),
+        _reviewRepo.fetchTransactionReview(),
         _txnRepo.fetchCategories(),
       ]);
       if (isClosed) return;
@@ -57,7 +62,7 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
 
       emit(
         state.copyWith(
-          status: ReviewQueueStatus.loaded,
+          status: TransactionReviewStatus.loaded,
           transactions: page.transactions,
           sessionTotal: page.total,
           cursor: page.cursor,
@@ -68,10 +73,10 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
       );
     } on ApiException catch (e) {
       if (isClosed) return;
-      AppLogger.error('Failed to load review queue', e);
+      AppLogger.error('Failed to load transaction review', e);
       emit(
         state.copyWith(
-          status: ReviewQueueStatus.failure,
+          status: TransactionReviewStatus.failure,
           errorMessage: e.message,
         ),
       );
@@ -84,7 +89,9 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
 
     emit(state.copyWith(isLoadingMore: true));
     try {
-      final page = await _reviewRepo.fetchReviewQueue(cursor: state.cursor);
+      final page = await _reviewRepo.fetchTransactionReview(
+        cursor: state.cursor,
+      );
       if (isClosed) return;
       emit(
         state.copyWith(
@@ -95,7 +102,7 @@ class ReviewQueueCubit extends Cubit<ReviewQueueState> {
         ),
       );
     } on ApiException catch (e) {
-      AppLogger.error('Failed to load more review queue', e);
+      AppLogger.error('Failed to load more transaction review', e);
       if (!isClosed) emit(state.copyWith(isLoadingMore: false));
     }
   }

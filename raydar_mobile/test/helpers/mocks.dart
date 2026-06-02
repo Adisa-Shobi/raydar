@@ -14,7 +14,7 @@ import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dar
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
-import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
+import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 
 class MockAuthRepository extends Mock implements AuthRepository {}
@@ -37,7 +37,8 @@ class MockDashboardRepository extends Mock implements DashboardRepository {}
 
 class MockTransactionRepository extends Mock implements TransactionRepository {}
 
-class MockReviewQueueRepository extends Mock implements ReviewQueueRepository {}
+class MockTransactionReviewRepository extends Mock
+    implements TransactionReviewRepository {}
 
 class MockLockRepository extends Mock implements LockRepository {}
 

@@ -85,8 +85,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 
 	items, hasMore, provErr := h.service.List(c.Context(), regionCode, pp.Cursor, pp.Limit)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	templates := make([]templateResponse, len(items))
@@ -113,8 +112,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 func (h *Handler) ListRegions(c *fiber.Ctx) error {
 	regions, provErr := h.service.ListRegions(c.Context())
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	resp := make([]regionResponse, len(regions))
@@ -130,8 +128,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 
 	t, provErr := h.service.Get(c.Context(), id)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, toTemplateResponse(t))

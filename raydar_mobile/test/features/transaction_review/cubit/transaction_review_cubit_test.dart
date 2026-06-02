@@ -3,9 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
-import 'package:raydar_mobile/features/review_queue/cubit/review_queue_cubit.dart';
-import 'package:raydar_mobile/features/review_queue/cubit/review_queue_state.dart';
-import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
+import 'package:raydar_mobile/features/transaction_review/cubit/transaction_review_cubit.dart';
+import 'package:raydar_mobile/features/transaction_review/cubit/transaction_review_state.dart';
+import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 
 import '../../../helpers/mocks.dart';
 
@@ -83,7 +83,7 @@ List<Transaction> _makePending(int n) => List.generate(
 // ---------------------------------------------------------------------------
 
 /// Stubs submitReview to succeed for any arguments.
-void _stubSubmit(MockReviewQueueRepository repo) {
+void _stubSubmit(MockTransactionReviewRepository repo) {
   when(
     () => repo.submitReview(
       any(),
@@ -94,10 +94,10 @@ void _stubSubmit(MockReviewQueueRepository repo) {
   ).thenAnswer((_) async {});
 }
 
-/// Stubs fetchReviewQueue to return [page] for any cursor.
-void _stubFetch(MockReviewQueueRepository repo, TransactionPage page) {
+/// Stubs fetchTransactionReview to return [page] for any cursor.
+void _stubFetch(MockTransactionReviewRepository repo, TransactionPage page) {
   when(
-    () => repo.fetchReviewQueue(
+    () => repo.fetchTransactionReview(
       cursor: any(named: 'cursor'),
       limit: any(named: 'limit'),
     ),
@@ -113,23 +113,23 @@ void main() {
     registerFallbackValue(ReviewAction.approve);
   });
 
-  late MockReviewQueueRepository reviewRepo;
+  late MockTransactionReviewRepository reviewRepo;
   late MockTransactionRepository txnRepo;
 
   setUp(() {
-    reviewRepo = MockReviewQueueRepository();
+    reviewRepo = MockTransactionReviewRepository();
     txnRepo = MockTransactionRepository();
   });
 
-  ReviewQueueCubit buildCubit() => ReviewQueueCubit(
+  TransactionReviewCubit buildCubit() => TransactionReviewCubit(
     reviewRepository: reviewRepo,
     transactionRepository: txnRepo,
   );
 
-  group('ReviewQueueCubit', () {
+  group('TransactionReviewCubit', () {
     test('initial state is correct', () {
       final cubit = buildCubit();
-      expect(cubit.state.status, ReviewQueueStatus.initial);
+      expect(cubit.state.status, TransactionReviewStatus.initial);
       expect(cubit.state.transactions, isEmpty);
       expect(cubit.state.sessionTotal, 0);
       expect(cubit.state.cursor, isNull);
@@ -140,8 +140,8 @@ void main() {
     });
 
     // -----------------------------------------------------------------------
-    group('loadQueue', () {
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+    group('load', () {
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'emits [loading, loaded] with transactions, pagination and categories',
         setUp: () {
           _stubFetch(reviewRepo, _page);
@@ -150,15 +150,15 @@ void main() {
           ).thenAnswer((_) async => testCategories);
         },
         build: buildCubit,
-        act: (cubit) => cubit.loadQueue(),
+        act: (cubit) => cubit.load(),
         expect: () => [
-          isA<ReviewQueueState>().having(
+          isA<TransactionReviewState>().having(
             (s) => s.status,
             'status',
-            ReviewQueueStatus.loading,
+            TransactionReviewStatus.loading,
           ),
-          isA<ReviewQueueState>()
-              .having((s) => s.status, 'status', ReviewQueueStatus.loaded)
+          isA<TransactionReviewState>()
+              .having((s) => s.status, 'status', TransactionReviewStatus.loaded)
               .having((s) => s.transactions, 'transactions', [
                 _txn1,
                 _txn2,
@@ -172,11 +172,11 @@ void main() {
         ],
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'emits [loading, failure] on API error',
         setUp: () {
           when(
-            () => reviewRepo.fetchReviewQueue(
+            () => reviewRepo.fetchTransactionReview(
               cursor: any(named: 'cursor'),
               limit: any(named: 'limit'),
             ),
@@ -188,20 +188,24 @@ void main() {
           ).thenAnswer((_) async => testCategories);
         },
         build: buildCubit,
-        act: (cubit) => cubit.loadQueue(),
+        act: (cubit) => cubit.load(),
         expect: () => [
-          isA<ReviewQueueState>().having(
+          isA<TransactionReviewState>().having(
             (s) => s.status,
             'status',
-            ReviewQueueStatus.loading,
+            TransactionReviewStatus.loading,
           ),
-          isA<ReviewQueueState>()
-              .having((s) => s.status, 'status', ReviewQueueStatus.failure)
+          isA<TransactionReviewState>()
+              .having(
+                (s) => s.status,
+                'status',
+                TransactionReviewStatus.failure,
+              )
               .having((s) => s.errorMessage, 'errorMessage', 'Server error'),
         ],
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'resets reviewedCount to 0 on reload',
         setUp: () {
           _stubFetch(reviewRepo, _page);
@@ -210,20 +214,20 @@ void main() {
           ).thenAnswer((_) async => testCategories);
         },
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: [_txn1],
           reviewedCount: 5,
           sessionTotal: 6,
         ),
-        act: (cubit) => cubit.loadQueue(),
+        act: (cubit) => cubit.load(),
         expect: () => [
-          isA<ReviewQueueState>().having(
+          isA<TransactionReviewState>().having(
             (s) => s.status,
             'status',
-            ReviewQueueStatus.loading,
+            TransactionReviewStatus.loading,
           ),
-          isA<ReviewQueueState>().having(
+          isA<TransactionReviewState>().having(
             (s) => s.reviewedCount,
             'reviewedCount',
             0,
@@ -234,19 +238,19 @@ void main() {
 
     // -----------------------------------------------------------------------
     group('loadMore', () {
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'appends next page, updates cursor and hasMore, preserves sessionTotal',
         setUp: () {
           when(
-            () => reviewRepo.fetchReviewQueue(
+            () => reviewRepo.fetchTransactionReview(
               cursor: 'cursor-next',
               limit: any(named: 'limit'),
             ),
           ).thenAnswer((_) async => _nextPage);
         },
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: [_txn1, _txn2],
           cursor: 'cursor-next',
           hasMore: true,
@@ -254,12 +258,12 @@ void main() {
         ),
         act: (cubit) => cubit.loadMore(),
         expect: () => [
-          isA<ReviewQueueState>().having(
+          isA<TransactionReviewState>().having(
             (s) => s.isLoadingMore,
             'isLoadingMore',
             isTrue,
           ),
-          isA<ReviewQueueState>()
+          isA<TransactionReviewState>()
               .having((s) => s.isLoadingMore, 'isLoadingMore', isFalse)
               .having((s) => s.transactions, 'transactions', [
                 _txn1,
@@ -272,11 +276,11 @@ void main() {
         ],
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'does nothing when hasMore is false',
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: [_txn1],
           hasMore: false,
           cursor: 'cursor-next',
@@ -285,11 +289,11 @@ void main() {
         expect: () => [],
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'does nothing when cursor is null',
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: [_txn1],
           hasMore: true,
         ),
@@ -297,11 +301,11 @@ void main() {
         expect: () => [],
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'does nothing when already loading more',
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: [_txn1],
           hasMore: true,
           cursor: 'cursor-next',
@@ -314,19 +318,19 @@ void main() {
 
     // -----------------------------------------------------------------------
     group('approveCurrentTransaction', () {
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'removes card, increments reviewedCount, stores undo with action=approved',
         setUp: () => _stubSubmit(reviewRepo),
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: _makePending(15), // above threshold — no loadMore
           sessionTotal: 15,
           reviewedCount: 0,
         ),
         act: (cubit) => cubit.approveCurrentTransaction(),
         expect: () => [
-          isA<ReviewQueueState>()
+          isA<TransactionReviewState>()
               .having((s) => s.transactions.length, 'length', 14)
               .having((s) => s.reviewedCount, 'reviewedCount', 1)
               .having((s) => s.undoTransaction?.id, 'undoTransaction', 'gen-0')
@@ -334,12 +338,12 @@ void main() {
         ],
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'uses correct action and shows corrected when edits exist',
         setUp: () => _stubSubmit(reviewRepo),
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: _makePending(15),
           sessionTotal: 15,
           editedCategory: 'Shopping',
@@ -347,7 +351,7 @@ void main() {
         ),
         act: (cubit) => cubit.approveCurrentTransaction(),
         expect: () => [
-          isA<ReviewQueueState>()
+          isA<TransactionReviewState>()
               .having((s) => s.undoAction, 'undoAction', 'corrected')
               .having((s) => s.editedCategory, 'editedCategory', isNull)
               .having((s) => s.editedAmount, 'editedAmount', isNull),
@@ -357,18 +361,18 @@ void main() {
 
     // -----------------------------------------------------------------------
     group('rejectCurrentTransaction', () {
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'removes card and sets undoAction to rejected',
         setUp: () => _stubSubmit(reviewRepo),
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: _makePending(15),
           sessionTotal: 15,
         ),
         act: (cubit) => cubit.rejectCurrentTransaction(),
         expect: () => [
-          isA<ReviewQueueState>()
+          isA<TransactionReviewState>()
               .having((s) => s.transactions.length, 'length', 14)
               .having((s) => s.undoAction, 'undoAction', 'rejected'),
         ],
@@ -377,11 +381,11 @@ void main() {
 
     // -----------------------------------------------------------------------
     group('undoLastAction', () {
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'restores card to front, decrements reviewedCount, clears undo fields',
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: [_txn2, _txn3],
           sessionTotal: 3,
           reviewedCount: 1,
@@ -390,7 +394,7 @@ void main() {
         ),
         act: (cubit) => cubit.undoLastAction(),
         expect: () => [
-          isA<ReviewQueueState>()
+          isA<TransactionReviewState>()
               .having((s) => s.transactions, 'transactions', [
                 _txn1,
                 _txn2,
@@ -402,11 +406,11 @@ void main() {
         ],
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'does nothing when there is no pending undo',
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: [_txn1],
         ),
         act: (cubit) => cubit.undoLastAction(),
@@ -416,12 +420,12 @@ void main() {
 
     // -----------------------------------------------------------------------
     group('clearUndo', () {
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'submits approve review for the swiped transaction',
         setUp: () => _stubSubmit(reviewRepo),
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: _makePending(15),
           sessionTotal: 15,
         ),
@@ -442,12 +446,12 @@ void main() {
         },
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'submits correct review with edited category and amount',
         setUp: () => _stubSubmit(reviewRepo),
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: _makePending(15),
           sessionTotal: 15,
           editedCategory: 'Dining',
@@ -474,12 +478,12 @@ void main() {
 
     // -----------------------------------------------------------------------
     group('swipe interactions', () {
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'second swipe flushes first pending review before queueing next',
         setUp: () => _stubSubmit(reviewRepo),
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: _makePending(15),
           sessionTotal: 15,
         ),
@@ -501,12 +505,12 @@ void main() {
         },
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'reviewedCount stays consistent through undo then re-swipe',
         setUp: () => _stubSubmit(reviewRepo),
         build: buildCubit,
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: [_txn1, _txn2],
           sessionTotal: 2,
           reviewedCount: 0,
@@ -517,24 +521,24 @@ void main() {
           cubit.approveCurrentTransaction(); // reviewedCount → 1
         },
         expect: () => [
-          isA<ReviewQueueState>() // after first swipe
+          isA<TransactionReviewState>() // after first swipe
               .having((s) => s.reviewedCount, 'reviewedCount', 1)
               .having((s) => s.transactions.length, 'length', 1),
-          isA<ReviewQueueState>() // after undo
+          isA<TransactionReviewState>() // after undo
               .having((s) => s.reviewedCount, 'reviewedCount', 0)
               .having((s) => s.transactions.length, 'length', 2),
-          isA<ReviewQueueState>() // after re-swipe
+          isA<TransactionReviewState>() // after re-swipe
               .having((s) => s.reviewedCount, 'reviewedCount', 1)
               .having((s) => s.transactions.length, 'length', 1),
         ],
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'triggers loadMore when buffer reaches threshold after swipe',
         setUp: () {
           _stubSubmit(reviewRepo);
           when(
-            () => reviewRepo.fetchReviewQueue(
+            () => reviewRepo.fetchTransactionReview(
               cursor: 'cursor-1',
               limit: any(named: 'limit'),
             ),
@@ -542,8 +546,8 @@ void main() {
         },
         build: buildCubit,
         // 11 items — swiping one leaves 10, which equals the threshold of 10
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: _makePending(11),
           hasMore: true,
           cursor: 'cursor-1',
@@ -553,7 +557,7 @@ void main() {
         wait: const Duration(milliseconds: 100),
         verify: (_) {
           verify(
-            () => reviewRepo.fetchReviewQueue(
+            () => reviewRepo.fetchTransactionReview(
               cursor: 'cursor-1',
               limit: any(named: 'limit'),
             ),
@@ -561,13 +565,13 @@ void main() {
         },
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'does not trigger loadMore when buffer stays above threshold',
         setUp: () => _stubSubmit(reviewRepo),
         build: buildCubit,
         // 12 items — swiping one leaves 11, which is above the threshold of 10
-        seed: () => ReviewQueueState(
-          status: ReviewQueueStatus.loaded,
+        seed: () => TransactionReviewState(
+          status: TransactionReviewStatus.loaded,
           transactions: _makePending(12),
           hasMore: true,
           cursor: 'cursor-1',
@@ -576,7 +580,7 @@ void main() {
         act: (cubit) => cubit.approveCurrentTransaction(),
         verify: (_) {
           verifyNever(
-            () => reviewRepo.fetchReviewQueue(
+            () => reviewRepo.fetchTransactionReview(
               cursor: any(named: 'cursor'),
               limit: any(named: 'limit'),
             ),
@@ -587,34 +591,34 @@ void main() {
 
     // -----------------------------------------------------------------------
     group('edit mode', () {
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'cancelEditing clears edits and exits edit mode',
         build: buildCubit,
-        seed: () => const ReviewQueueState(
+        seed: () => const TransactionReviewState(
           isEditing: true,
           editedCategory: 'Transport',
           editedAmount: 55.0,
         ),
         act: (cubit) => cubit.cancelEditing(),
         expect: () => [
-          isA<ReviewQueueState>()
+          isA<TransactionReviewState>()
               .having((s) => s.isEditing, 'isEditing', isFalse)
               .having((s) => s.editedCategory, 'editedCategory', isNull)
               .having((s) => s.editedAmount, 'editedAmount', isNull),
         ],
       );
 
-      blocTest<ReviewQueueCubit, ReviewQueueState>(
+      blocTest<TransactionReviewCubit, TransactionReviewState>(
         'finishEditing exits edit mode and preserves edits',
         build: buildCubit,
-        seed: () => const ReviewQueueState(
+        seed: () => const TransactionReviewState(
           isEditing: true,
           editedCategory: 'Transport',
           editedAmount: 55.0,
         ),
         act: (cubit) => cubit.finishEditing(),
         expect: () => [
-          isA<ReviewQueueState>()
+          isA<TransactionReviewState>()
               .having((s) => s.isEditing, 'isEditing', isFalse)
               .having((s) => s.editedCategory, 'editedCategory', 'Transport')
               .having((s) => s.editedAmount, 'editedAmount', 55.0),

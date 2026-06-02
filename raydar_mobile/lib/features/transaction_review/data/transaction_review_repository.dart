@@ -12,13 +12,13 @@ enum ReviewAction {
   final String value;
 }
 
-class ReviewQueueRepository {
-  ReviewQueueRepository({required Dio dio}) : _dio = dio;
+class TransactionReviewRepository {
+  TransactionReviewRepository({required Dio dio}) : _dio = dio;
 
   final Dio _dio;
 
   /// GET /transactions/review-queue
-  Future<TransactionPage> fetchReviewQueue({
+  Future<TransactionPage> fetchTransactionReview({
     String? cursor,
     int limit = 50,
   }) async {
@@ -27,14 +27,14 @@ class ReviewQueueRepository {
       if (cursor != null) queryParams['cursor'] = cursor;
 
       final response = await _dio.get(
-        ApiEndpoints.reviewQueue,
+        ApiEndpoints.transactionReviewList,
         queryParameters: queryParams,
       );
       return TransactionPage.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     } catch (e, st) {
-      AppLogger.error('Unexpected error in fetchReviewQueue', e, st);
+      AppLogger.error('Unexpected error in fetchTransactionReview', e, st);
       throw const ApiException(
         code: 'PARSE_ERROR',
         message: 'Something went wrong. Please try again.',

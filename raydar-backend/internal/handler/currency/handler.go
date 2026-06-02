@@ -40,8 +40,7 @@ type listCurrenciesResponse struct {
 func (h *Handler) List(c *fiber.Ctx) error {
 	currencies, provErr := h.service.List(c.Context())
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	resp := make([]currencyResponse, len(currencies))

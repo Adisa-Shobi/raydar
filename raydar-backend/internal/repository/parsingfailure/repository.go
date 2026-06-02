@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shobi/raydar-backend/internal/core/database"
 )
 
 // Failure represents a single parse failure event.
@@ -45,7 +47,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 func (r *pgRepository) Insert(ctx context.Context, f Failure) error {
-	_, err := r.db.Exec(ctx, `
+	_, err := database.From(ctx, r.db).Exec(ctx, `
 		INSERT INTO parsing_failures (template_id, sender_configuration_id, email_message_id, error_type, error_message)
 		VALUES ($1, $2, $3, $4, $5)`,
 		f.TemplateID, f.SenderConfigurationID, f.EmailMessageID, f.ErrorType, f.ErrorMessage,
@@ -61,7 +63,7 @@ func (r *pgRepository) StatsForTemplate(ctx context.Context, templateID string) 
 
 	// Aggregate stats: transaction review counts + failure counts in a single round-trip.
 	now := time.Now().UTC()
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		WITH txn_stats AS (
 		    SELECT
 		        COUNT(*)                                                         AS total_parsed,
@@ -88,7 +90,7 @@ func (r *pgRepository) StatsForTemplate(ctx context.Context, templateID string) 
 	}
 
 	// Most recent failures (last 20).
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT id, template_id, sender_configuration_id, email_message_id, error_type, error_message, created_at
 		FROM parsing_failures
 		WHERE template_id = $1

@@ -100,6 +100,72 @@ CREATE TABLE parsing_template_regions (
 CREATE INDEX idx_ptr_region ON parsing_template_regions (region_code);
 
 -- ============================================================
+-- Template Submissions: forward-token based bank template intake.
+-- Lifecycle: awaiting_forward → redacted_preview → pending → approved|rejected
+-- ============================================================
+CREATE TABLE template_submissions (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id           UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    bank_name         TEXT NOT NULL,
+    country           TEXT NOT NULL,
+    status            TEXT NOT NULL DEFAULT 'awaiting_forward'
+                      CHECK (status IN (
+                          'awaiting_forward',
+                          'redacted_preview',
+                          'pending',
+                          'approved',
+                          'rejected'
+                      )),
+    submission_token  TEXT NOT NULL UNIQUE,
+    token_expires_at  TIMESTAMPTZ NOT NULL,
+    submitted_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- reviewed_by FK to admin_users added in #206 (deferred per scope).
+    reviewed_by       UUID,
+    reviewed_at       TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_template_submissions_user_recent
+    ON template_submissions (user_id, submitted_at DESC);
+
+CREATE INDEX idx_template_submissions_pending_queue
+    ON template_submissions (submitted_at DESC)
+    WHERE status = 'pending';
+
+-- Used by the ingestion worker to look up an active intent by its token.
+CREATE INDEX idx_template_submissions_active_token
+    ON template_submissions (submission_token)
+    WHERE status = 'awaiting_forward';
+
+-- At most one in-flight or approved submission per (user, bank, country).
+-- 'rejected' is excluded so the user can retry after rejection. Enforced at
+-- INSERT — repo maps the violation to ErrBankAlreadyApproved.
+CREATE UNIQUE INDEX template_submissions_one_approved_per_bank
+    ON template_submissions (user_id, lower(trim(bank_name)), country)
+    WHERE status IN ('awaiting_forward', 'redacted_preview', 'pending', 'approved');
+
+CREATE TRIGGER trg_template_submissions_updated_at
+    BEFORE UPDATE ON template_submissions
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- subject + sender_email default to '' so Go scanners can read into plain
+-- string fields ('' means "not provided").
+CREATE TABLE template_submission_emails (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    submission_id      UUID NOT NULL REFERENCES template_submissions(id) ON DELETE CASCADE,
+    subject            TEXT NOT NULL DEFAULT '',
+    body               TEXT NOT NULL,
+    sender_email       TEXT NOT NULL DEFAULT '',
+    received_at        TIMESTAMPTZ,
+    redaction_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_template_submission_emails_submission
+    ON template_submission_emails (submission_id);
+
+-- ============================================================
 -- Seed Parsing Templates (Phase 1: Africa-focused)
 -- ============================================================
 
@@ -216,7 +282,7 @@ CREATE INDEX idx_txn_user_date     ON transactions (user_id, transaction_date DE
 CREATE INDEX idx_txn_user_category ON transactions (user_id, category);
 CREATE INDEX idx_txn_sender_config ON transactions (sender_configuration_id);
 
-CREATE INDEX idx_txn_review_queue  ON transactions (user_id, confidence_score)
+CREATE INDEX idx_txn_transaction_review  ON transactions (user_id, confidence_score)
     WHERE review_status = 'pending';
 
 CREATE TRIGGER trg_txn_updated_at

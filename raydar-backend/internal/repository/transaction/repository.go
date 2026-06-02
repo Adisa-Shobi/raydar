@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
 )
@@ -18,8 +19,8 @@ type Repository interface {
 	FindByID(ctx context.Context, id string) (*domain.Transaction, error)
 	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
 	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64, correctedMerchant *string) (*domain.Transaction, error)
-	ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
-	CountReviewQueue(ctx context.Context, userID string) (int, error)
+	ListTransactionReview(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
+	CountTransactionReview(ctx context.Context, userID string) (int, error)
 	SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error)
 	SumByCategoryAndCurrency(ctx context.Context, userID string, from, to time.Time) ([]domain.CategoryCurrencySum, error)
 }
@@ -70,7 +71,7 @@ func scanTransaction(s scanner) (*domain.Transaction, error) {
 }
 
 func (r *pgRepository) Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error) {
-	row := r.db.QueryRow(ctx, `
+	row := database.From(ctx, r.db).QueryRow(ctx, `
 		INSERT INTO transactions (
 			user_id, sender_configuration_id, template_id, email_message_id,
 			amount, original_currency,
@@ -99,7 +100,7 @@ func (r *pgRepository) Create(ctx context.Context, params domain.CreateTransacti
 }
 
 func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.Transaction, error) {
-	row := r.db.QueryRow(ctx, `SELECT `+txnColumns+` FROM transactions WHERE id = $1`, id)
+	row := database.From(ctx, r.db).QueryRow(ctx, `SELECT `+txnColumns+` FROM transactions WHERE id = $1`, id)
 	txn, err := scanTransaction(row)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -165,7 +166,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 
 	query += ` ORDER BY transaction_date DESC, id DESC LIMIT ` + nextArg(limit+1)
 
-	rows, err := r.db.Query(ctx, query, args...)
+	rows, err := database.From(ctx, r.db).Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing transactions: %w", err)
 	}
@@ -183,7 +184,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 }
 
 func (r *pgRepository) UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64, correctedMerchant *string) (*domain.Transaction, error) {
-	row := r.db.QueryRow(ctx, `
+	row := database.From(ctx, r.db).QueryRow(ctx, `
 		UPDATE transactions
 		SET review_status = $2,
 		    corrected_category = COALESCE($3, corrected_category),
@@ -204,9 +205,9 @@ func (r *pgRepository) UpdateReview(ctx context.Context, id, reviewStatus string
 	return txn, nil
 }
 
-const reviewQueueThreshold = 0.70
+const transactionReviewThreshold = 0.70
 
-func (r *pgRepository) ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error) {
+func (r *pgRepository) ListTransactionReview(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error) {
 	var args []any
 	argIdx := 0
 
@@ -218,7 +219,7 @@ func (r *pgRepository) ListReviewQueue(ctx context.Context, userID, cursor strin
 
 	query := `SELECT ` + txnColumns + ` FROM transactions WHERE user_id = ` + nextArg(userID) +
 		` AND review_status = ` + nextArg(string(domain.ReviewStatusPending)) +
-		` AND confidence_score < ` + nextArg(reviewQueueThreshold)
+		` AND confidence_score < ` + nextArg(transactionReviewThreshold)
 
 	if cursor != "" {
 		cursorScore, cursorID, err := httputil.DecodeCursorScoreFields(cursor)
@@ -232,9 +233,9 @@ func (r *pgRepository) ListReviewQueue(ctx context.Context, userID, cursor strin
 
 	query += ` ORDER BY confidence_score ASC, id ASC LIMIT ` + nextArg(limit+1)
 
-	rows, err := r.db.Query(ctx, query, args...)
+	rows, err := database.From(ctx, r.db).Query(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("listing review queue: %w", err)
+		return nil, fmt.Errorf("listing transaction review: %w", err)
 	}
 	defer rows.Close()
 
@@ -242,28 +243,28 @@ func (r *pgRepository) ListReviewQueue(ctx context.Context, userID, cursor strin
 	for rows.Next() {
 		txn, err := scanTransaction(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scanning review queue transaction: %w", err)
+			return nil, fmt.Errorf("scanning transaction review item: %w", err)
 		}
 		results = append(results, *txn)
 	}
 	return results, rows.Err()
 }
 
-func (r *pgRepository) CountReviewQueue(ctx context.Context, userID string) (int, error) {
+func (r *pgRepository) CountTransactionReview(ctx context.Context, userID string) (int, error) {
 	var count int
-	err := r.db.QueryRow(ctx,
+	err := database.From(ctx, r.db).QueryRow(ctx,
 		`SELECT COUNT(*) FROM transactions
 		 WHERE user_id = $1 AND review_status = $2 AND confidence_score < $3`,
-		userID, string(domain.ReviewStatusPending), reviewQueueThreshold,
+		userID, string(domain.ReviewStatusPending), transactionReviewThreshold,
 	).Scan(&count)
 	if err != nil {
-		return 0, fmt.Errorf("counting review queue: %w", err)
+		return 0, fmt.Errorf("counting transaction review: %w", err)
 	}
 	return count, nil
 }
 
 func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT original_currency, COALESCE(SUM(
 			CASE 
 				WHEN transaction_type = 'reversal' THEN -COALESCE(corrected_amount, amount)
@@ -295,7 +296,7 @@ func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, t
 }
 
 func (r *pgRepository) SumByCategoryAndCurrency(ctx context.Context, userID string, from, to time.Time) ([]domain.CategoryCurrencySum, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT COALESCE(corrected_category, category), original_currency, COALESCE(SUM(
 			CASE 
 				WHEN transaction_type = 'reversal' THEN -COALESCE(corrected_amount, amount)

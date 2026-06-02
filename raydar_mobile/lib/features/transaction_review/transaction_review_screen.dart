@@ -9,36 +9,36 @@ import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
-import 'package:raydar_mobile/features/review_queue/cubit/review_queue_cubit.dart';
-import 'package:raydar_mobile/features/review_queue/cubit/review_queue_state.dart';
-import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
-import 'package:raydar_mobile/features/review_queue/widgets/review_card.dart';
-import 'package:raydar_mobile/features/review_queue/widgets/swipeable_card.dart';
+import 'package:raydar_mobile/features/transaction_review/cubit/transaction_review_cubit.dart';
+import 'package:raydar_mobile/features/transaction_review/cubit/transaction_review_state.dart';
+import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
+import 'package:raydar_mobile/features/transaction_review/widgets/review_card.dart';
+import 'package:raydar_mobile/features/transaction_review/widgets/swipeable_card.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 
-class ReviewQueueScreen extends StatelessWidget {
-  const ReviewQueueScreen({super.key});
+class TransactionReviewScreen extends StatelessWidget {
+  const TransactionReviewScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => ReviewQueueCubit(
-        reviewRepository: context.read<ReviewQueueRepository>(),
+      create: (context) => TransactionReviewCubit(
+        reviewRepository: context.read<TransactionReviewRepository>(),
         transactionRepository: context.read<TransactionRepository>(),
-      )..loadQueue(),
-      child: const _ReviewQueueView(),
+      )..load(),
+      child: const _TransactionReviewView(),
     );
   }
 }
 
-class _ReviewQueueView extends StatefulWidget {
-  const _ReviewQueueView();
+class _TransactionReviewView extends StatefulWidget {
+  const _TransactionReviewView();
 
   @override
-  State<_ReviewQueueView> createState() => _ReviewQueueViewState();
+  State<_TransactionReviewView> createState() => _TransactionReviewViewState();
 }
 
-class _ReviewQueueViewState extends State<_ReviewQueueView> {
+class _TransactionReviewViewState extends State<_TransactionReviewView> {
   Timer? _emptyStateTimer;
 
   @override
@@ -48,15 +48,15 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
   }
 
   void _showUndoSnackBar(BuildContext context, String action) {
-    final cubit = context.read<ReviewQueueCubit>();
+    final cubit = context.read<TransactionReviewCubit>();
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: _UndoCountdown(
-          duration: ReviewQueueCubit.undoWindow,
+          duration: TransactionReviewCubit.undoWindow,
           message: 'Transaction $action',
         ),
-        duration: ReviewQueueCubit.undoWindow,
+        duration: TransactionReviewCubit.undoWindow,
         action: SnackBarAction(label: 'Undo', onPressed: cubit.undoLastAction),
       ),
     );
@@ -73,30 +73,41 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.go(Routes.home),
         ),
-        title: BlocSelector<ReviewQueueCubit, ReviewQueueState, String>(
-          selector: (state) =>
-              state.status == ReviewQueueStatus.loaded &&
-                  state.transactions.isNotEmpty
-              ? state.progress
-              : '',
-          builder: (context, progress) {
-            if (progress.isEmpty) return const SizedBox.shrink();
-            return Text(progress);
-          },
-        ),
+        title:
+            BlocSelector<
+              TransactionReviewCubit,
+              TransactionReviewState,
+              String
+            >(
+              selector: (state) =>
+                  state.status == TransactionReviewStatus.loaded &&
+                      state.transactions.isNotEmpty
+                  ? state.progress
+                  : '',
+              builder: (context, progress) {
+                if (progress.isEmpty) return const SizedBox.shrink();
+                return Text(progress);
+              },
+            ),
         actions: [
-          BlocSelector<ReviewQueueCubit, ReviewQueueState, bool>(
+          BlocSelector<TransactionReviewCubit, TransactionReviewState, bool>(
             selector: (state) =>
-                state.status == ReviewQueueStatus.loaded &&
+                state.status == TransactionReviewStatus.loaded &&
                 state.transactions.isNotEmpty,
             builder: (context, showEdit) {
               if (!showEdit) return const SizedBox.shrink();
-              return BlocSelector<ReviewQueueCubit, ReviewQueueState, bool>(
+              return BlocSelector<
+                TransactionReviewCubit,
+                TransactionReviewState,
+                bool
+              >(
                 selector: (state) => state.isEditing,
                 builder: (context, isEditing) {
                   if (isEditing) return const SizedBox.shrink();
                   return TextButton(
-                    onPressed: context.read<ReviewQueueCubit>().startEditing,
+                    onPressed: context
+                        .read<TransactionReviewCubit>()
+                        .startEditing,
                     child: Text(
                       'Edit',
                       style: context.textTheme.bodyMedium?.copyWith(
@@ -111,7 +122,7 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
           ),
         ],
       ),
-      body: BlocConsumer<ReviewQueueCubit, ReviewQueueState>(
+      body: BlocConsumer<TransactionReviewCubit, TransactionReviewState>(
         listenWhen: (prev, curr) {
           // Undo snackbar show.
           if (prev.undoTransaction == null && curr.undoTransaction != null) {
@@ -149,20 +160,22 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
           }
         },
         builder: (context, state) {
-          final cubit = context.read<ReviewQueueCubit>();
+          final cubit = context.read<TransactionReviewCubit>();
 
-          if (state.status == ReviewQueueStatus.loading ||
-              state.status == ReviewQueueStatus.initial) {
+          if (state.status == TransactionReviewStatus.loading ||
+              state.status == TransactionReviewStatus.initial) {
             return const Center(child: CircularProgressIndicator());
           }
 
-          if (state.status == ReviewQueueStatus.failure) {
+          if (state.status == TransactionReviewStatus.failure) {
             return StatusMessage(
               icon: Icons.cloud_off_outlined,
               title: 'Something went wrong',
-              subtitle: state.errorMessage ?? 'Could not load the review queue',
+              subtitle:
+                  state.errorMessage ??
+                  'Could not load transactions for review',
               actionLabel: 'Try again',
-              onAction: cubit.loadQueue,
+              onAction: cubit.load,
               actionVariant: AppButtonVariant.outlined,
             );
           }
@@ -208,8 +221,8 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
 
   Widget _buildCardView(
     BuildContext context,
-    ReviewQueueState state,
-    ReviewQueueCubit cubit,
+    TransactionReviewState state,
+    TransactionReviewCubit cubit,
   ) {
     final transaction = state.currentTransaction!;
 
@@ -297,7 +310,7 @@ class _ReviewQueueViewState extends State<_ReviewQueueView> {
     );
   }
 
-  Widget _buildEditFooter(BuildContext context, ReviewQueueCubit cubit) {
+  Widget _buildEditFooter(BuildContext context, TransactionReviewCubit cubit) {
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: AppSpacing.xl.w,
