@@ -34,7 +34,8 @@ func setupApp(repo *tsubrepo.Mock, userID string) *fiber.App {
 		return c.Next()
 	}
 	passthrough := func(c *fiber.Ctx) error { return c.Next() }
-	h.RegisterRoutes(app.Group("/api/v1"), fakeAuth, passthrough)
+	// gate + intentRL both pass through; the flag-off path is covered separately.
+	h.RegisterRoutes(app.Group("/api/v1"), fakeAuth, passthrough, passthrough)
 	return app
 }
 
@@ -72,6 +73,29 @@ func validIntentRequest() map[string]any {
 }
 
 // --- Tests ---
+
+// When the feature gate blocks the group, every route 404s regardless of auth.
+func TestSubmissions_FeatureFlagOff(t *testing.T) {
+	repo := tsubrepo.New()
+	svc := service.NewTemplateSubmissionService(repo, service.NewRegexPIIRedactor(), discardLogger())
+	h := templatesubmissionHandler.NewHandler(svc)
+
+	app := fiber.New()
+	fakeAuth := func(c *fiber.Ctx) error {
+		c.Locals("user", &domain.AuthUser{ID: "user-1"})
+		return c.Next()
+	}
+	gateOff := func(c *fiber.Ctx) error { return fiber.NewError(http.StatusNotFound) }
+	passthrough := func(c *fiber.Ctx) error { return c.Next() }
+	h.RegisterRoutes(app.Group("/api/v1"), fakeAuth, gateOff, passthrough)
+
+	if resp := doPost(app, "/api/v1/templates/submissions/intents", validIntentRequest()); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("POST intents with flag off: expected 404, got %d", resp.StatusCode)
+	}
+	if resp := doGet(app, "/api/v1/templates/submissions/mine"); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET mine with flag off: expected 404, got %d", resp.StatusCode)
+	}
+}
 
 func TestCreateIntent_HappyPath(t *testing.T) {
 	repo := tsubrepo.New()
@@ -245,8 +269,9 @@ func TestRegisterRoutes_RateLimitOnlyOnCreateIntent(t *testing.T) {
 		c.Locals("user", &domain.AuthUser{ID: "user-1"})
 		return c.Next()
 	}
+	passthrough := func(c *fiber.Ctx) error { return c.Next() }
 	app := fiber.New()
-	h.RegisterRoutes(app.Group("/api/v1"), auth, rl)
+	h.RegisterRoutes(app.Group("/api/v1"), auth, passthrough, rl)
 
 	_ = doPost(app, "/api/v1/templates/submissions/intents", validIntentRequest())
 	_ = doGet(app, "/api/v1/templates/submissions/mine")

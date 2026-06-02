@@ -22,8 +22,11 @@ type Flag struct {
 
 var FlagPlusPaywall = Flag{Key: "enable_plus_paywall", Default: false}
 
+var FlagSubmitNewBank = Flag{Key: "enable_submit_new_bank", Default: false}
+
 var AllFlags = []Flag{
 	FlagPlusPaywall,
+	FlagSubmitNewBank,
 }
 
 type EvalContext struct {

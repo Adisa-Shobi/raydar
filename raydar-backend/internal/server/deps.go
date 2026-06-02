@@ -7,6 +7,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/shobi/raydar-backend/internal/core/config"
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/provider"
 	auth "github.com/shobi/raydar-backend/internal/provider/auth"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/social"
@@ -29,6 +30,7 @@ type Deps struct {
 
 	AuthProvider           auth.AuthProvider
 	GoogleIDTokenVerifier  social.IDTokenVerifier
+	FeatureFlags           featureflags.FeatureFlags
 
 	OAuthProviders        *provider.Registry[oauth.OAuthProvider]
 	EmailProviders        *provider.Registry[email.EmailProvider]
