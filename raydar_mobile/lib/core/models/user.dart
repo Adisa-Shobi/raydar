@@ -7,6 +7,8 @@ class User {
     required this.onboardingComplete,
     required this.notificationTopic,
     this.userHash = '',
+    this.countryOfResidence = '',
+    this.countriesOfBanking = const [],
   });
 
   final String id;
@@ -16,8 +18,11 @@ class User {
   final bool onboardingComplete;
   final String notificationTopic;
   final String userHash;
+  final String countryOfResidence;
+  final List<String> countriesOfBanking;
 
   factory User.fromJson(Map<String, dynamic> json) {
+    final banking = json['countries_of_banking'];
     return User(
       id: json['id'] as String,
       email: json['email'] as String,
@@ -26,6 +31,10 @@ class User {
       onboardingComplete: json['onboarding_complete'] as bool,
       notificationTopic: json['notification_topic'] as String,
       userHash: json['user_hash'] as String? ?? '',
+      countryOfResidence: json['country_of_residence'] as String? ?? '',
+      countriesOfBanking: banking is List
+          ? List<String>.unmodifiable(banking.cast<String>())
+          : const [],
     );
   }
 
@@ -37,6 +46,8 @@ class User {
     bool? onboardingComplete,
     String? notificationTopic,
     String? userHash,
+    String? countryOfResidence,
+    List<String>? countriesOfBanking,
   }) {
     return User(
       id: id ?? this.id,
@@ -46,6 +57,8 @@ class User {
       onboardingComplete: onboardingComplete ?? this.onboardingComplete,
       notificationTopic: notificationTopic ?? this.notificationTopic,
       userHash: userHash ?? this.userHash,
+      countryOfResidence: countryOfResidence ?? this.countryOfResidence,
+      countriesOfBanking: countriesOfBanking ?? this.countriesOfBanking,
     );
   }
 }

@@ -28,24 +28,34 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 // --- Request / Response DTOs ---
 
 type updateSettingsRequest struct {
-	Timezone                *string                          `json:"timezone"`
-	DateFormat              *string                          `json:"date_format"`
-	BaseCurrency            *string                          `json:"base_currency"`
-	NotificationPreferences *domain.NotificationPreferences  `json:"notification_preferences"`
+	Timezone                *string                         `json:"timezone"`
+	DateFormat              *string                         `json:"date_format"`
+	BaseCurrency            *string                         `json:"base_currency"`
+	CountryOfResidence      *string                         `json:"country_of_residence" validate:"omitempty,iso3166_1_alpha2"`
+	CountriesOfBanking      *[]string                       `json:"countries_of_banking" validate:"omitempty,dive,iso3166_1_alpha2"`
+	NotificationPreferences *domain.NotificationPreferences `json:"notification_preferences"`
 }
 
 type settingsResponse struct {
-	Timezone                string                          `json:"timezone"`
-	DateFormat              string                          `json:"date_format"`
-	BaseCurrency            string                          `json:"base_currency"`
-	NotificationPreferences domain.NotificationPreferences  `json:"notification_preferences"`
+	Timezone                string                         `json:"timezone"`
+	DateFormat              string                         `json:"date_format"`
+	BaseCurrency            string                         `json:"base_currency"`
+	CountryOfResidence      string                         `json:"country_of_residence"`
+	CountriesOfBanking      []string                       `json:"countries_of_banking"`
+	NotificationPreferences domain.NotificationPreferences `json:"notification_preferences"`
 }
 
 func toSettingsResponse(s *domain.UserSettings) settingsResponse {
+	banking := s.CountriesOfBanking
+	if banking == nil {
+		banking = []string{}
+	}
 	return settingsResponse{
 		Timezone:                s.Timezone,
 		DateFormat:              s.DateFormat,
 		BaseCurrency:            s.BaseCurrency,
+		CountryOfResidence:      s.CountryOfResidence,
+		CountriesOfBanking:      banking,
 		NotificationPreferences: s.NotificationPreferences,
 	}
 }
@@ -101,6 +111,8 @@ func (h *Handler) UpdateSettings(c *fiber.Ctx) error {
 		Timezone:                req.Timezone,
 		DateFormat:              req.DateFormat,
 		BaseCurrency:            req.BaseCurrency,
+		CountryOfResidence:      req.CountryOfResidence,
+		CountriesOfBanking:      req.CountriesOfBanking,
 		NotificationPreferences: req.NotificationPreferences,
 	}
 

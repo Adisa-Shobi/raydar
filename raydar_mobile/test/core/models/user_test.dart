@@ -90,6 +90,56 @@ void main() {
       };
       expect(User.fromJson(json).userHash, '');
     });
+
+    test('parses country fields when present', () {
+      final json = {
+        'id': 'u-7',
+        'email': 'c@example.com',
+        'provider': 'email',
+        'email_verified': true,
+        'onboarding_complete': true,
+        'notification_topic': 'topic-c',
+        'country_of_residence': 'US',
+        'countries_of_banking': ['US', 'NG'],
+      };
+
+      final user = User.fromJson(json);
+
+      expect(user.countryOfResidence, 'US');
+      expect(user.countriesOfBanking, ['US', 'NG']);
+    });
+
+    test('defaults country fields when keys absent', () {
+      final json = {
+        'id': 'u-8',
+        'email': 'c@example.com',
+        'provider': 'email',
+        'email_verified': true,
+        'onboarding_complete': true,
+        'notification_topic': 'topic-c',
+      };
+
+      final user = User.fromJson(json);
+
+      expect(user.countryOfResidence, '');
+      expect(user.countriesOfBanking, isEmpty);
+    });
+
+    test('defaults countries_of_banking when value is null', () {
+      final json = {
+        'id': 'u-9',
+        'email': 'c@example.com',
+        'provider': 'email',
+        'email_verified': true,
+        'onboarding_complete': true,
+        'notification_topic': 'topic-c',
+        'countries_of_banking': null,
+      };
+
+      final user = User.fromJson(json);
+
+      expect(user.countriesOfBanking, isEmpty);
+    });
   });
 
   group('User.copyWith', () {
@@ -130,6 +180,18 @@ void main() {
       final copy = user.copyWith(userHash: 'h-new');
 
       expect(copy.userHash, 'h-new');
+      expect(copy.id, user.id);
+      expect(copy.email, user.email);
+    });
+
+    test('updates country fields without affecting others', () {
+      final copy = user.copyWith(
+        countryOfResidence: 'US',
+        countriesOfBanking: const ['US', 'NG'],
+      );
+
+      expect(copy.countryOfResidence, 'US');
+      expect(copy.countriesOfBanking, ['US', 'NG']);
       expect(copy.id, user.id);
       expect(copy.email, user.email);
     });

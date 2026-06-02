@@ -92,7 +92,50 @@ void main() {
       expect(settings.timezone, 'UTC');
       expect(settings.dateFormat, 'yyyy-MM-dd');
       expect(settings.baseCurrency, 'USD');
+      expect(settings.countryOfResidence, '');
+      expect(settings.countriesOfBanking, isEmpty);
       expect(settings.notificationPreferences.weeklyBrief, isTrue);
+    });
+
+    test('fromJson parses country fields when present', () {
+      final json = {
+        'country_of_residence': 'US',
+        'countries_of_banking': ['US', 'NG'],
+      };
+
+      final settings = UserSettings.fromJson(json);
+
+      expect(settings.countryOfResidence, 'US');
+      expect(settings.countriesOfBanking, ['US', 'NG']);
+    });
+
+    test('fromJson defaults countries_of_banking when value is null', () {
+      final json = {'countries_of_banking': null};
+
+      final settings = UserSettings.fromJson(json);
+
+      expect(settings.countriesOfBanking, isEmpty);
+    });
+
+    test('toJson emits country fields', () {
+      const settings = UserSettings(
+        countryOfResidence: 'US',
+        countriesOfBanking: ['US', 'NG'],
+      );
+
+      final json = settings.toJson();
+
+      expect(json['country_of_residence'], 'US');
+      expect(json['countries_of_banking'], ['US', 'NG']);
+    });
+
+    test('toJson emits empty defaults', () {
+      const settings = UserSettings();
+
+      final json = settings.toJson();
+
+      expect(json['country_of_residence'], '');
+      expect(json['countries_of_banking'], isEmpty);
     });
 
     test('copyWith updates targeted fields', () {
@@ -107,6 +150,18 @@ void main() {
       expect(updated.dateFormat, 'yyyy-MM-dd'); // unchanged
     });
 
+    test('copyWith honors country fields', () {
+      const settings = UserSettings();
+      final updated = settings.copyWith(
+        countryOfResidence: 'NG',
+        countriesOfBanking: const ['NG', 'KE'],
+      );
+
+      expect(updated.countryOfResidence, 'NG');
+      expect(updated.countriesOfBanking, ['NG', 'KE']);
+      expect(updated.baseCurrency, 'USD'); // unchanged
+    });
+
     test('equality compares all fields', () {
       const a = UserSettings();
       const b = UserSettings();
@@ -114,6 +169,23 @@ void main() {
 
       expect(a, equals(b));
       expect(a, isNot(equals(c)));
+    });
+
+    test('equality differs by country_of_residence', () {
+      const a = UserSettings(countryOfResidence: 'US');
+      const b = UserSettings(countryOfResidence: 'NG');
+
+      expect(a, isNot(equals(b)));
+    });
+
+    test('equality differs by countries_of_banking', () {
+      const a = UserSettings(countriesOfBanking: ['US']);
+      const b = UserSettings(countriesOfBanking: ['NG']);
+      const c = UserSettings(countriesOfBanking: ['US']);
+
+      expect(a, equals(c));
+      expect(a, isNot(equals(b)));
+      expect(a.hashCode, c.hashCode);
     });
   });
 

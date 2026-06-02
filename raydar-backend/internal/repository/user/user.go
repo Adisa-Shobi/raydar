@@ -148,11 +148,19 @@ func (r *pgRepository) SetOnboardingComplete(ctx context.Context, userID string,
 
 func (r *pgRepository) GetSettings(ctx context.Context, userID string) (*domain.UserSettings, error) {
 	var timezone, dateFormat, baseCurrency string
+	var countryOfResidence *string
+	var countriesOfBanking []string
 	var notifJSON []byte
 
 	err := r.db.QueryRow(ctx, `
-		SELECT timezone, date_format, base_currency, notification_preferences
-		FROM users WHERE id = $1`, userID).Scan(&timezone, &dateFormat, &baseCurrency, &notifJSON)
+		SELECT timezone, date_format, base_currency,
+		       country_of_residence, countries_of_banking,
+		       notification_preferences
+		FROM users WHERE id = $1`, userID).Scan(
+		&timezone, &dateFormat, &baseCurrency,
+		&countryOfResidence, &countriesOfBanking,
+		&notifJSON,
+	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -165,10 +173,17 @@ func (r *pgRepository) GetSettings(ctx context.Context, userID string) (*domain.
 		return nil, fmt.Errorf("unmarshalling notification preferences: %w", err)
 	}
 
+	country := ""
+	if countryOfResidence != nil {
+		country = *countryOfResidence
+	}
+
 	return &domain.UserSettings{
 		Timezone:                timezone,
 		DateFormat:              dateFormat,
 		BaseCurrency:            baseCurrency,
+		CountryOfResidence:      country,
+		CountriesOfBanking:      countriesOfBanking,
 		NotificationPreferences: notif,
 	}, nil
 }
@@ -188,7 +203,14 @@ func (r *pgRepository) UpdateSettings(ctx context.Context, userID string, params
 		notifStr = &s
 	}
 
+	var bankingArg []string
+	if params.CountriesOfBanking != nil {
+		bankingArg = *params.CountriesOfBanking
+	}
+
 	var timezone, dateFormat, baseCurrency string
+	var countryOfResidence *string
+	var countriesOfBanking []string
 	var resultNotifJSON []byte
 
 	err := r.db.QueryRow(ctx, `
@@ -196,11 +218,22 @@ func (r *pgRepository) UpdateSettings(ctx context.Context, userID string, params
 		SET timezone                 = COALESCE($2, timezone),
 		    date_format              = COALESCE($3, date_format),
 		    base_currency            = COALESCE($4, base_currency),
-		    notification_preferences = COALESCE($5, notification_preferences)
+		    country_of_residence     = COALESCE($5, country_of_residence),
+		    countries_of_banking     = COALESCE($6::text[], countries_of_banking),
+		    notification_preferences = COALESCE($7, notification_preferences)
 		WHERE id = $1
-		RETURNING timezone, date_format, base_currency, notification_preferences`,
-		userID, params.Timezone, params.DateFormat, params.BaseCurrency, notifStr,
-	).Scan(&timezone, &dateFormat, &baseCurrency, &resultNotifJSON)
+		RETURNING timezone, date_format, base_currency,
+		          country_of_residence, countries_of_banking,
+		          notification_preferences`,
+		userID,
+		params.Timezone, params.DateFormat, params.BaseCurrency,
+		params.CountryOfResidence, bankingArg,
+		notifStr,
+	).Scan(
+		&timezone, &dateFormat, &baseCurrency,
+		&countryOfResidence, &countriesOfBanking,
+		&resultNotifJSON,
+	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -213,10 +246,17 @@ func (r *pgRepository) UpdateSettings(ctx context.Context, userID string, params
 		return nil, fmt.Errorf("unmarshalling notification preferences: %w", err)
 	}
 
+	country := ""
+	if countryOfResidence != nil {
+		country = *countryOfResidence
+	}
+
 	return &domain.UserSettings{
 		Timezone:                timezone,
 		DateFormat:              dateFormat,
 		BaseCurrency:            baseCurrency,
+		CountryOfResidence:      country,
+		CountriesOfBanking:      countriesOfBanking,
 		NotificationPreferences: notif,
 	}, nil
 }
