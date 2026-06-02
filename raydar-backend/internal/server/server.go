@@ -82,7 +82,7 @@ func New(deps Deps) (*Server, error) {
 			Logger: deps.Logger,
 		})
 
-		authH = authHandler.NewHandler(authSvc, deps.Logger)
+		authH = authHandler.NewHandler(authSvc, deps.Logger, deps.Config.FeatureFlags.UserIDSecret)
 		authH.RegisterRoutes(api, authRL)
 
 		// --- User settings ---

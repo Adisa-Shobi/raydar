@@ -13,6 +13,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
 	authhandler "github.com/shobi/raydar-backend/internal/handler/auth"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom"
@@ -127,7 +128,7 @@ func discardLogger() *slog.Logger {
 
 func setupApp(mock *mockAuthProvider) *fiber.App {
 	svc := service.NewAuthService(mock, nil, nil, discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger())
+	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret")
 	app := fiber.New()
 	h.RegisterRoutes(app.Group("/api/v1"))
 	return app
@@ -286,6 +287,40 @@ func TestLoginSuccess(t *testing.T) {
 	}
 	if user["notification_topic"] != "user-u1-alerts" {
 		t.Errorf("user.notification_topic = %v, want %q", user["notification_topic"], "user-u1-alerts")
+	}
+
+	uh, ok := user["user_hash"].(string)
+	if !ok || uh == "" {
+		t.Errorf("user.user_hash = %v, want a non-empty string", user["user_hash"])
+	}
+	if uh == "u1" {
+		t.Error("user.user_hash equals raw user id — hashing not applied")
+	}
+	if want := featureflags.HashUserID("u1", "test-user-id-secret"); uh != want {
+		t.Errorf("user.user_hash = %q, want %q (HMAC of u1)", uh, want)
+	}
+}
+
+func TestLoginEmitsEmptyUserHashWhenSecretEmpty(t *testing.T) {
+	mock := &mockAuthProvider{
+		loginUser:  &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"},
+		loginToken: &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"},
+	}
+	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+	h := authhandler.NewHandler(svc, discardLogger(), "")
+	app := fiber.New()
+	h.RegisterRoutes(app.Group("/api/v1"))
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/auth/login", jsonBody(map[string]string{
+		"email": "a@b.com", "password": "strongpass123",
+	}))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	body := parseJSON(t, resp)
+	user := body["user"].(map[string]any)
+	if _, present := user["user_hash"]; present {
+		t.Errorf("user_hash should be omitted (omitempty) when secret is empty, got %v", user["user_hash"])
 	}
 }
 

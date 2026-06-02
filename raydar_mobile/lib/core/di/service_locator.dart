@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raydar_mobile/core/config/config.dart';
+import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/core/routing/app_router.dart';
@@ -38,6 +39,9 @@ Future<void> setupDependencies() async {
 
   // Notifications
   sl.registerLazySingleton<NotificationService>(() => NotificationService());
+
+  // Feature flags
+  sl.registerLazySingleton<FeatureFlagsService>(() => FeatureFlagsService());
 
   // Google Sign-In
   sl.registerLazySingleton<GoogleSignIn>(
@@ -107,9 +111,24 @@ Future<void> setupDependencies() async {
     ),
   );
 
-  // Lock reacts to auth, not the other way around.
+  // Auth fan-out: keeps feature-flag context in sync with the signed-in user
+  // and clears the lock PIN when the session ends. Feature flags + lock share
+  // this listener so we only subscribe to AuthCubit once.
   sl<AuthCubit>().stream.listen((authState) async {
+    final ff = sl<FeatureFlagsService>();
+    if (authState.status == AuthStatus.authenticated &&
+        authState.user != null) {
+      final user = authState.user!;
+      await ff.updateContext(
+        EvalContext(
+          userHash: user.userHash,
+          platform: Platform.isIOS ? 'ios' : 'android',
+        ),
+      );
+      return;
+    }
     if (authState.status != AuthStatus.unauthenticated) return;
+    await ff.clearContext();
     try {
       await sl<LockRepository>().clearPin();
       sl<LockCubit>().onPinCleared();
@@ -153,6 +172,15 @@ Future<void> setupDependencies() async {
   unawaited(
     sl<LockCubit>().load().catchError((Object error, StackTrace st) {
       AppLogger.error('Initial lock state load failed', error, st);
+    }),
+  );
+
+  unawaited(
+    sl<FeatureFlagsService>().initialize().catchError((
+      Object error,
+      StackTrace st,
+    ) {
+      AppLogger.error('Feature flags initialize failed', error, st);
     }),
   );
 }

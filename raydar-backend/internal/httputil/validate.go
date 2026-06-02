@@ -65,7 +65,7 @@ func BindAndValidate[T any](c *fiber.Ctx) (T, error) {
 // are left unchanged (e.g. passwords where whitespace is intentional).
 func trimStrings(v any) {
 	rv := reflect.ValueOf(v)
-	if rv.Kind() == reflect.Ptr {
+	if rv.Kind() == reflect.Pointer {
 		rv = rv.Elem()
 	}
 	if rv.Kind() != reflect.Struct {
@@ -84,7 +84,7 @@ func trimStrings(v any) {
 		switch fv.Kind() {
 		case reflect.String:
 			fv.SetString(strings.TrimSpace(fv.String()))
-		case reflect.Ptr:
+		case reflect.Pointer:
 			if fv.Type().Elem().Kind() == reflect.String && !fv.IsNil() {
 				s := strings.TrimSpace(fv.Elem().String())
 				fv.Elem().SetString(s)
