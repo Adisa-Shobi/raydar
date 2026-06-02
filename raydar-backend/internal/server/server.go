@@ -8,6 +8,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/shobi/raydar-backend/internal/core/crypto"
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/core/logging"
 	"github.com/shobi/raydar-backend/internal/domain"
 	authHandler "github.com/shobi/raydar-backend/internal/handler/auth"
@@ -159,8 +160,13 @@ func New(deps Deps) (*Server, error) {
 			Store:  ratelimit.NewRedisStore(deps.RDB),
 			Logger: deps.Logger,
 		})
+		submGate := featureGate(
+			deps.FeatureFlags,
+			featureflags.FlagSubmitNewBank,
+			deps.Config.FeatureFlags.UserIDSecret,
+		)
 		templatesubmissionHandler.NewHandler(submSvc).
-			RegisterRoutes(api, authH.RequireAuth(), intentRL)
+			RegisterRoutes(api, authH.RequireAuth(), submGate, intentRL)
 
 		// --- Parsing failure service (used by ingestion pipeline + admin stats) ---
 		failureRepo := parsingfailureRepo.NewPgRepository(deps.Pool)
