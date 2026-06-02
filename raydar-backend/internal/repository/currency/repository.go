@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 )
 
@@ -27,7 +28,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 func (r *pgRepository) List(ctx context.Context) ([]domain.Currency, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT code, name, symbol, decimal_places
 		FROM supported_currencies
 		WHERE is_active = true
@@ -50,7 +51,7 @@ func (r *pgRepository) List(ctx context.Context) ([]domain.Currency, error) {
 
 func (r *pgRepository) FindByCode(ctx context.Context, code string) (*domain.Currency, error) {
 	var c domain.Currency
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT code, name, symbol, decimal_places
 		FROM supported_currencies
 		WHERE code = $1`, code).Scan(&c.Code, &c.Name, &c.Symbol, &c.DecimalPlaces)

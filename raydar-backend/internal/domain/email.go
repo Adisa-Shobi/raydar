@@ -11,7 +11,8 @@ type EmailMessage struct {
 	MessageID  string
 	From       string
 	Subject    string
-	Body       string
+	Body       string // text/plain (back-filled with html when only html is present)
+	BodyHTML   string // text/html; empty when the email had no HTML part
 	ReceivedAt time.Time
 	InternalID string
 }

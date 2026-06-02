@@ -6,9 +6,10 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/pgerr"
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
 )
@@ -16,11 +17,6 @@ import (
 var ErrNotFound = errors.New("sender configuration not found")
 
 var ErrInvalidProvider = errors.New("invalid email provider")
-
-func isFKViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23503"
-}
 
 type BulkItem struct {
 	ProviderName  string
@@ -52,7 +48,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 func (r *pgRepository) ListActiveAddresses(ctx context.Context, userID, emailProvider string) ([]string, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT email_pattern FROM sender_configurations
 		WHERE user_id = $1 AND email_provider = $2 AND is_active = true
 		ORDER BY email_pattern`, userID, emailProvider)
@@ -73,7 +69,7 @@ func (r *pgRepository) ListActiveAddresses(ctx context.Context, userID, emailPro
 }
 
 func (r *pgRepository) ListActiveConfigs(ctx context.Context, userID, emailProvider string) ([]domain.SenderConfiguration, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
 		       template_id, template_version, created_at, updated_at
 		FROM sender_configurations
@@ -98,7 +94,7 @@ func (r *pgRepository) ListActiveConfigs(ctx context.Context, userID, emailProvi
 
 func (r *pgRepository) Create(ctx context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, error) {
 	var sc domain.SenderConfiguration
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		INSERT INTO sender_configurations (user_id, provider_name, email_provider, email_pattern)
 		VALUES ($1, $2, $3, $4)
 		RETURNING id, user_id, provider_name, email_provider, email_pattern, is_active,
@@ -107,7 +103,7 @@ func (r *pgRepository) Create(ctx context.Context, userID, providerName, emailPr
 	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
 		&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
 	if err != nil {
-		if isFKViolation(err) {
+		if pgerr.IsForeignKeyViolation(err) {
 			return nil, ErrInvalidProvider
 		}
 		return nil, fmt.Errorf("creating sender configuration: %w", err)
@@ -117,7 +113,7 @@ func (r *pgRepository) Create(ctx context.Context, userID, providerName, emailPr
 
 func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.SenderConfiguration, error) {
 	var sc domain.SenderConfiguration
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
 		       template_id, template_version, created_at, updated_at
 		FROM sender_configurations WHERE id = $1`, id,
@@ -134,7 +130,7 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.SenderC
 
 func (r *pgRepository) FindByUserAndEmail(ctx context.Context, userID, emailPattern string) (*domain.SenderConfiguration, error) {
 	var sc domain.SenderConfiguration
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
 		       template_id, template_version, created_at, updated_at
 		FROM sender_configurations
@@ -160,7 +156,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 			return nil, parseErr
 		}
 
-		rows, err = r.db.Query(ctx, `
+		rows, err = database.From(ctx, r.db).Query(ctx, `
 			SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
 			       template_id, template_version, created_at, updated_at
 			FROM sender_configurations
@@ -169,7 +165,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 			LIMIT $4`,
 			userID, cursorTime, cursorID, limit+1)
 	} else {
-		rows, err = r.db.Query(ctx, `
+		rows, err = database.From(ctx, r.db).Query(ctx, `
 			SELECT id, user_id, provider_name, email_provider, email_pattern, is_active,
 			       template_id, template_version, created_at, updated_at
 			FROM sender_configurations
@@ -197,7 +193,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 
 func (r *pgRepository) Update(ctx context.Context, id string, providerName, emailProvider, emailPattern *string, isActive *bool) (*domain.SenderConfiguration, error) {
 	var sc domain.SenderConfiguration
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		UPDATE sender_configurations
 		SET provider_name  = COALESCE($2, provider_name),
 		    email_provider = COALESCE($3, email_provider),
@@ -214,7 +210,7 @@ func (r *pgRepository) Update(ctx context.Context, id string, providerName, emai
 		return nil, nil
 	}
 	if err != nil {
-		if isFKViolation(err) {
+		if pgerr.IsForeignKeyViolation(err) {
 			return nil, ErrInvalidProvider
 		}
 		return nil, fmt.Errorf("updating sender configuration: %w", err)
@@ -223,7 +219,7 @@ func (r *pgRepository) Update(ctx context.Context, id string, providerName, emai
 }
 
 func (r *pgRepository) Delete(ctx context.Context, id string) error {
-	result, err := r.db.Exec(ctx, `DELETE FROM sender_configurations WHERE id = $1`, id)
+	result, err := database.From(ctx, r.db).Exec(ctx, `DELETE FROM sender_configurations WHERE id = $1`, id)
 	if err != nil {
 		return fmt.Errorf("deleting sender configuration: %w", err)
 	}
@@ -234,7 +230,7 @@ func (r *pgRepository) Delete(ctx context.Context, id string) error {
 }
 
 func (r *pgRepository) BulkCreate(ctx context.Context, userID string, items []BulkItem) ([]domain.SenderConfiguration, error) {
-	tx, err := r.db.Begin(ctx)
+	tx, err := database.From(ctx, r.db).Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("beginning bulk create transaction: %w", err)
 	}
@@ -253,7 +249,7 @@ func (r *pgRepository) BulkCreate(ctx context.Context, userID string, items []Bu
 		).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
 			&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
 		if err != nil {
-			if isFKViolation(err) {
+			if pgerr.IsForeignKeyViolation(err) {
 				return nil, ErrInvalidProvider
 			}
 			return nil, fmt.Errorf("bulk creating sender configuration: %w", err)
@@ -269,7 +265,7 @@ func (r *pgRepository) BulkCreate(ctx context.Context, userID string, items []Bu
 
 func (r *pgRepository) CreateWithTemplate(ctx context.Context, userID, providerName, emailProvider, emailPattern, templateID string, templateVersion int) (*domain.SenderConfiguration, error) {
 	var sc domain.SenderConfiguration
-	err := r.db.QueryRow(ctx, `
+	err := database.From(ctx, r.db).QueryRow(ctx, `
 		INSERT INTO sender_configurations (user_id, provider_name, email_provider, email_pattern, template_id, template_version)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (user_id, email_pattern) DO UPDATE
@@ -284,7 +280,7 @@ func (r *pgRepository) CreateWithTemplate(ctx context.Context, userID, providerN
 	).Scan(&sc.ID, &sc.UserID, &sc.ProviderName, &sc.EmailProvider, &sc.EmailPattern, &sc.IsActive,
 		&sc.TemplateID, &sc.TemplateVersion, &sc.CreatedAt, &sc.UpdatedAt)
 	if err != nil {
-		if isFKViolation(err) {
+		if pgerr.IsForeignKeyViolation(err) {
 			return nil, ErrInvalidProvider
 		}
 		return nil, fmt.Errorf("creating sender configuration with template: %w", err)

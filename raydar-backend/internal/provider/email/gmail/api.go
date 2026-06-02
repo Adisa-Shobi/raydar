@@ -87,7 +87,8 @@ func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string
 		ID           string `json:"id"`
 		InternalDate string `json:"internalDate"`
 		Payload      struct {
-			Headers []struct {
+			MimeType string `json:"mimeType"`
+			Headers  []struct {
 				Name  string `json:"name"`
 				Value string `json:"value"`
 			} `json:"headers"`
@@ -120,7 +121,7 @@ func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string
 		}
 	}
 
-	msg.Body = extractBody(raw.Payload.Parts, raw.Payload.Body.Data)
+	msg.Body, msg.BodyHTML = extractBody(raw.Payload.Parts, raw.Payload.Body.Data, raw.Payload.MimeType)
 
 	if ms, err := parseInt64(raw.InternalDate); err == nil {
 		msg.ReceivedAt = time.UnixMilli(ms)
@@ -161,25 +162,49 @@ func (p *Provider) doAPI(ctx context.Context, method, path, accessToken, body st
 	return resp, nil
 }
 
+// extractBody returns (plaintext, html) from a Gmail payload. Multipart
+// emails carry both siblings; single-part falls back to the payload body
+// using topMimeType. When only html is available, plain is back-filled so
+// the legacy transaction parser (msg.Body only) keeps working.
 func extractBody(parts []struct {
 	MimeType string `json:"mimeType"`
 	Body     struct {
 		Data string `json:"data"`
 	} `json:"body"`
-}, fallback string) string {
+}, fallback, topMimeType string) (plain, html string) {
 	for _, part := range parts {
-		if part.MimeType == "text/plain" && part.Body.Data != "" {
-			if decoded, err := base64.URLEncoding.DecodeString(part.Body.Data); err == nil {
-				return string(decoded)
+		if part.Body.Data == "" {
+			continue
+		}
+		decoded, err := base64.URLEncoding.DecodeString(part.Body.Data)
+		if err != nil {
+			continue
+		}
+		switch part.MimeType {
+		case "text/plain":
+			if plain == "" {
+				plain = string(decoded)
+			}
+		case "text/html":
+			if html == "" {
+				html = string(decoded)
 			}
 		}
 	}
-	if fallback != "" {
+	if plain == "" && html == "" && fallback != "" {
 		if decoded, err := base64.URLEncoding.DecodeString(fallback); err == nil {
-			return string(decoded)
+			if topMimeType == "text/html" {
+				html = string(decoded)
+			} else {
+				plain = string(decoded)
+			}
 		}
 	}
-	return ""
+	// Legacy contract: transaction parser only reads msg.Body.
+	if plain == "" && html != "" {
+		plain = html
+	}
+	return plain, html
 }
 
 func parseInt64(s string) (int64, error) {

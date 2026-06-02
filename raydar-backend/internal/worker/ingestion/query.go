@@ -1,0 +1,61 @@
+package ingestion
+
+import (
+	"fmt"
+	"net/mail"
+	"strings"
+	"time"
+
+	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/provider/email"
+	"github.com/shobi/raydar-backend/internal/service"
+)
+
+func startOfTodayUTC() int64 {
+	now := time.Now().UTC()
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix()
+}
+
+// buildIngestionQuery composes the Gmail query: sender match OR submission
+// token in subject, then ANDed with the lookback. Returns "" when no path
+// is active so the caller can skip the job.
+func (s *Service) buildIngestionQuery(p email.EmailProvider, addresses []string, afterEpoch int64) string {
+	senderQ := p.BuildSenderQuery(addresses)
+	var submissionQ string
+	if s.submissionsEnabled() {
+		submissionQ = p.BuildSubjectQuery(service.SubmissionTokenPrefix)
+	}
+
+	var filter string
+	switch {
+	case senderQ != "" && submissionQ != "":
+		filter = "(" + senderQ + ") OR (" + submissionQ + ")"
+	case senderQ != "":
+		filter = senderQ
+	case submissionQ != "":
+		filter = submissionQ
+	default:
+		return ""
+	}
+	return filter + fmt.Sprintf(" after:%d", afterEpoch)
+}
+
+// buildConfigMap indexes sender configurations by lowercased email pattern and
+// returns the map alongside a slice of the raw email patterns for query building.
+func buildConfigMap(configs []domain.SenderConfiguration) (map[string]domain.SenderConfiguration, []string) {
+	byEmail := make(map[string]domain.SenderConfiguration, len(configs))
+	addresses := make([]string, 0, len(configs))
+	for _, cfg := range configs {
+		byEmail[strings.ToLower(cfg.EmailPattern)] = cfg
+		addresses = append(addresses, cfg.EmailPattern)
+	}
+	return byEmail, addresses
+}
+
+func extractEmailAddr(from string) string {
+	addr, err := mail.ParseAddress(from)
+	if err != nil {
+		return strings.ToLower(strings.TrimSpace(from))
+	}
+	return strings.ToLower(addr.Address)
+}

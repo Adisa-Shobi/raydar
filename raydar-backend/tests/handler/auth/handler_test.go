@@ -128,7 +128,7 @@ func discardLogger() *slog.Logger {
 
 func setupApp(mock *mockAuthProvider) *fiber.App {
 	svc := service.NewAuthService(mock, nil, nil, discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret")
+	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", nil)
 	app := fiber.New()
 	h.RegisterRoutes(app.Group("/api/v1"))
 	return app
@@ -307,7 +307,7 @@ func TestLoginEmitsEmptyUserHashWhenSecretEmpty(t *testing.T) {
 		loginToken: &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"},
 	}
 	svc := service.NewAuthService(mock, nil, nil, discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger(), "")
+	h := authhandler.NewHandler(svc, discardLogger(), "", nil)
 	app := fiber.New()
 	h.RegisterRoutes(app.Group("/api/v1"))
 

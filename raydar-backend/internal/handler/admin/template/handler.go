@@ -186,8 +186,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 
 	items, hasMore, provErr := h.service.List(c.Context(), c.Query("region"), pp.Cursor, pp.Limit)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	templates := make([]templateResponse, len(items))
@@ -210,8 +209,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 func (h *Handler) ListRegions(c *fiber.Ctx) error {
 	regions, provErr := h.service.ListRegions(c.Context())
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, fiber.Map{"regions": regions})
 }
@@ -219,8 +217,7 @@ func (h *Handler) ListRegions(c *fiber.Ctx) error {
 func (h *Handler) Get(c *fiber.Ctx) error {
 	t, provErr := h.service.Get(c.Context(), c.Params("id"))
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, toTemplateResponse(t))
 }
@@ -240,8 +237,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 		Rules:           toRules(req.Rules),
 	})
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusCreated, toTemplateResponse(created))
 }
@@ -260,16 +256,14 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		Rules:           toRules(req.Rules),
 	})
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, toTemplateResponse(updated))
 }
 
 func (h *Handler) Delete(c *fiber.Ctx) error {
 	if provErr := h.service.Delete(c.Context(), c.Params("id")); provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return c.SendStatus(http.StatusNoContent)
 }
@@ -289,8 +283,7 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 
 	extracted, provErr := h.service.Test(c.Context(), c.Params("id"), msg)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, testResponse{
@@ -307,8 +300,7 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 
 func (h *Handler) Stats(c *fiber.Ctx) error {
 	if _, provErr := h.service.Get(c.Context(), c.Params("id")); provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	stats, err := h.failures.StatsForTemplate(c.Context(), c.Params("id"))

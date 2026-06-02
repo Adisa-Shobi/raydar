@@ -38,8 +38,7 @@ func (h *Handler) HandlePush(c *fiber.Ctx) error {
 	if provErr != nil {
 		h.logger.WarnContext(c.Context(), "webhook: notification handling failed",
 			"provider", provider, "error", provErr)
-		status, body := httputil.MapProviderError(provErr)
-		return c.Status(status).JSON(body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return c.SendStatus(http.StatusOK)

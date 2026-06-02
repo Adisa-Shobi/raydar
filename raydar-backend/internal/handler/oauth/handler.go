@@ -47,8 +47,7 @@ func (h *Handler) Connect(c *fiber.Ctx) error {
 
 	url, provErr := h.service.Connect(user.ID, provider)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, connectResponse{URL: url})
@@ -70,8 +69,7 @@ func (h *Handler) Callback(c *fiber.Ctx) error {
 
 	userID, provErr := h.service.Callback(c.Context(), provider, code, state)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	// Best-effort: subscribe to push notifications after successful OAuth connect.
@@ -98,8 +96,7 @@ func (h *Handler) Disconnect(c *fiber.Ctx) error {
 
 	provErr := h.service.Disconnect(c.Context(), user.ID, provider)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
@@ -121,8 +118,7 @@ func (h *Handler) Status(c *fiber.Ctx) error {
 
 	conns, provErr := h.service.Status(c.Context(), user.ID)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	providers := make([]providerStatus, 0, len(conns))

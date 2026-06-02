@@ -9,7 +9,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/repository/currency"
 	"github.com/shobi/raydar-backend/internal/repository/merchant"
 	"github.com/shobi/raydar-backend/internal/repository/transaction"
@@ -33,12 +37,15 @@ type TransactionService struct {
 	userSettingsSvc *UserSettingsService
 	notificationSvc *NotificationService
 	spendingTracker SpendingTracker
-	logger          *slog.Logger
-	seedSF          singleflight.Group
-	currencyCache   sync.Map // code → currencyMeta
+	// pool lets background goroutines reopen a user-scoped RLS tx after the
+	// request's tx commits. Nil in tests — runAsUserIfPool then just calls fn.
+	pool          *pgxpool.Pool
+	logger        *slog.Logger
+	seedSF        singleflight.Group
+	currencyCache sync.Map // code → currencyMeta
 }
 
-func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, curRepo currency.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, notificationSvc *NotificationService, spendingTracker SpendingTracker, logger *slog.Logger) *TransactionService {
+func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, curRepo currency.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, notificationSvc *NotificationService, spendingTracker SpendingTracker, pool *pgxpool.Pool, logger *slog.Logger) *TransactionService {
 	return &TransactionService{
 		repo:            repo,
 		merchantRepo:    merchantRepo,
@@ -47,8 +54,19 @@ func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Re
 		userSettingsSvc: usSvc,
 		notificationSvc: notificationSvc,
 		spendingTracker: spendingTracker,
+		pool:            pool,
 		logger:          logger,
 	}
+}
+
+// runAsUserIfPool reopens a user-scoped RLS tx when pool is configured and
+// ctx doesn't already carry one. Mirrors the worker's helper — used by
+// background goroutines whose parent tx has already committed.
+func (s *TransactionService) runAsUserIfPool(ctx context.Context, userID string, fn func(context.Context) error) error {
+	if s.pool == nil || database.HasTx(ctx) {
+		return fn(ctx)
+	}
+	return rls.RunInTx(ctx, s.pool, userID, fn)
 }
 
 // currencyMeta holds display metadata for a currency code.
@@ -172,9 +190,18 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 	s.applyConversion(ctx, userID, batch)
 	*updated = batch[0]
 
-	// Re-check spending alerts after amount correction
+	// Re-check spending alerts after amount correction. The request's RLS tx
+	// commits when the handler returns, so the goroutine must detach and
+	// reopen its own user-scoped tx — otherwise the spending lookups race the
+	// commit and fail against FORCE-RLS tables.
 	if params.CorrectedAmount != nil && s.notificationSvc != nil {
-		go s.CheckMonthlySpending(context.WithoutCancel(ctx), userID, nil, true)
+		bgCtx := database.WithoutTx(context.WithoutCancel(ctx))
+		go func() {
+			_ = s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
+				s.CheckMonthlySpending(c, userID, nil, true)
+				return nil
+			})
+		}()
 	}
 
 	// Best-effort merchant category lookup upsert on correction with category

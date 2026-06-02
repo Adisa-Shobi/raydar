@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shobi/raydar-backend/internal/core/database"
 )
 
 type Repository interface {
@@ -21,7 +23,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 
 func (r *pgRepository) Contains(ctx context.Context, email string) (bool, error) {
 	var exists bool
-	err := r.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM admin_allowlist WHERE email = $1)`, email).Scan(&exists)
+	err := database.From(ctx, r.db).QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM admin_allowlist WHERE email = $1)`, email).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("checking admin allowlist: %w", err)
 	}

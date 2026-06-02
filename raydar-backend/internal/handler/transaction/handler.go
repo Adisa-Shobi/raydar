@@ -102,8 +102,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 
 	items, hasMore, provErr := h.service.List(c.Context(), user.ID, pp.Cursor, pp.Limit, filters)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	transactions := make([]dto.TransactionResponse, len(items))
@@ -150,8 +149,7 @@ func (h *Handler) Search(c *fiber.Ctx) error {
 
 	items, hasMore, provErr := h.service.List(c.Context(), user.ID, pp.Cursor, pp.Limit, filters)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	transactions := make([]dto.TransactionResponse, len(items))
@@ -181,8 +179,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 
 	txn, provErr := h.service.Get(c.Context(), user.ID, id)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, dto.ToTransactionResponse(txn))
@@ -213,8 +210,7 @@ func (h *Handler) Review(c *fiber.Ctx) error {
 
 	txn, provErr := h.service.Review(c.Context(), user.ID, id, params)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, dto.ToTransactionResponse(txn))
@@ -232,8 +228,7 @@ func (h *Handler) ListTransactionReview(c *fiber.Ctx) error {
 
 	items, hasMore, total, provErr := h.service.ListTransactionReview(c.Context(), user.ID, pp.Cursor, pp.Limit)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	transactions := make([]dto.TransactionResponse, len(items))
