@@ -129,125 +129,23 @@ class _ConnectedAccountsView extends StatelessWidget {
 Future<bool> _showDisconnectSheet(
   BuildContext context,
   EmailProvider provider,
-) async {
+) {
   final colors = context.colorScheme;
-  final text = context.textTheme;
-
-  final result = await showModalBottomSheet<bool>(
+  return showConfirmationSheet(
     context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
-    useRootNavigator: true,
-    builder: (sheetContext) {
-      return Container(
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLowest,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(32.r)),
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.xl.w,
-              0,
-              AppSpacing.xl.w,
-              AppSpacing.xl.h,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const DragHandle(),
-
-                AppSpacing.verticalLg,
-
-                // Icon
-                Container(
-                  width: 64.r,
-                  height: 64.r,
-                  decoration: BoxDecoration(
-                    color: colors.error.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.link_off_rounded,
-                    color: colors.error,
-                    size: 32.r,
-                  ),
-                ),
-
-                AppSpacing.verticalLg,
-
-                // Title
-                Text(
-                  'Disconnect ${provider.name}?',
-                  style: text.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colors.primary,
-                  ),
-                ),
-
-                AppSpacing.verticalSm,
-
-                // Description
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg.w),
-                  child: RichText(
-                    textAlign: TextAlign.center,
-                    text: TextSpan(
-                      style: text.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        height: 1.5,
-                      ),
-                      children: [
-                        const TextSpan(
-                          text:
-                              'Raydar will no longer be able to scan emails from ',
-                        ),
-                        TextSpan(
-                          text: provider.name,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: colors.primary,
-                          ),
-                        ),
-                        const TextSpan(
-                          text: '. You can reconnect at any time.',
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                AppSpacing.verticalXxl,
-
-                // Disconnect button
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(sheetContext, true),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: colors.error,
-                      foregroundColor: colors.onError,
-                    ),
-                    child: Text('Disconnect ${provider.name}'),
-                  ),
-                ),
-
-                AppSpacing.verticalMd,
-
-                // Keep button
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(sheetContext, false),
-                    child: const Text('Keep Connected'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    },
+    icon: Icons.link_off_rounded,
+    title: 'Disconnect ${provider.name}?',
+    messageSpans: [
+      const TextSpan(
+        text: 'Raydar will no longer be able to scan emails from ',
+      ),
+      TextSpan(
+        text: provider.name,
+        style: TextStyle(fontWeight: FontWeight.w600, color: colors.primary),
+      ),
+      const TextSpan(text: '. You can reconnect at any time.'),
+    ],
+    confirmLabel: 'Disconnect ${provider.name}',
+    cancelLabel: 'Keep Connected',
   );
-  return result ?? false;
 }

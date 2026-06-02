@@ -9,6 +9,7 @@ import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/lock/lock.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
@@ -30,6 +31,7 @@ class App extends StatelessWidget {
             RepositoryProvider.value(value: sl<AuthRepository>()),
             RepositoryProvider.value(value: sl<OnboardingRepository>()),
             RepositoryProvider.value(value: sl<SenderRepository>()),
+            RepositoryProvider.value(value: sl<TemplateSubmissionRepository>()),
             RepositoryProvider.value(value: sl<SettingsRepository>()),
             RepositoryProvider.value(value: sl<DashboardRepository>()),
             RepositoryProvider.value(value: sl<TransactionRepository>()),

@@ -12,6 +12,7 @@ import 'package:raydar_mobile/features/lock/data/lock_repository.dart';
 import 'package:raydar_mobile/features/lock/services/biometric_service.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
@@ -28,6 +29,9 @@ class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 class MockGoogleSignInAccount extends Mock implements GoogleSignInAccount {}
 
 class MockSenderRepository extends Mock implements SenderRepository {}
+
+class MockTemplateSubmissionRepository extends Mock
+    implements TemplateSubmissionRepository {}
 
 class MockOnboardingRepository extends Mock implements OnboardingRepository {}
 
@@ -290,6 +294,45 @@ const testEmailProviders = [
     available: false,
   ),
 ];
+
+/// Reusable fixtures for template-submission tests.
+const testConnectedProviders = [
+  ConnectedProvider(provider: 'google', email: 'test@example.com'),
+];
+
+/// Builds a [TemplateSubmission] with sensible defaults; override per test.
+TemplateSubmission buildSubmission({
+  String id = 'sub-1',
+  String bankName = 'Zenith Bank',
+  String country = 'NG',
+  SubmissionStatus status = SubmissionStatus.awaitingForward,
+  DateTime? tokenExpiresAt,
+  List<TemplateSubmissionEmail> sampleEmails = const [],
+}) {
+  return TemplateSubmission(
+    id: id,
+    bankName: bankName,
+    country: country,
+    status: status,
+    rawStatus: status.apiValue,
+    token: 'RDR-AAAA-BBBB-CCCC',
+    tokenExpiresAt:
+        tokenExpiresAt ?? DateTime.now().add(const Duration(hours: 24)),
+    submittedAt: DateTime(2025, 1, 1),
+    sampleEmails: sampleEmails,
+  );
+}
+
+final testRedactedEmail = TemplateSubmissionEmail(
+  id: 'email-1',
+  subject: 'Account Alert',
+  body: 'Dear [REDACTED], your account [REDACTED] received NGN 1,200.00',
+  senderEmail: '[REDACTED]@zenithbank.com',
+  receivedAt: DateTime(2025, 1, 1, 9, 15),
+  redactionMetadata: const RedactionMetadata(
+    counts: {'email': 1, 'account_number': 1, 'name_pattern': 1},
+  ),
+);
 
 final testEmptyDashboardOverview = const DashboardOverview(
   currentMonthSpending: MonthSpending(

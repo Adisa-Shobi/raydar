@@ -3,7 +3,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/config/app_config.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/feature_flags/feature_flags_service.dart';
+import 'package:raydar_mobile/core/feature_flags/flag.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/utils/initials.dart';
@@ -73,6 +76,11 @@ class SettingsScreen extends StatelessWidget {
                     title: 'Template Library',
                     onTap: () => context.push(Routes.templateLibrary),
                   ),
+                  if (sl<FeatureFlagsService>().isEnabled(Flag.submitNewBank))
+                    _MoreMenuItem(
+                      title: 'My Submissions',
+                      onTap: () => context.push(Routes.mySubmissions),
+                    ),
                 ],
               ),
               AppSpacing.verticalXl,
@@ -136,107 +144,15 @@ Future<void> _launchUrl(String url) async {
 }
 
 Future<void> _showLogoutSheet(BuildContext context) async {
-  final colors = context.colorScheme;
-  final text = context.textTheme;
-
-  final confirmed = await showModalBottomSheet<bool>(
+  final confirmed = await showConfirmationSheet(
     context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
-    useRootNavigator: true,
-    builder: (sheetContext) {
-      return Container(
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLowest,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(32.r)),
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.xl.w,
-              0,
-              AppSpacing.xl.w,
-              AppSpacing.xl.h,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const DragHandle(),
-
-                AppSpacing.verticalLg,
-
-                // Icon
-                Container(
-                  width: 64.r,
-                  height: 64.r,
-                  decoration: BoxDecoration(
-                    color: colors.error.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.logout_rounded,
-                    color: colors.error,
-                    size: 32.r,
-                  ),
-                ),
-
-                AppSpacing.verticalLg,
-
-                // Title
-                Text(
-                  'Log out?',
-                  style: text.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colors.primary,
-                  ),
-                ),
-
-                AppSpacing.verticalSm,
-
-                // Description
-                Text(
-                  'You will need to sign in again to access your account.',
-                  textAlign: TextAlign.center,
-                  style: text.bodyMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                    height: 1.5,
-                  ),
-                ),
-
-                AppSpacing.verticalXxl,
-
-                // Confirm button
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(sheetContext, true),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: colors.error,
-                      foregroundColor: colors.onError,
-                    ),
-                    child: const Text('Log Out'),
-                  ),
-                ),
-
-                AppSpacing.verticalMd,
-
-                // Cancel button
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(sheetContext, false),
-                    child: const Text('Cancel'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    },
+    icon: Icons.logout_rounded,
+    title: 'Log out?',
+    message: 'You will need to sign in again to access your account.',
+    confirmLabel: 'Log Out',
   );
 
-  if (confirmed == true && context.mounted) {
+  if (confirmed && context.mounted) {
     context.read<AuthCubit>().logout();
   }
 }

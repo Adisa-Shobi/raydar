@@ -4,7 +4,12 @@ import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 
 class PrivacyCard extends StatelessWidget {
-  const PrivacyCard({super.key});
+  const PrivacyCard({this.icon, this.title, this.body, super.key});
+
+  /// Optional overrides; default to the email-scanning privacy copy.
+  final IconData? icon;
+  final String? title;
+  final String? body;
 
   @override
   Widget build(BuildContext context) {
@@ -19,13 +24,13 @@ class PrivacyCard extends StatelessWidget {
       child: Column(
         children: [
           Icon(
-            Icons.lock_outline,
+            icon ?? Icons.lock_outline,
             size: 32.r,
             color: context.colorScheme.primary,
           ),
           AppSpacing.verticalMd,
           Text(
-            'Privacy First',
+            title ?? 'Privacy First',
             style: context.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
               color: context.colorScheme.primary,
@@ -33,8 +38,9 @@ class PrivacyCard extends StatelessWidget {
           ),
           AppSpacing.verticalSm,
           Text(
-            'We use read-only access to scan emails only from financial '
-            'senders you configure. We never read other emails.',
+            body ??
+                'We use read-only access to scan emails only from financial '
+                    'senders you configure. We never read other emails.',
             style: context.textTheme.bodySmall?.copyWith(
               color: context.colorScheme.onSurfaceVariant,
               height: 1.5,

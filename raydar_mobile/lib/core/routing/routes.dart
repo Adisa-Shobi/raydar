@@ -24,6 +24,8 @@ class Routes {
   static const String manageSenders = '/settings/senders';
   static const String addSender = '/settings/senders/add';
   static const String templateLibrary = '/settings/senders/templates';
+  static const String submitBank = '/settings/senders/submit';
+  static const String mySubmissions = '/settings/submissions';
   static const String notificationSettings = '/settings/notifications';
   static const String currencyDisplaySettings = '/settings/currency-display';
   static const String connectedAccounts = '/settings/connected-accounts';

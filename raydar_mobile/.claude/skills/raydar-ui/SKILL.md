@@ -262,10 +262,11 @@ Border.all(
 
 ### Input Borders
 
-`AppTextField`, `FilterIconButton`, `SelectorChip`, and `ToggleChip` are all **borderless** in their resting state. The `surfaceContainerHigh` fill provides the visual separation. The only borders that appear on inputs are:
-- **Focused** — `BorderSide(color: colorScheme.primary)` — signals active input
-- **Error** — `BorderSide(color: colorScheme.error)` — validation feedback
+`AppTextField`, `FilterIconButton`, `SelectorChip`, and `ToggleChip` are all **borderless** in their resting state. The `surfaceContainerHigh` fill provides the visual separation. Input fields stay flat-filled at all times — there is **no focus outline** (the fill alone signals the field). The only borders that appear on inputs are:
+- **Error** — `BorderSide(color: colorScheme.error)` — validation feedback. This is the one and only border state for text fields.
 - **OTP cells** — always bordered, because each cell needs an explicit boundary for digit entry
+
+The shared `InputDecorationTheme` (`app_theme.dart`) uses an `8` corner radius, `surfaceContainerHigh` fill, `15.sp` hint text, and `EdgeInsets.symmetric(horizontal: 14.w, vertical: 16.h)` content padding — both `enabledBorder` and `focusedBorder` are borderless.
 
 ---
 
@@ -423,6 +424,7 @@ AppTextField(
   label: 'Email',                          // optional — rendered above field
   hint: 'name@company.com',               // optional
   controller: controller,                 // optional
+  initialValue: state.bankName,           // optional — seeds text (mutually exclusive with controller)
   obscureText: false,                     // default false
   keyboardType: TextInputType.emailAddress, // optional
   validator: (v) => ...,                  // optional
@@ -433,19 +435,43 @@ AppTextField(
 )
 ```
 
-**AppButton** — Filled/outlined/text button with loading state. Spinner uses `20.r` for square scaling.
+Pass `initialValue` (not a `controller`) when the text comes from cubit state and the
+field doesn't need an external controller — e.g. seeding a retained form value.
+
+**AppButton** — Filled/tonal/outlined/text button with loading state. Spinner uses `20.r` for square scaling.
 
 ```dart
 AppButton(
   onPressed: cubit.submit,                // required (null to disable)
   label: 'Create Account',               // required
-  variant: AppButtonVariant.filled,       // filled | outlined | text
+  variant: AppButtonVariant.filled,       // filled | tonal | outlined | text
   isLoading: isLoading,                   // shows spinner, disables press
   icon: Icons.add,                        // optional leading icon
+  iconAlignment: IconAlignment.start,     // start (default) | end — which side icon sits
 )
 ```
 
+`tonal` renders a low-emphasis filled button (`surfaceContainerHigh` background,
+`primary` foreground) — use for secondary actions that still need a filled affordance.
+`iconAlignment: IconAlignment.end` puts the icon after the label (e.g. a "Next →" CTA).
+
 Wrap in `SizedBox(width: double.infinity)` for full-width buttons.
+
+**CopyableBuilder** — Manages "copy to clipboard with a transient confirmation" state
+(the copied flag + reset timer) so callers don't re-implement it. The builder receives
+`copied` (true briefly after a tap, auto-resets), `copiedOnce` (latches after the first
+copy — for permanent "done" affordances), and a `copy()` callback.
+
+```dart
+CopyableBuilder(
+  text: code,                             // required — copied to clipboard on copy()
+  builder: (context, copied, copiedOnce, copy) => FilledButton.icon(
+    onPressed: copy,
+    icon: Icon(copied ? Icons.check : Icons.copy),
+    label: Text(copied ? 'Copied' : 'Copy'),
+  ),
+)
+```
 
 **ErrorBanner** — Inline error message container using `errorContainer` / `onErrorContainer` colors. Use for field-level or form-level inline errors.
 
@@ -481,6 +507,20 @@ SelectorChip(
 )
 ```
 
+**SelectorField** — Full-width, field-styled dropdown trigger. Visually identical to a
+borderless `AppTextField` (`surfaceContainerHigh` fill) but tappable to open a picker.
+Use when a selection should read as a form field rather than a pill (use `SelectorChip`
+for the compact filter-chip variant).
+
+```dart
+SelectorField(
+  value: state.selectedCountryName, // selected display text; null/empty shows placeholder
+  onTap: openCountryPicker,         // required
+  label: 'Country',                 // optional — rendered above the field
+  placeholder: 'Select country',    // optional
+)
+```
+
 **DragHandle** — Standard drag handle pill for bottom sheets. No parameters.
 
 ```dart
@@ -510,6 +550,8 @@ final result = await showSelectionSheet<String>(
   subtitle: 'Used for all totals',  // optional
   clearLabel: 'Any currency',       // optional — shows a reset row at top
   confirmLabel: 'Apply',            // default: 'Apply Selection'
+  searchable: true,                 // optional — adds a search field that filters by label
+  searchHint: 'Search countries',   // optional — search field hint (default: 'Search')
 );
 
 if (result is Selected<String>) cubit.setCurrency(result.value);
@@ -588,7 +630,7 @@ SocialLoginButtons(
 
 - **Always use package imports**: `import 'package:raydar_mobile/...'` — never relative imports.
 - **Barrel exports**:
-  - `core/widgets/widgets.dart` — exports all core widgets (`AppScaffold`, `AppButton`, `AppTextField`, `ErrorBanner`, `StatusMessage`, `SectionLabel`, `SelectorChip`, `DragHandle`, `PullToRefresh`, `showSelectionSheet`, `TransactionTile`, `TransactionGroup`, etc.)
+  - `core/widgets/widgets.dart` — exports all core widgets (`AppScaffold`, `AppButton`, `AppTextField`, `ErrorBanner`, `StatusMessage`, `SectionLabel`, `SelectorChip`, `SelectorField`, `DragHandle`, `PullToRefresh`, `RadarSweep`, `CopyableBuilder`, `showSelectionSheet`, `TransactionTile`, `TransactionGroup`, etc.)
   - `core/extensions/extensions.dart` — exports `BuildContext` extensions
 - **Standard imports** for UI files:
   ```dart

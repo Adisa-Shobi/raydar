@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/feature_flags/feature_flags_service.dart';
+import 'package:raydar_mobile/core/feature_flags/flag.dart';
+import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/senders/cubit/template_library_cubit.dart';
@@ -74,6 +78,12 @@ class _TemplateLibraryView extends StatelessWidget {
                   onToggle: context.read<TemplateLibraryCubit>().toggleTemplate,
                   isLoading: state.isLoadingTemplates,
                 ),
+                if (sl<FeatureFlagsService>().isEnabled(
+                  Flag.submitNewBank,
+                )) ...[
+                  SizedBox(height: AppSpacing.lg.h),
+                  const _ContributeBankCta(),
+                ],
                 SizedBox(height: 100.h),
               ],
             ),
@@ -120,6 +130,75 @@ class _RegionChip extends StatelessWidget {
             break;
         }
       },
+    );
+  }
+}
+
+/// "Can't find your bank?" entry point into the submit-a-bank flow.
+class _ContributeBankCta extends StatelessWidget {
+  const _ContributeBankCta();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+
+    return InkWell(
+      onTap: () => context.push(Routes.submitBank),
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: EdgeInsets.all(AppSpacing.lg.w),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: 0.15),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40.r,
+              height: 40.r,
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.account_balance_outlined,
+                size: 20.r,
+                color: colors.primary,
+              ),
+            ),
+            AppSpacing.horizontalMd,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Can't find your bank?",
+                    style: context.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurface,
+                    ),
+                  ),
+                  AppSpacing.verticalXs,
+                  Text(
+                    'Help us add it',
+                    style: context.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.arrow_forward,
+              size: 20.r,
+              color: colors.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

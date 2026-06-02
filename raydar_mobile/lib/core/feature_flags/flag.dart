@@ -10,4 +10,10 @@ class Flag {
     key: 'enable_plus_paywall',
     defaultValue: false,
   );
+
+  /// Gates the "submit a new bank" contributor flow + My Submissions entry.
+  static const submitNewBank = Flag(
+    key: 'enable_submit_new_bank',
+    defaultValue: false,
+  );
 }
