@@ -89,3 +89,24 @@ func RunAsAdmin(ctx context.Context, pool *pgxpool.Pool, fn func(ctx context.Con
 	}
 	return tx.Commit(ctx)
 }
+
+// RunAsUserIfPool runs fn in a user-scoped RLS tx when pool is non-nil and ctx
+// doesn't already carry one. When pool is nil (tests) or ctx already holds a tx
+// (an HTTP handler opened one), fn runs directly on the inherited context and
+// the existing GUCs are trusted. Background goroutines whose parent tx has
+// already committed pass a non-nil pool to reopen a fresh user-scoped tx.
+func RunAsUserIfPool(ctx context.Context, pool *pgxpool.Pool, userID string, fn func(context.Context) error) error {
+	if pool == nil || database.HasTx(ctx) {
+		return fn(ctx)
+	}
+	return RunInTx(ctx, pool, userID, fn)
+}
+
+// RunAsAdminIfPool runs fn in an admin-scoped RLS tx when pool is non-nil and
+// ctx doesn't already carry one; otherwise runs fn directly on ctx.
+func RunAsAdminIfPool(ctx context.Context, pool *pgxpool.Pool, fn func(context.Context) error) error {
+	if pool == nil || database.HasTx(ctx) {
+		return fn(ctx)
+	}
+	return RunAsAdmin(ctx, pool, fn)
+}

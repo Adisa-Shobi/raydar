@@ -11,50 +11,56 @@ import (
 	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/core/logging"
 	"github.com/shobi/raydar-backend/internal/domain"
-	authHandler "github.com/shobi/raydar-backend/internal/handler/auth"
 	adminHandler "github.com/shobi/raydar-backend/internal/handler/admin"
-	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
-	"github.com/shobi/raydar-backend/internal/provider/mailer"
-	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
-	userHandler "github.com/shobi/raydar-backend/internal/handler/user"
-	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
+	authHandler "github.com/shobi/raydar-backend/internal/handler/auth"
+	billingHandler "github.com/shobi/raydar-backend/internal/handler/billing"
 	categoryHandler "github.com/shobi/raydar-backend/internal/handler/category"
 	currencyHandler "github.com/shobi/raydar-backend/internal/handler/currency"
+	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
+	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
+	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
+	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
 	templatesubmissionHandler "github.com/shobi/raydar-backend/internal/handler/templatesubmission"
-	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
-	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
+	userHandler "github.com/shobi/raydar-backend/internal/handler/user"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
+	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
 	"github.com/shobi/raydar-backend/internal/middleware/rls"
+	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
+	"github.com/shobi/raydar-backend/internal/provider/mailer"
+	"github.com/shobi/raydar-backend/internal/provider/revenuecat"
 	adminallowlistRepo "github.com/shobi/raydar-backend/internal/repository/adminallowlist"
+	billingwebhookeventRepo "github.com/shobi/raydar-backend/internal/repository/billingwebhookevent"
 	categoryRepo "github.com/shobi/raydar-backend/internal/repository/category"
 	currencyRepo "github.com/shobi/raydar-backend/internal/repository/currency"
 	emailproviderRepo "github.com/shobi/raydar-backend/internal/repository/emailprovider"
+	merchantRepo "github.com/shobi/raydar-backend/internal/repository/merchant"
 	oauthRepo "github.com/shobi/raydar-backend/internal/repository/oauth"
 	parsingfailureRepo "github.com/shobi/raydar-backend/internal/repository/parsingfailure"
+	plusentitlementRepo "github.com/shobi/raydar-backend/internal/repository/plusentitlement"
 	senderConfigRepo "github.com/shobi/raydar-backend/internal/repository/senderconfig"
 	templateRepo "github.com/shobi/raydar-backend/internal/repository/template"
 	templatesubmissionRepo "github.com/shobi/raydar-backend/internal/repository/templatesubmission"
-	merchantRepo "github.com/shobi/raydar-backend/internal/repository/merchant"
 	transactionRepo "github.com/shobi/raydar-backend/internal/repository/transaction"
 	userRepo "github.com/shobi/raydar-backend/internal/repository/user"
-	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
 	"github.com/shobi/raydar-backend/internal/service"
+	billingWorkerPkg "github.com/shobi/raydar-backend/internal/worker/billing"
 	emailIngestion "github.com/shobi/raydar-backend/internal/worker/ingestion"
 )
 
 // Server owns the Fiber app lifecycle and all domain wiring.
 type Server struct {
-	app                  *fiber.App
-	emailSvc             *service.EmailService
-	ingestionWorker      *emailIngestion.Worker
-	sweepWorker          *emailIngestion.SweepWorker
-	fallbackSweepWorker  *emailIngestion.FallbackSweepWorker
-	submissionRepo       templatesubmissionRepo.Repository
-	config               *Deps
-	logger               *slog.Logger
+	app                 *fiber.App
+	emailSvc            *service.EmailService
+	ingestionWorker     *emailIngestion.Worker
+	sweepWorker         *emailIngestion.SweepWorker
+	fallbackSweepWorker *emailIngestion.FallbackSweepWorker
+	billingWorker       *billingWorkerPkg.Worker
+	submissionRepo      templatesubmissionRepo.Repository
+	config              *Deps
+	logger              *slog.Logger
 }
 
 func New(deps Deps) (*Server, error) {
@@ -123,6 +129,7 @@ func New(deps Deps) (*Server, error) {
 	var ingestionWorker *emailIngestion.Worker
 	var sweepWorker *emailIngestion.SweepWorker
 	var fallbackSweepWorker *emailIngestion.FallbackSweepWorker
+	var billingWorker *billingWorkerPkg.Worker
 	var submRepo templatesubmissionRepo.Repository
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
@@ -246,20 +253,45 @@ func New(deps Deps) (*Server, error) {
 		}
 	}
 
+	// --- Billing: Plus subscription plumbing (RevenueCat, #198) ---
+	// Independent of OAuth/email — needs only the DB pool and JWT auth.
+	if authH != nil {
+		entRepo := plusentitlementRepo.NewPgRepository(deps.Pool)
+		billingEventRepo := billingwebhookeventRepo.NewPgRepository(deps.Pool)
+		billingUserRepo := userRepo.NewPgRepository(deps.Pool)
+		rcClient := revenuecat.NewHTTPClient(deps.Config.RevenueCat.APIBaseURL, deps.Config.RevenueCat.SecretAPIKey)
+		billingSvc := service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Pool, deps.Logger)
+		billingHandler.NewHandler(billingSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		billingWorker = billingWorkerPkg.NewWorker(billingSvc, deps.Config.RevenueCat.WorkerInterval, deps.Config.RevenueCat.WorkerBatchSize, deps.Logger)
+
+		// Warn on a half-configured setup rather than failing silently per request.
+		rc := deps.Config.RevenueCat
+		if (rc.WebhookAuthHeader == "") != (rc.SecretAPIKey == "") {
+			deps.Logger.Warn("billing: RevenueCat is partially configured — webhook auth and secret API key should both be set",
+				"webhook_auth_set", rc.WebhookAuthHeader != "", "secret_api_key_set", rc.SecretAPIKey != "")
+		}
+	}
+
 	return &Server{
-		app:                  app,
-		emailSvc:             emailSvc,
-		ingestionWorker:      ingestionWorker,
-		sweepWorker:          sweepWorker,
-		fallbackSweepWorker:  fallbackSweepWorker,
-		submissionRepo:       submRepo,
-		config:               &deps,
-		logger:               deps.Logger,
+		app:                 app,
+		emailSvc:            emailSvc,
+		ingestionWorker:     ingestionWorker,
+		sweepWorker:         sweepWorker,
+		fallbackSweepWorker: fallbackSweepWorker,
+		billingWorker:       billingWorker,
+		submissionRepo:      submRepo,
+		config:              &deps,
+		logger:              deps.Logger,
 	}, nil
 }
 
 // StartBackgroundJobs launches recurring background tasks.
 func (s *Server) StartBackgroundJobs(ctx context.Context) {
+	// Start before the email-specific early return below.
+	if s.billingWorker != nil {
+		go s.billingWorker.Run(ctx)
+	}
+
 	if s.emailSvc == nil {
 		return
 	}

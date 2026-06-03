@@ -63,10 +63,7 @@ func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Re
 // ctx doesn't already carry one. Mirrors the worker's helper — used by
 // background goroutines whose parent tx has already committed.
 func (s *TransactionService) runAsUserIfPool(ctx context.Context, userID string, fn func(context.Context) error) error {
-	if s.pool == nil || database.HasTx(ctx) {
-		return fn(ctx)
-	}
-	return rls.RunInTx(ctx, s.pool, userID, fn)
+	return rls.RunAsUserIfPool(ctx, s.pool, userID, fn)
 }
 
 // currencyMeta holds display metadata for a currency code.
