@@ -24,6 +24,7 @@ type Config struct {
 	ExchangeRateCache ExchangeRateCacheConfig
 	Resend            ResendConfig
 	FeatureFlags      FeatureFlagsConfig
+	RevenueCat        RevenueCatConfig
 }
 
 type FeatureFlagsConfig struct {
@@ -33,6 +34,20 @@ type FeatureFlagsConfig struct {
 	InitTimeout    time.Duration `env:"GROWTHBOOK_INIT_TIMEOUT"    envDefault:"10s"`
 	UserIDSecret   string        `env:"GROWTHBOOK_USER_ID_SECRET"`
 	OverrideString string        `env:"FEATURE_FLAGS_OVERRIDE"`
+}
+
+// RevenueCatConfig drives the Plus subscription plumbing (#198). WebhookAuthHeader
+// is RC's only webhook auth (no body HMAC); SecretAPIKey is the v1 REST key used
+// to re-sync entitlement state, which is the source of truth.
+type RevenueCatConfig struct {
+	WebhookAuthHeader   string        `env:"REVENUECAT_WEBHOOK_AUTH"`
+	SecretAPIKey        string        `env:"REVENUECAT_SECRET_API_KEY"`
+	APIBaseURL          string        `env:"REVENUECAT_API_BASE"          envDefault:"https://api.revenuecat.com/v1"`
+	PlusEntitlementID   string        `env:"REVENUECAT_PLUS_ENTITLEMENT"  envDefault:"plus"`
+	ExpectedEnvironment string        `env:"REVENUECAT_ENV"               envDefault:"PRODUCTION"`
+	WorkerInterval      time.Duration `env:"REVENUECAT_WORKER_INTERVAL"   envDefault:"15s"`
+	WorkerBatchSize     int           `env:"REVENUECAT_WORKER_BATCH_SIZE" envDefault:"20"`
+	WorkerMaxRetries    int           `env:"REVENUECAT_WORKER_MAX_RETRIES" envDefault:"8"`
 }
 
 type IngestionConfig struct {

@@ -192,19 +192,13 @@ func (s *Service) scanSubmissions(ctx context.Context, log *slog.Logger, provide
 // and ctx doesn't already carry one. If ctx came from HTTP middleware that
 // already opened a tx, the existing GUCs are trusted and fn runs directly.
 func (s *Service) runAsUserIfPool(ctx context.Context, userID string, fn func(context.Context) error) error {
-	if s.pool == nil || database.HasTx(ctx) {
-		return fn(ctx)
-	}
-	return rls.RunInTx(ctx, s.pool, userID, fn)
+	return rls.RunAsUserIfPool(ctx, s.pool, userID, fn)
 }
 
 // runAsAdminIfPool wraps fn in an admin-scoped RLS tx when a pool is
 // configured and ctx doesn't already carry one.
 func (s *Service) runAsAdminIfPool(ctx context.Context, fn func(context.Context) error) error {
-	if s.pool == nil || database.HasTx(ctx) {
-		return fn(ctx)
-	}
-	return rls.RunAsAdmin(ctx, s.pool, fn)
+	return rls.RunAsAdminIfPool(ctx, s.pool, fn)
 }
 
 // processMessages fetches, parses, and persists a batch of message stubs.
