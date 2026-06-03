@@ -28,10 +28,9 @@ const AppRole = "raydar_app"
 // SetContext applies SET LOCAL ROLE + the GUCs RLS policies read. The tx must
 // already be open; SET LOCAL ties the settings to its lifetime.
 //
-// userID="" means "leave app.current_user_id unset" — used by RunAsAdmin where
-// no user is in scope. An unset GUC makes current_setting() return NULL, which
-// lets `user_id = ...::uuid` evaluate to NULL/unknown so the admin OR clause
-// short-circuits without trying to cast an empty string to uuid.
+// userID="" leaves app.current_user_id unset (RunAsAdmin). A pooled connection
+// can reset that GUC to '' (not NULL) at tx end, so policies cast via
+// NULLIF(current_setting(...), '')::uuid to avoid a 22P02 on ''::uuid. See migration 000010.
 func SetContext(ctx context.Context, tx pgx.Tx, userID string, admin bool) error {
 	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+AppRole); err != nil {
 		return err
@@ -81,7 +80,7 @@ func RunAsAdmin(ctx context.Context, pool *pgxpool.Pool, fn func(ctx context.Con
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// userID is unused under admin context — set_config accepts empty.
+	// Admin context: app.current_user_id left unset (see SetContext).
 	if err := SetContext(ctx, tx, "", true); err != nil {
 		return err
 	}

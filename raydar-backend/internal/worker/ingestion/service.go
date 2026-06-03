@@ -32,6 +32,8 @@ const (
 // binding via a leaked token.
 type SubmissionIngester interface {
 	AttachForward(ctx context.Context, userID, token string, msg *domain.EmailMessage) error
+	// HasActiveIntent gates the submission scan: false skips the RDR- fetch.
+	HasActiveIntent(ctx context.Context, userID string) (bool, error)
 }
 
 // SubmissionTokenExtractor returns the token in subject, or "" if none.

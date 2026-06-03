@@ -3,6 +3,7 @@ package ingestion_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -148,6 +149,7 @@ type processJobOAuthRepo struct {
 	lastSync          *time.Time
 	lastSyncToUpdates []time.Time
 	lastSyncCalled    bool
+	providers         []oauthrepo.ConnectedEmail // returned by ListProviders (onboarding scan)
 }
 
 func (r *processJobOAuthRepo) Upsert(_ context.Context, _, _ string, _, _ []byte, _ *time.Time, _ *string) error {
@@ -169,7 +171,7 @@ func (r *processJobOAuthRepo) FindUserIDByConnectedEmail(_ context.Context, _ st
 }
 func (r *processJobOAuthRepo) Delete(_ context.Context, _, _ string) error { return nil }
 func (r *processJobOAuthRepo) ListProviders(_ context.Context, _ string) ([]oauthrepo.ConnectedEmail, error) {
-	return nil, nil
+	return r.providers, nil
 }
 func (r *processJobOAuthRepo) UpdateSubscription(_ context.Context, _, _, _ string) error { return nil }
 func (r *processJobOAuthRepo) UpdateLastSync(_ context.Context, _, _ string) error {
@@ -196,8 +198,8 @@ var _ oauthrepo.Repository = (*processJobOAuthRepo)(nil)
 
 type mockOAuthProvider struct{}
 
-func (m *mockOAuthProvider) Name() string                    { return "google" }
-func (m *mockOAuthProvider) GetAuthURL(state string) string  { return "" }
+func (m *mockOAuthProvider) Name() string                   { return "google" }
+func (m *mockOAuthProvider) GetAuthURL(state string) string { return "" }
 func (m *mockOAuthProvider) ExchangeCode(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
 	return nil, nil
 }
@@ -327,7 +329,7 @@ func TestProcessJob_TemplateParseAndPersist(t *testing.T) {
 
 	msgBody := "Ksh1,234.56 sent to JOHN DOE on 5/3/26 at 10:00 AM."
 	emailProv := &emailprov.Fake{
-		Messages:    []domain.EmailMessage{{MessageID: "msg-1", From: "M-PESA <mpesa@safaricom.co.ke>"}},
+		Messages: []domain.EmailMessage{{MessageID: "msg-1", From: "M-PESA <mpesa@safaricom.co.ke>"}},
 		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
 			return &domain.EmailMessage{
 				MessageID:  id,
@@ -393,7 +395,7 @@ func TestProcessJob_NoTemplate_SkipsMessage(t *testing.T) {
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
 	emailProv := &emailprov.Fake{
-		Messages:    []domain.EmailMessage{{MessageID: "msg-1", From: "mpesa@safaricom.co.ke"}},
+		Messages: []domain.EmailMessage{{MessageID: "msg-1", From: "mpesa@safaricom.co.ke"}},
 		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
 			return &domain.EmailMessage{
 				MessageID: id, From: "mpesa@safaricom.co.ke",
@@ -448,7 +450,7 @@ func TestProcessJob_ParseFailure_ContinuesToNext(t *testing.T) {
 	tplSvc := service.NewTemplateService(tplRepo, slog.New(slog.DiscardHandler))
 
 	emailProv := &emailprov.Fake{
-		Messages:    []domain.EmailMessage{
+		Messages: []domain.EmailMessage{
 			{MessageID: "msg-bad", From: "mpesa@safaricom.co.ke"},
 			{MessageID: "msg-good", From: "mpesa@safaricom.co.ke"},
 		},
@@ -549,7 +551,7 @@ func TestProcessJob_ListMessagesError_DoesNotUpdateLastSync(t *testing.T) {
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
 	emailProv := &emailprov.Fake{
-		ListErr:     domain.NewInternalError("gmail", "ListMessages", fmt.Errorf("api error")),
+		ListErr: domain.NewInternalError("gmail", "ListMessages", fmt.Errorf("api error")),
 	}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
@@ -655,7 +657,7 @@ func TestProcessJob_OnConflict_NotCountedAsProcessed(t *testing.T) {
 	tplSvc := service.NewTemplateService(tplRepo, discardLogger())
 
 	emailProv := &emailprov.Fake{
-		Messages:    []domain.EmailMessage{{MessageID: "msg-dup", From: "mpesa@safaricom.co.ke"}},
+		Messages: []domain.EmailMessage{{MessageID: "msg-dup", From: "mpesa@safaricom.co.ke"}},
 		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
 			return &domain.EmailMessage{
 				MessageID: id, From: "mpesa@safaricom.co.ke",
@@ -786,8 +788,10 @@ func (r *monotonicOAuthRepo) UpdateLastSyncTo(_ context.Context, _, _ string, t 
 // recordingSubmissionIngester captures AttachForward calls and can simulate
 // stale-token / transient-failure responses.
 type recordingSubmissionIngester struct {
-	calls   []recordedAttach
-	respond func(token string) error
+	calls           []recordedAttach
+	respond         func(token string) error
+	activeIntent    bool  // HasActiveIntent return
+	activeIntentErr error // HasActiveIntent error injection
 }
 
 type recordedAttach struct {
@@ -805,6 +809,13 @@ func (r *recordingSubmissionIngester) AttachForward(_ context.Context, userID, t
 	return nil
 }
 
+func (r *recordingSubmissionIngester) HasActiveIntent(_ context.Context, _ string) (bool, error) {
+	if r.activeIntentErr != nil {
+		return false, r.activeIntentErr
+	}
+	return r.activeIntent, nil
+}
+
 // buildSubmissionTestSvc wires a worker service with the submission fork
 // enabled. Returns the service, the recording ingester, and the txn repo so
 // tests can assert "fork ran AND txn parser did not".
@@ -818,7 +829,7 @@ func buildSubmissionTestSvc(
 	oauthRepo := &processJobOAuthRepo{lastSync: nil}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
-	emailProv := &emailprov.Fake{Messages:    messages, GetMessageFn: getMessage}
+	emailProv := &emailprov.Fake{Messages: messages, GetMessageFn: getMessage}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", emailProv)
 
@@ -834,7 +845,7 @@ func buildSubmissionTestSvc(
 		}},
 	}
 
-	ingester := &recordingSubmissionIngester{respond: respond}
+	ingester := &recordingSubmissionIngester{respond: respond, activeIntent: true}
 
 	svc := ingestion.NewService(
 		nil, // pool — tests skip the RLS tx
@@ -939,10 +950,21 @@ func TestProcessJob_SubmissionFork_StaleTokenIsBenign(t *testing.T) {
 	}
 }
 
-// TestProcessJob_QueryIncludesSubmissionSubject verifies the Gmail query
-// includes a subject:RDR- filter when the submission fork is wired, so
-// forwarded emails from the user's own mailbox aren't filtered server-side.
-func TestProcessJob_QueryIncludesSubmissionSubject(t *testing.T) {
+// anyQueryContains reports whether any captured query contains substr.
+func anyQueryContains(queries []string, substr string) bool {
+	for _, q := range queries {
+		if strings.Contains(q, substr) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestProcessJob_TransactionAndSubmissionScansAreSeparate verifies the two
+// scans run as distinct Gmail fetches: the transaction (sender) query never
+// carries subject:RDR-, and the submission query never carries the sender
+// filter. With a live intent, both queries fire.
+func TestProcessJob_TransactionAndSubmissionScansAreSeparate(t *testing.T) {
 	oauthRepo := &processJobOAuthRepo{lastSync: nil}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
@@ -956,25 +978,44 @@ func TestProcessJob_QueryIncludesSubmissionSubject(t *testing.T) {
 		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
 		&mockTransactionRepo{},
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
-	).WithSubmissions(&recordingSubmissionIngester{}, service.ExtractSubmissionToken)
+	).WithSubmissions(&recordingSubmissionIngester{activeIntent: true}, service.ExtractSubmissionToken)
 
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
 		ProviderName: "gmail", EmailAddress: "user@test.com",
 	}, nil); err != nil {
 		t.Fatalf("ProcessJob: %v", err)
 	}
-	if !strings.Contains(emailProv.CapturedQuery(), "subject:RDR") {
-		t.Fatalf("query missing submission subject filter: %q", emailProv.CapturedQuery())
+	queries := emailProv.CapturedQueries()
+	if len(queries) != 2 {
+		t.Fatalf("expected 2 queries (transaction + submission), got %d: %q", len(queries), queries)
 	}
-	if !strings.Contains(emailProv.CapturedQuery(), "from:sender@example.com") {
-		t.Fatalf("query missing sender filter: %q", emailProv.CapturedQuery())
+	var senderQ, subQ string
+	for _, q := range queries {
+		switch {
+		case strings.Contains(q, "from:sender@example.com"):
+			senderQ = q
+		case strings.Contains(q, "subject:RDR"):
+			subQ = q
+		}
+	}
+	if senderQ == "" {
+		t.Fatalf("no sender-only query captured: %q", queries)
+	}
+	if strings.Contains(senderQ, "subject:RDR") {
+		t.Fatalf("transaction query must NOT contain subject:RDR, got %q", senderQ)
+	}
+	if subQ == "" {
+		t.Fatalf("no submission query captured: %q", queries)
+	}
+	if strings.Contains(subQ, "from:") {
+		t.Fatalf("submission query must NOT contain a sender filter, got %q", subQ)
 	}
 }
 
-// TestProcessJob_RunsWithNoSenderConfigs_WhenSubmissionsEnabled verifies the
-// onboarding case: a user with zero sender configs can still submit templates
-// via forwarded emails.
-func TestProcessJob_RunsWithNoSenderConfigs_WhenSubmissionsEnabled(t *testing.T) {
+// TestProcessJob_SubmissionScanRunsWithNoSenderConfigs: a user with zero sender
+// configs and a live intent still gets a submission scan (and only that — no
+// transaction fetch fires).
+func TestProcessJob_SubmissionScanRunsWithNoSenderConfigs(t *testing.T) {
 	oauthRepo := &processJobOAuthRepo{lastSync: nil}
 	oauthSvc := newOAuthSvc(t, oauthRepo)
 
@@ -988,18 +1029,85 @@ func TestProcessJob_RunsWithNoSenderConfigs_WhenSubmissionsEnabled(t *testing.T)
 		&mockSenderRepo{configs: nil}, // zero configs
 		&mockTransactionRepo{},
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
-	).WithSubmissions(&recordingSubmissionIngester{}, service.ExtractSubmissionToken)
+	).WithSubmissions(&recordingSubmissionIngester{activeIntent: true}, service.ExtractSubmissionToken)
 
 	if err := svc.ProcessJob(context.Background(), ingestion.Job{
 		ProviderName: "gmail", EmailAddress: "user@test.com",
 	}, nil); err != nil {
 		t.Fatalf("ProcessJob: %v", err)
 	}
-	if emailProv.CapturedQuery() == "" {
-		t.Fatal("ProcessJob short-circuited even though submissions are enabled")
+	queries := emailProv.CapturedQueries()
+	if len(queries) != 1 {
+		t.Fatalf("expected exactly 1 query (submission only), got %d: %q", len(queries), queries)
 	}
-	if !strings.Contains(emailProv.CapturedQuery(), "subject:RDR") {
-		t.Fatalf("query missing submission subject filter: %q", emailProv.CapturedQuery())
+	if !strings.Contains(queries[0], "subject:RDR") {
+		t.Fatalf("expected submission query, got %q", queries[0])
+	}
+}
+
+// TestProcessJob_NoSubmissionScan_WhenNoActiveIntent: the submission fork is
+// wired but the user has no live intent, so no RDR- fetch happens. This is the
+// gate that stops scanning RDR- for users not mid-submission.
+func TestProcessJob_NoSubmissionScan_WhenNoActiveIntent(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &emailprov.Fake{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	ingester := &recordingSubmissionIngester{activeIntent: false}
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithSubmissions(ingester, service.ExtractSubmissionToken)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail", EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob: %v", err)
+	}
+	if anyQueryContains(emailProv.CapturedQueries(), "subject:RDR") {
+		t.Fatalf("submission scan must not run without an active intent: %q", emailProv.CapturedQueries())
+	}
+	if len(ingester.calls) != 0 {
+		t.Fatalf("AttachForward should not be called without an active intent, got %d", len(ingester.calls))
+	}
+}
+
+// TestProcessJob_SubmissionScanSkipped_OnActiveIntentError: an error from the
+// active-intent check must never block transaction ingestion — the submission
+// scan is skipped, the transaction scan still runs, and ProcessJob succeeds.
+func TestProcessJob_SubmissionScanSkipped_OnActiveIntentError(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &emailprov.Fake{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	ingester := &recordingSubmissionIngester{activeIntentErr: errors.New("db down")}
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithSubmissions(ingester, service.ExtractSubmissionToken)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail", EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob should not fail on active-intent error: %v", err)
+	}
+	if !anyQueryContains(emailProv.CapturedQueries(), "from:sender@example.com") {
+		t.Fatalf("transaction scan must still run, got %q", emailProv.CapturedQueries())
+	}
+	if anyQueryContains(emailProv.CapturedQueries(), "subject:RDR") {
+		t.Fatalf("submission scan must be skipped on active-intent error: %q", emailProv.CapturedQueries())
 	}
 }
 
@@ -1027,5 +1135,39 @@ func TestProcessJob_StillSkipsWhenNeitherSenderNorSubmission(t *testing.T) {
 	}
 	if emailProv.CapturedQuery() != "" {
 		t.Fatalf("ProcessJob should have skipped, but captured query: %q", emailProv.CapturedQuery())
+	}
+}
+
+// TestProcessUserScan_NeverScansSubmissionSubject verifies onboarding imports
+// transactions only: even with the submission fork wired AND a live intent, the
+// onboarding scan must never include subject:RDR- (that's the worker's job).
+// This is the fix for the user-reported "2 emails found at onboarding" bug.
+func TestProcessUserScan_NeverScansSubmissionSubject(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{
+		lastSync:  nil,
+		providers: []oauthrepo.ConnectedEmail{{Provider: "google", Email: "user@test.com"}},
+	}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &emailprov.Fake{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithSubmissions(&recordingSubmissionIngester{activeIntent: true}, service.ExtractSubmissionToken)
+
+	if _, err := svc.ProcessUserScan(context.Background(), "user-1", 0); err != nil {
+		t.Fatalf("ProcessUserScan: %v", err)
+	}
+	if anyQueryContains(emailProv.CapturedQueries(), "subject:RDR") {
+		t.Fatalf("onboarding scan must never include subject:RDR, got %q", emailProv.CapturedQueries())
+	}
+	if !anyQueryContains(emailProv.CapturedQueries(), "from:sender@example.com") {
+		t.Fatalf("onboarding should still run the sender query, got %q", emailProv.CapturedQueries())
 	}
 }

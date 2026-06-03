@@ -82,7 +82,8 @@ func (s *Service) processUserScanLocked(ctx context.Context, log *slog.Logger, u
 		}
 
 		configByEmail, addresses := buildConfigMap(configs)
-		query := s.buildIngestionQuery(p, addresses, afterEpoch)
+		// Onboarding imports transactions only — never RDR- (worker's job).
+		query := buildSenderQuery(p, addresses, afterEpoch)
 		if query == "" {
 			continue
 		}

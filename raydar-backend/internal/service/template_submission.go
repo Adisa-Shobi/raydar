@@ -131,6 +131,12 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 	return nil
 }
 
+// HasActiveIntent reports whether the user has a live awaiting_forward intent.
+// The ingestion worker calls this to decide whether to run a submission scan.
+func (s *TemplateSubmissionService) HasActiveIntent(ctx context.Context, userID string) (bool, error) {
+	return s.repo.HasActiveAwaitingForward(ctx, userID)
+}
+
 // truncateUTF8 trims s to at most maxBytes while never splitting a rune.
 func truncateUTF8(s string, maxBytes int) string {
 	if len(s) <= maxBytes {

@@ -28,8 +28,9 @@ type Fake struct {
 	SubscribeFn   func(ctx context.Context, token string) (*domain.EmailSubscription, *domain.ProviderError)
 	UnsubscribeFn func(ctx context.Context, token string) *domain.ProviderError
 
-	mu            sync.Mutex
-	capturedQuery string
+	mu              sync.Mutex
+	capturedQuery   string
+	capturedQueries []string
 }
 
 func (f *Fake) Name() string {
@@ -63,6 +64,7 @@ func (f *Fake) Unsubscribe(ctx context.Context, accessToken string) *domain.Prov
 func (f *Fake) ListMessages(_ context.Context, _, query string, _ int) ([]domain.EmailMessage, *domain.ProviderError) {
 	f.mu.Lock()
 	f.capturedQuery = query
+	f.capturedQueries = append(f.capturedQueries, query)
 	f.mu.Unlock()
 	return f.Messages, f.ListErr
 }
@@ -72,6 +74,15 @@ func (f *Fake) CapturedQuery() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.capturedQuery
+}
+
+// CapturedQueries returns every query passed to ListMessages, in call order.
+// The transaction scan and the submission scan are separate fetches, so a
+// single ProcessJob can produce two entries.
+func (f *Fake) CapturedQueries() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.capturedQueries...)
 }
 
 func (f *Fake) GetMessage(_ context.Context, _, id string) (*domain.EmailMessage, *domain.ProviderError) {
