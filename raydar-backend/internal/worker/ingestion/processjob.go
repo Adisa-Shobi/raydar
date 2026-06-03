@@ -41,9 +41,22 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 	}
 	log = log.With("user_id", userID)
 
-	return s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
+	if err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
 		return s.processJobLocked(ctx, log, job, userID, opts)
-	})
+	}); err != nil {
+		return err
+	}
+
+	// Submission scan gets its own tx: a submission-side error can't roll back
+	// ingestion's last_sync, and the ingestion tx isn't held across Gmail calls.
+	// Worker-only; skipped entirely when the fork is disabled.
+	if s.submissionsEnabled() {
+		_ = s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
+			s.scanSubmissions(ctx, log, job.ProviderName, userID)
+			return nil
+		})
+	}
+	return nil
 }
 
 // processJobLocked runs with the user's RLS context already set on ctx.
@@ -83,34 +96,96 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		}
 	}
 
-	query := s.buildIngestionQuery(p, addresses, afterEpoch)
-	if query == "" {
-		log.InfoContext(ctx, "no sender configs and no submission fork, skipping")
-		return nil
-	}
-
 	maxMessages := maxMessagesPerFetch
 	if opts != nil && opts.MaxMessages > 0 {
 		maxMessages = opts.MaxMessages
 	}
 
-	syncPoint := time.Now()
-
-	messages, provErr := p.ListMessages(ctx, accessToken, query, maxMessages)
-	if provErr != nil {
-		log.ErrorContext(ctx, "failed to list messages", "error", provErr)
-		return fmt.Errorf("list messages: %s", provErr)
+	// Transaction scan: sender-only query, never RDR-. Skipped when the user has
+	// no sender configs. Advances last_sync only when it actually runs.
+	if query := buildSenderQuery(p, addresses, afterEpoch); query != "" {
+		syncPoint := time.Now()
+		messages, provErr := p.ListMessages(ctx, accessToken, query, maxMessages)
+		if provErr != nil {
+			log.ErrorContext(ctx, "failed to list messages", "error", provErr)
+			return fmt.Errorf("list messages: %s", provErr)
+		}
+		processed := s.processMessages(ctx, log, userID, p, accessToken, messages, configByEmail)
+		log.InfoContext(ctx, "ingestion batch complete",
+			"listed", len(messages), "processed", processed)
+		if err := s.oauthRepo.UpdateLastSyncTo(ctx, userID, p.OAuthProvider(), syncPoint); err != nil {
+			log.ErrorContext(ctx, "failed to update last sync", "error", err)
+		}
 	}
 
-	processed := s.processMessages(ctx, log, userID, p, accessToken, messages, configByEmail)
-
-	log.InfoContext(ctx, "ingestion batch complete",
-		"listed", len(messages), "processed", processed)
-
-	if err := s.oauthRepo.UpdateLastSyncTo(ctx, userID, p.OAuthProvider(), syncPoint); err != nil {
-		log.ErrorContext(ctx, "failed to update last sync", "error", err)
-	}
 	return nil
+}
+
+// scanSubmissions catches forwarded sample emails for a user with a live
+// awaiting_forward intent. Separate from transaction ingestion: own RDR- query
+// windowed by SubmissionTokenLifetime (not last_sync), results route only to
+// AttachForward. No-op when the fork is unwired or there's no active intent.
+func (s *Service) scanSubmissions(ctx context.Context, log *slog.Logger, providerName, userID string) {
+	if !s.submissionsEnabled() {
+		return
+	}
+	active, err := s.submissions.HasActiveIntent(ctx, userID)
+	if err != nil {
+		// Never block transaction ingestion on this; the forward is retried on
+		// the next push / sweep.
+		log.WarnContext(ctx, "active-intent check failed; skipping submission scan", "error", err)
+		return
+	}
+	if !active {
+		return
+	}
+
+	p, err := s.providers.Get(providerName)
+	if err != nil {
+		log.ErrorContext(ctx, "unknown provider in submission scan", "error", err)
+		return
+	}
+	accessToken, provErr := s.oauthSvc.GetAccessToken(ctx, userID, p.OAuthProvider(), false)
+	if provErr != nil {
+		log.ErrorContext(ctx, "failed to get access token for submission scan", "error", provErr)
+		return
+	}
+
+	afterEpoch := time.Now().Add(-service.SubmissionTokenLifetime).Unix()
+	query := buildSubmissionQuery(p, afterEpoch)
+	if query == "" {
+		return
+	}
+	messages, provErr := p.ListMessages(ctx, accessToken, query, maxMessagesPerFetch)
+	if provErr != nil {
+		log.ErrorContext(ctx, "failed to list submission messages", "error", provErr)
+		return
+	}
+	for _, stub := range messages {
+		msg, provErr := p.GetMessage(ctx, accessToken, stub.MessageID)
+		if provErr != nil {
+			if provErr.Kind == domain.ErrNotFound {
+				continue
+			}
+			log.ErrorContext(ctx, "failed to get submission message",
+				"message_id", stub.MessageID, "error", provErr)
+			continue
+		}
+		token := s.extractToken(msg.Subject)
+		if token == "" {
+			continue
+		}
+		switch err := s.submissions.AttachForward(ctx, userID, token, msg); {
+		case err == nil:
+			log.InfoContext(ctx, "forwarded email attached to intent",
+				"message_id", msg.MessageID, "token", token)
+		case errors.Is(err, service.ErrStaleSubmissionToken):
+			// Benign: token matches no active intent (already attached or stale).
+		default:
+			log.ErrorContext(ctx, "template submission attach failed",
+				"message_id", msg.MessageID, "token", token, "error", err)
+		}
+	}
 }
 
 // runAsUserIfPool wraps fn in a user-scoped RLS tx when a pool is configured
@@ -156,27 +231,6 @@ func (s *Service) processMessages(
 			log.ErrorContext(ctx, "failed to get message",
 				"message_id", stub.MessageID, "error", provErr)
 			continue
-		}
-
-		// Tokenised forwards bypass the transaction parser. Failure semantics
-		// match the parser path: real errors don't increment processed;
-		// stale-token no-ops do.
-		if s.submissionsEnabled() {
-			if token := s.extractToken(msg.Subject); token != "" {
-				err := s.submissions.AttachForward(ctx, userID, token, msg)
-				switch {
-				case err == nil:
-					processed++
-				case errors.Is(err, service.ErrStaleSubmissionToken):
-					log.InfoContext(ctx, "forwarded email matched no active intent — dropping",
-						"message_id", msg.MessageID, "token", token)
-					processed++
-				default:
-					log.ErrorContext(ctx, "template submission attach failed",
-						"message_id", msg.MessageID, "token", token, "error", err)
-				}
-				continue
-			}
 		}
 
 		normalizedFrom := extractEmailAddr(msg.From)

@@ -83,51 +83,55 @@ ALTER TABLE template_submission_emails FORCE  ROW LEVEL SECURITY;
 -- Shape: USING filters reads/updates/deletes; WITH CHECK filters inserts.
 -- Admin GUC bypasses USING (read across users) but NOT WITH CHECK — admins
 -- read everything but can't write rows owned by other users by mistake.
+--
+-- NULLIF(..., ''): a pooled connection resets app.current_user_id to '' (not
+-- NULL) at tx end, and a bare ''::uuid throws 22P02 before the admin OR can
+-- short-circuit. NULLIF maps '' and NULL alike to NULL so the cast is safe.
 
 -- users: row id == current user
 CREATE POLICY users_self ON users
     FOR ALL TO raydar_app
     USING (
-        id = current_setting('app.current_user_id', true)::uuid
+        id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
         OR current_setting('app.is_admin', true) = 'true'
     )
-    WITH CHECK (id = current_setting('app.current_user_id', true)::uuid);
+    WITH CHECK (id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
 
 -- user_oauth_connections
 CREATE POLICY uoc_owner ON user_oauth_connections
     FOR ALL TO raydar_app
     USING (
-        user_id = current_setting('app.current_user_id', true)::uuid
+        user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
         OR current_setting('app.is_admin', true) = 'true'
     )
-    WITH CHECK (user_id = current_setting('app.current_user_id', true)::uuid);
+    WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
 
 -- transactions
 CREATE POLICY txn_owner ON transactions
     FOR ALL TO raydar_app
     USING (
-        user_id = current_setting('app.current_user_id', true)::uuid
+        user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
         OR current_setting('app.is_admin', true) = 'true'
     )
-    WITH CHECK (user_id = current_setting('app.current_user_id', true)::uuid);
+    WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
 
 -- sender_configurations
 CREATE POLICY sender_owner ON sender_configurations
     FOR ALL TO raydar_app
     USING (
-        user_id = current_setting('app.current_user_id', true)::uuid
+        user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
         OR current_setting('app.is_admin', true) = 'true'
     )
-    WITH CHECK (user_id = current_setting('app.current_user_id', true)::uuid);
+    WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
 
 -- template_submissions
 CREATE POLICY tsub_owner ON template_submissions
     FOR ALL TO raydar_app
     USING (
-        user_id = current_setting('app.current_user_id', true)::uuid
+        user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
         OR current_setting('app.is_admin', true) = 'true'
     )
-    WITH CHECK (user_id = current_setting('app.current_user_id', true)::uuid);
+    WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
 
 -- template_submission_emails: indirect ownership via parent submission.
 -- No UPDATE policy on purpose — rows are append-only after redaction.
@@ -138,7 +142,7 @@ CREATE POLICY tsub_email_owner ON template_submission_emails
             SELECT 1 FROM template_submissions ts
             WHERE ts.id = template_submission_emails.submission_id
               AND (
-                  ts.user_id = current_setting('app.current_user_id', true)::uuid
+                  ts.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
                   OR current_setting('app.is_admin', true) = 'true'
               )
         )
@@ -150,7 +154,7 @@ CREATE POLICY tsub_email_insert ON template_submission_emails
         EXISTS (
             SELECT 1 FROM template_submissions ts
             WHERE ts.id = template_submission_emails.submission_id
-              AND ts.user_id = current_setting('app.current_user_id', true)::uuid
+              AND ts.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
         )
     );
 
@@ -161,7 +165,7 @@ CREATE POLICY tsub_email_delete ON template_submission_emails
             SELECT 1 FROM template_submissions ts
             WHERE ts.id = template_submission_emails.submission_id
               AND (
-                  ts.user_id = current_setting('app.current_user_id', true)::uuid
+                  ts.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
                   OR current_setting('app.is_admin', true) = 'true'
               )
         )

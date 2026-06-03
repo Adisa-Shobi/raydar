@@ -16,28 +16,25 @@ func startOfTodayUTC() int64 {
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix()
 }
 
-// buildIngestionQuery composes the Gmail query: sender match OR submission
-// token in subject, then ANDed with the lookback. Returns "" when no path
-// is active so the caller can skip the job.
-func (s *Service) buildIngestionQuery(p email.EmailProvider, addresses []string, afterEpoch int64) string {
+// buildSenderQuery composes the transaction Gmail query: sender match ANDed with
+// the lookback. Returns "" when the user has no sender configs. Never RDR- — the
+// submission scan is separate (see buildSubmissionQuery).
+func buildSenderQuery(p email.EmailProvider, addresses []string, afterEpoch int64) string {
 	senderQ := p.BuildSenderQuery(addresses)
-	var submissionQ string
-	if s.submissionsEnabled() {
-		submissionQ = p.BuildSubjectQuery(service.SubmissionTokenPrefix)
-	}
-
-	var filter string
-	switch {
-	case senderQ != "" && submissionQ != "":
-		filter = "(" + senderQ + ") OR (" + submissionQ + ")"
-	case senderQ != "":
-		filter = senderQ
-	case submissionQ != "":
-		filter = submissionQ
-	default:
+	if senderQ == "" {
 		return ""
 	}
-	return filter + fmt.Sprintf(" after:%d", afterEpoch)
+	return senderQ + fmt.Sprintf(" after:%d", afterEpoch)
+}
+
+// buildSubmissionQuery composes the forward-token query: RDR- subject ANDed with
+// the lookback. Worker-only; windows on token lifetime, not last_sync.
+func buildSubmissionQuery(p email.EmailProvider, afterEpoch int64) string {
+	subjectQ := p.BuildSubjectQuery(service.SubmissionTokenPrefix)
+	if subjectQ == "" {
+		return ""
+	}
+	return subjectQ + fmt.Sprintf(" after:%d", afterEpoch)
 }
 
 // buildConfigMap indexes sender configurations by lowercased email pattern and

@@ -20,15 +20,17 @@ type Mock struct {
 	ApprovedByKey map[string]bool                       // key = user|bank|country
 
 	// Error injection — leave nil for the default code path.
-	CreateErr  error
-	ConfirmErr error
-	DiscardErr error
+	CreateErr          error
+	ConfirmErr         error
+	DiscardErr         error
+	HasActiveIntentErr error
 
 	// Call counters (always tracked).
-	CreateCalls  int
-	ConfirmCalls int
-	DiscardCalls int
-	AttachCalls  int
+	CreateCalls          int
+	ConfirmCalls         int
+	DiscardCalls         int
+	AttachCalls          int
+	HasActiveIntentCalls int
 }
 
 func New() *Mock {
@@ -79,6 +81,24 @@ func (m *Mock) FindActiveByToken(_ context.Context, userID, token string) (*doma
 		}
 	}
 	return nil, templatesubmission.ErrNotFound
+}
+
+func (m *Mock) HasActiveAwaitingForward(_ context.Context, userID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.HasActiveIntentCalls++
+	if m.HasActiveIntentErr != nil {
+		return false, m.HasActiveIntentErr
+	}
+	now := time.Now()
+	for _, in := range m.Intents {
+		if in.UserID == userID &&
+			in.Status == domain.SubmissionStatusAwaitingForward &&
+			in.TokenExpiresAt.After(now) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (m *Mock) AttachRedactedEmail(_ context.Context, intentID string, p templatesubmission.AttachEmailParams) (*domain.TemplateSubmission, error) {

@@ -11,16 +11,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/shobi/raydar-backend/internal/core/pgerr"
 	"github.com/shobi/raydar-backend/internal/core/database"
+	"github.com/shobi/raydar-backend/internal/core/pgerr"
 	"github.com/shobi/raydar-backend/internal/domain"
 )
 
 var (
-	ErrNotFound           = errors.New("template submission not found")
-	ErrWrongState         = errors.New("template submission is not in a valid state for this transition")
+	ErrNotFound            = errors.New("template submission not found")
+	ErrWrongState          = errors.New("template submission is not in a valid state for this transition")
 	ErrBankAlreadyApproved = errors.New("an approved submission already exists for this bank")
-	ErrTokenCollision     = errors.New("submission token collision")
+	ErrTokenCollision      = errors.New("submission token collision")
 )
 
 // Must match the CREATE UNIQUE INDEX in migration 000003.
@@ -33,6 +33,9 @@ type Repository interface {
 	// FindActiveByToken's user_id filter prevents cross-user binding via a
 	// guessed or shoulder-surfed token.
 	FindActiveByToken(ctx context.Context, userID, token string) (*domain.TemplateSubmission, error)
+	// HasActiveAwaitingForward reports whether the user has any awaiting_forward
+	// intent with a live token — gates the worker's submission scan.
+	HasActiveAwaitingForward(ctx context.Context, userID string) (bool, error)
 	AttachRedactedEmail(ctx context.Context, intentID string, email AttachEmailParams) (*domain.TemplateSubmission, error)
 	Confirm(ctx context.Context, userID, intentID string) (*domain.TemplateSubmission, error)
 	Discard(ctx context.Context, userID, intentID string) error
@@ -123,6 +126,21 @@ func (r *pgRepository) FindActiveByToken(ctx context.Context, userID, token stri
 		return nil, fmt.Errorf("finding active intent by token: %w", err)
 	}
 	return sub, nil
+}
+
+func (r *pgRepository) HasActiveAwaitingForward(ctx context.Context, userID string) (bool, error) {
+	var exists bool
+	err := database.From(ctx, r.db).QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM template_submissions
+			WHERE user_id = $1
+			  AND status = $2
+			  AND token_expires_at > now()
+		)`, userID, domain.SubmissionStatusAwaitingForward).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("checking active awaiting_forward intent: %w", err)
+	}
+	return exists, nil
 }
 
 func (r *pgRepository) AttachRedactedEmail(ctx context.Context, intentID string, email AttachEmailParams) (*domain.TemplateSubmission, error) {
@@ -387,4 +405,3 @@ func scanSubmissionEmail(row pgx.Row) (*domain.TemplateSubmissionEmail, error) {
 	}
 	return &e, nil
 }
-

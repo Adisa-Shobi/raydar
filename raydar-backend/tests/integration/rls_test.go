@@ -167,6 +167,67 @@ func TestRLS_AdminSeesAllUsers(t *testing.T) {
 	}
 }
 
+// TestRLS_AdminLookupSurvivesConnectionReuse reproduces the 22P02 bug fixed by
+// the NULLIF guard in migration 000010: a pooled connection that served a user
+// tx resets app.current_user_id to '' at commit, and a later admin tx on the
+// SAME connection then casts ''::uuid. With NULLIF it succeeds.
+func TestRLS_AdminLookupSurvivesConnectionReuse(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), dbURL(t))
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	defer pool.Close()
+
+	idA, _ := setupTwoUsers(t, pool)
+
+	ctx := context.Background()
+	// Pin ONE connection so the user tx and the later admin tx share it.
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	defer conn.Release()
+
+	// 1) User-scoped tx: set + commit app.current_user_id, which "poisons" the
+	//    placeholder GUC's reset value to '' on this connection.
+	utx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatalf("user begin: %v", err)
+	}
+	if _, err := utx.Exec(ctx, "SET LOCAL ROLE "+appRole); err != nil {
+		t.Fatalf("set role: %v", err)
+	}
+	if _, err := utx.Exec(ctx,
+		"SELECT set_config('app.current_user_id', $1, true)", idA.String(),
+	); err != nil {
+		t.Fatalf("set ctx: %v", err)
+	}
+	if _, err := utx.Exec(ctx, "SELECT count(*) FROM user_oauth_connections"); err != nil {
+		t.Fatalf("user select: %v", err)
+	}
+	if err := utx.Commit(ctx); err != nil {
+		t.Fatalf("user commit: %v", err)
+	}
+
+	// 2) Admin-scoped tx on the SAME connection: ROLE + is_admin, no
+	//    current_user_id. Must NOT throw 22P02.
+	atx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatalf("admin begin: %v", err)
+	}
+	defer func() { _ = atx.Rollback(ctx) }()
+	if _, err := atx.Exec(ctx, "SET LOCAL ROLE "+appRole); err != nil {
+		t.Fatalf("set role: %v", err)
+	}
+	if _, err := atx.Exec(ctx, "SELECT set_config('app.is_admin', 'true', true)"); err != nil {
+		t.Fatalf("set admin: %v", err)
+	}
+	var n int
+	if err := atx.QueryRow(ctx, "SELECT count(*) FROM user_oauth_connections").Scan(&n); err != nil {
+		t.Fatalf("admin lookup after connection reuse failed (the 22P02 bug): %v", err)
+	}
+}
+
 func TestRLS_CrossUserUpdateAffectsZeroRows(t *testing.T) {
 	pool, err := pgxpool.New(context.Background(), dbURL(t))
 	if err != nil {
