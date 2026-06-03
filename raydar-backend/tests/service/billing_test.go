@@ -37,8 +37,9 @@ func (f *fakeEntRepo) Upsert(_ context.Context, p plusentitlement.SyncParams) (*
 		f.rows[p.UserID] = map[string]domain.PlusEntitlement{}
 	}
 	existing, ok := f.rows[p.UserID][p.Source]
-	if ok && existing.LastEventTimestampMs >= p.LastEventTimestampMs {
-		return nil, nil // monotonic guard: stale no-op
+	if ok && (existing.LastEventTimestampMs > p.LastEventTimestampMs ||
+		(existing.LastEventTimestampMs == p.LastEventTimestampMs && existing.LastEventID == p.LastEventID)) {
+		return nil, nil // monotonic guard: stale or same-event no-op
 	}
 	region := p.PurchaseRegion
 	if ok && existing.PurchaseRegion != "" {
@@ -72,11 +73,13 @@ func (f *fakeEntRepo) Terminate(_ context.Context, userID string, eventTSms int6
 		if e.Status == domain.EntitlementStatusExpired || e.Status == domain.EntitlementStatusRefunded {
 			continue
 		}
-		if e.LastEventTimestampMs >= eventTSms {
+		if e.LastEventTimestampMs > eventTSms ||
+			(e.LastEventTimestampMs == eventTSms && e.LastEventID == lastEventID) {
 			continue
 		}
 		e.Status = status
 		e.WillRenew = false
+		e.LastEventID = lastEventID
 		e.LastEventTimestampMs = eventTSms
 		if refundedAt != nil {
 			e.RefundedAt = refundedAt
@@ -94,6 +97,8 @@ func (f *fakeEntRepo) get(userID, source string) (domain.PlusEntitlement, bool) 
 type fakeEventRepo struct {
 	status      map[string]string // rc_event_id -> processing_status
 	insertCalls int
+	failNext    *time.Time // nextRetryAt captured from the last MarkFailed
+	failRetries int        // retryCount captured from the last MarkFailed
 }
 
 func newFakeEventRepo() *fakeEventRepo { return &fakeEventRepo{status: map[string]string{}} }
@@ -116,8 +121,10 @@ func (f *fakeEventRepo) MarkProcessed(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeEventRepo) MarkFailed(_ context.Context, id string, _ int, _ *time.Time, _ string) error {
+func (f *fakeEventRepo) MarkFailed(_ context.Context, id string, retry int, next *time.Time, _ string) error {
 	f.status[id] = billingwebhookevent.StatusFailed
+	f.failNext = next
+	f.failRetries = retry
 	return nil
 }
 
@@ -331,10 +338,15 @@ func TestProcessEvent_GrantsPaid(t *testing.T) {
 }
 
 func TestProcessEvent_StateFromREST_NotBody(t *testing.T) {
-	// Body claims INITIAL_PURCHASE, but RC REST shows no active entitlement.
+	// RC REST shows no active entitlement (expired sub), so the body can't grant.
 	ent, ev := newFakeEntRepo(), newFakeEventRepo()
-	emptySub := &domain.RCSubscriber{Entitlements: map[string]domain.RCEntitlement{}, Subscriptions: map[string]domain.RCSubscription{}}
-	svc := newBillingSvc(ent, ev, map[string]bool{knownUUID: true}, emptySub, nil)
+	noPlusSub := &domain.RCSubscriber{
+		Entitlements: map[string]domain.RCEntitlement{},
+		Subscriptions: map[string]domain.RCSubscription{
+			"rc_monthly": {ExpiresDate: ptrTime(time.Now().Add(-time.Hour)), Store: "APP_STORE"},
+		},
+	}
+	svc := newBillingSvc(ent, ev, map[string]bool{knownUUID: true}, noPlusSub, nil)
 
 	if err := processOne(svc, "evt-spoof", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
 		t.Fatalf("unexpected err: %v", err)
@@ -461,13 +473,89 @@ func TestProcessEvent_MonotonicGuard(t *testing.T) {
 	_ = processOne(svc, "evt-new", "RENEWAL", knownUUID, "PRODUCTION", 200, "US")
 
 	// Older event (ts=100) arrives late with an expired subscriber view.
-	expiredSub := &domain.RCSubscriber{Entitlements: map[string]domain.RCEntitlement{}, Subscriptions: map[string]domain.RCSubscription{}}
+	expiredSub := &domain.RCSubscriber{
+		Entitlements: map[string]domain.RCEntitlement{},
+		Subscriptions: map[string]domain.RCSubscription{
+			"rc_monthly": {ExpiresDate: ptrTime(time.Now().Add(-time.Hour)), Store: "APP_STORE"},
+		},
+	}
 	svcOld := newBillingSvc(ent, ev, map[string]bool{knownUUID: true}, expiredSub, nil)
 	_ = processOne(svcOld, "evt-old", "EXPIRATION", knownUUID, "PRODUCTION", 100, "US")
 
 	got, _ := ent.get(knownUUID, domain.EntitlementSourcePaid)
 	if !got.IsActive(time.Now()) {
 		t.Fatal("a stale older event must not revoke a fresher entitlement (monotonic guard)")
+	}
+}
+
+func TestProcessEvent_EmptyBodyRefusesWrite(t *testing.T) {
+	// A fully-empty RC body must not revoke; it returns a retryable error.
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	empty := &domain.RCSubscriber{Entitlements: map[string]domain.RCEntitlement{}, Subscriptions: map[string]domain.RCSubscription{}}
+	svc := newBillingSvc(ent, ev, map[string]bool{knownUUID: true}, empty, nil)
+	if err := processOne(svc, "evt-empty", "RENEWAL", knownUUID, "PRODUCTION", 100, "US"); err == nil {
+		t.Fatal("empty subscriber body must return a retryable error, not silently process")
+	}
+	if _, ok := ent.get(knownUUID, domain.EntitlementSourcePaid); ok {
+		t.Fatal("empty body must not write an entitlement")
+	}
+}
+
+func TestProcessEvent_TransferDowngradesFromGrantsTo(t *testing.T) {
+	// RC moves the subscription off knownUUID onto knownUUID2 and sends no further
+	// event for the loser. The from-party is downgraded straight from the event
+	// (its now-empty RC body is never consulted); the to-party is granted via REST.
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	future := time.Now().Add(720 * time.Hour)
+	// from-party starts with active paid Plus from an older event.
+	ent.rows[knownUUID] = map[string]domain.PlusEntitlement{
+		domain.EntitlementSourcePaid: {
+			UserID: knownUUID, Source: domain.EntitlementSourcePaid, Status: domain.EntitlementStatusActive,
+			PeriodEnd: &future, Environment: domain.EnvironmentProduction, LastEventTimestampMs: 50,
+		},
+	}
+	svc := newBillingSvc(ent, ev, map[string]bool{knownUUID: true, knownUUID2: true}, activeSubscriber(future, nil), nil)
+	body := []byte(`{"api_version":"1.0","event":{"id":"evt-xfer","type":"TRANSFER","environment":"PRODUCTION","event_timestamp_ms":100,` +
+		`"transferred_from":["` + knownUUID + `"],"transferred_to":["` + knownUUID2 + `"]}}`)
+	if err := svc.ProcessEvent(context.Background(), billingwebhookevent.Event{
+		RCEventID: "evt-xfer", EventType: "TRANSFER", Payload: body, EventTimestampMs: 100,
+	}); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	from, ok := ent.get(knownUUID, domain.EntitlementSourcePaid)
+	if !ok || from.Status != domain.EntitlementStatusExpired || from.WillRenew {
+		t.Fatalf("transferred_from party must be downgraded; got status=%q will_renew=%v", from.Status, from.WillRenew)
+	}
+	to, ok := ent.get(knownUUID2, domain.EntitlementSourcePaid)
+	if !ok || to.Status != domain.EntitlementStatusActive {
+		t.Fatalf("transferred_to party must be granted active Plus; got %+v", to)
+	}
+	if ev.status["evt-xfer"] != billingwebhookevent.StatusProcessed {
+		t.Fatalf("expected processed, got %q", ev.status["evt-xfer"])
+	}
+}
+
+func TestProcessEvent_SubscriptionPausedNoMutation(t *testing.T) {
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	svc := newBillingSvc(ent, ev, map[string]bool{knownUUID: true}, activeSubscriber(time.Now().Add(time.Hour), nil), nil)
+	_ = processOne(svc, "evt-pause", "SUBSCRIPTION_PAUSED", knownUUID, "PRODUCTION", 100, "US")
+	if ev.status["evt-pause"] != billingwebhookevent.StatusProcessed {
+		t.Fatalf("SUBSCRIPTION_PAUSED should be processed (audit only), got %q", ev.status["evt-pause"])
+	}
+	if len(ent.rows[knownUUID]) != 0 {
+		t.Fatal("SUBSCRIPTION_PAUSED must not revoke or mutate entitlements")
+	}
+}
+
+func TestProcessEvent_SameMsDistinctEventApplies(t *testing.T) {
+	// Distinct events at the same ms must both apply; only a re-delivery drops.
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	svc := newBillingSvc(ent, ev, map[string]bool{knownUUID: true}, activeSubscriber(time.Now().Add(720*time.Hour), nil), nil)
+	_ = processOne(svc, "evt-a", "RENEWAL", knownUUID, "PRODUCTION", 100, "US")
+	_ = processOne(svc, "evt-b", "RENEWAL", knownUUID, "PRODUCTION", 100, "US")
+	got, _ := ent.get(knownUUID, domain.EntitlementSourcePaid)
+	if got.LastEventID != "evt-b" {
+		t.Fatalf("a same-ms distinct event must apply (not be dropped as stale); got last_event_id %q", got.LastEventID)
 	}
 }
 
@@ -490,6 +578,22 @@ func TestResolveEntitlement_Priority(t *testing.T) {
 	}
 	if !st.HasPlus || st.Source != domain.EntitlementSourcePaid {
 		t.Fatalf("paid must win over trial; got has_plus=%v source=%q", st.HasPlus, st.Source)
+	}
+}
+
+func TestResolveEntitlement_Trial(t *testing.T) {
+	ent := newFakeEntRepo()
+	future := time.Now().Add(time.Hour)
+	ent.rows[knownUUID] = map[string]domain.PlusEntitlement{
+		domain.EntitlementSourceTrial: {UserID: knownUUID, Source: "trial", Status: "active", PeriodEnd: &future, Environment: "PRODUCTION"},
+	}
+	svc := newBillingSvc(ent, newFakeEventRepo(), nil, nil, nil)
+	st, err := svc.ResolveEntitlement(context.Background(), knownUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.HasPlus || st.Source != domain.EntitlementSourceTrial || !st.InTrial {
+		t.Fatalf("trial should resolve has_plus=true source=trial in_trial=true; got %+v", st)
 	}
 }
 
@@ -524,5 +628,43 @@ func TestResolveEntitlement_SandboxExcludedInProd(t *testing.T) {
 	st, _ := svc.ResolveEntitlement(context.Background(), knownUUID)
 	if st.HasPlus {
 		t.Fatal("sandbox entitlement must be excluded in production")
+	}
+}
+
+// ============================================================
+// FailEvent — backoff, DLQ, non-retryable short-circuit
+// ============================================================
+
+func TestFailEvent_RetryableSchedulesBackoff(t *testing.T) {
+	ev := newFakeEventRepo()
+	svc := newBillingSvc(newFakeEntRepo(), ev, nil, nil, nil)
+	e := billingwebhookevent.Event{RCEventID: "evt-x", RetryCount: 0}
+	svc.FailEvent(context.Background(), e, domain.NewUnavailableError("revenuecat", "GetSubscriber", errors.New("503")))
+	if ev.failNext == nil {
+		t.Fatal("a retryable failure under the cap must schedule next_retry_at")
+	}
+	if ev.status["evt-x"] != billingwebhookevent.StatusFailed {
+		t.Fatalf("expected failed, got %q", ev.status["evt-x"])
+	}
+}
+
+func TestFailEvent_NonRetryableDLQsImmediately(t *testing.T) {
+	ev := newFakeEventRepo()
+	svc := newBillingSvc(newFakeEntRepo(), ev, nil, nil, nil)
+	e := billingwebhookevent.Event{RCEventID: "evt-401", RetryCount: 0}
+	svc.FailEvent(context.Background(), e, domain.NewAuthenticationError("revenuecat", "GetSubscriber", errors.New("401")))
+	if ev.failNext != nil {
+		t.Fatal("a non-retryable provider error must DLQ immediately (no next_retry_at)")
+	}
+}
+
+func TestFailEvent_ExhaustedRetriesDLQ(t *testing.T) {
+	ev := newFakeEventRepo()
+	svc := newBillingSvc(newFakeEntRepo(), ev, nil, nil, nil)
+	// billingCfg sets WorkerMaxRetries=8; RetryCount=8 -> retry=9 > cap -> DLQ.
+	e := billingwebhookevent.Event{RCEventID: "evt-dlq", RetryCount: 8}
+	svc.FailEvent(context.Background(), e, domain.NewUnavailableError("revenuecat", "GetSubscriber", errors.New("503")))
+	if ev.failNext != nil {
+		t.Fatal("exhausted retries must DLQ (no next_retry_at)")
 	}
 }

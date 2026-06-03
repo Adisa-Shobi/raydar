@@ -60,7 +60,7 @@ CREATE TABLE plus_entitlements (
     CONSTRAINT uq_plus_entitlements_user_source UNIQUE (user_id, source)
 );
 
-CREATE INDEX idx_plus_entitlements_user ON plus_entitlements (user_id);
+-- user_id lookups are served by the leading column of uq_plus_entitlements_user_source.
 -- #207 queries refunded entitlements to restore consumed credit days.
 CREATE INDEX idx_plus_entitlements_refunded ON plus_entitlements (status) WHERE status = 'refunded';
 

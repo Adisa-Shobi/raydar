@@ -116,7 +116,11 @@ func (r *pgRepository) Upsert(ctx context.Context, p SyncParams) (*domain.PlusEn
 			refunded_at                = COALESCE(EXCLUDED.refunded_at, plus_entitlements.refunded_at),
 			last_event_id              = EXCLUDED.last_event_id,
 			last_event_timestamp_ms    = EXCLUDED.last_event_timestamp_ms
+		-- Monotonic guard, tiebroken on event id: a newer event (or a same-ms
+		-- event with a different id) applies; a re-delivered event is a no-op.
 		WHERE plus_entitlements.last_event_timestamp_ms < EXCLUDED.last_event_timestamp_ms
+		   OR (plus_entitlements.last_event_timestamp_ms = EXCLUDED.last_event_timestamp_ms
+		       AND plus_entitlements.last_event_id IS DISTINCT FROM EXCLUDED.last_event_id)
 		RETURNING `+entColumns,
 		p.UserID, p.Source, p.Status, p.PeriodStart, p.PeriodEnd, p.WillRenew,
 		p.PurchaseRegion, p.Store, p.Environment, p.RCProductID,
@@ -164,7 +168,8 @@ func (r *pgRepository) Terminate(ctx context.Context, userID string, eventTSms i
 		WHERE user_id = $1
 		  AND source = 'paid'
 		  AND status NOT IN ('expired', 'refunded')
-		  AND last_event_timestamp_ms < $2`,
+		  AND (last_event_timestamp_ms < $2
+		       OR (last_event_timestamp_ms = $2 AND last_event_id IS DISTINCT FROM NULLIF($5, '')))`,
 		userID, eventTSms, status, refundedAt, lastEventID)
 	if err != nil {
 		return fmt.Errorf("terminating entitlements: %w", err)

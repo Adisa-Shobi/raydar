@@ -57,6 +57,8 @@ type Repository interface {
 	ClaimBatch(ctx context.Context, limit int, lease time.Duration) ([]Event, error)
 	MarkProcessed(ctx context.Context, rcEventID string) error
 	// MarkFailed schedules the next attempt; nextRetryAt=nil means terminal (DLQ).
+	// Only affects a row still 'processing', so a straggler whose lease expired
+	// can't resurrect one another worker already finished.
 	MarkFailed(ctx context.Context, rcEventID string, retryCount int, nextRetryAt *time.Time, errMsg string) error
 	// MarkStatus sets a terminal non-failure status and clears the lease.
 	MarkStatus(ctx context.Context, rcEventID, status string, errMsg *string) error
@@ -149,7 +151,8 @@ func (r *pgRepository) MarkFailed(ctx context.Context, rcEventID string, retryCo
 		UPDATE billing_webhook_events
 		SET processing_status = 'failed', retry_count = $2,
 		    next_retry_at = $3, error = $4
-		WHERE rc_event_id = $1`, rcEventID, retryCount, nextRetryAt, errMsg)
+		WHERE rc_event_id = $1 AND processing_status = 'processing'`,
+		rcEventID, retryCount, nextRetryAt, errMsg)
 	if err != nil {
 		return fmt.Errorf("marking event failed: %w", err)
 	}

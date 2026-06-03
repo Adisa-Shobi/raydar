@@ -120,6 +120,49 @@ func TestPlusEntitlement_MonotonicGuardAndRegionSnapshot(t *testing.T) {
 	}
 }
 
+// Same ms, different rc_event_id must apply; re-delivery of the same id no-ops.
+func TestPlusEntitlement_SameMsDistinctEventApplies(t *testing.T) {
+	pool := billingPool(t)
+	repo := plusentitlement.NewPgRepository(pool)
+	ctx := context.Background()
+	uid := seedUser(t, pool, "ent-samems-"+time.Now().Format("150405.000000")+"@x.io").String()
+
+	p1 := paidParams(uid, 500, "US", domain.EntitlementStatusActive)
+	p1.LastEventID = "evt-a"
+	upsert(t, pool, repo, uid, p1)
+
+	// Same ts=500, different event id -> applies.
+	p2 := paidParams(uid, 500, "US", domain.EntitlementStatusCancelled)
+	p2.LastEventID = "evt-b"
+	var applied *domain.PlusEntitlement
+	if err := rls.RunInTx(ctx, pool, uid, func(ctx context.Context) error {
+		ent, err := repo.Upsert(ctx, p2)
+		applied = ent
+		return err
+	}); err != nil {
+		t.Fatalf("same-ms upsert: %v", err)
+	}
+	if applied == nil {
+		t.Fatal("a same-ms distinct event must apply, not no-op")
+	}
+	if rows := getByUser(t, pool, repo, uid); rows[0].LastEventID != "evt-b" || rows[0].Status != domain.EntitlementStatusCancelled {
+		t.Fatalf("expected evt-b/cancelled to apply, got %q/%q", rows[0].LastEventID, rows[0].Status)
+	}
+
+	// Re-delivery of the same event id at the same ts -> no-op.
+	var dup *domain.PlusEntitlement
+	if err := rls.RunInTx(ctx, pool, uid, func(ctx context.Context) error {
+		ent, err := repo.Upsert(ctx, p2)
+		dup = ent
+		return err
+	}); err != nil {
+		t.Fatalf("duplicate upsert: %v", err)
+	}
+	if dup != nil {
+		t.Fatal("re-delivery of the same event id must be a no-op")
+	}
+}
+
 // --- RLS isolation ---
 
 func TestPlusEntitlement_RLSIsolation(t *testing.T) {
@@ -218,7 +261,65 @@ func TestBillingWebhookEvent_ClaimLeases(t *testing.T) {
 	}
 }
 
+// MarkFailed must not flip a row another worker already finished. Under the
+// lease + SKIP LOCKED model a slow straggler can return after its claim expired
+// and a second worker processed the event; the guard keeps the terminal status.
+func TestBillingWebhookEvent_MarkFailedDoesNotResurrectTerminal(t *testing.T) {
+	pool := billingPool(t)
+	repo := billingwebhookevent.NewPgRepository(pool)
+	stamp := time.Now().Format("150405.000000")
+
+	// A finished event another worker marked processed.
+	done := "mf-done-" + stamp
+	insertEvent(t, pool, repo, done)
+	mustAdmin(t, pool, func(ctx context.Context) error { return repo.MarkProcessed(ctx, done) })
+	// Straggler failure is a no-op; the row stays processed.
+	mustAdmin(t, pool, func(ctx context.Context) error {
+		return repo.MarkFailed(ctx, done, 1, nil, "straggler")
+	})
+	if got := eventStatus(t, pool, repo, done); got != billingwebhookevent.StatusProcessed {
+		t.Fatalf("processed row must survive a straggler MarkFailed; got %q", got)
+	}
+
+	// Normal path: a row still processing does fail.
+	live := "mf-live-" + stamp
+	insertEvent(t, pool, repo, live)
+	mustAdmin(t, pool, func(ctx context.Context) error {
+		_, err := repo.ClaimBatch(ctx, 100, 5*time.Minute) // flips received -> processing
+		return err
+	})
+	next := time.Now().Add(time.Minute)
+	mustAdmin(t, pool, func(ctx context.Context) error {
+		return repo.MarkFailed(ctx, live, 1, &next, "boom")
+	})
+	if got := eventStatus(t, pool, repo, live); got != billingwebhookevent.StatusFailed {
+		t.Fatalf("processing row must fail; got %q", got)
+	}
+}
+
 // --- helpers ---
+
+func mustAdmin(t *testing.T, pool *pgxpool.Pool, fn func(context.Context) error) {
+	t.Helper()
+	if err := rls.RunAsAdmin(context.Background(), pool, fn); err != nil {
+		t.Fatalf("admin tx: %v", err)
+	}
+}
+
+// eventStatus reads a row's processing_status via the InsertIfNew conflict path.
+func eventStatus(t *testing.T, pool *pgxpool.Pool, repo billingwebhookevent.Repository, id string) string {
+	t.Helper()
+	var status string
+	mustAdmin(t, pool, func(ctx context.Context) error {
+		_, s, err := repo.InsertIfNew(ctx, billingwebhookevent.InsertParams{
+			RCEventID: id, EventType: "RENEWAL", Environment: "PRODUCTION",
+			EventTimestampMs: 1, Payload: []byte(`{}`), AuthVerified: true,
+		})
+		status = s
+		return err
+	})
+	return status
+}
 
 func upsert(t *testing.T, pool *pgxpool.Pool, repo plusentitlement.Repository, uid string, p plusentitlement.SyncParams) {
 	t.Helper()
