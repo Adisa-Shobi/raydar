@@ -89,19 +89,9 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
 
         final onboarded = authState.user?.onboardingComplete == true;
 
-        // Lock gates only fire once LockCubit has hydrated; defaults would
-        // route a real-PIN user to /pin-setup over their existing PIN.
-        if (onboarded && lockState.isReady) {
-          if (lockState.hasPin &&
-              !lockState.isUnlocked &&
-              location != Routes.lock) {
-            return Routes.lock;
-          }
-          if (!lockState.hasPin &&
-              location != Routes.pinSetup &&
-              location != Routes.lock) {
-            return Routes.pinSetup;
-          }
+        // Only first-time PIN setup is routed; unlock is handled by the AppLock overlay.
+        if (onboarded && lockState.isReady && !lockState.hasPin) {
+          if (location != Routes.pinSetup) return Routes.pinSetup;
         }
       }
 
@@ -114,14 +104,14 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
         builder: (context, state) => const SplashScreen(),
       ),
       GoRoute(
-        path: Routes.lock,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const PinUnlockScreen(),
-      ),
-      GoRoute(
         path: Routes.pinSetup,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const PinSetupScreen(),
+      ),
+      GoRoute(
+        path: Routes.changePin,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const ChangePinScreen(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>

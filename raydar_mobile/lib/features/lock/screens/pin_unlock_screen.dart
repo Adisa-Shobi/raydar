@@ -1,22 +1,29 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_app_lock/flutter_app_lock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
-import 'package:raydar_mobile/core/routing/routes.dart';
+import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
+import 'package:raydar_mobile/core/utils/initials.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/lock/cubit/lock_cubit.dart';
 import 'package:raydar_mobile/features/lock/cubit/pin_unlock_cubit.dart';
 import 'package:raydar_mobile/features/lock/cubit/pin_unlock_state.dart';
 import 'package:raydar_mobile/features/lock/data/lock_repository.dart';
+import 'package:raydar_mobile/features/lock/lock_constants.dart';
 import 'package:raydar_mobile/features/lock/services/biometric_service.dart';
 import 'package:raydar_mobile/features/lock/widgets/bio_glyph.dart';
+import 'package:raydar_mobile/features/lock/widgets/bio_scanning_overlay.dart';
+import 'package:raydar_mobile/features/lock/widgets/lockout_countdown.dart';
 import 'package:raydar_mobile/features/lock/widgets/pin_dots.dart';
 import 'package:raydar_mobile/features/lock/widgets/pin_keypad.dart';
+import 'package:raydar_mobile/features/lock/widgets/pin_screen_header.dart';
+import 'package:raydar_mobile/features/lock/widgets/pin_status_text.dart';
 
 class PinUnlockScreen extends StatelessWidget {
   const PinUnlockScreen({super.key});
@@ -24,17 +31,13 @@ class PinUnlockScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => PinUnlockCubit(
-        repository: context.read<LockRepository>(),
-        lockCubit: context.read<LockCubit>(),
-      )..init(),
+      create: (context) =>
+          PinUnlockCubit(repository: context.read<LockRepository>())..init(),
       child: const _PinUnlockView(),
     );
   }
 }
 
-// Stateful because the lockout countdown needs a per-second ticker;
-// pin_setup_screen has no countdown and stays stateless.
 class _PinUnlockView extends StatefulWidget {
   const _PinUnlockView();
 
@@ -43,159 +46,238 @@ class _PinUnlockView extends StatefulWidget {
 }
 
 class _PinUnlockViewState extends State<_PinUnlockView> {
-  Timer? _countdownTicker;
-
   @override
-  void dispose() {
-    _countdownTicker?.cancel();
-    super.dispose();
+  void initState() {
+    super.initState();
+    // The lock screen mounts on cold start and every resume re-show; re-check
+    // biometric enrollment so a changed face/fingerprint drops the opt-in.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<LockCubit>().revalidateBiometric();
+    });
   }
 
   void _onStatusChange(BuildContext context, PinUnlockState state) {
     switch (state.status) {
       case PinUnlockStatus.error:
+        HapticFeedback.mediumImpact();
         Future.delayed(
-          const Duration(milliseconds: 700),
+          LockConstants.errorResetDelay,
           context.read<PinUnlockCubit>().reset,
         );
       case PinUnlockStatus.success:
-        context.go(Routes.home);
-      case PinUnlockStatus.lockedOut:
-        _startTicker();
+        // Hold briefly so the dots settle, then let AppLock dismiss the lock.
+        final appLock = AppLock.of(context);
+        Future.delayed(LockConstants.successDwell, () => appLock?.didUnlock());
       case PinUnlockStatus.idle:
       case PinUnlockStatus.verifying:
       case PinUnlockStatus.biometricScanning:
-        _stopTicker();
+      case PinUnlockStatus.lockedOut:
+        break;
     }
   }
 
-  void _startTicker() {
-    if (_countdownTicker != null) return;
-    _countdownTicker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  void _stopTicker() {
-    _countdownTicker?.cancel();
-    _countdownTicker = null;
+  Future<void> _confirmLogout(BuildContext context) async {
+    final authCubit = context.read<AuthCubit>();
+    final appLock = AppLock.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log out?'),
+        content: const Text(
+          "You'll be signed out and can set a new PIN after logging back in.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    // Logout clears the PIN (service_locator) → LockGate disables AppLock;
+    // didUnlock pops the lock overlay so the router can route to /login.
+    // Always dismiss the overlay, even if logout throws, so the user can't be
+    // trapped on the lock screen.
+    try {
+      await authCubit.logout();
+    } finally {
+      appLock?.didUnlock();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      child: AppScaffold(
-        body: BlocConsumer<PinUnlockCubit, PinUnlockState>(
-          listenWhen: (prev, curr) => prev.status != curr.status,
-          listener: _onStatusChange,
-          builder: (context, state) {
-            final cubit = context.read<PinUnlockCubit>();
-            final lockState = context.watch<LockCubit>().state;
-            final user = context.watch<AuthCubit>().state.user;
-            final greeting = _greetingFor(user?.email);
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
 
-            final isError = state.status == PinUnlockStatus.error;
-            final isSuccess = state.status == PinUnlockStatus.success;
-            final isLockedOut = state.status == PinUnlockStatus.lockedOut;
+    return AppScaffold(
+      body: BlocConsumer<PinUnlockCubit, PinUnlockState>(
+        listenWhen: (prev, curr) => prev.status != curr.status,
+        listener: _onStatusChange,
+        builder: (context, state) {
+          final cubit = context.read<PinUnlockCubit>();
+          final lockState = context.watch<LockCubit>().state;
+          final email = context.watch<AuthCubit>().state.userEmail ?? '';
 
-            final showBio =
-                lockState.biometricEnabled && lockState.biometricAvailable;
-            final bioKind = lockState.biometric == BiometricKind.fingerprint
-                ? BioGlyphKind.fingerprint
-                : BioGlyphKind.face;
+          final isError = state.status == PinUnlockStatus.error;
+          final isSuccess = state.status == PinUnlockStatus.success;
+          final isScanning = state.status == PinUnlockStatus.biometricScanning;
+          final isLoading =
+              state.status == PinUnlockStatus.verifying || isScanning;
 
-            String subtitle;
-            Color subtitleColor;
-            if (isSuccess) {
-              subtitle = 'Welcome back';
-              subtitleColor = context.colorScheme.tertiary;
-            } else if (isLockedOut) {
-              final remaining = state.remainingLockout;
-              subtitle = remaining.inSeconds <= 0
-                  ? 'Try again now.'
-                  : 'Too many attempts. Try again in ${_formatRemaining(remaining)}.';
-              subtitleColor = context.colorScheme.error;
-            } else if (isError) {
-              subtitle = 'Incorrect PIN. Try again.';
-              subtitleColor = context.colorScheme.error;
-            } else {
-              subtitle = 'Enter your 6-digit PIN to continue';
-              subtitleColor = context.colorScheme.onSurfaceVariant;
-            }
+          final showBio =
+              lockState.biometricEnabled && lockState.biometricAvailable;
+          // Face glyph only for true Face ID; fingerprint covers fingerprint
+          // and Android's generic strong/weak ("other") biometrics, which are
+          // overwhelmingly fingerprint sensors.
+          final bioKind = lockState.biometric == BiometricKind.faceId
+              ? BioGlyphKind.face
+              : BioGlyphKind.fingerprint;
 
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
-                child: Column(
-                  children: [
-                    AppSpacing.verticalXxl,
-                    Text(
-                      'Welcome back',
-                      style: context.textTheme.labelSmall?.copyWith(
-                        color: context.colorScheme.onSurfaceVariant,
-                        letterSpacing: 1.5,
+          return Stack(
+            children: [
+              SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppSpacing.verticalXxl,
+                      _UnlockHeader(email: email),
+                      AppSpacing.verticalXxl,
+                      PinDots(
+                        length: cubit.pinLength,
+                        value: state.entry,
+                        error: isError,
+                        success: isSuccess,
+                        loading: isLoading,
+                        reduceMotion: reduceMotion,
                       ),
-                    ),
-                    SizedBox(height: AppSpacing.sm.h),
-                    Text(
-                      greeting,
-                      style: context.textTheme.headlineSmall?.copyWith(
-                        color: context.colorScheme.primary,
+                      SizedBox(height: AppSpacing.lg.h),
+                      if (state.status == PinUnlockStatus.lockedOut)
+                        LockoutCountdown(until: state.lockoutUntil)
+                      else
+                        PinStatusText(
+                          text: _statusText(state.status),
+                          color: _statusColor(context, state.status),
+                        ),
+                      const Spacer(),
+                      PinKeypad(
+                        onDigit: cubit.enterDigit,
+                        onDelete: cubit.deleteDigit,
+                        onBiometric: showBio
+                            ? () => cubit.tryBiometric()
+                            : null,
+                        bioKind: bioKind,
+                        disabled: state.isBusy,
                       ),
-                    ),
-                    SizedBox(height: AppSpacing.sm.h),
-                    AnimatedDefaultTextStyle(
-                      duration: const Duration(milliseconds: 160),
-                      style: context.textTheme.bodyMedium!.copyWith(
-                        color: subtitleColor,
+                      SizedBox(height: AppSpacing.xl.h),
+                      _LogoutFooter(
+                        onTap: state.isBusy
+                            ? null
+                            : () => _confirmLogout(context),
                       ),
-                      child: Text(subtitle),
-                    ),
-                    const Spacer(),
-                    PinDots(
-                      length: cubit.pinLength,
-                      value: state.entry,
-                      error: isError,
-                      success: isSuccess,
-                    ),
-                    const Spacer(),
-                    PinKeypad(
-                      onDigit: cubit.enterDigit,
-                      onDelete: cubit.deleteDigit,
-                      onBiometric: showBio ? () => cubit.tryBiometric() : null,
-                      bioKind: bioKind,
-                      disabled: state.isBusy,
-                    ),
-                    AppSpacing.verticalXl,
-                  ],
+                      AppSpacing.verticalSm,
+                    ],
+                  ),
                 ),
               ),
-            );
-          },
-        ),
+              if (isScanning)
+                BioScanningOverlay(kind: bioKind, reduceMotion: reduceMotion),
+            ],
+          );
+        },
       ),
     );
   }
 
-  String _greetingFor(String? email) {
-    if (email == null || email.isEmpty) return 'Hello';
-    final localPart = email.split('@').first;
-    if (localPart.isEmpty) return 'Hello';
-    final first = localPart[0].toUpperCase();
-    return 'Hello, $first${localPart.substring(1)}';
-  }
+  String _statusText(PinUnlockStatus status) => switch (status) {
+    PinUnlockStatus.success => 'Unlocked',
+    PinUnlockStatus.biometricScanning => 'Authenticating…',
+    PinUnlockStatus.verifying => 'Checking…',
+    PinUnlockStatus.error => 'Incorrect PIN. Try again.',
+    _ => 'Enter your 6-digit PIN to continue',
+  };
 
-  String _formatRemaining(Duration remaining) {
-    final secs = remaining.inSeconds;
-    if (secs < 60) return '${secs}s';
-    final mins = remaining.inMinutes;
-    if (mins < 60) {
-      final s = secs % 60;
-      return s == 0 ? '${mins}m' : '${mins}m ${s}s';
-    }
-    final hours = remaining.inHours;
-    final m = mins % 60;
-    return m == 0 ? '${hours}h' : '${hours}h ${m}m';
+  Color _statusColor(BuildContext context, PinUnlockStatus status) =>
+      switch (status) {
+        PinUnlockStatus.success => context.colorScheme.tertiary,
+        PinUnlockStatus.error => context.colorScheme.error,
+        _ => context.colorScheme.onSurfaceVariant,
+      };
+}
+
+/// Identity header: avatar initials + greeting + the account email.
+class _UnlockHeader extends StatelessWidget {
+  const _UnlockHeader({required this.email});
+
+  final String email;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 56.r,
+          height: 56.r,
+          decoration: BoxDecoration(
+            color: context.colorScheme.surfaceContainerHigh,
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            extractInitials(email),
+            style: context.textTheme.titleMedium?.copyWith(
+              color: context.colorScheme.onSurfaceVariant,
+              fontSize: 18.sp,
+            ),
+          ),
+        ),
+        SizedBox(height: AppSpacing.xl.h),
+        PinScreenHeader(
+          title: 'Welcome back',
+          subtitle: email.isEmpty ? null : email,
+        ),
+      ],
+    );
+  }
+}
+
+/// "Not your account? Log out" — triggers the local logout flow.
+class _LogoutFooter extends StatelessWidget {
+  const _LogoutFooter({required this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Not your account? ',
+            style: context.textTheme.bodyMedium?.copyWith(
+              color: context.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          GestureDetector(
+            onTap: onTap,
+            child: Text(
+              'Log out',
+              style: context.textTheme.bodyMedium?.copyWith(
+                color: AppColors.accentBlue,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

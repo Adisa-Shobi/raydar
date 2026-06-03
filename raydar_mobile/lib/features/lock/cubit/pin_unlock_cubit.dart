@@ -2,52 +2,40 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
-import 'package:raydar_mobile/features/lock/cubit/lock_cubit.dart';
+import 'package:raydar_mobile/features/lock/cubit/lockout_handler.dart';
 import 'package:raydar_mobile/features/lock/cubit/pin_entry.dart';
 import 'package:raydar_mobile/features/lock/cubit/pin_unlock_state.dart';
 import 'package:raydar_mobile/features/lock/data/lock_repository.dart';
+import 'package:raydar_mobile/features/lock/lock_constants.dart';
 
-class PinUnlockCubit extends Cubit<PinUnlockState> {
+class PinUnlockCubit extends Cubit<PinUnlockState>
+    with LockoutHandler<PinUnlockState> {
   PinUnlockCubit({
     required LockRepository repository,
-    required LockCubit lockCubit,
-    int pinLength = 6,
+    int pinLength = LockConstants.pinLength,
   }) : _repository = repository,
-       _lockCubit = lockCubit,
        _pinLength = pinLength,
        super(const PinUnlockState());
 
   final LockRepository _repository;
-  final LockCubit _lockCubit;
   final int _pinLength;
-  Timer? _lockoutTimer;
   bool _initialized = false;
 
   int get pinLength => _pinLength;
+
+  @override
+  LockRepository get lockRepository => _repository;
+  @override
+  DateTime? get lockoutUntil => state.lockoutUntil;
+  @override
+  bool get isLockedOut => state.isLockedOut;
 
   /// Awaited by the screen before allowing input so an active lockout
   /// cannot be bypassed by typing during hydration.
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
-    try {
-      final lockout = await _repository.getLockoutState();
-      if (isClosed) return;
-      if (lockout.isCurrentlyLocked) {
-        emit(
-          state.copyWith(
-            status: PinUnlockStatus.lockedOut,
-            attemptCount: lockout.attemptCount,
-            lockoutUntil: lockout.lockoutUntil,
-          ),
-        );
-        _startLockoutTimer();
-      } else if (lockout.attemptCount > 0) {
-        emit(state.copyWith(attemptCount: lockout.attemptCount));
-      }
-    } catch (err, stack) {
-      AppLogger.warning('PinUnlockCubit init failed: $err\n$stack');
-    }
+    await hydrateLockout();
   }
 
   void enterDigit(String digit) {
@@ -91,7 +79,7 @@ class PinUnlockCubit extends Cubit<PinUnlockState> {
 
   @override
   Future<void> close() {
-    _lockoutTimer?.cancel();
+    cancelLockoutTimer();
     return super.close();
   }
 
@@ -102,12 +90,12 @@ class PinUnlockCubit extends Cubit<PinUnlockState> {
       if (match) {
         await _onSuccess();
       } else {
-        await _onFailure();
+        await recordFailure();
       }
     } catch (err, stack) {
       AppLogger.error('PIN verify failed', err, stack);
       // Count storage faults as failed attempts; otherwise lockout is skirtable.
-      await _onFailure();
+      await recordFailure();
     }
   }
 
@@ -118,8 +106,7 @@ class PinUnlockCubit extends Cubit<PinUnlockState> {
       AppLogger.warning('clearLockoutState failed: $err\n$stack');
     }
     if (isClosed) return;
-    _lockoutTimer?.cancel();
-    _lockCubit.markUnlocked();
+    cancelLockoutTimer();
     emit(
       state.copyWith(
         status: PinUnlockStatus.success,
@@ -129,53 +116,58 @@ class PinUnlockCubit extends Cubit<PinUnlockState> {
     );
   }
 
-  Future<void> _onFailure() async {
-    try {
-      final next = await _repository.recordFailedAttempt();
-      if (isClosed) return;
-      if (next.isCurrentlyLocked) {
-        emit(
-          state.copyWith(
-            entry: '',
-            status: PinUnlockStatus.lockedOut,
-            attemptCount: next.attemptCount,
-            lockoutUntil: next.lockoutUntil,
-          ),
-        );
-        _startLockoutTimer();
-      } else {
-        emit(
-          state.copyWith(
-            status: PinUnlockStatus.error,
-            attemptCount: next.attemptCount,
-          ),
-        );
-      }
-    } catch (err, stack) {
-      AppLogger.warning('recordFailedAttempt failed: $err\n$stack');
-      if (isClosed) return;
-      emit(state.copyWith(status: PinUnlockStatus.error));
+  // ── LockoutHandler hooks ──
+
+  @override
+  void onLockoutHydrated(LockoutState lockout) {
+    if (lockout.isCurrentlyLocked) {
+      emit(
+        state.copyWith(
+          status: PinUnlockStatus.lockedOut,
+          attemptCount: lockout.attemptCount,
+          lockoutUntil: lockout.lockoutUntil,
+        ),
+      );
+    } else if (lockout.attemptCount > 0) {
+      emit(state.copyWith(attemptCount: lockout.attemptCount));
     }
   }
 
-  void _startLockoutTimer() {
-    _lockoutTimer?.cancel();
-    final remaining = state.remainingLockout;
-    if (remaining == Duration.zero) return;
-    _lockoutTimer = Timer(remaining + const Duration(milliseconds: 50), () {
-      if (isClosed) return;
-      if (state.isLockedOut) {
-        // Race: another failure extended the lockout while waiting.
-        _startLockoutTimer();
-        return;
-      }
-      emit(
-        state.copyWith(
-          entry: '',
-          status: PinUnlockStatus.idle,
-          lockoutUntil: null,
-        ),
-      );
-    });
+  @override
+  void onLockedOut(LockoutState lockout) {
+    emit(
+      state.copyWith(
+        entry: '',
+        status: PinUnlockStatus.lockedOut,
+        attemptCount: lockout.attemptCount,
+        lockoutUntil: lockout.lockoutUntil,
+      ),
+    );
+  }
+
+  @override
+  void onAttemptFailed(LockoutState lockout) {
+    emit(
+      state.copyWith(
+        status: PinUnlockStatus.error,
+        attemptCount: lockout.attemptCount,
+      ),
+    );
+  }
+
+  @override
+  void onLockoutError() {
+    emit(state.copyWith(status: PinUnlockStatus.error));
+  }
+
+  @override
+  void onLockoutCleared() {
+    emit(
+      state.copyWith(
+        entry: '',
+        status: PinUnlockStatus.idle,
+        lockoutUntil: null,
+      ),
+    );
   }
 }

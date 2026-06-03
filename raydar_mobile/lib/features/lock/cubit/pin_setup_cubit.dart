@@ -53,10 +53,6 @@ class PinSetupCubit extends Cubit<PinSetupState> {
     );
   }
 
-  void toggleBiometricOptIn(bool value) {
-    emit(state.copyWith(biometricOptIn: value));
-  }
-
   void resetAfterMismatch() {
     if (isClosed) return;
     if (state.status != PinSetupStatus.mismatch) return;
@@ -90,10 +86,16 @@ class PinSetupCubit extends Cubit<PinSetupState> {
 
     emit(state.copyWith(status: PinSetupStatus.saving));
     try {
+      // Biometric unlock is on by default whenever the device supports it.
+      final enableBiometric = _lockCubit.state.biometricAvailable;
       await _repository.setPin(pin);
-      await _repository.setBiometricEnabled(state.biometricOptIn);
+      await _repository.setBiometricEnabled(enableBiometric);
+      if (enableBiometric) {
+        // Snapshot enrollment so a later biometric change invalidates the opt-in.
+        await _repository.rememberBiometricState();
+      }
       if (isClosed) return;
-      _lockCubit.onPinSet(biometricEnabled: state.biometricOptIn);
+      _lockCubit.onPinSet(biometricEnabled: enableBiometric);
       emit(state.copyWith(status: PinSetupStatus.complete));
     } catch (err, stack) {
       AppLogger.error('PIN setup save failed', err, stack);

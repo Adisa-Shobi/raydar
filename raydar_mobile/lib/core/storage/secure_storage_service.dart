@@ -1,6 +1,42 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'storage_keys.dart';
+
+/// Immutable PIN verifier, persisted as a single JSON value (atomic write).
+class PinData {
+  const PinData({
+    required this.hash,
+    required this.salt,
+    required this.iterations,
+  });
+
+  /// base64 PBKDF2 output.
+  final String hash;
+
+  /// base64 salt.
+  final String salt;
+
+  /// PBKDF2 iteration count the [hash] was derived with.
+  final int iterations;
+
+  String _encode() =>
+      jsonEncode({'hash': hash, 'salt': salt, 'iterations': iterations});
+
+  static PinData? _tryDecode(String raw) {
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final hash = map['hash'] as String?;
+      final salt = map['salt'] as String?;
+      final iterations = map['iterations'] as int?;
+      if (hash == null || salt == null || iterations == null) return null;
+      return PinData(hash: hash, salt: salt, iterations: iterations);
+    } catch (_) {
+      return null;
+    }
+  }
+}
 
 class SecureStorageService {
   SecureStorageService()
@@ -97,31 +133,24 @@ class SecureStorageService {
 
   // ── PIN / biometric ──
 
-  Future<void> savePinHash({required String hash, required String salt}) async {
-    // Sequential + rollback: partial save (hash without salt) breaks verifyPin.
-    await _storage.write(key: StorageKeys.pinHash, value: hash);
-    try {
-      await _storage.write(key: StorageKeys.pinSalt, value: salt);
-    } catch (_) {
-      await _storage.delete(key: StorageKeys.pinHash);
-      rethrow;
-    }
+  /// Persist the PIN verifier as a single JSON value so the write is atomic
+  /// (no partial hash-without-salt state to roll back).
+  Future<void> savePinData(PinData data) async {
+    await _storage.write(key: StorageKeys.pinData, value: data._encode());
   }
 
-  Future<String?> getPinHash() => _storage.read(key: StorageKeys.pinHash);
-
-  Future<String?> getPinSalt() => _storage.read(key: StorageKeys.pinSalt);
+  Future<PinData?> getPinData() async {
+    final raw = await _storage.read(key: StorageKeys.pinData);
+    return raw == null ? null : PinData._tryDecode(raw);
+  }
 
   Future<bool> hasPin() async {
-    final hash = await getPinHash();
-    final salt = await getPinSalt();
-    return hash != null && salt != null;
+    return await _storage.read(key: StorageKeys.pinData) != null;
   }
 
   Future<void> clearPin() async {
     await Future.wait([
-      _storage.delete(key: StorageKeys.pinHash),
-      _storage.delete(key: StorageKeys.pinSalt),
+      _storage.delete(key: StorageKeys.pinData),
       _storage.delete(key: StorageKeys.biometricEnabled),
     ]);
     await clearPinAttemptState();
