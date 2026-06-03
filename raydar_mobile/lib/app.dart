@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_app_lock/flutter_app_lock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +8,9 @@ import 'package:raydar_mobile/core/theme/app_theme.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/lock/lock.dart';
+import 'package:raydar_mobile/features/lock/lock_constants.dart';
+import 'package:raydar_mobile/features/lock/widgets/lock_gate.dart';
+import 'package:raydar_mobile/features/lock/widgets/lock_privacy_cover.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
@@ -43,6 +47,15 @@ class App extends StatelessWidget {
             theme: AppTheme.light,
             debugShowCheckedModeBanner: false,
             routerConfig: sl<GoRouter>(),
+            // AppLock paints the PIN/biometric lock as an overlay above the
+            // router and re-locks on background after a grace period.
+            builder: (context, child) => AppLock(
+              initiallyEnabled: false,
+              initialBackgroundLockLatency: LockConstants.backgroundLockLatency,
+              lockScreenBuilder: (_) => const PinUnlockScreen(),
+              inactiveBuilder: (_) => const LockPrivacyCover(),
+              builder: (_, _) => LockGate(child: child!),
+            ),
           ),
         );
       },

@@ -8,8 +8,8 @@ class Routes {
   Routes._();
 
   static const String splash = '/splash';
-  static const String lock = '/lock';
   static const String pinSetup = '/pin-setup';
+  static const String changePin = '/settings/change-pin';
   static const String home = '/';
   static const String settings = '/settings';
   static const String login = '/login';

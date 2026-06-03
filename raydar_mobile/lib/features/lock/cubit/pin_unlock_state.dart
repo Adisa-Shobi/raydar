@@ -1,5 +1,5 @@
 import 'package:raydar_mobile/core/utils/copy_with_sentinel.dart';
-import 'package:raydar_mobile/features/lock/data/lockout.dart';
+import 'package:raydar_mobile/features/lock/cubit/lockout_status.dart';
 
 enum PinUnlockStatus {
   idle,
@@ -10,7 +10,7 @@ enum PinUnlockStatus {
   lockedOut,
 }
 
-class PinUnlockState {
+class PinUnlockState with LockoutStatus {
   const PinUnlockState({
     this.entry = '',
     this.status = PinUnlockStatus.idle,
@@ -21,6 +21,7 @@ class PinUnlockState {
   final String entry;
   final PinUnlockStatus status;
   final int attemptCount;
+  @override
   final DateTime? lockoutUntil;
 
   bool get isBusy =>
@@ -28,15 +29,6 @@ class PinUnlockState {
       status == PinUnlockStatus.biometricScanning ||
       status == PinUnlockStatus.success ||
       status == PinUnlockStatus.lockedOut;
-
-  bool get isLockedOut => isLockoutActive(lockoutUntil, now: defaultNow);
-
-  Duration get remainingLockout {
-    final until = lockoutUntil;
-    if (until == null) return Duration.zero;
-    final diff = until.toUtc().difference(defaultNow());
-    return diff.isNegative ? Duration.zero : diff;
-  }
 
   PinUnlockState copyWith({
     String? entry,

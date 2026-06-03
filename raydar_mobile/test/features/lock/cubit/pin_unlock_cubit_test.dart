@@ -9,24 +9,20 @@ import '../../../helpers/mocks.dart';
 
 void main() {
   late MockLockRepository repository;
-  late MockLockCubit lockCubit;
 
   setUp(() {
     repository = MockLockRepository();
-    lockCubit = MockLockCubit();
-    when(() => lockCubit.markUnlocked()).thenReturn(null);
     when(
       () => repository.getLockoutState(),
     ).thenAnswer((_) async => const LockoutState());
     when(() => repository.clearLockoutState()).thenAnswer((_) async {});
   });
 
-  PinUnlockCubit buildCubit() =>
-      PinUnlockCubit(repository: repository, lockCubit: lockCubit);
+  PinUnlockCubit buildCubit() => PinUnlockCubit(repository: repository);
 
   group('PinUnlockCubit', () {
     blocTest<PinUnlockCubit, PinUnlockState>(
-      'correct PIN emits success and marks unlocked',
+      'correct PIN emits success',
       setUp: () {
         when(
           () => repository.verifyPin('142536'),
@@ -42,7 +38,6 @@ void main() {
       wait: const Duration(milliseconds: 10),
       verify: (cubit) {
         expect(cubit.state.status, PinUnlockStatus.success);
-        verify(() => lockCubit.markUnlocked()).called(1);
         verify(() => repository.clearLockoutState()).called(1);
       },
     );
@@ -66,7 +61,6 @@ void main() {
       verify: (cubit) {
         expect(cubit.state.status, PinUnlockStatus.error);
         expect(cubit.state.attemptCount, 1);
-        verifyNever(() => lockCubit.markUnlocked());
         verify(() => repository.recordFailedAttempt()).called(1);
       },
     );
@@ -211,7 +205,6 @@ void main() {
       },
       verify: (cubit) {
         expect(cubit.state.status, PinUnlockStatus.success);
-        verify(() => lockCubit.markUnlocked()).called(1);
         verify(() => repository.clearLockoutState()).called(1);
       },
     );
@@ -232,7 +225,6 @@ void main() {
       },
       verify: (cubit) {
         expect(cubit.state.status, PinUnlockStatus.idle);
-        verifyNever(() => lockCubit.markUnlocked());
       },
     );
 
@@ -286,7 +278,6 @@ void main() {
       },
       verify: (cubit) {
         expect(cubit.state.status, PinUnlockStatus.lockedOut);
-        verifyNever(() => lockCubit.markUnlocked());
         verifyNever(
           () => repository.authenticateWithBiometric(
             reason: any(named: 'reason'),
@@ -294,5 +285,27 @@ void main() {
         );
       },
     );
+
+    // Real-time (not fakeAsync): LockoutHandler's auto-clear timer derives its
+    // delay from defaultNow() → DateTime.now(), which fakeAsync can't control.
+    // The 250ms wait covers the ~130ms timer (80ms window + 50ms margin).
+    test('lockout auto-clears to idle once the window elapses', () async {
+      final until = DateTime.now().toUtc().add(
+        const Duration(milliseconds: 80),
+      );
+      when(() => repository.getLockoutState()).thenAnswer(
+        (_) async => LockoutState(attemptCount: 5, lockoutUntil: until),
+      );
+
+      final cubit = buildCubit();
+      await cubit.init();
+      expect(cubit.state.status, PinUnlockStatus.lockedOut);
+
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(cubit.state.status, PinUnlockStatus.idle);
+      expect(cubit.state.lockoutUntil, isNull);
+
+      await cubit.close();
+    });
   });
 }

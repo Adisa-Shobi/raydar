@@ -13,6 +13,7 @@ import 'package:raydar_mobile/core/utils/initials.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
+import 'package:raydar_mobile/features/lock/cubit/lock_cubit.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -64,6 +65,19 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
               AppSpacing.verticalXl,
+              if (context.watch<LockCubit>().state.hasPin) ...[
+                const SectionLabel('Security'),
+                AppSpacing.verticalSm,
+                _MoreMenuGroup(
+                  children: [
+                    _MoreMenuItem(
+                      title: 'Change PIN',
+                      onTap: () => context.push(Routes.changePin),
+                    ),
+                  ],
+                ),
+                AppSpacing.verticalXl,
+              ],
               const SectionLabel('Senders'),
               AppSpacing.verticalSm,
               _MoreMenuGroup(

@@ -30,6 +30,8 @@ dependencies:
   growthbook_sdk_flutter: ^4.2.4
   world_countries: ^4.2.0
   flutter_widget_from_html_core: ^0.17.2
+  flutter_app_lock: ^4.3.0
+  flutter_biometric_change_detector: ^1.1.0
 
 dev_dependencies:
   flutter_test:

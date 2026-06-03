@@ -18,7 +18,13 @@ class LockCubit extends Cubit<LockState> {
   Future<void> load() async {
     try {
       final hasPin = await _repository.hasPin();
-      final biometricEnabled = await _repository.getBiometricEnabled();
+      var biometricEnabled = await _repository.getBiometricEnabled();
+      // Re-enrollment guard: if the device's biometrics changed, drop the
+      // opt-in so a newly added face/fingerprint can't unlock — PIN only.
+      if (biometricEnabled && !await _repository.isBiometricStateValid()) {
+        await _repository.disableBiometric();
+        biometricEnabled = false;
+      }
       final canCheck = await _biometric.canCheck();
       final kind = canCheck
           ? await _biometric.primaryKind()
@@ -40,23 +46,25 @@ class LockCubit extends Cubit<LockState> {
     }
   }
 
-  void markUnlocked() {
-    emit(state.copyWith(isUnlocked: true));
+  /// Re-check the biometric enrollment state (e.g. when the lock screen appears
+  /// on resume). Disables biometrics if the enrollment changed.
+  Future<void> revalidateBiometric() async {
+    if (!state.biometricEnabled) return;
+    try {
+      if (await _repository.isBiometricStateValid()) return;
+      await _repository.disableBiometric();
+      if (isClosed) return;
+      emit(state.copyWith(biometricEnabled: false));
+    } catch (err, stack) {
+      AppLogger.warning('revalidateBiometric failed: $err\n$stack');
+    }
   }
 
   void onPinSet({required bool biometricEnabled}) {
-    emit(
-      state.copyWith(
-        hasPin: true,
-        isUnlocked: true,
-        biometricEnabled: biometricEnabled,
-      ),
-    );
+    emit(state.copyWith(hasPin: true, biometricEnabled: biometricEnabled));
   }
 
   void onPinCleared() {
-    emit(
-      state.copyWith(hasPin: false, isUnlocked: false, biometricEnabled: false),
-    );
+    emit(state.copyWith(hasPin: false, biometricEnabled: false));
   }
 }

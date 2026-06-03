@@ -24,7 +24,6 @@ void main() {
       final cubit = buildCubit();
       expect(cubit.state.isReady, isFalse);
       expect(cubit.state.hasPin, isFalse);
-      expect(cubit.state.isUnlocked, isFalse);
       expect(cubit.state.biometric, BiometricKind.none);
       expect(cubit.state.biometricEnabled, isFalse);
     });
@@ -35,6 +34,9 @@ void main() {
         when(() => repository.hasPin()).thenAnswer((_) async => true);
         when(
           () => repository.getBiometricEnabled(),
+        ).thenAnswer((_) async => true);
+        when(
+          () => repository.isBiometricStateValid(),
         ).thenAnswer((_) async => true);
         when(() => biometric.canCheck()).thenAnswer((_) async => true);
         when(
@@ -87,22 +89,12 @@ void main() {
     );
 
     blocTest<LockCubit, LockState>(
-      'markUnlocked sets isUnlocked',
-      build: buildCubit,
-      act: (cubit) => cubit.markUnlocked(),
-      expect: () => [
-        isA<LockState>().having((s) => s.isUnlocked, 'isUnlocked', true),
-      ],
-    );
-
-    blocTest<LockCubit, LockState>(
-      'onPinSet sets hasPin and isUnlocked',
+      'onPinSet sets hasPin and biometricEnabled',
       build: buildCubit,
       act: (cubit) => cubit.onPinSet(biometricEnabled: true),
       expect: () => [
         isA<LockState>()
             .having((s) => s.hasPin, 'hasPin', true)
-            .having((s) => s.isUnlocked, 'isUnlocked', true)
             .having((s) => s.biometricEnabled, 'biometricEnabled', true),
       ],
     );
@@ -110,16 +102,11 @@ void main() {
     blocTest<LockCubit, LockState>(
       'onPinCleared resets PIN flags',
       build: buildCubit,
-      seed: () => const LockState(
-        hasPin: true,
-        isUnlocked: true,
-        biometricEnabled: true,
-      ),
+      seed: () => const LockState(hasPin: true, biometricEnabled: true),
       act: (cubit) => cubit.onPinCleared(),
       expect: () => [
         isA<LockState>()
             .having((s) => s.hasPin, 'hasPin', false)
-            .having((s) => s.isUnlocked, 'isUnlocked', false)
             .having((s) => s.biometricEnabled, 'biometricEnabled', false),
       ],
     );

@@ -1,8 +1,10 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/features/lock/cubit/lock_state.dart';
 import 'package:raydar_mobile/features/lock/cubit/pin_setup_cubit.dart';
 import 'package:raydar_mobile/features/lock/cubit/pin_setup_state.dart';
+import 'package:raydar_mobile/features/lock/services/biometric_service.dart';
 
 import '../../../helpers/mocks.dart';
 
@@ -15,10 +17,15 @@ void main() {
     lockCubit = MockLockCubit();
     when(() => repository.setPin(any())).thenAnswer((_) async {});
     when(() => repository.setBiometricEnabled(any())).thenAnswer((_) async {});
+    when(() => repository.rememberBiometricState()).thenAnswer((_) async {});
     when(
       () =>
           lockCubit.onPinSet(biometricEnabled: any(named: 'biometricEnabled')),
     ).thenReturn(null);
+    // Default: device supports biometrics, so it's enabled on save by default.
+    when(
+      () => lockCubit.state,
+    ).thenReturn(const LockState(biometric: BiometricKind.fingerprint));
   });
 
   PinSetupCubit buildCubit() =>
@@ -71,6 +78,32 @@ void main() {
       verify: (cubit) {
         expect(cubit.state.status, PinSetupStatus.complete);
         verify(() => repository.setPin('142536')).called(1);
+        // Biometric is enabled by default when the device supports it.
+        verify(() => repository.setBiometricEnabled(true)).called(1);
+        verify(() => repository.rememberBiometricState()).called(1);
+        verify(() => lockCubit.onPinSet(biometricEnabled: true)).called(1);
+      },
+    );
+
+    blocTest<PinSetupCubit, PinSetupState>(
+      'leaves biometric disabled when the device has no biometric hardware',
+      build: () {
+        when(() => lockCubit.state).thenReturn(const LockState());
+        return buildCubit();
+      },
+      act: (cubit) async {
+        for (final d in '142536'.split('')) {
+          cubit.enterDigit(d);
+        }
+        for (final d in '142536'.split('')) {
+          cubit.enterDigit(d);
+        }
+      },
+      wait: const Duration(milliseconds: 100),
+      verify: (cubit) {
+        expect(cubit.state.status, PinSetupStatus.complete);
+        verify(() => repository.setBiometricEnabled(false)).called(1);
+        verifyNever(() => repository.rememberBiometricState());
         verify(() => lockCubit.onPinSet(biometricEnabled: false)).called(1);
       },
     );
