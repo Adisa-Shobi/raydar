@@ -1,5 +1,6 @@
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
@@ -49,6 +50,20 @@ class MockLockRepository extends Mock implements LockRepository {}
 class MockBiometricService extends Mock implements BiometricService {}
 
 class MockLockCubit extends MockCubit<LockState> implements LockCubit {}
+
+class MockBillingRepository extends Mock implements BillingRepository {}
+
+class MockBillingService extends Mock implements BillingService {}
+
+/// Reusable Plus entitlement fixture (active paid subscription).
+final testPlusEntitlement = PlusEntitlement(
+  hasPlus: true,
+  source: 'paid',
+  status: 'active',
+  expiresAt: DateTime(2026, 12, 31),
+  willRenew: true,
+  region: 'US',
+);
 
 /// A reusable fake [User] for tests.
 const testUser = User(
