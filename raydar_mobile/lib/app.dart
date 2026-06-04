@@ -3,6 +3,7 @@ import 'package:flutter_app_lock/flutter_app_lock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/theme/app_theme.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
@@ -41,6 +42,7 @@ class App extends StatelessWidget {
             RepositoryProvider.value(value: sl<TransactionRepository>()),
             RepositoryProvider.value(value: sl<TransactionReviewRepository>()),
             RepositoryProvider.value(value: sl<LockRepository>()),
+            RepositoryProvider.value(value: sl<BillingRepository>()),
           ],
           child: MaterialApp.router(
             title: 'Raydar',

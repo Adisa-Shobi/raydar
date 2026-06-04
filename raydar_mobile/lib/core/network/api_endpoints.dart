@@ -60,4 +60,7 @@ class ApiEndpoints {
       '/transactions/transaction-review';
   static String transaction(String id) => '/transactions/$id';
   static String transactionReview(String id) => '/transactions/$id/review';
+
+  // Billing
+  static const String billingEntitlements = '/billing/entitlements';
 }

@@ -32,6 +32,7 @@ dependencies:
   flutter_widget_from_html_core: ^0.17.2
   flutter_app_lock: ^4.3.0
   flutter_biometric_change_detector: ^1.1.0
+  purchases_flutter: ^10.2.0
 
 dev_dependencies:
   flutter_test:

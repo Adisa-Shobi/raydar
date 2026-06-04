@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raydar_mobile/core/config/config.dart';
+import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
@@ -43,6 +44,12 @@ Future<void> setupDependencies() async {
 
   // Feature flags
   sl.registerLazySingleton<FeatureFlagsService>(() => FeatureFlagsService());
+
+  // Billing
+  sl.registerLazySingleton<BillingService>(() => BillingService());
+  sl.registerLazySingleton<BillingRepository>(
+    () => BillingRepository(dio: sl<DioClient>().dio),
+  );
 
   // Google Sign-In
   sl.registerLazySingleton<GoogleSignIn>(
@@ -116,11 +123,13 @@ Future<void> setupDependencies() async {
     ),
   );
 
-  // Auth fan-out: keeps feature-flag context in sync with the signed-in user
-  // and clears the lock PIN when the session ends. Feature flags + lock share
-  // this listener so we only subscribe to AuthCubit once.
+  // Auth fan-out: keeps feature-flag context + RevenueCat identity in sync with
+  // the signed-in user, and clears the lock PIN when the session ends. Feature
+  // flags, billing, and lock share this listener so we subscribe to AuthCubit
+  // once.
   sl<AuthCubit>().stream.listen((authState) async {
     final ff = sl<FeatureFlagsService>();
+    final billing = sl<BillingService>();
     if (authState.status == AuthStatus.authenticated &&
         authState.user != null) {
       final user = authState.user!;
@@ -130,10 +139,21 @@ Future<void> setupDependencies() async {
           platform: Platform.isIOS ? 'ios' : 'android',
         ),
       );
+      // Billing failure must not break auth handling.
+      try {
+        await billing.logIn(user.id);
+      } catch (err, stack) {
+        AppLogger.error('Billing logIn failed', err, stack);
+      }
       return;
     }
     if (authState.status != AuthStatus.unauthenticated) return;
     await ff.clearContext();
+    try {
+      await billing.logOut();
+    } catch (err, stack) {
+      AppLogger.error('Billing logOut failed', err, stack);
+    }
     try {
       await sl<LockRepository>().clearPin();
       sl<LockCubit>().onPinCleared();
@@ -154,6 +174,14 @@ Future<void> setupDependencies() async {
   sl.registerLazySingleton<GoRouter>(
     () => buildRouter(sl<AuthCubit>(), sl<LockCubit>()),
   );
+
+  // Awaited before the checkAuthStatus kick-off below so the auth listener's
+  // logIn never races ahead of configure.
+  try {
+    await sl<BillingService>().configure();
+  } catch (err, stack) {
+    AppLogger.error('Failed to configure BillingService', err, stack);
+  }
 
   // Awaited so the cold-start deep link (post-frame callback inside
   // initialize) fires after checkAuthStatus has set the router state.

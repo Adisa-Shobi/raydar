@@ -32,4 +32,13 @@ class AppConfig {
   static const String featureFlagsOverride = String.fromEnvironment(
     'FEATURE_FLAGS_OVERRIDE',
   );
+
+  // RevenueCat public SDK keys — safe to ship in the binary, injected per build.
+  static const String revenueCatIosApiKey = String.fromEnvironment(
+    'REVENUECAT_IOS_API_KEY',
+  );
+
+  static const String revenueCatAndroidApiKey = String.fromEnvironment(
+    'REVENUECAT_ANDROID_API_KEY',
+  );
 }
