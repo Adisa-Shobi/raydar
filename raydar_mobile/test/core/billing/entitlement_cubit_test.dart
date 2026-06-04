@@ -93,6 +93,48 @@ void main() {
     await cubit.close();
   });
 
+  test('a refresh in flight at sign-out cannot re-emit after clear', () async {
+    // Login refresh is still fetching the previous user when they log out.
+    final gate = Completer<PlusEntitlement>();
+    when(() => repository.fetchEntitlement()).thenAnswer((_) => gate.future);
+    final cubit = build();
+
+    final pending = cubit.refresh(); // user A fetch in flight
+    cubit.clear(); // sign-out clears state and ends the session
+    gate.complete(testPlusEntitlement); // A's request resolves late
+    await pending;
+
+    // The stale result must not overwrite the cleared (free) state.
+    expect(cubit.state.hasPlus, isFalse);
+    await cubit.close();
+  });
+
+  test('a new session does not coalesce onto the prior session fetch', () async {
+    // User A's fetch is slow and still in flight across an account switch.
+    final aGate = Completer<PlusEntitlement>();
+    final bGate = Completer<PlusEntitlement>();
+    final answers = <Completer<PlusEntitlement>>[aGate, bGate];
+    when(
+      () => repository.fetchEntitlement(),
+    ).thenAnswer((_) => answers.removeAt(0).future);
+    final cubit = build();
+
+    cubit.refresh(); // user A fetch in flight
+    cubit.clear(); // logout
+    final bRefresh = cubit.refresh(); // user B logs in → must fetch fresh
+
+    // B resolves to a free account; A (the wrong user) resolves to Plus after.
+    bGate.complete(const PlusEntitlement(hasPlus: false));
+    await bRefresh;
+    aGate.complete(testPlusEntitlement);
+    await Future<void>.delayed(Duration.zero);
+
+    // B triggered its own fetch (2 total) and A's late result never leaks in.
+    verify(() => repository.fetchEntitlement()).called(2);
+    expect(cubit.state.hasPlus, isFalse);
+    await cubit.close();
+  });
+
   test('close removes the CustomerInfo listener', () async {
     final cubit = build();
     await cubit.close();

@@ -28,28 +28,46 @@ class EntitlementCubit extends Cubit<EntitlementState> {
   // so a slow fetch can't emit on top of a newer one.
   Future<void>? _inFlight;
 
+  // Bumped by [clear] at each session boundary. This cubit is an app-lifetime
+  // singleton (never closed on logout), so a refresh started for the previous
+  // user must not emit into — or be coalesced onto by — a new session.
+  int _session = 0;
+
   void _onCustomerInfo(CustomerInfo _) => refresh();
 
   /// Fetches the latest server-truth entitlement. Keeps the last known value on
   /// failure (transient network / unauthenticated) so the UI never flickers to
-  /// free on a blip. Concurrent calls share one in-flight fetch.
+  /// free on a blip. Concurrent calls in the same session share one in-flight
+  /// fetch; a fetch from a prior session is discarded, never reused.
   Future<void> refresh() {
     if (isClosed) return Future<void>.value();
-    return _inFlight ??= _doRefresh().whenComplete(() => _inFlight = null);
+    final inFlight = _inFlight;
+    if (inFlight != null) return inFlight;
+    final session = _session;
+    final future = _doRefresh(session).whenComplete(() {
+      // Don't clobber a newer session's in-flight fetch.
+      if (_session == session) _inFlight = null;
+    });
+    return _inFlight = future;
   }
 
-  Future<void> _doRefresh() async {
+  Future<void> _doRefresh(int session) async {
     try {
       final entitlement = await _repository.fetchEntitlement();
-      if (isClosed) return;
+      if (isClosed || session != _session) return;
       emit(EntitlementState(entitlement: entitlement));
     } on ApiException catch (e) {
       AppLogger.warning('Entitlement refresh failed: ${e.message}');
     }
   }
 
-  /// Clears entitlement on sign-out.
-  void clear() => emit(const EntitlementState());
+  /// Clears entitlement on sign-out and invalidates any in-flight refresh from
+  /// the ending session so its result can't re-emit or be coalesced onto.
+  void clear() {
+    _session++;
+    _inFlight = null;
+    emit(const EntitlementState());
+  }
 
   @override
   Future<void> close() {
