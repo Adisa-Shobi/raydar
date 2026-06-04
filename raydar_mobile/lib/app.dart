@@ -33,6 +33,7 @@ class App extends StatelessWidget {
           providers: [
             BlocProvider.value(value: sl<AuthCubit>()),
             BlocProvider.value(value: sl<LockCubit>()),
+            BlocProvider.value(value: sl<EntitlementCubit>()),
             RepositoryProvider.value(value: sl<AuthRepository>()),
             RepositoryProvider.value(value: sl<OnboardingRepository>()),
             RepositoryProvider.value(value: sl<SenderRepository>()),

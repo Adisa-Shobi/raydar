@@ -14,6 +14,7 @@ import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
 import 'package:raydar_mobile/features/lock/cubit/lock_cubit.dart';
+import 'package:raydar_mobile/features/plus/plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -35,6 +36,10 @@ class SettingsScreen extends StatelessWidget {
                 provider: state.user?.provider ?? '',
               ),
               AppSpacing.verticalXl,
+              if (sl<FeatureFlagsService>().isEnabled(Flag.plusPaywall)) ...[
+                const PlusSettingsEntry(),
+                AppSpacing.verticalXl,
+              ],
               const SectionLabel('Account'),
               AppSpacing.verticalSm,
               _MoreMenuGroup(
