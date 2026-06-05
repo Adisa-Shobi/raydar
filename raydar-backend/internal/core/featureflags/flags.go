@@ -22,10 +22,31 @@ type Flag struct {
 
 var FlagPlusPaywall = Flag{Key: "enable_plus_paywall", Default: false}
 
+// Per-row kill-switches for the paywall "What's included" list. Default true
+// (fail-open to the aspirational value prop); flip off until each feature ships.
+var (
+	FlagPlusFeatureAi               = Flag{Key: "enable_plus_feature_ai", Default: true}
+	FlagPlusFeatureRecurring        = Flag{Key: "enable_plus_feature_recurring", Default: true}
+	FlagPlusFeatureInsights         = Flag{Key: "enable_plus_feature_insights", Default: true}
+	FlagPlusFeatureCustomCategories = Flag{Key: "enable_plus_feature_custom_categories", Default: true}
+	FlagPlusFeatureBudgetAlerts     = Flag{Key: "enable_plus_feature_budget_alerts", Default: true}
+	FlagPlusFeatureHousehold        = Flag{Key: "enable_plus_feature_household", Default: true}
+	FlagPlusFeatureNetWorth         = Flag{Key: "enable_plus_feature_net_worth", Default: true}
+	FlagPlusFeatureTaxExport        = Flag{Key: "enable_plus_feature_tax_export", Default: true}
+)
+
 var FlagSubmitNewBank = Flag{Key: "enable_submit_new_bank", Default: false}
 
 var AllFlags = []Flag{
 	FlagPlusPaywall,
+	FlagPlusFeatureAi,
+	FlagPlusFeatureRecurring,
+	FlagPlusFeatureInsights,
+	FlagPlusFeatureCustomCategories,
+	FlagPlusFeatureBudgetAlerts,
+	FlagPlusFeatureHousehold,
+	FlagPlusFeatureNetWorth,
+	FlagPlusFeatureTaxExport,
 	FlagSubmitNewBank,
 }
 
