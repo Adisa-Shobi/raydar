@@ -10,6 +10,8 @@ export 'connected_accounts_list.dart';
 export 'copyable.dart';
 export 'currency_selector.dart';
 export 'error_banner.dart';
+export 'info_banner.dart';
+export 'pill.dart';
 export 'selection_sheet.dart';
 export 'selector_chip.dart';
 export 'selector_field.dart';

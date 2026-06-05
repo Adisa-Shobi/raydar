@@ -50,6 +50,12 @@ Future<void> setupDependencies() async {
   sl.registerLazySingleton<BillingRepository>(
     () => BillingRepository(dio: sl<DioClient>().dio),
   );
+  sl.registerLazySingleton<EntitlementCubit>(
+    () => EntitlementCubit(
+      repository: sl<BillingRepository>(),
+      billing: sl<BillingService>(),
+    ),
+  );
 
   // Google Sign-In
   sl.registerLazySingleton<GoogleSignIn>(
@@ -145,10 +151,13 @@ Future<void> setupDependencies() async {
       } catch (err, stack) {
         AppLogger.error('Billing logIn failed', err, stack);
       }
+      // Refresh app-wide Plus state for the signed-in user (server truth).
+      unawaited(sl<EntitlementCubit>().refresh());
       return;
     }
     if (authState.status != AuthStatus.unauthenticated) return;
     await ff.clearContext();
+    sl<EntitlementCubit>().clear();
     try {
       await billing.logOut();
     } catch (err, stack) {
@@ -182,6 +191,10 @@ Future<void> setupDependencies() async {
   } catch (err, stack) {
     AppLogger.error('Failed to configure BillingService', err, stack);
   }
+
+  // Force-create EntitlementCubit so its RevenueCat CustomerInfo listener is
+  // registered once, post-configure (before the auth listener can fire logIn).
+  sl<EntitlementCubit>();
 
   // Awaited so the cold-start deep link (post-frame callback inside
   // initialize) fires after checkAuthStatus has set the router state.

@@ -22,3 +22,6 @@ String relativeTime(DateTime when) {
 /// Absolute date+time for an email, e.g. "2 Jun 2025, 09:15".
 String formatEmailDate(DateTime when) =>
     DateFormat('d MMM yyyy, HH:mm').format(when);
+
+/// Short calendar date, e.g. "Jun 18, 2026". Used for renewal / trial-end copy.
+String formatShortDate(DateTime when) => DateFormat('MMM d, yyyy').format(when);

@@ -52,6 +52,41 @@ class BillingService {
     await Purchases.logOut();
   }
 
+  /// Registers a RevenueCat CustomerInfo listener. Used only as a *trigger* to
+  /// re-fetch server-truth entitlement, never to gate Plus. Noop when keyless.
+  void addCustomerInfoUpdateListener(void Function(CustomerInfo) listener) {
+    if (!_hasKey) return;
+    Purchases.addCustomerInfoUpdateListener(listener);
+  }
+
+  /// Removes a listener registered via [addCustomerInfoUpdateListener]. Noop
+  /// when keyless. Pass the same function reference that was added.
+  void removeCustomerInfoUpdateListener(void Function(CustomerInfo) listener) {
+    if (!_hasKey) return;
+    Purchases.removeCustomerInfoUpdateListener(listener);
+  }
+
+  /// Whether [productId] can still show intro-offer (free trial) copy. iOS
+  /// reports real eligibility; Android always returns unknown (Play dedupes
+  /// trials itself), so unknown is treated as eligible. Defaults to eligible
+  /// when keyless or on error so copy never hides spuriously.
+  Future<bool> isEligibleForIntroOffer(String productId) async {
+    if (!_hasKey) return true;
+    try {
+      final result = await Purchases.checkTrialOrIntroductoryPriceEligibility([
+        productId,
+      ]);
+      final status = result[productId]?.status;
+      return status !=
+              IntroEligibilityStatus.introEligibilityStatusIneligible &&
+          status !=
+              IntroEligibilityStatus.introEligibilityStatusNoIntroOfferExists;
+    } on PlatformException catch (e) {
+      AppLogger.warning('Intro eligibility check failed: ${e.message}');
+      return true;
+    }
+  }
+
   Future<Offerings> getOfferings() async {
     if (!_hasKey) throw _unavailable;
     try {

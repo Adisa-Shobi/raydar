@@ -50,6 +50,7 @@ class AppColors {
 
   // --- Accent ---
   static const Color accentBlue = Color(0xFF3B82F6);
+  static const Color onAccentBlue = Color(0xFFFFFFFF);
 
   // --- Confidence Indicators ---
   static const Color confidenceHigh = Color(0xFF10B981);
