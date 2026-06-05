@@ -119,7 +119,11 @@ class _FeatureRow extends StatelessWidget {
       children: [
         Padding(
           padding: EdgeInsets.only(top: AppSpacing.xxs.h),
-          child: Icon(feature.icon, size: 21.r, color: colors.primary),
+          child: Icon(
+            feature.icon,
+            size: AppSpacing.lg.r,
+            color: colors.onSurface,
+          ),
         ),
         AppSpacing.horizontalLg,
         Expanded(
@@ -128,7 +132,7 @@ class _FeatureRow extends StatelessWidget {
             children: [
               Text(
                 feature.title,
-                style: context.textTheme.bodyLarge?.copyWith(
+                style: context.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurface,
                   height: 1.3,
                 ),
@@ -138,7 +142,7 @@ class _FeatureRow extends StatelessWidget {
                 feature.description,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: context.textTheme.bodyMedium?.copyWith(
+                style: context.textTheme.labelLarge?.copyWith(
                   color: colors.onSurfaceVariant,
                   height: 1.4,
                 ),
