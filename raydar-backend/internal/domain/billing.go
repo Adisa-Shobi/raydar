@@ -72,6 +72,10 @@ type EntitlementState struct {
 	WillRenew     bool       `json:"will_renew"`
 	IsFamilyShare bool       `json:"is_family_share"`
 	Region        string     `json:"region,omitempty"`
+	// TrialEndsAt is the trial row's scheduled period_end, set whenever the user
+	// has a trial row (active or ended). The client derives "X days left" (with
+	// in_trial), the post-trial CTA window, and "never trialed" (nil) from it (#202).
+	TrialEndsAt *time.Time `json:"trial_ends_at,omitempty"`
 }
 
 func FreeEntitlement() EntitlementState {

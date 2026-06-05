@@ -64,6 +64,11 @@ CREATE TABLE plus_entitlements (
 -- #207 queries refunded entitlements to restore consumed credit days.
 CREATE INDEX idx_plus_entitlements_refunded ON plus_entitlements (status) WHERE status = 'refunded';
 
+-- Keeps the daily trial-expiry sweep proportional to active trials, not the table.
+CREATE INDEX idx_plus_entitlements_trial_active
+    ON plus_entitlements (period_end)
+    WHERE source = 'trial' AND status = 'active';
+
 CREATE TRIGGER trg_plus_entitlements_updated_at
     BEFORE UPDATE ON plus_entitlements
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -86,12 +91,16 @@ CREATE POLICY bwe_admin ON billing_webhook_events
     USING (current_setting('app.is_admin', true) = 'true')
     WITH CHECK (current_setting('app.is_admin', true) = 'true');
 
--- plus_entitlements: user-owner shape. USING lets admin read across users; WITH
--- CHECK pins writes to the current user.
+-- plus_entitlements: user-owner shape. Both USING and WITH CHECK admit admin so
+-- the cross-user trial-expiry sweep can read and downgrade lapsed trials; normal
+-- writes are still pinned to the current user by the owner clause.
 CREATE POLICY plus_ent_owner ON plus_entitlements
     FOR ALL TO raydar_app
     USING (
         user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
         OR current_setting('app.is_admin', true) = 'true'
     )
-    WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+    WITH CHECK (
+        user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+        OR current_setting('app.is_admin', true) = 'true'
+    );

@@ -42,6 +42,7 @@ type BillingService struct {
 	userRepo  UserFinder
 	rcClient  revenuecat.Client
 	cfg       config.RevenueCatConfig
+	plusCfg   config.PlusConfig
 	pool      *pgxpool.Pool
 	logger    *slog.Logger
 }
@@ -52,6 +53,7 @@ func NewBillingService(
 	userRepo UserFinder,
 	rcClient revenuecat.Client,
 	cfg config.RevenueCatConfig,
+	plusCfg config.PlusConfig,
 	pool *pgxpool.Pool,
 	logger *slog.Logger,
 ) *BillingService {
@@ -61,6 +63,7 @@ func NewBillingService(
 		userRepo:  userRepo,
 		rcClient:  rcClient,
 		cfg:       cfg,
+		plusCfg:   plusCfg,
 		pool:      pool,
 		logger:    logger,
 	}
@@ -282,8 +285,18 @@ func (s *BillingService) syncUser(ctx context.Context, userID, regionFromBody, e
 	return s.writeAsUser(ctx, userID, func(ctx context.Context) error {
 		if decision.upsert != nil {
 			decision.upsert.UserID = userID
-			_, err := s.entRepo.Upsert(ctx, *decision.upsert)
-			return err
+			ent, err := s.entRepo.Upsert(ctx, *decision.upsert)
+			if err != nil {
+				return err
+			}
+			// A non-nil ent means the upsert actually wrote (not a stale-event
+			// no-op). The user now has paid Plus, so consume any active trial in
+			// the same tx — otherwise a later refund could fall back to the
+			// lingering trial and silently re-grant Plus (#201).
+			if ent != nil {
+				return s.entRepo.ExpireTrialForUser(ctx, userID)
+			}
+			return nil
 		}
 		return s.entRepo.Terminate(ctx, userID, eventTSms, decision.termStatus, eventID, decision.refundedAt)
 	})
@@ -408,11 +421,16 @@ func (s *BillingService) ResolveEntitlement(ctx context.Context, userID string) 
 	now := time.Now().UTC()
 	prodOnly := s.cfg.ExpectedEnvironment == domain.EnvironmentProduction
 
-	// Index active rows by source.
+	// Index active rows by source; capture the trial's scheduled end (active or
+	// not) so the client can render the post-trial CTA and "never trialed" states.
 	bySource := map[string]domain.PlusEntitlement{}
+	var trialEndsAt *time.Time
 	for _, r := range rows {
 		if prodOnly && r.Environment == domain.EnvironmentSandbox {
 			continue // sandbox rows never grant in production
+		}
+		if r.Source == domain.EntitlementSourceTrial {
+			trialEndsAt = r.PeriodEnd
 		}
 		if r.IsActive(now) {
 			bySource[r.Source] = r
@@ -434,8 +452,11 @@ func (s *BillingService) ResolveEntitlement(ctx context.Context, userID string) 
 				WillRenew:     r.WillRenew,
 				IsFamilyShare: r.IsFamilyShare,
 				Region:        r.PurchaseRegion,
+				TrialEndsAt:   trialEndsAt,
 			}, nil
 		}
 	}
-	return domain.FreeEntitlement(), nil
+	free := domain.FreeEntitlement()
+	free.TrialEndsAt = trialEndsAt
+	return free, nil
 }
