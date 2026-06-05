@@ -3,6 +3,7 @@
 //
 //	POST /api/v1/billing/revenuecat/webhook  — RC webhook (header-auth, async 200)
 //	GET  /api/v1/billing/entitlements        — caller's effective Plus state (JWT)
+//	POST /api/v1/billing/start-trial         — start a lifetime-once Plus trial (JWT)
 package billing
 
 import (
@@ -32,6 +33,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 
 	g := router.Group("/billing", requireAuth)
 	g.Get("/entitlements", h.GetEntitlements)
+	g.Post("/start-trial", h.StartTrial)
 }
 
 // HandleWebhook authenticates, enqueues, and 200s immediately; the worker does
@@ -48,18 +50,30 @@ func (h *Handler) HandleWebhook(c *fiber.Ctx) error {
 }
 
 // GetEntitlements returns the authenticated user's effective Plus state.
+// requireAuth guarantees c.Locals("user") is set (it 401s otherwise).
 func (h *Handler) GetEntitlements(c *fiber.Ctx) error {
-	user, ok := c.Locals("user").(*domain.AuthUser)
-	if !ok || user == nil {
-		return httputil.NoCacheJSON(c, http.StatusUnauthorized,
-			httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "AUTHENTICATION_ERROR", Message: "authentication required"}})
-	}
+	user := c.Locals("user").(*domain.AuthUser)
 	state, err := h.service.ResolveEntitlement(c.Context(), user.ID)
 	if err != nil {
 		h.logger.ErrorContext(c.Context(), "billing: resolving entitlement failed",
 			"user_id", user.ID, "error", err)
 		return httputil.NoCacheJSON(c, http.StatusInternalServerError,
 			httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "INTERNAL_ERROR", Message: "could not resolve entitlement"}})
+	}
+	return httputil.NoCacheJSON(c, http.StatusOK, state)
+}
+
+// StartTrial grants the caller a lifetime-once Plus trial and returns their
+// effective Plus state. Idempotent: a repeat call returns the existing state, so
+// the response is a uniform 200 whether or not a trial was just created.
+func (h *Handler) StartTrial(c *fiber.Ctx) error {
+	user := c.Locals("user").(*domain.AuthUser)
+	state, err := h.service.StartTrial(c.Context(), user.ID)
+	if err != nil {
+		h.logger.ErrorContext(c.Context(), "billing: starting trial failed",
+			"user_id", user.ID, "error", err)
+		return httputil.NoCacheJSON(c, http.StatusInternalServerError,
+			httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "INTERNAL_ERROR", Message: "could not start trial"}})
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, state)
 }

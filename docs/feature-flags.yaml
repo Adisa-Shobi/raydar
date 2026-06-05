@@ -28,6 +28,57 @@ flags:
     owner: adisa-shobi
     consumer_ticket: "#200"
     removal_target: "2026-12-01"
+  # Per-row kill-switches for the paywall "What's included" list. Default on
+  # (fail-open to the aspirational value prop); flip a row off until its feature
+  # ships. Only render when enable_plus_paywall is on.
+  - key: enable_plus_feature_ai
+    default: true
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_recurring
+    default: true
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_insights
+    default: true
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_custom_categories
+    default: true
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_budget_alerts
+    default: true
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_household
+    default: true
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_net_worth
+    default: true
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_tax_export
+    default: true
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
   - key: enable_submit_new_bank
     default: false
     status: rollout

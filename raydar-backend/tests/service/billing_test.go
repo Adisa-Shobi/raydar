@@ -21,8 +21,10 @@ import (
 // ============================================================
 
 type fakeEntRepo struct {
-	rows      map[string]map[string]domain.PlusEntitlement // userID -> source -> ent
-	upsertErr error
+	rows           map[string]map[string]domain.PlusEntitlement // userID -> source -> ent
+	upsertErr      error
+	createTrialErr error
+	expireErr      error
 }
 
 func newFakeEntRepo() *fakeEntRepo {
@@ -85,6 +87,56 @@ func (f *fakeEntRepo) Terminate(_ context.Context, userID string, eventTSms int6
 			e.RefundedAt = refundedAt
 		}
 		f.rows[userID][src] = e
+	}
+	return nil
+}
+
+func (f *fakeEntRepo) CreateTrial(_ context.Context, p plusentitlement.TrialParams) (bool, error) {
+	if f.createTrialErr != nil {
+		return false, f.createTrialErr
+	}
+	if f.rows[p.UserID] == nil {
+		f.rows[p.UserID] = map[string]domain.PlusEntitlement{}
+	}
+	if _, ok := f.rows[p.UserID][domain.EntitlementSourceTrial]; ok {
+		return false, nil // lifetime-once: trial already exists
+	}
+	f.rows[p.UserID][domain.EntitlementSourceTrial] = domain.PlusEntitlement{
+		UserID: p.UserID, Source: domain.EntitlementSourceTrial, Status: domain.EntitlementStatusActive,
+		PeriodStart: &p.PeriodStart, PeriodEnd: &p.PeriodEnd, WillRenew: false, Environment: p.Environment,
+	}
+	return true, nil
+}
+
+func (f *fakeEntRepo) ExpireTrials(_ context.Context, now time.Time) (int64, error) {
+	if f.expireErr != nil {
+		return 0, f.expireErr
+	}
+	var n int64
+	for userID, bySource := range f.rows {
+		e, ok := bySource[domain.EntitlementSourceTrial]
+		if !ok || e.Status != domain.EntitlementStatusActive || e.PeriodEnd == nil {
+			continue
+		}
+		if !e.PeriodEnd.After(now) { // period_end <= now
+			e.Status = domain.EntitlementStatusExpiredTrial
+			e.WillRenew = false
+			f.rows[userID][domain.EntitlementSourceTrial] = e
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeEntRepo) ExpireTrialForUser(_ context.Context, userID string) error {
+	if f.expireErr != nil {
+		return f.expireErr
+	}
+	e, ok := f.rows[userID][domain.EntitlementSourceTrial]
+	if ok && e.Status == domain.EntitlementStatusActive {
+		e.Status = domain.EntitlementStatusExpiredTrial
+		e.WillRenew = false
+		f.rows[userID][domain.EntitlementSourceTrial] = e
 	}
 	return nil
 }
@@ -170,11 +222,17 @@ func billingCfg() config.RevenueCatConfig {
 	}
 }
 
+const testTrialDuration = 7 * 24 * time.Hour
+
+func plusCfg() config.PlusConfig {
+	return config.PlusConfig{TrialDuration: testTrialDuration, TrialSweepInterval: 24 * time.Hour}
+}
+
 func newBillingSvc(ent *fakeEntRepo, ev *fakeEventRepo, users map[string]bool, sub *domain.RCSubscriber, rcErr *domain.ProviderError) *service.BillingService {
 	return service.NewBillingService(
 		ent, ev, fakeUserFinder{known: users},
 		fakeRCClient{sub: sub, err: rcErr},
-		billingCfg(), nil, slog.New(slog.DiscardHandler),
+		billingCfg(), plusCfg(), nil, slog.New(slog.DiscardHandler),
 	)
 }
 
@@ -223,7 +281,7 @@ func TestVerifyWebhookAuth(t *testing.T) {
 }
 
 func TestVerifyWebhookAuth_FailsClosedWhenUnconfigured(t *testing.T) {
-	svc := service.NewBillingService(newFakeEntRepo(), newFakeEventRepo(), fakeUserFinder{}, fakeRCClient{}, config.RevenueCatConfig{}, nil, slog.New(slog.DiscardHandler))
+	svc := service.NewBillingService(newFakeEntRepo(), newFakeEventRepo(), fakeUserFinder{}, fakeRCClient{}, config.RevenueCatConfig{}, config.PlusConfig{}, nil, slog.New(slog.DiscardHandler))
 	if svc.VerifyWebhookAuth("") {
 		t.Fatal("empty configured secret must reject all (fail closed)")
 	}

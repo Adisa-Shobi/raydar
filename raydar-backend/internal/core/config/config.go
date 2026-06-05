@@ -25,6 +25,7 @@ type Config struct {
 	Resend            ResendConfig
 	FeatureFlags      FeatureFlagsConfig
 	RevenueCat        RevenueCatConfig
+	Plus              PlusConfig
 }
 
 type FeatureFlagsConfig struct {
@@ -48,6 +49,15 @@ type RevenueCatConfig struct {
 	WorkerInterval      time.Duration `env:"REVENUECAT_WORKER_INTERVAL"   envDefault:"15s"`
 	WorkerBatchSize     int           `env:"REVENUECAT_WORKER_BATCH_SIZE" envDefault:"20"`
 	WorkerMaxRetries    int           `env:"REVENUECAT_WORKER_MAX_RETRIES" envDefault:"8"`
+}
+
+// PlusConfig holds app-managed Plus product policy, independent of the RevenueCat
+// plumbing (#201): the free-trial length and the expiry-sweep cadence. These are
+// durations (never dates) so all trial expiry math stays on the server UTC clock.
+// Defaults below are env-overridable knobs.
+type PlusConfig struct {
+	TrialDuration      time.Duration `env:"PLUS_TRIAL_DURATION"       envDefault:"168h"` // 7d
+	TrialSweepInterval time.Duration `env:"PLUS_TRIAL_SWEEP_INTERVAL" envDefault:"24h"`  // daily
 }
 
 type IngestionConfig struct {
