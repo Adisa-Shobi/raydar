@@ -26,8 +26,9 @@ class PaywallOfferBody extends StatelessWidget {
     final pkg = state.selectedPackage;
     final price = pkg?.storeProduct.priceString ?? '';
     final periodSuffix = state.plan == PlusPlan.annual ? '/yr' : '/mo';
-    // Real intro-offer duration from RevenueCat, gated by RC eligibility.
-    final trialLabel = state.trialEligible ? freeTrialLabel(pkg) : null;
+    // Real intro-offer duration from RevenueCat, gated by the selected plan's
+    // eligibility.
+    final trialLabel = state.selectedTrialEligible ? freeTrialLabel(pkg) : null;
     final thenLabel = trialLabel != null
         ? 'then $price$periodSuffix'
         : '$price$periodSuffix';

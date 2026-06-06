@@ -33,7 +33,7 @@ class PlusPaywallState {
     this.monthlyPackage,
     this.annualPackage,
     this.savingsPercent,
-    this.trialEligible = true,
+    this.trialEligibility = const {},
     this.contextLine,
     this.failureKind = PlusFailureKind.generic,
     this.expiryDateLabel,
@@ -53,9 +53,9 @@ class PlusPaywallState {
   /// Annual saving vs 12× monthly, computed at runtime. Null hides the badge.
   final int? savingsPercent;
 
-  /// Whether the intro-offer (free trial) copy may be shown. False once the
-  /// user has already used their trial (iOS); drives CTA + trial-note copy.
-  final bool trialEligible;
+  /// Per-product intro-offer eligibility, keyed by store product identifier —
+  /// monthly/annual can differ. See [selectedTrialEligible].
+  final Map<String, bool> trialEligibility;
 
   /// Optional reason the paywall was opened (from a conversion trigger).
   final String? contextLine;
@@ -77,6 +77,14 @@ class PlusPaywallState {
   Package? get selectedPackage =>
       plan == PlusPlan.annual ? annualPackage : monthlyPackage;
 
+  /// Whether the *selected* plan may show free-trial copy. Unknown product
+  /// defaults to true so copy never hides spuriously.
+  bool get selectedTrialEligible {
+    final id = selectedPackage?.storeProduct.identifier;
+    if (id == null) return true;
+    return trialEligibility[id] ?? true;
+  }
+
   bool get isPurchasing => status == PlusPaywallStatus.purchasing;
 
   /// Whether the sheet may be dismissed by swipe / barrier in this state.
@@ -93,7 +101,7 @@ class PlusPaywallState {
     Package? monthlyPackage,
     Package? annualPackage,
     int? savingsPercent,
-    bool? trialEligible,
+    Map<String, bool>? trialEligibility,
     String? contextLine,
     PlusFailureKind? failureKind,
     String? expiryDateLabel,
@@ -107,7 +115,7 @@ class PlusPaywallState {
       monthlyPackage: monthlyPackage ?? this.monthlyPackage,
       annualPackage: annualPackage ?? this.annualPackage,
       savingsPercent: savingsPercent ?? this.savingsPercent,
-      trialEligible: trialEligible ?? this.trialEligible,
+      trialEligibility: trialEligibility ?? this.trialEligibility,
       contextLine: contextLine ?? this.contextLine,
       failureKind: failureKind ?? this.failureKind,
       expiryDateLabel: expiryDateLabel ?? this.expiryDateLabel,

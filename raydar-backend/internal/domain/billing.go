@@ -5,10 +5,10 @@ import "time"
 // Plus entitlements (#198). Rows are derived from RevenueCat's REST subscriber
 // response (the source of truth), never the webhook body.
 
-// Entitlement sources.
+// Entitlement sources. Every RC-backed entitlement is 'paid'; a free-trial
+// period is a phase of that paid subscription, surfaced via rc_period_type.
 const (
-	EntitlementSourcePaid  = "paid"
-	EntitlementSourceTrial = "trial"
+	EntitlementSourcePaid = "paid"
 )
 
 // Entitlement statuses. See IsActive for which ones still grant Plus.
@@ -19,8 +19,11 @@ const (
 	EntitlementStatusBillingIssue  = "billing_issue"
 	EntitlementStatusExpired       = "expired"
 	EntitlementStatusRefunded      = "refunded"
-	EntitlementStatusExpiredTrial  = "expired_trial"
 )
+
+// RevenueCat period_type values (RCSubscription.PeriodType). Only 'trial' is a
+// free trial; 'intro' is paid introductory pricing, 'normal' is the full price.
+const RCPeriodTypeTrial = "trial"
 
 // Environments as reported by RevenueCat.
 const (
@@ -43,6 +46,7 @@ type PlusEntitlement struct {
 	RCProductID             string
 	RCEntitlementIdentifier string
 	RCOriginalTransactionID string
+	RCPeriodType            string // RC period_type: normal | trial | intro | prepaid
 	IsFamilyShare           bool
 	RefundedAt              *time.Time // durable credit-restore signal for #207
 	LastEventID             string
@@ -55,27 +59,34 @@ type PlusEntitlement struct {
 // rows still grant until period_end; a nil period_end never grants.
 func (e PlusEntitlement) IsActive(now time.Time) bool {
 	switch e.Status {
-	case EntitlementStatusExpired, EntitlementStatusRefunded, EntitlementStatusExpiredTrial:
+	case EntitlementStatusExpired, EntitlementStatusRefunded:
 		return false
 	}
 	return e.PeriodEnd != nil && e.PeriodEnd.After(now)
+}
+
+// InTrialPeriod reports whether this row is currently in its store free-trial
+// phase (RC period_type 'trial'), which drives the dashboard countdown banner.
+func (e PlusEntitlement) InTrialPeriod() bool {
+	return e.RCPeriodType == RCPeriodTypeTrial
 }
 
 // EntitlementState is the resolver output for GET /billing/entitlements — the
 // only Plus signal the app reads (never the local RC SDK).
 type EntitlementState struct {
 	HasPlus       bool       `json:"has_plus"`
-	Source        string     `json:"source,omitempty"` // paid | trial | credit | "" (free)
+	Source        string     `json:"source,omitempty"` // paid | credit | "" (free)
 	Status        string     `json:"status,omitempty"`
 	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
 	InTrial       bool       `json:"in_trial"`
 	WillRenew     bool       `json:"will_renew"`
 	IsFamilyShare bool       `json:"is_family_share"`
 	Region        string     `json:"region,omitempty"`
-	// TrialEndsAt is the trial row's scheduled period_end, set whenever the user
-	// has a trial row (active or ended). The client derives "X days left" (with
-	// in_trial), the post-trial CTA window, and "never trialed" (nil) from it (#202).
-	TrialEndsAt *time.Time `json:"trial_ends_at,omitempty"`
+	// TrialStartedAt / TrialEndsAt bound the store free-trial window, set only
+	// while in_trial. The client renders "X days left" from the span and the
+	// depleting ring from (now-start)/(end-start) (#202).
+	TrialStartedAt *time.Time `json:"trial_started_at,omitempty"`
+	TrialEndsAt    *time.Time `json:"trial_ends_at,omitempty"`
 }
 
 func FreeEntitlement() EntitlementState {

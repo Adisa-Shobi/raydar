@@ -163,6 +163,68 @@ func TestPlusEntitlement_SameMsDistinctEventApplies(t *testing.T) {
 	}
 }
 
+// rc_period_type round-trips through real SQL — the INSERT column list, the
+// ON CONFLICT SET, and the scanEntitlement column order. The service fakes can't
+// catch a column/scan misalignment; only a live DB does. Also exercises the
+// store trial → paid conversion (period_type flips trial → normal).
+func TestPlusEntitlement_PeriodTypeRoundTrip(t *testing.T) {
+	pool := billingPool(t)
+	repo := plusentitlement.NewPgRepository(pool)
+	uid := seedUser(t, pool, "ent-period-"+time.Now().Format("150405.000000")+"@x.io").String()
+
+	start := time.Now().Add(-2 * 24 * time.Hour)
+	end := time.Now().Add(5 * 24 * time.Hour)
+
+	// Store free trial: period_type=trial, with the trial window set.
+	trial := paidParams(uid, 100, "US", domain.EntitlementStatusActive)
+	trial.PeriodType = domain.RCPeriodTypeTrial
+	trial.PeriodStart = &start
+	trial.PeriodEnd = &end
+	upsert(t, pool, repo, uid, trial)
+
+	rows := getByUser(t, pool, repo, uid)
+	if len(rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(rows))
+	}
+	if rows[0].RCPeriodType != domain.RCPeriodTypeTrial {
+		t.Fatalf("rc_period_type must round-trip as 'trial', got %q", rows[0].RCPeriodType)
+	}
+	if !rows[0].InTrialPeriod() {
+		t.Fatal("a trial-period row must report InTrialPeriod()=true")
+	}
+
+	// Conversion: a newer event flips period_type to normal (ON CONFLICT SET).
+	conv := paidParams(uid, 200, "US", domain.EntitlementStatusActive)
+	conv.PeriodType = "normal"
+	upsert(t, pool, repo, uid, conv)
+
+	rows = getByUser(t, pool, repo, uid)
+	if rows[0].RCPeriodType != "normal" {
+		t.Fatalf("conversion must update rc_period_type to 'normal', got %q", rows[0].RCPeriodType)
+	}
+	if rows[0].InTrialPeriod() {
+		t.Fatal("a converted (normal) row must report InTrialPeriod()=false")
+	}
+}
+
+// A row written with no period_type (legacy/normal paid) round-trips as empty,
+// so InTrialPeriod() is false — NULL rc_period_type COALESCEs to '' on read.
+func TestPlusEntitlement_NullPeriodTypeNotInTrial(t *testing.T) {
+	pool := billingPool(t)
+	repo := plusentitlement.NewPgRepository(pool)
+	uid := seedUser(t, pool, "ent-noperiod-"+time.Now().Format("150405.000000")+"@x.io").String()
+
+	upsert(t, pool, repo, uid, paidParams(uid, 1, "US", domain.EntitlementStatusActive))
+
+	rows := getByUser(t, pool, repo, uid)
+	if rows[0].RCPeriodType != "" {
+		t.Fatalf("absent period_type must scan as empty, got %q", rows[0].RCPeriodType)
+	}
+	if rows[0].InTrialPeriod() {
+		t.Fatal("a row with no period_type must not report in-trial")
+	}
+}
+
 // --- RLS isolation ---
 
 func TestPlusEntitlement_RLSIsolation(t *testing.T) {

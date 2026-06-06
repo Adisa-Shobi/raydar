@@ -30,19 +30,11 @@ type SyncParams struct {
 	RCProductID             string
 	RCEntitlementIdentifier string
 	RCOriginalTransactionID string
+	PeriodType              string // RC period_type: normal | trial | intro | prepaid
 	IsFamilyShare           bool
 	RefundedAt              *time.Time
 	LastEventID             string
 	LastEventTimestampMs    int64
-}
-
-// TrialParams is an app-managed trial grant (#201). period_end is computed by the
-// service from the server UTC clock; this layer only persists it.
-type TrialParams struct {
-	UserID      string
-	PeriodStart time.Time
-	PeriodEnd   time.Time
-	Environment string // = cfg.ExpectedEnvironment so the resolver grants it in prod
 }
 
 type Repository interface {
@@ -55,17 +47,6 @@ type Repository interface {
 	// Terminate marks the user's non-terminal paid rows expired/refunded. It never
 	// inserts. Monotonic-guarded.
 	Terminate(ctx context.Context, userID string, eventTSms int64, status, lastEventID string, refundedAt *time.Time) error
-	// CreateTrial inserts a lifetime-once active trial row. Idempotent via
-	// UNIQUE(user_id, source): on a pre-existing trial it inserts nothing and
-	// reports inserted=false.
-	CreateTrial(ctx context.Context, p TrialParams) (inserted bool, err error)
-	// ExpireTrials flips active trial rows whose period_end has passed to
-	// 'expired_trial' and returns how many were swept. now is the server UTC clock,
-	// passed in so the boundary is testable.
-	ExpireTrials(ctx context.Context, now time.Time) (int64, error)
-	// ExpireTrialForUser flips a single user's active trial to 'expired_trial' (used
-	// when a paid entitlement is granted, #201). Idempotent; no-op if none active.
-	ExpireTrialForUser(ctx context.Context, userID string) error
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -88,6 +69,7 @@ const entColumns = `
 	COALESCE(rc_product_id, '') AS rc_product_id,
 	COALESCE(rc_entitlement_identifier, '') AS rc_entitlement_identifier,
 	COALESCE(rc_original_transaction_id, '') AS rc_original_transaction_id,
+	COALESCE(rc_period_type, '') AS rc_period_type,
 	is_family_share, refunded_at,
 	COALESCE(last_event_id, '') AS last_event_id, last_event_timestamp_ms,
 	created_at, updated_at`
@@ -99,7 +81,7 @@ func scanEntitlement(s scanner) (*domain.PlusEntitlement, error) {
 	err := s.Scan(
 		&e.ID, &e.UserID, &e.Source, &e.Status, &e.PeriodStart, &e.PeriodEnd, &e.WillRenew,
 		&e.PurchaseRegion, &e.Store, &e.Environment, &e.RCProductID,
-		&e.RCEntitlementIdentifier, &e.RCOriginalTransactionID,
+		&e.RCEntitlementIdentifier, &e.RCOriginalTransactionID, &e.RCPeriodType,
 		&e.IsFamilyShare, &e.RefundedAt, &e.LastEventID, &e.LastEventTimestampMs,
 		&e.CreatedAt, &e.UpdatedAt,
 	)
@@ -115,11 +97,11 @@ func (r *pgRepository) Upsert(ctx context.Context, p SyncParams) (*domain.PlusEn
 			(user_id, source, status, period_start, period_end, will_renew,
 			 purchase_region, store, environment, rc_product_id,
 			 rc_entitlement_identifier, rc_original_transaction_id, is_family_share,
-			 refunded_at, last_event_id, last_event_timestamp_ms)
+			 refunded_at, last_event_id, last_event_timestamp_ms, rc_period_type)
 		VALUES ($1, $2, $3, $4, $5, $6,
 		        NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''),
 		        NULLIF($11, ''), NULLIF($12, ''), $13,
-		        $14, NULLIF($15, ''), $16)
+		        $14, NULLIF($15, ''), $16, NULLIF($17, ''))
 		ON CONFLICT (user_id, source) DO UPDATE SET
 			status                     = EXCLUDED.status,
 			period_start               = EXCLUDED.period_start,
@@ -132,6 +114,7 @@ func (r *pgRepository) Upsert(ctx context.Context, p SyncParams) (*domain.PlusEn
 			rc_product_id              = EXCLUDED.rc_product_id,
 			rc_entitlement_identifier  = EXCLUDED.rc_entitlement_identifier,
 			rc_original_transaction_id = COALESCE(EXCLUDED.rc_original_transaction_id, plus_entitlements.rc_original_transaction_id),
+			rc_period_type             = EXCLUDED.rc_period_type,
 			is_family_share            = EXCLUDED.is_family_share,
 			refunded_at                = COALESCE(EXCLUDED.refunded_at, plus_entitlements.refunded_at),
 			last_event_id              = EXCLUDED.last_event_id,
@@ -145,7 +128,7 @@ func (r *pgRepository) Upsert(ctx context.Context, p SyncParams) (*domain.PlusEn
 		p.UserID, p.Source, p.Status, p.PeriodStart, p.PeriodEnd, p.WillRenew,
 		p.PurchaseRegion, p.Store, p.Environment, p.RCProductID,
 		p.RCEntitlementIdentifier, p.RCOriginalTransactionID, p.IsFamilyShare,
-		p.RefundedAt, p.LastEventID, p.LastEventTimestampMs,
+		p.RefundedAt, p.LastEventID, p.LastEventTimestampMs, p.PeriodType,
 	)
 	ent, err := scanEntitlement(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -193,61 +176,6 @@ func (r *pgRepository) Terminate(ctx context.Context, userID string, eventTSms i
 		userID, eventTSms, status, refundedAt, lastEventID)
 	if err != nil {
 		return fmt.Errorf("terminating entitlements: %w", err)
-	}
-	return nil
-}
-
-// CreateTrial inserts an active trial row. ON CONFLICT DO NOTHING RETURNING yields
-// the id only on a real insert and nothing on conflict, so pgx.ErrNoRows cleanly
-// means "trial already existed" (lifetime-once). rc_* columns stay NULL — this is
-// an app-managed grant with no RevenueCat transaction.
-func (r *pgRepository) CreateTrial(ctx context.Context, p TrialParams) (bool, error) {
-	var id string
-	err := database.From(ctx, r.db).QueryRow(ctx, `
-		INSERT INTO plus_entitlements
-			(user_id, source, status, period_start, period_end, will_renew,
-			 environment, last_event_timestamp_ms)
-		VALUES ($1, 'trial', 'active', $2, $3, false, NULLIF($4, ''), 0)
-		ON CONFLICT (user_id, source) DO NOTHING
-		RETURNING id`,
-		p.UserID, p.PeriodStart, p.PeriodEnd, p.Environment,
-	).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil // trial already exists — idempotent no-op
-	}
-	if err != nil {
-		return false, fmt.Errorf("creating trial: %w", err)
-	}
-	return true, nil
-}
-
-// ExpireTrials downgrades every active trial whose period_end has passed. The <=
-// boundary matches PlusEntitlement.IsActive (which grants only while period_end is
-// strictly in the future), so the sweep and the live grant check agree at the edge.
-func (r *pgRepository) ExpireTrials(ctx context.Context, now time.Time) (int64, error) {
-	tag, err := database.From(ctx, r.db).Exec(ctx, `
-		UPDATE plus_entitlements
-		SET status = 'expired_trial', will_renew = false
-		WHERE source = 'trial'
-		  AND status = 'active'
-		  AND period_end IS NOT NULL
-		  AND period_end <= $1`, now)
-	if err != nil {
-		return 0, fmt.Errorf("expiring trials: %w", err)
-	}
-	return tag.RowsAffected(), nil
-}
-
-// ExpireTrialForUser consumes a single user's active trial regardless of period_end,
-// used when that user gains a paid entitlement so a later refund can't fall back to
-// the lingering trial. Idempotent.
-func (r *pgRepository) ExpireTrialForUser(ctx context.Context, userID string) error {
-	_, err := database.From(ctx, r.db).Exec(ctx, `
-		UPDATE plus_entitlements
-		SET status = 'expired_trial', will_renew = false
-		WHERE user_id = $1 AND source = 'trial' AND status = 'active'`, userID)
-	if err != nil {
-		return fmt.Errorf("expiring trial for user: %w", err)
 	}
 	return nil
 }

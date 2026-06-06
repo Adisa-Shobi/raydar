@@ -21,10 +21,8 @@ import (
 // ============================================================
 
 type fakeEntRepo struct {
-	rows           map[string]map[string]domain.PlusEntitlement // userID -> source -> ent
-	upsertErr      error
-	createTrialErr error
-	expireErr      error
+	rows      map[string]map[string]domain.PlusEntitlement // userID -> source -> ent
+	upsertErr error
 }
 
 func newFakeEntRepo() *fakeEntRepo {
@@ -51,7 +49,7 @@ func (f *fakeEntRepo) Upsert(_ context.Context, p plusentitlement.SyncParams) (*
 		UserID: p.UserID, Source: p.Source, Status: p.Status,
 		PeriodStart: p.PeriodStart, PeriodEnd: p.PeriodEnd, WillRenew: p.WillRenew,
 		PurchaseRegion: region, Store: p.Store, Environment: p.Environment,
-		RCProductID: p.RCProductID, IsFamilyShare: p.IsFamilyShare,
+		RCProductID: p.RCProductID, RCPeriodType: p.PeriodType, IsFamilyShare: p.IsFamilyShare,
 		RefundedAt: p.RefundedAt, LastEventID: p.LastEventID,
 		LastEventTimestampMs: p.LastEventTimestampMs,
 	}
@@ -87,56 +85,6 @@ func (f *fakeEntRepo) Terminate(_ context.Context, userID string, eventTSms int6
 			e.RefundedAt = refundedAt
 		}
 		f.rows[userID][src] = e
-	}
-	return nil
-}
-
-func (f *fakeEntRepo) CreateTrial(_ context.Context, p plusentitlement.TrialParams) (bool, error) {
-	if f.createTrialErr != nil {
-		return false, f.createTrialErr
-	}
-	if f.rows[p.UserID] == nil {
-		f.rows[p.UserID] = map[string]domain.PlusEntitlement{}
-	}
-	if _, ok := f.rows[p.UserID][domain.EntitlementSourceTrial]; ok {
-		return false, nil // lifetime-once: trial already exists
-	}
-	f.rows[p.UserID][domain.EntitlementSourceTrial] = domain.PlusEntitlement{
-		UserID: p.UserID, Source: domain.EntitlementSourceTrial, Status: domain.EntitlementStatusActive,
-		PeriodStart: &p.PeriodStart, PeriodEnd: &p.PeriodEnd, WillRenew: false, Environment: p.Environment,
-	}
-	return true, nil
-}
-
-func (f *fakeEntRepo) ExpireTrials(_ context.Context, now time.Time) (int64, error) {
-	if f.expireErr != nil {
-		return 0, f.expireErr
-	}
-	var n int64
-	for userID, bySource := range f.rows {
-		e, ok := bySource[domain.EntitlementSourceTrial]
-		if !ok || e.Status != domain.EntitlementStatusActive || e.PeriodEnd == nil {
-			continue
-		}
-		if !e.PeriodEnd.After(now) { // period_end <= now
-			e.Status = domain.EntitlementStatusExpiredTrial
-			e.WillRenew = false
-			f.rows[userID][domain.EntitlementSourceTrial] = e
-			n++
-		}
-	}
-	return n, nil
-}
-
-func (f *fakeEntRepo) ExpireTrialForUser(_ context.Context, userID string) error {
-	if f.expireErr != nil {
-		return f.expireErr
-	}
-	e, ok := f.rows[userID][domain.EntitlementSourceTrial]
-	if ok && e.Status == domain.EntitlementStatusActive {
-		e.Status = domain.EntitlementStatusExpiredTrial
-		e.WillRenew = false
-		f.rows[userID][domain.EntitlementSourceTrial] = e
 	}
 	return nil
 }
@@ -222,17 +170,11 @@ func billingCfg() config.RevenueCatConfig {
 	}
 }
 
-const testTrialDuration = 7 * 24 * time.Hour
-
-func plusCfg() config.PlusConfig {
-	return config.PlusConfig{TrialDuration: testTrialDuration, TrialSweepInterval: 24 * time.Hour}
-}
-
 func newBillingSvc(ent *fakeEntRepo, ev *fakeEventRepo, users map[string]bool, sub *domain.RCSubscriber, rcErr *domain.ProviderError) *service.BillingService {
 	return service.NewBillingService(
 		ent, ev, fakeUserFinder{known: users},
 		fakeRCClient{sub: sub, err: rcErr},
-		billingCfg(), plusCfg(), nil, slog.New(slog.DiscardHandler),
+		billingCfg(), nil, slog.New(slog.DiscardHandler),
 	)
 }
 
@@ -281,7 +223,7 @@ func TestVerifyWebhookAuth(t *testing.T) {
 }
 
 func TestVerifyWebhookAuth_FailsClosedWhenUnconfigured(t *testing.T) {
-	svc := service.NewBillingService(newFakeEntRepo(), newFakeEventRepo(), fakeUserFinder{}, fakeRCClient{}, config.RevenueCatConfig{}, config.PlusConfig{}, nil, slog.New(slog.DiscardHandler))
+	svc := service.NewBillingService(newFakeEntRepo(), newFakeEventRepo(), fakeUserFinder{}, fakeRCClient{}, config.RevenueCatConfig{}, nil, slog.New(slog.DiscardHandler))
 	if svc.VerifyWebhookAuth("") {
 		t.Fatal("empty configured secret must reject all (fail closed)")
 	}
@@ -392,6 +334,34 @@ func TestProcessEvent_GrantsPaid(t *testing.T) {
 	}
 	if got.PurchaseRegion != "NG" {
 		t.Fatalf("expected region NG from event body, got %q", got.PurchaseRegion)
+	}
+}
+
+func TestProcessEvent_GrantsTrialPeriod(t *testing.T) {
+	// A store free-trial purchase (period_type=trial) records a paid row flagged
+	// as in-trial, with the trial window taken from the RC dates.
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	expires := time.Now().Add(14 * 24 * time.Hour)
+	purchased := time.Now()
+	sub := activeSubscriber(expires, func(s *domain.RCSubscription) {
+		s.PeriodType = domain.RCPeriodTypeTrial
+		s.PurchaseDate = ptrTime(purchased)
+	})
+	sub.Entitlements[plusEntID] = domain.RCEntitlement{
+		ExpiresDate: ptrTime(expires), ProductIdentifier: "rc_monthly", PurchaseDate: ptrTime(purchased),
+	}
+	svc := newBillingSvc(ent, ev, map[string]bool{knownUUID: true}, sub, nil)
+
+	if err := processOne(svc, "evt-trial", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	got, ok := ent.get(knownUUID, domain.EntitlementSourcePaid)
+	if !ok || got.RCPeriodType != domain.RCPeriodTypeTrial {
+		t.Fatalf("expected a paid row with rc_period_type=trial; got %+v", got)
+	}
+	st, _ := svc.ResolveEntitlement(context.Background(), knownUUID)
+	if !st.HasPlus || !st.InTrial || st.TrialEndsAt == nil {
+		t.Fatalf("store trial should resolve has_plus + in_trial + trial_ends_at; got %+v", st)
 	}
 }
 
@@ -621,37 +591,49 @@ func TestProcessEvent_SameMsDistinctEventApplies(t *testing.T) {
 // ResolveEntitlement — priority + sandbox exclusion
 // ============================================================
 
-func TestResolveEntitlement_Priority(t *testing.T) {
-	// Paid outranks trial when both are active.
+func TestResolveEntitlement_InTrialPeriod(t *testing.T) {
+	// A paid row in its store free-trial phase resolves has_plus + in_trial, and
+	// bounds the trial window so the client can render the countdown.
 	ent := newFakeEntRepo()
-	future := time.Now().Add(time.Hour)
+	start := time.Now().Add(-2 * 24 * time.Hour)
+	end := time.Now().Add(5 * 24 * time.Hour)
 	ent.rows[knownUUID] = map[string]domain.PlusEntitlement{
-		domain.EntitlementSourcePaid:  {UserID: knownUUID, Source: "paid", Status: "active", PeriodEnd: &future, Environment: "PRODUCTION"},
-		domain.EntitlementSourceTrial: {UserID: knownUUID, Source: "trial", Status: "active", PeriodEnd: &future, Environment: "PRODUCTION"},
+		domain.EntitlementSourcePaid: {
+			UserID: knownUUID, Source: "paid", Status: "active",
+			PeriodStart: &start, PeriodEnd: &end, RCPeriodType: domain.RCPeriodTypeTrial,
+			Environment: "PRODUCTION",
+		},
 	}
 	svc := newBillingSvc(ent, newFakeEventRepo(), nil, nil, nil)
 	st, err := svc.ResolveEntitlement(context.Background(), knownUUID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !st.HasPlus || st.Source != domain.EntitlementSourcePaid {
-		t.Fatalf("paid must win over trial; got has_plus=%v source=%q", st.HasPlus, st.Source)
+	if !st.HasPlus || !st.InTrial {
+		t.Fatalf("trial-period row should resolve has_plus=true in_trial=true; got %+v", st)
+	}
+	if st.TrialStartedAt == nil || !st.TrialStartedAt.Equal(start) {
+		t.Fatalf("trial_started_at must be the period_start; got %v", st.TrialStartedAt)
+	}
+	if st.TrialEndsAt == nil || !st.TrialEndsAt.Equal(end) {
+		t.Fatalf("trial_ends_at must be the period_end; got %v", st.TrialEndsAt)
 	}
 }
 
-func TestResolveEntitlement_Trial(t *testing.T) {
+func TestResolveEntitlement_PaidNotInTrial(t *testing.T) {
+	// A normal (converted) paid row grants Plus but is not in trial.
 	ent := newFakeEntRepo()
-	future := time.Now().Add(time.Hour)
+	future := time.Now().Add(720 * time.Hour)
 	ent.rows[knownUUID] = map[string]domain.PlusEntitlement{
-		domain.EntitlementSourceTrial: {UserID: knownUUID, Source: "trial", Status: "active", PeriodEnd: &future, Environment: "PRODUCTION"},
+		domain.EntitlementSourcePaid: {
+			UserID: knownUUID, Source: "paid", Status: "active",
+			PeriodEnd: &future, RCPeriodType: "normal", Environment: "PRODUCTION",
+		},
 	}
 	svc := newBillingSvc(ent, newFakeEventRepo(), nil, nil, nil)
-	st, err := svc.ResolveEntitlement(context.Background(), knownUUID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !st.HasPlus || st.Source != domain.EntitlementSourceTrial || !st.InTrial {
-		t.Fatalf("trial should resolve has_plus=true source=trial in_trial=true; got %+v", st)
+	st, _ := svc.ResolveEntitlement(context.Background(), knownUUID)
+	if !st.HasPlus || st.InTrial || st.TrialEndsAt != nil {
+		t.Fatalf("normal paid row should be has_plus=true in_trial=false trial_ends_at=nil; got %+v", st)
 	}
 }
 

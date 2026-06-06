@@ -42,7 +42,6 @@ type BillingService struct {
 	userRepo  UserFinder
 	rcClient  revenuecat.Client
 	cfg       config.RevenueCatConfig
-	plusCfg   config.PlusConfig
 	pool      *pgxpool.Pool
 	logger    *slog.Logger
 }
@@ -53,7 +52,6 @@ func NewBillingService(
 	userRepo UserFinder,
 	rcClient revenuecat.Client,
 	cfg config.RevenueCatConfig,
-	plusCfg config.PlusConfig,
 	pool *pgxpool.Pool,
 	logger *slog.Logger,
 ) *BillingService {
@@ -63,7 +61,6 @@ func NewBillingService(
 		userRepo:  userRepo,
 		rcClient:  rcClient,
 		cfg:       cfg,
-		plusCfg:   plusCfg,
 		pool:      pool,
 		logger:    logger,
 	}
@@ -285,18 +282,8 @@ func (s *BillingService) syncUser(ctx context.Context, userID, regionFromBody, e
 	return s.writeAsUser(ctx, userID, func(ctx context.Context) error {
 		if decision.upsert != nil {
 			decision.upsert.UserID = userID
-			ent, err := s.entRepo.Upsert(ctx, *decision.upsert)
-			if err != nil {
-				return err
-			}
-			// A non-nil ent means the upsert actually wrote (not a stale-event
-			// no-op). The user now has paid Plus, so consume any active trial in
-			// the same tx — otherwise a later refund could fall back to the
-			// lingering trial and silently re-grant Plus (#201).
-			if ent != nil {
-				return s.entRepo.ExpireTrialForUser(ctx, userID)
-			}
-			return nil
+			_, err := s.entRepo.Upsert(ctx, *decision.upsert)
+			return err
 		}
 		return s.entRepo.Terminate(ctx, userID, eventTSms, decision.termStatus, eventID, decision.refundedAt)
 	})
@@ -388,6 +375,7 @@ func (s *BillingService) computeSync(sub *domain.RCSubscriber, regionFromBody, e
 		RCProductID:             ent.ProductIdentifier,
 		RCEntitlementIdentifier: s.cfg.PlusEntitlementID,
 		RCOriginalTransactionID: srec.StoreTransactionID,
+		PeriodType:              srec.PeriodType,
 		IsFamilyShare:           srec.IsFamilyShared(),
 		RefundedAt:              srec.RefundedAt,
 		LastEventID:             eventID,
@@ -411,8 +399,9 @@ func (s *BillingService) markStatus(ctx context.Context, rcEventID, status, errM
 	})
 }
 
-// ResolveEntitlement collapses a user's rows into one effective state by
-// priority: paid > trial > credit (stub) > free.
+// ResolveEntitlement collapses a user's rows into one effective state. With
+// store-managed trials there is a single paid row per user (UNIQUE(user_id,
+// 'paid')); a free-trial phase is surfaced via rc_period_type, not a separate row.
 func (s *BillingService) ResolveEntitlement(ctx context.Context, userID string) (domain.EntitlementState, error) {
 	rows, err := s.entRepo.GetByUser(ctx, userID)
 	if err != nil {
@@ -421,42 +410,30 @@ func (s *BillingService) ResolveEntitlement(ctx context.Context, userID string) 
 	now := time.Now().UTC()
 	prodOnly := s.cfg.ExpectedEnvironment == domain.EnvironmentProduction
 
-	// Index active rows by source; capture the trial's scheduled end (active or
-	// not) so the client can render the post-trial CTA and "never trialed" states.
-	bySource := map[string]domain.PlusEntitlement{}
-	var trialEndsAt *time.Time
 	for _, r := range rows {
 		if prodOnly && r.Environment == domain.EnvironmentSandbox {
 			continue // sandbox rows never grant in production
 		}
-		if r.Source == domain.EntitlementSourceTrial {
-			trialEndsAt = r.PeriodEnd
+		if !r.IsActive(now) {
+			continue
 		}
-		if r.IsActive(now) {
-			bySource[r.Source] = r
+		state := domain.EntitlementState{
+			HasPlus:       true,
+			Source:        r.Source,
+			Status:        r.Status,
+			ExpiresAt:     r.PeriodEnd,
+			InTrial:       r.InTrialPeriod(),
+			WillRenew:     r.WillRenew,
+			IsFamilyShare: r.IsFamilyShare,
+			Region:        r.PurchaseRegion,
 		}
+		// Only bound the trial window while actually in trial; the dashboard
+		// countdown reads (now-start)/(end-start) from these.
+		if state.InTrial {
+			state.TrialStartedAt = r.PeriodStart
+			state.TrialEndsAt = r.PeriodEnd
+		}
+		return state, nil
 	}
-
-	for _, src := range []string{
-		domain.EntitlementSourcePaid,
-		domain.EntitlementSourceTrial,
-		// credit: stub until #207
-	} {
-		if r, ok := bySource[src]; ok {
-			return domain.EntitlementState{
-				HasPlus:       true,
-				Source:        r.Source,
-				Status:        r.Status,
-				ExpiresAt:     r.PeriodEnd,
-				InTrial:       r.Source == domain.EntitlementSourceTrial,
-				WillRenew:     r.WillRenew,
-				IsFamilyShare: r.IsFamilyShare,
-				Region:        r.PurchaseRegion,
-				TrialEndsAt:   trialEndsAt,
-			}, nil
-		}
-	}
-	free := domain.FreeEntitlement()
-	free.TrialEndsAt = trialEndsAt
-	return free, nil
+	return domain.FreeEntitlement(), nil
 }

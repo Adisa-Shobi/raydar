@@ -63,7 +63,7 @@ class PlusPaywallCubit extends Cubit<PlusPaywallState> {
         emit(state.copyWith(status: PlusPaywallStatus.noOfferings));
         return;
       }
-      final eligible = await _trialEligible(annual ?? monthly);
+      final eligibility = await _trialEligibility([monthly, annual]);
       if (isClosed) return;
       emit(
         state.copyWith(
@@ -71,7 +71,7 @@ class PlusPaywallCubit extends Cubit<PlusPaywallState> {
           monthlyPackage: monthly,
           annualPackage: annual,
           savingsPercent: _savingsPercent(monthly, annual),
-          trialEligible: eligible,
+          trialEligibility: eligibility,
           visibleFeatures: _visibleFeatures(),
           plan: annual != null ? PlusPlan.annual : PlusPlan.monthly,
         ),
@@ -177,9 +177,17 @@ class PlusPaywallCubit extends Cubit<PlusPaywallState> {
   List<PlusFeature> _visibleFeatures() =>
       plusFeatures.where((f) => _featureFlags.isEnabled(f.flag)).toList();
 
-  Future<bool> _trialEligible(Package? pkg) async {
-    if (pkg == null) return true;
-    return _billing.isEligibleForIntroOffer(pkg.storeProduct.identifier);
+  /// Intro-offer eligibility keyed by product id — checked per product because
+  /// monthly/annual can differ (asymmetric offers, separate iOS sub groups).
+  Future<Map<String, bool>> _trialEligibility(List<Package?> packages) async {
+    final ids = packages
+        .whereType<Package>()
+        .map((p) => p.storeProduct.identifier)
+        .toList();
+    final results = await Future.wait(
+      ids.map(_billing.isEligibleForIntroOffer),
+    );
+    return {for (var i = 0; i < ids.length; i++) ids[i]: results[i]};
   }
 
   int? _savingsPercent(Package? monthly, Package? annual) {

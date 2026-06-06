@@ -25,6 +25,33 @@ void main() {
       expect(e.willRenew, isTrue);
       expect(e.isFamilyShare, isFalse);
       expect(e.region, 'US');
+      expect(e.trialStartedAt, isNull);
+      expect(e.trialEndsAt, isNull);
+    });
+
+    test('parses the store trial window', () {
+      final e = PlusEntitlement.fromJson({
+        'has_plus': true,
+        'source': 'paid',
+        'status': 'active',
+        'in_trial': true,
+        'trial_started_at': '2026-05-25T00:00:00Z',
+        'trial_ends_at': '2026-06-08T00:00:00Z',
+      });
+
+      expect(e.inTrial, isTrue);
+      expect(e.trialStartedAt, DateTime.utc(2026, 5, 25));
+      expect(e.trialEndsAt, DateTime.utc(2026, 6, 8));
+    });
+
+    test('trial window is null when absent', () {
+      final e = PlusEntitlement.fromJson({
+        'has_plus': true,
+        'status': 'active',
+      });
+
+      expect(e.trialStartedAt, isNull);
+      expect(e.trialEndsAt, isNull);
     });
 
     test('handles null expires_at', () {

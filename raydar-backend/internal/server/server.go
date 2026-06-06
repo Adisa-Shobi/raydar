@@ -48,7 +48,6 @@ import (
 	"github.com/shobi/raydar-backend/internal/service"
 	billingWorkerPkg "github.com/shobi/raydar-backend/internal/worker/billing"
 	emailIngestion "github.com/shobi/raydar-backend/internal/worker/ingestion"
-	trialExpiryPkg "github.com/shobi/raydar-backend/internal/worker/trialexpiry"
 )
 
 // Server owns the Fiber app lifecycle and all domain wiring.
@@ -59,7 +58,6 @@ type Server struct {
 	sweepWorker         *emailIngestion.SweepWorker
 	fallbackSweepWorker *emailIngestion.FallbackSweepWorker
 	billingWorker       *billingWorkerPkg.Worker
-	trialExpiryWorker   *trialExpiryPkg.Worker
 	submissionRepo      templatesubmissionRepo.Repository
 	config              *Deps
 	logger              *slog.Logger
@@ -132,7 +130,6 @@ func New(deps Deps) (*Server, error) {
 	var sweepWorker *emailIngestion.SweepWorker
 	var fallbackSweepWorker *emailIngestion.FallbackSweepWorker
 	var billingWorker *billingWorkerPkg.Worker
-	var trialExpiryWorker *trialExpiryPkg.Worker
 	var submRepo templatesubmissionRepo.Repository
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
@@ -263,10 +260,9 @@ func New(deps Deps) (*Server, error) {
 		billingEventRepo := billingwebhookeventRepo.NewPgRepository(deps.Pool)
 		billingUserRepo := userRepo.NewPgRepository(deps.Pool)
 		rcClient := revenuecat.NewHTTPClient(deps.Config.RevenueCat.APIBaseURL, deps.Config.RevenueCat.SecretAPIKey)
-		billingSvc := service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Config.Plus, deps.Pool, deps.Logger)
+		billingSvc := service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Pool, deps.Logger)
 		billingHandler.NewHandler(billingSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		billingWorker = billingWorkerPkg.NewWorker(billingSvc, deps.Config.RevenueCat.WorkerInterval, deps.Config.RevenueCat.WorkerBatchSize, deps.Logger)
-		trialExpiryWorker = trialExpiryPkg.NewWorker(billingSvc, deps.Config.Plus.TrialSweepInterval, deps.Logger)
 
 		// Warn on a half-configured setup rather than failing silently per request.
 		rc := deps.Config.RevenueCat
@@ -283,7 +279,6 @@ func New(deps Deps) (*Server, error) {
 		sweepWorker:         sweepWorker,
 		fallbackSweepWorker: fallbackSweepWorker,
 		billingWorker:       billingWorker,
-		trialExpiryWorker:   trialExpiryWorker,
 		submissionRepo:      submRepo,
 		config:              &deps,
 		logger:              deps.Logger,
@@ -295,9 +290,6 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 	// Start before the email-specific early return below.
 	if s.billingWorker != nil {
 		go s.billingWorker.Run(ctx)
-	}
-	if s.trialExpiryWorker != nil {
-		go s.trialExpiryWorker.Run(ctx)
 	}
 
 	if s.emailSvc == nil {
