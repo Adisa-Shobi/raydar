@@ -113,4 +113,17 @@ class BillingService {
       throw BillingException.fromRevenueCat(e);
     }
   }
+
+  /// The store's native manage-subscription URL for the current customer, or
+  /// null when keyless/unavailable — callers fall back to a generic store link.
+  Future<String?> managementUrl() async {
+    if (!_hasKey) return null;
+    try {
+      final info = await Purchases.getCustomerInfo();
+      return info.managementURL;
+    } on PlatformException catch (e) {
+      AppLogger.warning('Fetching management URL failed: ${e.message}');
+      return null;
+    }
+  }
 }

@@ -10,6 +10,8 @@ class PlusEntitlement {
     this.willRenew = false,
     this.isFamilyShare = false,
     this.region = '',
+    this.trialStartedAt,
+    this.trialEndsAt,
   });
 
   final bool hasPlus;
@@ -18,7 +20,7 @@ class PlusEntitlement {
   final String source;
 
   /// Subscription status: `active`, `cancelled`, `in_grace_period`,
-  /// `billing_issue`, `expired`, `refunded`, `expired_trial`, or empty.
+  /// `billing_issue`, `expired`, `refunded`, or empty.
   final String status;
 
   final DateTime? expiresAt;
@@ -29,8 +31,15 @@ class PlusEntitlement {
   /// Purchase region (e.g. `US`, `NG`), or empty.
   final String region;
 
+  /// Bounds of the store free-trial window, set only while [inTrial]; the
+  /// dashboard derives "days left" and the depleting ring from the span.
+  final DateTime? trialStartedAt;
+  final DateTime? trialEndsAt;
+
   factory PlusEntitlement.fromJson(Map<String, dynamic> json) {
     final rawExpires = json['expires_at'] as String?;
+    final rawTrialStart = json['trial_started_at'] as String?;
+    final rawTrialEnds = json['trial_ends_at'] as String?;
     return PlusEntitlement(
       hasPlus: json['has_plus'] as bool? ?? false,
       source: json['source'] as String? ?? '',
@@ -40,6 +49,12 @@ class PlusEntitlement {
       willRenew: json['will_renew'] as bool? ?? false,
       isFamilyShare: json['is_family_share'] as bool? ?? false,
       region: json['region'] as String? ?? '',
+      trialStartedAt: rawTrialStart == null
+          ? null
+          : DateTime.tryParse(rawTrialStart),
+      trialEndsAt: rawTrialEnds == null
+          ? null
+          : DateTime.tryParse(rawTrialEnds),
     );
   }
 }

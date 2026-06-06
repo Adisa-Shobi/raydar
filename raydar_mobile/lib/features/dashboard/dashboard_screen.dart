@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
@@ -15,6 +16,7 @@ import 'package:raydar_mobile/features/dashboard/widgets/dashboard_skeleton.dart
 import 'package:raydar_mobile/features/dashboard/widgets/empty_dashboard.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/review_banner.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/spending_hero.dart';
+import 'package:raydar_mobile/features/plus/widgets/trial_banner.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
@@ -49,15 +51,21 @@ class _DashboardView extends StatelessWidget {
 
           if (state.isEmpty) {
             return PullToRefresh(
-              onRefresh: context.read<DashboardCubit>().refresh,
+              onRefresh: () => _refreshAll(context),
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                child: EmptyDashboard(
-                  onAddSender: () => context.push(Routes.manageSenders),
-                  currencySymbol:
-                      state.overview!.currentMonthSpending.currencySymbol,
-                  decimalPlaces:
-                      state.overview!.currentMonthSpending.decimalPlaces,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const TrialBanner(),
+                    EmptyDashboard(
+                      onAddSender: () => context.push(Routes.manageSenders),
+                      currencySymbol:
+                          state.overview!.currentMonthSpending.currencySymbol,
+                      decimalPlaces:
+                          state.overview!.currentMonthSpending.decimalPlaces,
+                    ),
+                  ],
                 ),
               ),
             );
@@ -68,6 +76,13 @@ class _DashboardView extends StatelessWidget {
       ),
     );
   }
+
+  // Re-fetches entitlement too: the cached EntitlementCubit only updates on an
+  // explicit fetch, so a converted/lapsed trial flips the banner here.
+  Future<void> _refreshAll(BuildContext context) => Future.wait([
+    context.read<DashboardCubit>().refresh(),
+    context.read<EntitlementCubit>().refresh(),
+  ]);
 
   Widget _buildErrorState(BuildContext context, DashboardState state) {
     return Center(
@@ -111,12 +126,13 @@ class _DashboardView extends StatelessWidget {
     );
 
     return PullToRefresh(
-      onRefresh: context.read<DashboardCubit>().refresh,
+      onRefresh: () => _refreshAll(context),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const TrialBanner(),
             SpendingHero(
               total: overview.currentMonthSpending.total,
               changePercent: overview.monthOverMonthChangePercent,

@@ -35,11 +35,11 @@ CREATE TABLE plus_entitlements (
     id                         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id                    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     source                     TEXT NOT NULL
-        CHECK (source IN ('paid', 'trial')),
+        CHECK (source IN ('paid')),
     status                     TEXT NOT NULL
         CHECK (status IN (
             'active', 'cancelled', 'in_grace_period', 'billing_issue',
-            'expired', 'refunded', 'expired_trial'
+            'expired', 'refunded'
         )),
     period_start               TIMESTAMPTZ,
     period_end                 TIMESTAMPTZ,            -- subscription expiry
@@ -49,7 +49,8 @@ CREATE TABLE plus_entitlements (
     environment                TEXT,                  -- SANDBOX | PRODUCTION
     rc_product_id              TEXT,
     rc_entitlement_identifier  TEXT,
-    rc_original_transaction_id TEXT,                  -- NULL for app-managed trial
+    rc_original_transaction_id TEXT,
+    rc_period_type             TEXT,                  -- RC period_type: normal | trial | intro; 'trial' drives the countdown banner
     is_family_share            BOOLEAN NOT NULL DEFAULT false,
     refunded_at                TIMESTAMPTZ,           -- durable credit-restore signal for #207
     last_event_id              TEXT,
@@ -63,11 +64,6 @@ CREATE TABLE plus_entitlements (
 -- user_id lookups are served by the leading column of uq_plus_entitlements_user_source.
 -- #207 queries refunded entitlements to restore consumed credit days.
 CREATE INDEX idx_plus_entitlements_refunded ON plus_entitlements (status) WHERE status = 'refunded';
-
--- Keeps the daily trial-expiry sweep proportional to active trials, not the table.
-CREATE INDEX idx_plus_entitlements_trial_active
-    ON plus_entitlements (period_end)
-    WHERE source = 'trial' AND status = 'active';
 
 CREATE TRIGGER trg_plus_entitlements_updated_at
     BEFORE UPDATE ON plus_entitlements
@@ -91,9 +87,9 @@ CREATE POLICY bwe_admin ON billing_webhook_events
     USING (current_setting('app.is_admin', true) = 'true')
     WITH CHECK (current_setting('app.is_admin', true) = 'true');
 
--- plus_entitlements: user-owner shape. Both USING and WITH CHECK admit admin so
--- the cross-user trial-expiry sweep can read and downgrade lapsed trials; normal
--- writes are still pinned to the current user by the owner clause.
+-- plus_entitlements: user-owner shape. Both USING and WITH CHECK also admit admin
+-- for administrative/backfill reads; normal writes are pinned to the current user
+-- by the owner clause.
 CREATE POLICY plus_ent_owner ON plus_entitlements
     FOR ALL TO raydar_app
     USING (

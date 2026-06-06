@@ -38,5 +38,9 @@ void main() {
     test('restorePurchases() throws a BillingException', () {
       expect(service.restorePurchases(), throwsA(isA<BillingException>()));
     });
+
+    test('managementUrl() returns null without touching the SDK', () {
+      expect(service.managementUrl(), completion(isNull));
+    });
   });
 }

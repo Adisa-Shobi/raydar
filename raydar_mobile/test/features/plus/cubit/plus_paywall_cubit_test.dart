@@ -30,9 +30,11 @@ class _MockEntitlementInfos extends Mock implements EntitlementInfos {}
 const _freeEntitlement = PlusEntitlement(hasPlus: false);
 
 // Trial purchase (server-confirmed in-trial) vs the paid `testPlusEntitlement`.
+// A store trial is a paid subscription in its free-trial phase: source='paid',
+// in_trial=true.
 final _trialEntitlement = PlusEntitlement(
   hasPlus: true,
-  source: 'trial',
+  source: 'paid',
   status: 'active',
   inTrial: true,
   expiresAt: DateTime(2026, 6, 18),
@@ -181,7 +183,7 @@ void main() {
         expect(c.state.status, PlusPaywallStatus.loaded);
         expect(c.state.plan, PlusPlan.annual);
         expect(c.state.savingsPercent, 39); // 1 - 29/(3.99*12) ≈ 39%
-        expect(c.state.trialEligible, isTrue);
+        expect(c.state.selectedTrialEligible, isTrue);
         // All per-feature flags default on → full catalog visible.
         expect(c.state.visibleFeatures.length, 8);
       },
@@ -232,7 +234,40 @@ void main() {
       setUp: () => stubOfferings(m: monthly, a: annual, eligible: false),
       build: buildCubit,
       act: (c) => c.load(),
-      verify: (c) => expect(c.state.trialEligible, isFalse),
+      verify: (c) => expect(c.state.selectedTrialEligible, isFalse),
+    );
+
+    test(
+      'tracks intro eligibility per plan, not a single cached bool',
+      () async {
+        when(
+          () => billing.getOfferings(),
+        ).thenAnswer((_) async => _offerings(monthly: monthly, annual: annual));
+        // Annual trial already used; monthly still eligible.
+        when(
+          () => billing.isEligibleForIntroOffer(r'prod_$29.00'),
+        ).thenAnswer((_) async => false);
+        when(
+          () => billing.isEligibleForIntroOffer(r'prod_$3.99'),
+        ).thenAnswer((_) async => true);
+
+        final c = buildCubit();
+        await c.load();
+        expect(c.state.plan, PlusPlan.annual);
+        expect(
+          c.state.selectedTrialEligible,
+          isFalse,
+          reason: 'annual trial was used',
+        );
+
+        c.selectPlan(PlusPlan.monthly);
+        expect(
+          c.state.selectedTrialEligible,
+          isTrue,
+          reason: 'monthly is still eligible — must not inherit annual',
+        );
+        await c.close();
+      },
     );
   });
 
