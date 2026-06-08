@@ -31,6 +31,13 @@ void main() {
   EntitlementCubit build() =>
       EntitlementCubit(repository: repository, billing: billing);
 
+  // Stubs fetchEntitlement to return/throw each answer in order, one per call.
+  void answerInSequence(List<Future<PlusEntitlement> Function()> answers) {
+    when(
+      () => repository.fetchEntitlement(),
+    ).thenAnswer((_) => answers.removeAt(0)());
+  }
+
   test('registers a RevenueCat CustomerInfo listener on construction', () {
     build();
     verify(() => billing.addCustomerInfoUpdateListener(any())).called(1);
@@ -132,6 +139,34 @@ void main() {
     // B triggered its own fetch (2 total) and A's late result never leaks in.
     verify(() => repository.fetchEntitlement()).called(2);
     expect(cubit.state.hasPlus, isFalse);
+    await cubit.close();
+  });
+
+  test('a 404 (Plus gate off) downgrades a stale Plus state to free', () async {
+    answerInSequence([
+      () async => testPlusEntitlement,
+      () async => throw const NotFoundException(message: 'not found'),
+    ]);
+    final cubit = build();
+
+    await cubit.refresh();
+    expect(cubit.state.hasPlus, isTrue);
+
+    await cubit.refresh(); // gate flipped off → definitive free
+    expect(cubit.state.hasPlus, isFalse);
+    await cubit.close();
+  });
+
+  test('a transient ApiException keeps the prior Plus state', () async {
+    answerInSequence([
+      () async => testPlusEntitlement,
+      () async => throw const ApiException(code: 'NET', message: 'offline'),
+    ]);
+    final cubit = build();
+
+    await cubit.refresh();
+    await cubit.refresh(); // blip → keep last known
+    expect(cubit.state.hasPlus, isTrue);
     await cubit.close();
   });
 

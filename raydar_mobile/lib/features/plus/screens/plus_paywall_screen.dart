@@ -5,6 +5,7 @@ import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
+import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/plus/cubit/plus_paywall_cubit.dart';
 import 'package:raydar_mobile/features/plus/cubit/plus_paywall_state.dart';
@@ -18,6 +19,12 @@ import 'package:raydar_mobile/features/plus/widgets/paywall_top_bar.dart';
 /// Presents the Plus paywall as a tall modal sheet. Confirmation + states all
 /// live inside this one sheet, driven by [PlusPaywallCubit]'s status.
 Future<void> showPlusPaywall(BuildContext context, {String? contextLine}) {
+  // Defense-in-depth: entry points are gated, so reaching here with the flag
+  // off is a caller bug.
+  if (!sl<FeatureFlagsService>().isEnabled(Flag.plusPaywall)) {
+    AppLogger.warning('showPlusPaywall called while Flag.plusPaywall is off');
+    return Future<void>.value();
+  }
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,

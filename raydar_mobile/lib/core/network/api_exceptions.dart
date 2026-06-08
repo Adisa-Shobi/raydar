@@ -48,6 +48,7 @@ class ApiException implements Exception {
     return switch (statusCode) {
       401 => UnauthorizedException(message: message, details: details),
       403 => ForbiddenException(message: message, details: details),
+      404 => NotFoundException(message: message, details: details),
       422 => ValidationException(
         message: message,
         details: details,
@@ -83,6 +84,11 @@ class ValidationException extends ApiException {
 class ForbiddenException extends ApiException {
   const ForbiddenException({required super.message, super.details})
     : super(code: 'forbidden');
+}
+
+class NotFoundException extends ApiException {
+  const NotFoundException({required super.message, super.details})
+    : super(code: 'not_found');
 }
 
 class ServerException extends ApiException {
