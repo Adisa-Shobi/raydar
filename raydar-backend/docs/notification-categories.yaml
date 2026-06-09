@@ -1,0 +1,26 @@
+# Notification categories — single source of truth for the category x channel matrix.
+# The drift test (tests/drift/notification_categories_test.go) asserts these keys
+# match domain.AllNotificationCategories (Go), the migration 000003 default JSON,
+# and (once it lands) the mobile NotificationCategory enum.
+#
+# security and account are intentionally NOT listed: they bypass the preference
+# matrix and always send (see domain.CategoryBypassesPrefs).
+#
+# channels: push | email | in_app. in_app is the inbox row itself (no delivery row).
+
+categories:
+  - key: large_transaction
+    description: A single transaction exceeded the user's large-transaction threshold.
+    default: {push: true, email: false, in_app: true}
+  - key: monthly_spending
+    description: Monthly spend approached (80%) or exceeded the user's limit.
+    default: {push: true, email: false, in_app: true}
+  - key: trial
+    description: Plus free-trial lifecycle (e.g. expiry). Emission deferred.
+    default: {push: true, email: true, in_app: true}
+  - key: weekly_brief
+    description: Weekly spending summary. Emission deferred.
+    default: {push: false, email: true, in_app: true}
+  - key: review_needed
+    description: A transaction needs categorization/review. Emission deferred.
+    default: {push: false, email: false, in_app: true}

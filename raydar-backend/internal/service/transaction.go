@@ -282,10 +282,7 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 	}
 
 	prefs := settings.NotificationPreferences
-	if !prefs.SpendingAlerts {
-		return
-	}
-	if prefs.LargeTransactionThreshold <= 0 {
+	if prefs.Thresholds.LargeTransactionThreshold <= 0 {
 		return
 	}
 
@@ -294,11 +291,28 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 		return
 	}
 
-	if *convertedAmount < prefs.LargeTransactionThreshold {
+	if *convertedAmount < prefs.Thresholds.LargeTransactionThreshold {
 		return
 	}
 
-	s.notificationSvc.SendLargeTransactionAlert(ctx, userID, txn.ID, *convertedAmount, settings.BaseCurrency, txn.MerchantName)
+	body := fmt.Sprintf("A transaction of %.2f %s was recorded", *convertedAmount, settings.BaseCurrency)
+	if txn.MerchantName != nil && *txn.MerchantName != "" {
+		body += " at " + *txn.MerchantName
+	}
+	// Channel selection + dedup happen in Dispatch; this is best-effort.
+	s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
+		UserID:   userID,
+		Category: domain.CategoryLargeTransaction,
+		Title:    "Large Transaction Alert",
+		Body:     body,
+		Data: map[string]string{
+			"type":           "large_transaction",
+			"transaction_id": txn.ID,
+			"amount":         fmt.Sprintf("%.2f", *convertedAmount),
+			"route":          "/transactions",
+		},
+		DedupKey: fmt.Sprintf("raydar:txn_alert:%s:%s", userID, txn.ID),
+	})
 }
 
 // CheckMonthlySpending sends a push notification if the user's monthly spending
@@ -319,10 +333,7 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 	}
 
 	prefs := settings.NotificationPreferences
-	if !prefs.SpendingAlerts {
-		return
-	}
-	if prefs.MonthlySpendingLimit <= 0 {
+	if prefs.Thresholds.MonthlySpendingLimit <= 0 {
 		return
 	}
 
@@ -411,7 +422,7 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		}
 	}
 
-	limit := prefs.MonthlySpendingLimit
+	limit := prefs.Thresholds.MonthlySpendingLimit
 	var level string
 	switch {
 	case newTotal >= limit:
@@ -422,7 +433,21 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		return
 	}
 
-	s.notificationSvc.SendMonthlySpendingAlert(ctx, userID, month, newTotal, limit, baseCurrency, level, ttlToEndOfMonth)
+	percentage := (newTotal / limit) * 100
+	s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
+		UserID:   userID,
+		Category: domain.CategoryMonthlySpending,
+		Title:    "Monthly Spending Alert",
+		Body:     fmt.Sprintf("You've spent %.2f of your %.2f %s monthly limit (%.0f%%)", newTotal, limit, baseCurrency, percentage),
+		Data: map[string]string{
+			"type":  "monthly_spending",
+			"total": fmt.Sprintf("%.2f", newTotal),
+			"limit": fmt.Sprintf("%.2f", limit),
+			"level": level,
+			"route": "/transactions",
+		},
+		DedupKey: fmt.Sprintf("raydar:monthly_alert:%s:%s:%s", userID, month, level),
+	})
 }
 
 // convertToBase converts an amount to the user's base currency.

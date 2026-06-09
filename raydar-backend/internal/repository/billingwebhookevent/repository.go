@@ -36,6 +36,11 @@ type Event struct {
 	RetryCount       int
 }
 
+// LogContext lets the outbox worker tag log lines with this event's identifiers.
+func (e Event) LogContext() []any {
+	return []any{"rc_event_id", e.RCEventID, "event_type", e.EventType}
+}
+
 // InsertParams is the enqueue payload written by the webhook handler.
 type InsertParams struct {
 	RCEventID        string

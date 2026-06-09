@@ -31,3 +31,51 @@ type DeliveryStatus struct {
 	FailReason string
 	UpdatedAt  time.Time
 }
+
+// Notification categories (mirror docs/notification-categories.yaml and the
+// mobile NotificationCategory enum; the drift test asserts they agree).
+const (
+	CategoryLargeTransaction = "large_transaction"
+	CategoryMonthlySpending  = "monthly_spending"
+	CategoryTrial            = "trial"
+	CategoryWeeklyBrief      = "weekly_brief"
+	CategoryReviewNeeded     = "review_needed"
+
+	// Critical categories bypass user preferences and always send.
+	CategorySecurity = "security"
+	CategoryAccount  = "account"
+)
+
+// Delivery channels.
+const (
+	ChannelPush  = "push"
+	ChannelEmail = "email"
+	ChannelInApp = "in_app"
+)
+
+// AllNotificationCategories is the matrix-managed category set; security/account
+// bypass prefs and are intentionally excluded.
+var AllNotificationCategories = []string{
+	CategoryLargeTransaction,
+	CategoryMonthlySpending,
+	CategoryTrial,
+	CategoryWeeklyBrief,
+	CategoryReviewNeeded,
+}
+
+// CategoryBypassesPrefs reports whether a category ignores the preference matrix
+// (critical security/account messages always send on all channels).
+func CategoryBypassesPrefs(category string) bool {
+	return category == CategorySecurity || category == CategoryAccount
+}
+
+// DispatchParams is the semantic notification event a caller emits; the
+// dispatcher chooses channels from the user's preferences.
+type DispatchParams struct {
+	UserID   string
+	Category string
+	Title    string
+	Body     string
+	Data     map[string]string
+	DedupKey string // empty = always distinct
+}

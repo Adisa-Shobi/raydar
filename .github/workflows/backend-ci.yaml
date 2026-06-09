@@ -20,12 +20,37 @@ jobs:
   test:
     needs: lint
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: raydar
+          POSTGRES_PASSWORD: raydar_local
+          POSTGRES_DB: raydar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U raydar"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://raydar:raydar_local@localhost:5432/raydar?sslmode=disable
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
           go-version: "stable"
-      - run: go test ./...
+      - name: Install golang-migrate
+        run: |
+          curl -sSfL https://github.com/golang-migrate/migrate/releases/download/v4.17.1/migrate.linux-amd64.tar.gz | tar xvz
+          sudo mv migrate /usr/local/bin/migrate
+      - name: Apply migrations
+        working-directory: raydar-backend
+        run: migrate -path internal/core/database/migrations -database "$DATABASE_URL" up
+      # -tags=integration includes the build-tagged integration tests (RLS,
+      # concurrent claim, dedup, backoff) so they run against the Postgres service.
+      - run: go test -tags=integration ./...
         working-directory: raydar-backend
 
   build:
