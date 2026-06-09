@@ -261,7 +261,12 @@ func New(deps Deps) (*Server, error) {
 		billingUserRepo := userRepo.NewPgRepository(deps.Pool)
 		rcClient := revenuecat.NewHTTPClient(deps.Config.RevenueCat.APIBaseURL, deps.Config.RevenueCat.SecretAPIKey)
 		billingSvc := service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Pool, deps.Logger)
-		billingHandler.NewHandler(billingSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		plusGate := featureGate(
+			deps.FeatureFlags,
+			featureflags.FlagPlusPaywall,
+			deps.Config.FeatureFlags.UserIDSecret,
+		)
+		billingHandler.NewHandler(billingSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth(), plusGate)
 		billingWorker = billingWorkerPkg.NewWorker(billingSvc, deps.Config.RevenueCat.WorkerInterval, deps.Config.RevenueCat.WorkerBatchSize, deps.Logger)
 
 		// Warn on a half-configured setup rather than failing silently per request.

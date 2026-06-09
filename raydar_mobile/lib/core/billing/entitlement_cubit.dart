@@ -56,7 +56,12 @@ class EntitlementCubit extends Cubit<EntitlementState> {
       final entitlement = await _repository.fetchEntitlement();
       if (isClosed || session != _session) return;
       emit(EntitlementState(entitlement: entitlement));
+    } on NotFoundException {
+      // Plus gate is off (server 404) — definitive free, not a transient blip.
+      if (isClosed || session != _session) return;
+      emit(const EntitlementState());
     } on ApiException catch (e) {
+      // Transient — keep the last known value.
       AppLogger.warning('Entitlement refresh failed: ${e.message}');
     }
   }

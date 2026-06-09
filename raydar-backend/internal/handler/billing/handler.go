@@ -26,11 +26,12 @@ func NewHandler(svc *service.BillingService, logger *slog.Logger) *Handler {
 }
 
 // RegisterRoutes mounts the billing routes. The webhook is not JWT-gated (RC
-// can't present a user token) — it is header-authenticated in HandleWebhook.
-func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler) {
+// can't present a user token) and stays ungated so it keeps recording while
+// Plus is off; gate 404s the entitlements read when Plus is disabled.
+func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth, gate fiber.Handler) {
 	router.Post("/billing/revenuecat/webhook", h.HandleWebhook)
 
-	g := router.Group("/billing", requireAuth)
+	g := router.Group("/billing", requireAuth, gate)
 	g.Get("/entitlements", h.GetEntitlements)
 }
 
