@@ -19,12 +19,20 @@ CREATE TABLE users (
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
 
+    -- Category x channel matrix (push/email/in_app) + thresholds. security/account
+    -- bypass this and always send. Resilient parser defaults unknown categories to in_app.
     notification_preferences JSONB NOT NULL DEFAULT '{
-        "weekly_brief": true,
-        "spending_alerts": true,
-        "large_transaction_threshold": 100,
-        "monthly_spending_limit": 0,
-        "review_needed": false
+        "channels": {
+            "large_transaction": {"push": true,  "email": false, "in_app": true},
+            "monthly_spending":  {"push": true,  "email": false, "in_app": true},
+            "trial":             {"push": true,  "email": true,  "in_app": true},
+            "weekly_brief":      {"push": false, "email": true,  "in_app": true},
+            "review_needed":     {"push": false, "email": false, "in_app": true}
+        },
+        "thresholds": {
+            "large_transaction_threshold": 100,
+            "monthly_spending_limit": 0
+        }
     }'::jsonb,
 
     CONSTRAINT fk_users_base_currency

@@ -56,14 +56,11 @@ func (s *UserSettingsService) Update(ctx context.Context, userID string, params 
 				"old", current.BaseCurrency,
 				"new", *params.BaseCurrency,
 			)
-			reset := &domain.NotificationPreferences{
-				WeeklyBrief:               current.NotificationPreferences.WeeklyBrief,
-				SpendingAlerts:            false,
-				LargeTransactionThreshold: 0,
-				MonthlySpendingLimit:      0,
-				ReviewNeeded:              current.NotificationPreferences.ReviewNeeded,
-			}
-			params.NotificationPreferences = reset
+			// Keep the channel matrix; zero the thresholds (meaningless in the
+			// new currency). Zeroed thresholds disable the spending checks.
+			reset := current.NotificationPreferences
+			reset.Thresholds = domain.NotificationThresholds{}
+			params.NotificationPreferences = &reset
 		}
 	}
 

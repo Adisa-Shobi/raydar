@@ -17,6 +17,7 @@ import (
 	categoryHandler "github.com/shobi/raydar-backend/internal/handler/category"
 	currencyHandler "github.com/shobi/raydar-backend/internal/handler/currency"
 	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
+	notificationHandler "github.com/shobi/raydar-backend/internal/handler/notification"
 	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
 	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
 	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
@@ -37,6 +38,7 @@ import (
 	currencyRepo "github.com/shobi/raydar-backend/internal/repository/currency"
 	emailproviderRepo "github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	merchantRepo "github.com/shobi/raydar-backend/internal/repository/merchant"
+	notificationRepo "github.com/shobi/raydar-backend/internal/repository/notification"
 	oauthRepo "github.com/shobi/raydar-backend/internal/repository/oauth"
 	parsingfailureRepo "github.com/shobi/raydar-backend/internal/repository/parsingfailure"
 	plusentitlementRepo "github.com/shobi/raydar-backend/internal/repository/plusentitlement"
@@ -48,6 +50,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/service"
 	billingWorkerPkg "github.com/shobi/raydar-backend/internal/worker/billing"
 	emailIngestion "github.com/shobi/raydar-backend/internal/worker/ingestion"
+	notificationWorkerPkg "github.com/shobi/raydar-backend/internal/worker/notification"
 )
 
 // Server owns the Fiber app lifecycle and all domain wiring.
@@ -58,6 +61,7 @@ type Server struct {
 	sweepWorker         *emailIngestion.SweepWorker
 	fallbackSweepWorker *emailIngestion.FallbackSweepWorker
 	billingWorker       *billingWorkerPkg.Worker
+	notificationWorker  *notificationWorkerPkg.Worker
 	submissionRepo      templatesubmissionRepo.Repository
 	config              *Deps
 	logger              *slog.Logger
@@ -130,6 +134,7 @@ func New(deps Deps) (*Server, error) {
 	var sweepWorker *emailIngestion.SweepWorker
 	var fallbackSweepWorker *emailIngestion.FallbackSweepWorker
 	var billingWorker *billingWorkerPkg.Worker
+	var notificationWorker *notificationWorkerPkg.Worker
 	var submRepo templatesubmissionRepo.Repository
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
@@ -194,17 +199,30 @@ func New(deps Deps) (*Server, error) {
 		senderSvc := service.NewSenderService(senderRepo, deps.Logger)
 		senderHandler.NewHandler(senderSvc, tplSvc).RegisterRoutes(api, authH.RequireAuth())
 
-		// --- Notification service ---
+		// --- Notification service + in-app inbox ---
 		var notificationSvc *service.NotificationService
 		var spendingTracker service.SpendingTracker
 		if len(deps.NotificationProviders.List()) > 0 {
 			notifProv, notifErr := deps.NotificationProviders.Get(deps.Config.Providers.Notification)
 			if notifErr == nil {
 				spendingTracker = service.NewRedisSpendingTracker(deps.RDB)
-				alertDedup := service.NewRedisAlertDedup(deps.RDB)
+
+				// Email channel reuses the configured mailer; a nil mailer makes
+				// email-enabled deliveries record skipped_by_pref rather than queue.
+				var notifMailer mailer.MailerProvider
+				if deps.MailerProviders != nil && len(deps.MailerProviders.List()) > 0 {
+					if mp, mErr := deps.MailerProviders.Get(deps.Config.Providers.Mailer); mErr == nil {
+						notifMailer = mp
+					}
+				}
+
+				notifRepo := notificationRepo.NewPgRepository(deps.Pool)
 				notificationSvc = service.NewNotificationService(
-					notifProv, alertDedup, deps.Logger,
+					notifProv, notifMailer, notifRepo, uSettingsSvc, deps.Pool, deps.Logger,
 				)
+				notificationHandler.NewHandler(notificationSvc).RegisterRoutes(api, authH.RequireAuth())
+				// 0,0 → default 15s interval / batch 20 (see outbox.NewWorker).
+				notificationWorker = notificationWorkerPkg.NewWorker(notificationSvc, 0, 0, deps.Logger)
 			}
 		}
 
@@ -284,6 +302,7 @@ func New(deps Deps) (*Server, error) {
 		sweepWorker:         sweepWorker,
 		fallbackSweepWorker: fallbackSweepWorker,
 		billingWorker:       billingWorker,
+		notificationWorker:  notificationWorker,
 		submissionRepo:      submRepo,
 		config:              &deps,
 		logger:              deps.Logger,
@@ -295,6 +314,9 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 	// Start before the email-specific early return below.
 	if s.billingWorker != nil {
 		go s.billingWorker.Run(ctx)
+	}
+	if s.notificationWorker != nil {
+		go s.notificationWorker.Run(ctx)
 	}
 
 	if s.emailSvc == nil {

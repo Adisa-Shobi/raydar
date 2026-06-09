@@ -106,10 +106,14 @@ func defaultSettings() domain.UserSettings {
 		DateFormat:   "yyyy-MM-dd",
 		BaseCurrency: "USD",
 		NotificationPreferences: domain.NotificationPreferences{
-			WeeklyBrief:               true,
-			SpendingAlerts:            true,
-			LargeTransactionThreshold: 100,
-			ReviewNeeded:              false,
+			Channels: map[string]domain.ChannelPrefs{
+				"large_transaction": {Push: true, Email: false, InApp: true},
+				"weekly_brief":      {Push: false, Email: true, InApp: true},
+			},
+			Thresholds: domain.NotificationThresholds{
+				LargeTransactionThreshold: 100,
+				MonthlySpendingLimit:      0,
+			},
 		},
 	}
 }
@@ -195,17 +199,26 @@ func TestGetSettings(t *testing.T) {
 		t.Fatal("response missing 'notification_preferences' object")
 		return
 	}
-	if notif["weekly_brief"] != true {
-		t.Errorf("weekly_brief = %v, want true", notif["weekly_brief"])
+	thresholds, ok := notif["thresholds"].(map[string]any)
+	if !ok {
+		t.Fatal("response missing 'thresholds' object")
+		return
 	}
-	if notif["spending_alerts"] != true {
-		t.Errorf("spending_alerts = %v, want true", notif["spending_alerts"])
+	if thresholds["large_transaction_threshold"] != float64(100) {
+		t.Errorf("large_transaction_threshold = %v, want 100", thresholds["large_transaction_threshold"])
 	}
-	if notif["large_transaction_threshold"] != float64(100) {
-		t.Errorf("large_transaction_threshold = %v, want 100", notif["large_transaction_threshold"])
+	channels, ok := notif["channels"].(map[string]any)
+	if !ok {
+		t.Fatal("response missing 'channels' object")
+		return
 	}
-	if notif["review_needed"] != false {
-		t.Errorf("review_needed = %v, want false", notif["review_needed"])
+	lt, ok := channels["large_transaction"].(map[string]any)
+	if !ok {
+		t.Fatal("response missing 'large_transaction' channel prefs")
+		return
+	}
+	if lt["push"] != true {
+		t.Errorf("large_transaction.push = %v, want true", lt["push"])
 	}
 }
 
@@ -273,10 +286,13 @@ func TestUpdateSettings_NotificationPreferences(t *testing.T) {
 
 	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
 		"notification_preferences": map[string]any{
-			"weekly_brief":                false,
-			"spending_alerts":             true,
-			"large_transaction_threshold": 500,
-			"review_needed":              true,
+			"channels": map[string]any{
+				"large_transaction": map[string]any{"push": false, "email": true, "in_app": true},
+			},
+			"thresholds": map[string]any{
+				"large_transaction_threshold": 500,
+				"monthly_spending_limit":      0,
+			},
 		},
 	})
 	if resp.StatusCode != http.StatusOK {
@@ -285,14 +301,14 @@ func TestUpdateSettings_NotificationPreferences(t *testing.T) {
 
 	body := parseJSON(t, resp)
 	notif := body["notification_preferences"].(map[string]any)
-	if notif["weekly_brief"] != false {
-		t.Errorf("weekly_brief = %v, want false", notif["weekly_brief"])
+	thresholds := notif["thresholds"].(map[string]any)
+	if thresholds["large_transaction_threshold"] != float64(500) {
+		t.Errorf("large_transaction_threshold = %v, want 500", thresholds["large_transaction_threshold"])
 	}
-	if notif["large_transaction_threshold"] != float64(500) {
-		t.Errorf("large_transaction_threshold = %v, want 500", notif["large_transaction_threshold"])
-	}
-	if notif["review_needed"] != true {
-		t.Errorf("review_needed = %v, want true", notif["review_needed"])
+	channels := notif["channels"].(map[string]any)
+	lt := channels["large_transaction"].(map[string]any)
+	if lt["push"] != false {
+		t.Errorf("large_transaction.push = %v, want false", lt["push"])
 	}
 }
 

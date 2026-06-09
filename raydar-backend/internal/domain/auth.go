@@ -12,7 +12,13 @@ type AuthUser struct {
 }
 
 func (u *AuthUser) AlertTopic() string {
-	return "user-" + u.ID + "-alerts"
+	return AlertTopicForUser(u.ID)
+}
+
+// AlertTopicForUser is the per-user push topic, derivable from a bare user ID
+// without constructing an AuthUser.
+func AlertTopicForUser(userID string) string {
+	return "user-" + userID + "-alerts"
 }
 
 type AuthToken struct {
