@@ -48,6 +48,8 @@ type RevenueCatConfig struct {
 	WorkerInterval      time.Duration `env:"REVENUECAT_WORKER_INTERVAL"   envDefault:"15s"`
 	WorkerBatchSize     int           `env:"REVENUECAT_WORKER_BATCH_SIZE" envDefault:"20"`
 	WorkerMaxRetries    int           `env:"REVENUECAT_WORKER_MAX_RETRIES" envDefault:"8"`
+	PlusAnnualPrice     string        `env:"PLUS_ANNUAL_PRICE"             envDefault:"$29"`
+	PlusMonthlyPrice    string        `env:"PLUS_MONTHLY_PRICE"            envDefault:"$3.99/mo"`
 }
 
 type IngestionConfig struct {

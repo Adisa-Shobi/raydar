@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,6 +24,7 @@ const (
 	StatusSent          = "sent"
 	StatusFailed        = "failed"
 	StatusSkippedByPref = "skipped_by_pref"
+	StatusCancelled     = "cancelled"
 )
 
 // Item is an inbox row returned to the user-facing API.
@@ -43,6 +45,7 @@ type DueDelivery struct {
 	ID             string
 	NotificationID string
 	Channel        string
+	Category       string
 	UserID         string
 	Email          string
 	Title          string
@@ -60,8 +63,11 @@ type Repository interface {
 	// InsertNotification writes the canonical row idempotently. inserted=false on
 	// a (user_id, dedup_key) conflict so Dispatch can skip creating delivery rows.
 	InsertNotification(ctx context.Context, p InsertParams) (inserted bool, id string, err error)
-	InsertDelivery(ctx context.Context, notificationID, channel, status string) error
+	InsertDelivery(ctx context.Context, notificationID, channel, status string, deliverAt *time.Time) error
 	ClaimDueDeliveries(ctx context.Context, limit int, lease time.Duration) ([]DueDelivery, error)
+	// CancelDeliveries cancels future-dated queued deliveries for a user+category.
+	// Returns the number of rows cancelled.
+	CancelDeliveries(ctx context.Context, userID, category string) (int, error)
 	MarkSent(ctx context.Context, deliveryID, provider, receiptID string) error
 	MarkFailed(ctx context.Context, deliveryID string, retryCount int, nextRetryAt *time.Time, errMsg string) error
 
@@ -121,14 +127,14 @@ func (r *pgRepository) InsertNotification(ctx context.Context, p InsertParams) (
 	return inserted, id, nil
 }
 
-func (r *pgRepository) InsertDelivery(ctx context.Context, notificationID, channel, status string) error {
+func (r *pgRepository) InsertDelivery(ctx context.Context, notificationID, channel, status string, deliverAt *time.Time) error {
 	// UNIQUE (notification_id, channel) makes a duplicate channel row a no-op,
 	// backing the app-level fresh-insert gate.
 	_, err := database.From(ctx, r.db).Exec(ctx, `
-		INSERT INTO notification_deliveries (notification_id, channel, status)
-		VALUES ($1, $2, $3)
+		INSERT INTO notification_deliveries (notification_id, channel, status, deliver_at)
+		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (notification_id, channel) DO NOTHING`,
-		notificationID, channel, status)
+		notificationID, channel, status, deliverAt)
 	if err != nil {
 		return fmt.Errorf("inserting delivery: %w", err)
 	}
@@ -147,7 +153,8 @@ func (r *pgRepository) ClaimDueDeliveries(ctx context.Context, limit int, lease 
 		WHERE d.notification_id = n.id AND n.user_id = u.id
 		  AND d.id IN (
 			SELECT id FROM notification_deliveries
-			WHERE status = 'queued'
+			WHERE (status = 'queued'
+			         AND (deliver_at IS NULL OR deliver_at <= now()))
 			   OR (status IN ('failed', 'processing')
 			       AND next_retry_at IS NOT NULL AND next_retry_at <= now())
 			ORDER BY created_at
@@ -155,7 +162,7 @@ func (r *pgRepository) ClaimDueDeliveries(ctx context.Context, limit int, lease 
 			LIMIT $1
 		  )
 		RETURNING d.id, d.notification_id, d.channel, d.retry_count,
-		          n.user_id, u.email, n.title, n.body, n.data`,
+		          n.user_id, n.category, u.email, n.title, n.body, n.data`,
 		limit, leaseSeconds,
 	)
 	if err != nil {
@@ -169,16 +176,41 @@ func (r *pgRepository) ClaimDueDeliveries(ctx context.Context, limit int, lease 
 		var data []byte
 		if err := rows.Scan(
 			&d.ID, &d.NotificationID, &d.Channel, &d.RetryCount,
-			&d.UserID, &d.Email, &d.Title, &d.Body, &data,
+			&d.UserID, &d.Category, &d.Email, &d.Title, &d.Body, &data,
 		); err != nil {
 			return nil, fmt.Errorf("scanning claimed delivery: %w", err)
 		}
 		if len(data) > 0 {
-			_ = json.Unmarshal(data, &d.Data)
+			if err := json.Unmarshal(data, &d.Data); err != nil {
+				slog.Warn("notification: malformed delivery data", "delivery_id", d.ID, "error", err)
+			}
 		}
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+func (r *pgRepository) CancelDeliveries(ctx context.Context, userID, category string) (int, error) {
+	// Only cancel future-dated rows. Immediately-queued rows (deliver_at IS NULL,
+	// e.g. the welcome email) are claimed by the worker within milliseconds of
+	// insert via LISTEN/NOTIFY, so a cancel would be a no-op in practice.
+	// Same-period re-syncs are already idempotent via the notifications dedup key:
+	// InsertNotification returns inserted=false on conflict, so no new delivery rows
+	// are created — cancelling the original would silently drop the welcome email.
+	tag, err := database.From(ctx, r.db).Exec(ctx, `
+		UPDATE notification_deliveries d
+		SET status = 'cancelled'
+		FROM notifications n
+		WHERE d.notification_id = n.id
+		  AND n.user_id = $1
+		  AND n.category = $2
+		  AND d.status = 'queued'
+		  AND d.deliver_at > now()`,
+		userID, category)
+	if err != nil {
+		return 0, fmt.Errorf("cancelling deliveries: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 func (r *pgRepository) MarkSent(ctx context.Context, deliveryID, provider, receiptID string) error {

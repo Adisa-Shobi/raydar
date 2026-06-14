@@ -72,10 +72,11 @@ func CategoryBypassesPrefs(category string) bool {
 // DispatchParams is the semantic notification event a caller emits; the
 // dispatcher chooses channels from the user's preferences.
 type DispatchParams struct {
-	UserID   string
-	Category string
-	Title    string
-	Body     string
-	Data     map[string]string
-	DedupKey string // empty = always distinct
+	UserID    string
+	Category  string
+	Title     string
+	Body      string
+	Data      map[string]string
+	DedupKey  string     // empty = always distinct
+	DeliverAt *time.Time // nil = send immediately; future time = hold until due
 }

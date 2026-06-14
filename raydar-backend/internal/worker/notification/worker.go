@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	notifrepo "github.com/shobi/raydar-backend/internal/repository/notification"
 	"github.com/shobi/raydar-backend/internal/service"
 	"github.com/shobi/raydar-backend/internal/worker/outbox"
@@ -31,7 +33,13 @@ func (p processor) Fail(ctx context.Context, d notifrepo.DueDelivery, cause erro
 	p.svc.FailDelivery(ctx, d, cause)
 }
 
-// NewWorker builds the notification delivery worker.
-func NewWorker(svc *service.NotificationService, interval time.Duration, batchSize int, logger *slog.Logger) *Worker {
-	return outbox.NewWorker[notifrepo.DueDelivery]("notification", processor{svc: svc}, interval, batchSize, logger)
+// NewWorker builds the notification delivery worker. When pool is non-nil,
+// Postgres LISTEN/NOTIFY is enabled for sub-second wakeup on immediate inserts;
+// the 15s ticker remains as fallback for future-dated rows.
+func NewWorker(svc *service.NotificationService, interval time.Duration, batchSize int, logger *slog.Logger, pool *pgxpool.Pool) *Worker {
+	w := outbox.NewWorker[notifrepo.DueDelivery]("notification", processor{svc: svc}, interval, batchSize, logger)
+	if pool != nil {
+		w.WithListenNotify(pool, "notification_deliveries")
+	}
+	return w
 }

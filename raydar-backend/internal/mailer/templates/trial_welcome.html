@@ -1,0 +1,37 @@
+{{define "title"}}Your Raydar Plus trial has started{{end}}
+{{define "preheader"}}Your 14-day Plus trial is now active. Here's what's available to you.{{end}}
+{{define "footer-extra"}}<a class="lnk" href="https://raydarhq.com/unsubscribe?t=trial">Unsubscribe</a>&nbsp;&middot;&nbsp;{{end}}
+{{define "body"}}
+  <!-- Eyebrow -->
+  <p style="margin:0 0 16px; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#6B7E99; font-weight:400;">Raydar Plus &middot; Trial started</p>
+
+  <!-- Headline -->
+  <h1 class="h1" style="margin:0 0 16px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:30px; line-height:1.15; letter-spacing:-0.02em; color:#0A1628; font-weight:400;">Your Plus trial has started</h1>
+
+  <!-- Lead -->
+  <p style="margin:0 0 28px; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; line-height:1.55; color:#29343A;">Plus is now working in the background, sorting your transactions, watching for subscriptions, and keeping an eye on your spending. Your trial ends on <strong style="font-weight:700; color:#0A1628;">{{.TrialEndDate}}</strong>.</p>
+
+  <!-- Primary CTA -->
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 30px;">
+    <tr>
+      <td align="center" bgcolor="#3B82F6" style="border-radius:8px;">
+        <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="https://raydarhq.com/open?src=trial_start" style="height:52px;v-text-anchor:middle;width:200px;" arcsize="16%" strokecolor="#3B82F6" fillcolor="#3B82F6"><w:anchorlock/><center style="color:#ffffff;font-family:Arial,sans-serif;font-size:16px;">Open Raydar</center></v:roundrect><![endif]-->
+        <!--[if !mso]><!-- -->
+        <a class="cta-a" href="https://raydarhq.com/open?src=trial_start" style="display:inline-block; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; color:#FFFFFF; text-decoration:none; padding:16px 34px; border-radius:8px; background:#3B82F6; letter-spacing:-0.005em;">Open Raydar</a>
+        <!--<![endif]-->
+      </td>
+    </tr>
+  </table>
+
+  <!-- Feature module -->
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#EEF2F7; border-radius:12px;">
+    <tr><td class="mod-px" style="padding:24px 22px 8px;">
+      <p style="margin:0 0 18px; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#6B7E99;">What Plus unlocks</p>
+    </td></tr>
+
+  {{template "trial-plus-features" .}}
+  </table>
+
+  <!-- Sign-off -->
+  <p style="margin:24px 0 0; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:15px; line-height:1.55; color:#48555E;">No charge until the trial ends. Cancel before {{.TrialEndDate}} and you won't be billed.<br />The Raydar team</p>
+{{end}}
