@@ -48,6 +48,7 @@ import (
 	transactionRepo "github.com/shobi/raydar-backend/internal/repository/transaction"
 	userRepo "github.com/shobi/raydar-backend/internal/repository/user"
 	"github.com/shobi/raydar-backend/internal/service"
+
 	billingWorkerPkg "github.com/shobi/raydar-backend/internal/worker/billing"
 	emailIngestion "github.com/shobi/raydar-backend/internal/worker/ingestion"
 	notificationWorkerPkg "github.com/shobi/raydar-backend/internal/worker/notification"
@@ -75,6 +76,10 @@ func New(deps Deps) (*Server, error) {
 	api := app.Group("/api/v1")
 
 	// --- Auth domain ---
+	// Renderer is shared between auth emails and notification trial emails.
+	// NewRenderer parses all templates; build it once and reuse.
+	sharedRenderer := mailerPkg.NewRenderer()
+
 	var authH *authHandler.Handler
 	var uSettingsSvc *service.UserSettingsService
 	if deps.AuthProvider != nil {
@@ -84,7 +89,7 @@ func New(deps Deps) (*Server, error) {
 			mp, err := deps.MailerProviders.Get(deps.Config.Providers.Mailer)
 			if err == nil {
 				mailerProv = mp
-				renderer = mailerPkg.NewRenderer()
+				renderer = sharedRenderer
 			}
 		}
 
@@ -135,6 +140,7 @@ func New(deps Deps) (*Server, error) {
 	var fallbackSweepWorker *emailIngestion.FallbackSweepWorker
 	var billingWorker *billingWorkerPkg.Worker
 	var notificationWorker *notificationWorkerPkg.Worker
+	var notificationSvc *service.NotificationService
 	var submRepo templatesubmissionRepo.Repository
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
@@ -200,7 +206,6 @@ func New(deps Deps) (*Server, error) {
 		senderHandler.NewHandler(senderSvc, tplSvc).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Notification service + in-app inbox ---
-		var notificationSvc *service.NotificationService
 		var spendingTracker service.SpendingTracker
 		if len(deps.NotificationProviders.List()) > 0 {
 			notifProv, notifErr := deps.NotificationProviders.Get(deps.Config.Providers.Notification)
@@ -217,12 +222,19 @@ func New(deps Deps) (*Server, error) {
 				}
 
 				notifRepo := notificationRepo.NewPgRepository(deps.Pool)
+				var notifRenderer *mailerPkg.Renderer
+				if notifMailer != nil {
+					notifRenderer = sharedRenderer
+				}
 				notificationSvc = service.NewNotificationService(
-					notifProv, notifMailer, notifRepo, uSettingsSvc, deps.Pool, deps.Logger,
+					notifProv, notifMailer, notifRepo, uSettingsSvc, deps.Pool, notifRenderer, deps.Logger,
 				)
 				notificationHandler.NewHandler(notificationSvc).RegisterRoutes(api, authH.RequireAuth())
 				// 0,0 → default 15s interval / batch 20 (see outbox.NewWorker).
-				notificationWorker = notificationWorkerPkg.NewWorker(notificationSvc, 0, 0, deps.Logger)
+				// WithListenNotify adds Postgres LISTEN/NOTIFY for sub-second wakeup
+				// on immediate inserts; the 15s ticker remains as fallback for
+				// future-dated rows that become due while the worker is idle.
+				notificationWorker = notificationWorkerPkg.NewWorker(notificationSvc, 0, 0, deps.Logger, deps.Pool)
 			}
 		}
 
@@ -278,7 +290,8 @@ func New(deps Deps) (*Server, error) {
 		billingEventRepo := billingwebhookeventRepo.NewPgRepository(deps.Pool)
 		billingUserRepo := userRepo.NewPgRepository(deps.Pool)
 		rcClient := revenuecat.NewHTTPClient(deps.Config.RevenueCat.APIBaseURL, deps.Config.RevenueCat.SecretAPIKey)
-		billingSvc := service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Pool, deps.Logger)
+
+		billingSvc := service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Pool, notificationSvc, deps.Logger)
 		plusGate := featureGate(
 			deps.FeatureFlags,
 			featureflags.FlagPlusPaywall,

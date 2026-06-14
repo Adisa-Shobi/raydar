@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	notifrepo "github.com/shobi/raydar-backend/internal/repository/notification"
 	userRepo "github.com/shobi/raydar-backend/internal/repository/user"
 	"github.com/shobi/raydar-backend/internal/service"
@@ -64,7 +65,7 @@ func (m *mockNotificationProvider) InsertNotification(_ context.Context, p notif
 	return true, fmt.Sprintf("n%d", m.nextID), nil
 }
 
-func (m *mockNotificationProvider) InsertDelivery(_ context.Context, _, channel, status string) error {
+func (m *mockNotificationProvider) InsertDelivery(_ context.Context, _, channel, status string, _ *time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if channel == domain.ChannelPush && status == notifrepo.StatusQueued {
@@ -75,6 +76,9 @@ func (m *mockNotificationProvider) InsertDelivery(_ context.Context, _, channel,
 
 func (m *mockNotificationProvider) ClaimDueDeliveries(_ context.Context, _ int, _ time.Duration) ([]notifrepo.DueDelivery, error) {
 	return nil, nil
+}
+func (m *mockNotificationProvider) CancelDeliveries(_ context.Context, _, _ string) (int, error) {
+	return 0, nil
 }
 func (m *mockNotificationProvider) MarkSent(_ context.Context, _, _, _ string) error { return nil }
 func (m *mockNotificationProvider) MarkFailed(_ context.Context, _ string, _ int, _ *time.Time, _ string) error {
@@ -300,7 +304,7 @@ func newTestTransactionService(
 	// prov doubles as the push provider and the notification repo (pool=nil →
 	// Dispatch writes run on the provided ctx).
 	notifSvc := service.NewNotificationService(
-		prov, nil, prov, uSettingsSvc, nil, slog.New(slog.DiscardHandler),
+		prov, nil, prov, uSettingsSvc, nil, nil, slog.New(slog.DiscardHandler),
 	)
 
 	return service.NewTransactionService(txnRepo, nil, nil, erSvc, uSettingsSvc, notifSvc, tracker, nil, slog.New(slog.DiscardHandler))
@@ -858,5 +862,98 @@ func TestCheckMonthlySpending_ForceColdStart_ConcurrentReseed(t *testing.T) {
 	}
 	if prov.lastSent().Data["level"] != "exceeded" {
 		t.Errorf("level = %q, want %q", prov.lastSent().Data["level"], "exceeded")
+	}
+}
+
+// ============================================================
+// renderEmailBody — CategoryTrial routing + fallback
+// ============================================================
+
+type fakeMailer struct {
+	lastMsg domain.MailMessage
+	called  int
+}
+
+func (f *fakeMailer) Name() string { return "fake" }
+func (f *fakeMailer) Send(_ context.Context, msg domain.MailMessage) (*domain.MailReceipt, *domain.ProviderError) {
+	f.lastMsg = msg
+	f.called++
+	return &domain.MailReceipt{}, nil
+}
+
+func newNotifSvcWithRenderer(prov *mockNotificationProvider, fm *fakeMailer) *service.NotificationService {
+	uRepo := &notifMockUserRepo{settings: defaultSettings()}
+	uSettingsSvc := service.NewUserSettingsService(uRepo, slog.New(slog.DiscardHandler))
+	renderer := mailerPkg.NewRenderer()
+	return service.NewNotificationService(
+		prov, fm, prov, uSettingsSvc, nil, renderer, slog.New(slog.DiscardHandler),
+	)
+}
+
+func TestSendDelivery_TrialEmail_UsesTemplateHTML(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	fm := &fakeMailer{}
+	notifSvc := newNotifSvcWithRenderer(prov, fm)
+
+	d := notifrepo.DueDelivery{
+		ID:       "del-1",
+		Channel:  domain.ChannelEmail,
+		Category: domain.CategoryTrial,
+		UserID:   "user-1",
+		Email:    "user@example.com",
+		Title:    "Your trial has started",
+		Body:     "plain fallback body",
+		Data: map[string]string{
+			"email_type":     "welcome",
+			"trial_end_date": "June 30",
+		},
+	}
+
+	if err := notifSvc.SendDelivery(context.Background(), d); err != nil {
+		t.Fatalf("SendDelivery returned error: %v", err)
+	}
+	if fm.called != 1 {
+		t.Fatalf("expected mailer called once, got %d", fm.called)
+	}
+	// Rendered template output is a full HTML document, not a bare <p> fallback.
+	if !strings.Contains(fm.lastMsg.HTMLBody, "<!DOCTYPE") {
+		t.Error("HTMLBody should be the rendered trial template, not the plain-text fallback")
+	}
+	if !strings.Contains(fm.lastMsg.HTMLBody, "June 30") {
+		t.Error("HTMLBody should include the TrialEndDate interpolated by the template")
+	}
+}
+
+func TestSendDelivery_TrialEmail_UnknownType_FallsBackToPlain(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	fm := &fakeMailer{}
+	notifSvc := newNotifSvcWithRenderer(prov, fm)
+
+	d := notifrepo.DueDelivery{
+		ID:       "del-2",
+		Channel:  domain.ChannelEmail,
+		Category: domain.CategoryTrial,
+		UserID:   "user-1",
+		Email:    "user@example.com",
+		Title:    "Trial update",
+		Body:     "Your trial is active",
+		Data: map[string]string{
+			"email_type":     "unknown-type", // RenderTrialEmail returns error for this
+			"trial_end_date": "June 30",
+		},
+	}
+
+	if err := notifSvc.SendDelivery(context.Background(), d); err != nil {
+		t.Fatalf("SendDelivery returned error: %v", err)
+	}
+	if fm.called != 1 {
+		t.Fatalf("expected mailer called once, got %d", fm.called)
+	}
+	// Fallback: body escaped and wrapped in <p>.
+	if !strings.Contains(fm.lastMsg.HTMLBody, "<p>") {
+		t.Error("HTMLBody should fall back to plain body wrapped in <p>")
+	}
+	if strings.Contains(fm.lastMsg.HTMLBody, "<!DOCTYPE") {
+		t.Error("HTMLBody should not be a full template document on render-error fallback")
 	}
 }

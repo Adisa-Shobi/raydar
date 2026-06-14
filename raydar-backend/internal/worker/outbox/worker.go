@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Processor is the per-domain logic a Worker drives. ClaimDue leases a batch of
@@ -35,12 +38,14 @@ func itemLogFields(item any) []any {
 
 // Worker polls a Processor's outbox and drains it each tick.
 type Worker[T any] struct {
-	proc      Processor[T]
-	name      string // used in log lines, e.g. "billing webhook"
-	interval  time.Duration
-	batchSize int
-	lease     time.Duration
-	logger    *slog.Logger
+	proc          Processor[T]
+	name          string // used in log lines, e.g. "billing webhook"
+	interval      time.Duration
+	batchSize     int
+	lease         time.Duration
+	logger        *slog.Logger
+	listenPool    *pgxpool.Pool // optional; enables Postgres LISTEN/NOTIFY
+	listenChannel string
 }
 
 // NewWorker builds a Worker with the same defaults the billing worker used: 15s
@@ -60,11 +65,29 @@ func NewWorker[T any](name string, proc Processor[T], interval time.Duration, ba
 	return &Worker[T]{proc: proc, name: name, interval: interval, batchSize: batchSize, lease: lease, logger: logger}
 }
 
+// WithListenNotify enables Postgres LISTEN/NOTIFY for immediate wakeup on new
+// inserts. The worker acquires a dedicated connection (via Hijack so it is
+// removed from pool management) and listens on channel. The ticker remains as
+// a fallback for rows that become due while the worker is idle.
+func (w *Worker[T]) WithListenNotify(pool *pgxpool.Pool, channel string) *Worker[T] {
+	w.listenPool = pool
+	w.listenChannel = channel
+	return w
+}
+
 // Run blocks until ctx is cancelled, draining the outbox each tick.
 func (w *Worker[T]) Run(ctx context.Context) {
 	w.logger.Info("starting "+w.name+" worker", "interval", w.interval, "batch_size", w.batchSize)
+
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
+
+	var wakeup <-chan struct{}
+	if w.listenPool != nil {
+		ch := make(chan struct{}, 1)
+		go w.listenNotify(ctx, ch)
+		wakeup = ch
+	}
 
 	w.drain(ctx) // process anything already queued before the first tick
 	for {
@@ -72,8 +95,59 @@ func (w *Worker[T]) Run(ctx context.Context) {
 		case <-ctx.Done():
 			w.logger.Info("stopping " + w.name + " worker")
 			return
+		case <-wakeup:
+			w.drain(ctx)
 		case <-ticker.C:
 			w.drain(ctx)
+		}
+	}
+}
+
+// listenNotify maintains a dedicated LISTEN connection and sends to wakeup
+// whenever a notification arrives. Uses Hijack so the connection is not
+// returned to the pool while subscribed — pool borrowing without hijacking
+// would corrupt subsequent users of that connection.
+func (w *Worker[T]) listenNotify(ctx context.Context, wakeup chan<- struct{}) {
+	var attempt int
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		if attempt > 0 {
+			backoff := time.Duration(attempt) * time.Second
+			if backoff > 30*time.Second {
+				backoff = 30 * time.Second
+			}
+			w.logger.Warn("outbox: LISTEN goroutine reconnecting",
+				"worker", w.name, "attempt", attempt, "delay", backoff)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+		}
+		attempt++
+
+		acquired, err := w.listenPool.Acquire(ctx)
+		if err != nil {
+			continue
+		}
+		conn := acquired.Hijack() // removes conn from pool — caller now owns lifetime
+		if _, err := conn.Exec(ctx, "LISTEN "+pgx.Identifier{w.listenChannel}.Sanitize()); err != nil {
+			_ = conn.Close(ctx)
+			continue
+		}
+		attempt = 0 // reset on successful connect
+
+		for {
+			if _, err := conn.WaitForNotification(ctx); err != nil {
+				_ = conn.Close(ctx)
+				break
+			}
+			select {
+			case wakeup <- struct{}{}:
+			default: // already a pending wakeup; collapse
+			}
 		}
 	}
 }

@@ -12,10 +12,29 @@ import (
 var templateFS embed.FS
 
 type Renderer struct {
-	passwordReset              *template.Template
-	passwordResetConfirmation  *template.Template
-	welcome                    *template.Template
-	emailVerification          *template.Template
+	passwordReset             *template.Template
+	passwordResetConfirmation *template.Template
+	welcome                   *template.Template
+	emailVerification         *template.Template
+	trialWelcome              *template.Template
+	trialHalfway              *template.Template
+	trialThreeDays            *template.Template
+	trialEnded                *template.Template
+}
+
+// Trial email type constants — referenced by billing service and the cmd QA tool.
+const (
+	TrialTypeWelcome   = "welcome"
+	TrialTypeHalfway   = "halfway"
+	TrialTypeThreeDays = "threedays"
+	TrialTypeEnded     = "ended"
+)
+
+// TrialEmailData is the template data for trial lifecycle emails.
+type TrialEmailData struct {
+	TrialEndDate string // e.g. "June 30"
+	AnnualPrice  string // e.g. "$29" — injected at render time, defaults to "$29"
+	MonthlyPrice string // e.g. "$3.99/mo" — injected at render time, defaults to "$3.99/mo"
 }
 
 type PasswordResetData struct {
@@ -47,6 +66,10 @@ func NewRenderer() *Renderer {
 		passwordResetConfirmation: parse("password_reset_confirmation"),
 		welcome:                   parse("welcome"),
 		emailVerification:         parse("email_verification"),
+		trialWelcome:              parse("trial_welcome"),
+		trialHalfway:              parse("trial_halfway"),
+		trialThreeDays:            parse("trial_threedays"),
+		trialEnded:                parse("trial_ended"),
 	}
 }
 
@@ -86,6 +109,70 @@ func (r *Renderer) RenderPasswordResetConfirmation(data PasswordResetConfirmatio
 	return html, text, nil
 }
 
+// RenderTrialEmail renders the trial lifecycle email for the given emailType.
+// emailType must be one of the TrialType* constants defined above.
+// Returns html, text, and any render error.
+func (r *Renderer) RenderTrialEmail(emailType string, data TrialEmailData) (html string, text string, err error) {
+	if data.AnnualPrice == "" {
+		data.AnnualPrice = "$29"
+	}
+	if data.MonthlyPrice == "" {
+		data.MonthlyPrice = "$3.99/mo"
+	}
+
+	var t *template.Template
+	switch emailType {
+	case TrialTypeWelcome:
+		t = r.trialWelcome
+	case TrialTypeHalfway:
+		t = r.trialHalfway
+	case TrialTypeThreeDays:
+		t = r.trialThreeDays
+	case TrialTypeEnded:
+		t = r.trialEnded
+	default:
+		return "", "", fmt.Errorf("unknown trial email type: %s", emailType)
+	}
+	html, err = execute(t, data)
+	if err != nil {
+		return "", "", err
+	}
+	text = trialEmailText(emailType, data.TrialEndDate)
+	return html, text, nil
+}
+
+func trialEmailText(emailType, trialEndDate string) string {
+	switch emailType {
+	case TrialTypeWelcome:
+		return fmt.Sprintf("Your Raydar Plus trial is active. It ends on %s. No charge until then.", trialEndDate)
+	case TrialTypeHalfway:
+		return fmt.Sprintf("You're halfway through your Plus trial — it ends on %s. Plus has been sorting your transactions, watching for subscriptions, and keeping an eye on your budgets.", trialEndDate)
+	case TrialTypeThreeDays:
+		return fmt.Sprintf("3 days left in your Plus trial. On %s, your trial ends and your Plus subscription begins automatically. To avoid being charged, cancel before then in your App Store or Google Play subscription settings.", trialEndDate)
+	case TrialTypeEnded:
+		return "Your Plus trial has ended. Your data is still here. To pick up where you left off, reactivate Plus at raydarhq.com/plus."
+	default:
+		return fmt.Sprintf("Your Raydar Plus trial ends on %s.", trialEndDate)
+	}
+}
+
+// TrialEmailSubject returns the email subject for a given trial email type.
+// Kept alongside the constants so subject and type stay in sync.
+func TrialEmailSubject(emailType string) string {
+	switch emailType {
+	case TrialTypeWelcome:
+		return "Your Raydar Plus trial has started"
+	case TrialTypeHalfway:
+		return "You're halfway through Raydar Plus"
+	case TrialTypeThreeDays:
+		return "3 days left in your Plus trial"
+	case TrialTypeEnded:
+		return "Your Plus trial has ended"
+	default:
+		return ""
+	}
+}
+
 func execute(t *template.Template, data any) (string, error) {
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, "base", data); err != nil {
@@ -93,3 +180,4 @@ func execute(t *template.Template, data any) (string, error) {
 	}
 	return strings.TrimSpace(buf.String()), nil
 }
+

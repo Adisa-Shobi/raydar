@@ -35,13 +35,16 @@ CREATE TABLE notification_deliveries (
     channel         TEXT NOT NULL CHECK (channel IN ('push', 'email', 'in_app')),
     -- 'processing' is the in-flight claim; next_retry_at is its lease deadline.
     -- 'skipped_by_pref' is terminal: records that the channel was off at send time.
+    -- 'cancelled' is terminal: scheduled rows revoked before they become due.
     status          TEXT NOT NULL DEFAULT 'queued'
-        CHECK (status IN ('queued', 'processing', 'sent', 'failed', 'skipped_by_pref')),
+        CHECK (status IN ('queued', 'processing', 'sent', 'failed', 'skipped_by_pref', 'cancelled')),
     provider        TEXT,
     receipt_id      TEXT,
     error           TEXT,
     retry_count     INT NOT NULL DEFAULT 0,
     next_retry_at   TIMESTAMPTZ,             -- backoff target / lease deadline
+    -- NULL = send immediately (triggers NOTIFY wakeup); future = hold until due (ticker picks it up).
+    deliver_at      TIMESTAMPTZ,
     sent_at         TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
 
@@ -52,6 +55,24 @@ CREATE TABLE notification_deliveries (
 
 -- Worker claim query: status='queued' OR (status IN ('failed','processing') AND next_retry_at <= now()).
 CREATE INDEX idx_nd_claim ON notification_deliveries (status, next_retry_at);
+-- Future-due claims: deliver_at <= now() filter used by the ticker path.
+CREATE INDEX idx_nd_deliver_at ON notification_deliveries (deliver_at)
+  WHERE status = 'queued' AND deliver_at IS NOT NULL;
+
+-- NOTIFY trigger — wakes the outbox worker on every insert.
+-- The claim query (deliver_at IS NULL OR deliver_at <= now()) is the eligibility filter;
+-- the trigger is just a wakeup signal.
+CREATE OR REPLACE FUNCTION notify_delivery_insert()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_notify('notification_deliveries', NEW.id::text);
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_notify_delivery_insert
+AFTER INSERT ON notification_deliveries
+FOR EACH ROW EXECUTE FUNCTION notify_delivery_insert();
 
 -- ----- Grants -----
 GRANT SELECT, INSERT, UPDATE, DELETE ON notifications, notification_deliveries TO raydar_app;

@@ -300,7 +300,7 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 		body += " at " + *txn.MerchantName
 	}
 	// Channel selection + dedup happen in Dispatch; this is best-effort.
-	s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
+	if err := s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
 		UserID:   userID,
 		Category: domain.CategoryLargeTransaction,
 		Title:    "Large Transaction Alert",
@@ -312,7 +312,9 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 			"route":          "/transactions",
 		},
 		DedupKey: fmt.Sprintf("raydar:txn_alert:%s:%s", userID, txn.ID),
-	})
+	}); err != nil {
+		s.logger.WarnContext(ctx, "large transaction notification dispatch failed", "user_id", userID, "txn_id", txn.ID, "error", err)
+	}
 }
 
 // CheckMonthlySpending sends a push notification if the user's monthly spending
@@ -434,7 +436,7 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 	}
 
 	percentage := (newTotal / limit) * 100
-	s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
+	if err := s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
 		UserID:   userID,
 		Category: domain.CategoryMonthlySpending,
 		Title:    "Monthly Spending Alert",
@@ -447,7 +449,9 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 			"route": "/transactions",
 		},
 		DedupKey: fmt.Sprintf("raydar:monthly_alert:%s:%s:%s", userID, month, level),
-	})
+	}); err != nil {
+		s.logger.WarnContext(ctx, "monthly spending notification dispatch failed", "user_id", userID, "error", err)
+	}
 }
 
 // convertToBase converts an amount to the user's base currency.

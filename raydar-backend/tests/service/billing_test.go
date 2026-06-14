@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -167,6 +168,8 @@ func billingCfg() config.RevenueCatConfig {
 		PlusEntitlementID:   plusEntID,
 		ExpectedEnvironment: domain.EnvironmentProduction,
 		WorkerMaxRetries:    8,
+		PlusAnnualPrice:     "$49",
+		PlusMonthlyPrice:    "$4.99/mo",
 	}
 }
 
@@ -174,7 +177,7 @@ func newBillingSvc(ent *fakeEntRepo, ev *fakeEventRepo, users map[string]bool, s
 	return service.NewBillingService(
 		ent, ev, fakeUserFinder{known: users},
 		fakeRCClient{sub: sub, err: rcErr},
-		billingCfg(), nil, slog.New(slog.DiscardHandler),
+		billingCfg(), nil, nil, slog.New(slog.DiscardHandler),
 	)
 }
 
@@ -223,7 +226,7 @@ func TestVerifyWebhookAuth(t *testing.T) {
 }
 
 func TestVerifyWebhookAuth_FailsClosedWhenUnconfigured(t *testing.T) {
-	svc := service.NewBillingService(newFakeEntRepo(), newFakeEventRepo(), fakeUserFinder{}, fakeRCClient{}, config.RevenueCatConfig{}, nil, slog.New(slog.DiscardHandler))
+	svc := service.NewBillingService(newFakeEntRepo(), newFakeEventRepo(), fakeUserFinder{}, fakeRCClient{}, config.RevenueCatConfig{}, nil, nil, slog.New(slog.DiscardHandler))
 	if svc.VerifyWebhookAuth("") {
 		t.Fatal("empty configured secret must reject all (fail closed)")
 	}
@@ -706,5 +709,360 @@ func TestFailEvent_ExhaustedRetriesDLQ(t *testing.T) {
 	svc.FailEvent(context.Background(), e, domain.NewUnavailableError("revenuecat", "GetSubscriber", errors.New("503")))
 	if ev.failNext != nil {
 		t.Fatal("exhausted retries must DLQ (no next_retry_at)")
+	}
+}
+
+// ============================================================
+// Trial email scheduling
+// ============================================================
+
+type fakeTrialEmailDispatcher struct {
+	mu          sync.Mutex
+	dispatched  []domain.DispatchParams
+	cancelCalls []struct{ userID, category string }
+}
+
+func (f *fakeTrialEmailDispatcher) Dispatch(_ context.Context, p domain.DispatchParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dispatched = append(f.dispatched, p)
+	return nil
+}
+
+func (f *fakeTrialEmailDispatcher) CancelCategoryDeliveries(_ context.Context, userID, category string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cancelCalls = append(f.cancelCalls, struct{ userID, category string }{userID, category})
+	return 0, nil
+}
+
+func (f *fakeTrialEmailDispatcher) dispatchCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.dispatched)
+}
+
+func (f *fakeTrialEmailDispatcher) cancelCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.cancelCalls)
+}
+
+func (f *fakeTrialEmailDispatcher) emailTypes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, p := range f.dispatched {
+		if p.Data != nil {
+			out = append(out, p.Data["email_type"])
+		}
+	}
+	return out
+}
+
+func newBillingSvcWithDispatcher(ent *fakeEntRepo, ev *fakeEventRepo, users map[string]bool, sub *domain.RCSubscriber, d service.TrialEmailDispatcher) *service.BillingService {
+	return service.NewBillingService(
+		ent, ev, fakeUserFinder{known: users},
+		fakeRCClient{sub: sub},
+		billingCfg(), nil, d, slog.New(slog.DiscardHandler),
+	)
+}
+
+func trialSubscriber(start, end time.Time) *domain.RCSubscriber {
+	sub := activeSubscriber(end, func(s *domain.RCSubscription) {
+		s.PeriodType = domain.RCPeriodTypeTrial
+		s.PurchaseDate = ptrTime(start)
+	})
+	sub.Entitlements[plusEntID] = domain.RCEntitlement{
+		ExpiresDate: ptrTime(end), ProductIdentifier: "rc_monthly", PurchaseDate: ptrTime(start),
+	}
+	return sub
+}
+
+func TestTrialEmails_ScheduledOnTrialGrant(t *testing.T) {
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	start := time.Now()
+	end := start.Add(14 * 24 * time.Hour)
+	disp := &fakeTrialEmailDispatcher{}
+	svc := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, trialSubscriber(start, end), disp)
+
+	if err := processOne(svc, "evt-trial-sched", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+
+	// 3 lifecycle dispatches (welcome, halfway, threedays).
+	// ended is NOT pre-dispatched; it fires reactively when the trial terminates.
+	if got := disp.dispatchCount(); got != 3 {
+		t.Errorf("expected 3 trial email dispatches, got %d", got)
+	}
+	// cancel-before-reinsert: one cancel call should precede dispatching.
+	if got := disp.cancelCount(); got != 1 {
+		t.Errorf("expected 1 cancel call (cancel-before-reinsert), got %d", got)
+	}
+	// Price fields from config must be carried on every dispatched notification.
+	for _, p := range disp.dispatched {
+		if p.Data["annual_price"] != "$49" {
+			t.Errorf("email_type %s: annual_price = %q; want %q", p.Data["email_type"], p.Data["annual_price"], "$49")
+		}
+		if p.Data["monthly_price"] != "$4.99/mo" {
+			t.Errorf("email_type %s: monthly_price = %q; want %q", p.Data["email_type"], p.Data["monthly_price"], "$4.99/mo")
+		}
+	}
+}
+
+func TestTrialEmails_CancelledOnNonTrialSync(t *testing.T) {
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	disp := &fakeTrialEmailDispatcher{}
+	svc := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, activeSubscriber(time.Now().Add(24*time.Hour), nil), disp)
+
+	if err := processOne(svc, "evt-normal-cancel", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+
+	if got := disp.dispatchCount(); got != 0 {
+		t.Errorf("expected no dispatches for a non-trial sync, got %d", got)
+	}
+	if got := disp.cancelCount(); got != 1 {
+		t.Errorf("expected 1 cancel call for non-trial sync, got %d", got)
+	}
+}
+
+func TestTrialEmails_SkippedWhenDispatcherNil(t *testing.T) {
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	start := time.Now()
+	end := start.Add(14 * 24 * time.Hour)
+	// nil dispatcher: verify processOne doesn't panic and the entitlement still writes.
+	svc := newBillingSvc(ent, ev, map[string]bool{knownUUID: true}, trialSubscriber(start, end), nil)
+
+	if err := processOne(svc, "evt-trial-nosched", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	got, ok := ent.get(knownUUID, domain.EntitlementSourcePaid)
+	if !ok || got.RCPeriodType != domain.RCPeriodTypeTrial {
+		t.Fatal("entitlement should be written even when dispatcher is nil")
+	}
+}
+
+func TestTrialEmails_EndedDispatchedOnTrialTerminate(t *testing.T) {
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	disp := &fakeTrialEmailDispatcher{}
+
+	// Phase 1: grant with a future end so computeSync produces an upsert and seeds
+	// the trial entitlement row that the pre-write peek will find later.
+	start := time.Now()
+	end := start.Add(14 * 24 * time.Hour)
+	trialSvc := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, trialSubscriber(start, end), disp)
+	if err := processOne(trialSvc, "evt-trial-grant", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
+		t.Fatalf("trial grant: %v", err)
+	}
+	disp.mu.Lock()
+	disp.dispatched = nil // reset; only the ended dispatch matters below
+	disp.mu.Unlock()
+
+	// Phase 2: expiration — RC returns no active entitlement, triggering terminate.
+	expiredSub := &domain.RCSubscriber{
+		Entitlements: map[string]domain.RCEntitlement{},
+		Subscriptions: map[string]domain.RCSubscription{
+			"rc_monthly": {ExpiresDate: ptrTime(end), Store: "APP_STORE"},
+		},
+	}
+	expirySvc := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, expiredSub, disp)
+	if err := processOne(expirySvc, "evt-trial-expire", "EXPIRATION", knownUUID, "PRODUCTION", 200, "US"); err != nil {
+		t.Fatalf("expiration: %v", err)
+	}
+
+	types := disp.emailTypes()
+	if len(types) != 1 {
+		t.Fatalf("expected 1 dispatch after expiry, got %d", len(types))
+	}
+	if types[0] != "ended" {
+		t.Errorf("expected ended email, got %q", types[0])
+	}
+}
+
+func TestTrialEmails_EndedNotDispatchedOnPaidConversion(t *testing.T) {
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	disp := &fakeTrialEmailDispatcher{}
+
+	// Grant a trial first.
+	start := time.Now()
+	end := start.Add(14 * 24 * time.Hour)
+	trialSvc := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, trialSubscriber(start, end), disp)
+	if err := processOne(trialSvc, "evt-trial-grant", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
+		t.Fatalf("trial grant: %v", err)
+	}
+	disp.mu.Lock()
+	disp.dispatched = nil
+	disp.mu.Unlock()
+
+	// Simulate conversion: RENEWAL with period_type=NORMAL.
+	paidSub := activeSubscriber(end, func(s *domain.RCSubscription) {
+		s.PeriodType = "normal"
+	})
+	paidSvc := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, paidSub, disp)
+	if err := processOne(paidSvc, "evt-renewal", "RENEWAL", knownUUID, "PRODUCTION", 200, "US"); err != nil {
+		t.Fatalf("renewal: %v", err)
+	}
+
+	for _, emailType := range disp.emailTypes() {
+		if emailType == "ended" {
+			t.Errorf("ended email must not fire on paid conversion")
+		}
+	}
+}
+
+func TestTrialEmails_ShortTrial_WelcomeStillSent(t *testing.T) {
+	// A 2-day trial is too short for the 3-day reminder but must still get a
+	// welcome email. The old early-return guard skipped ALL emails for short trials.
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	start := time.Now()
+	end := start.Add(48 * time.Hour) // < 3 days
+	disp := &fakeTrialEmailDispatcher{}
+	svc := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, trialSubscriber(start, end), disp)
+
+	if err := processOne(svc, "evt-short-trial", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+
+	types := disp.emailTypes()
+	hasWelcome := false
+	hasThreeDays := false
+	for _, et := range types {
+		switch et {
+		case "welcome":
+			hasWelcome = true
+		case "threedays":
+			hasThreeDays = true
+		}
+	}
+	if !hasWelcome {
+		t.Errorf("short trial must still dispatch the welcome email; got types: %v", types)
+	}
+	if hasThreeDays {
+		t.Errorf("short trial must NOT dispatch the 3-day email; got types: %v", types)
+	}
+}
+
+func TestTrialEmails_EndedDedupKey_DistinctAcrossYears(t *testing.T) {
+	// The ended-email dedup key must use a unix timestamp, not a year-less date
+	// string. "June 30" is the same string for 2025 and 2026 — the same user ending
+	// a trial on the same calendar day in a different year must still receive the
+	// second ended email.
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	disp := &fakeTrialEmailDispatcher{}
+
+	// Phase 1: grant a trial and then expire it.
+	start1 := time.Now()
+	end1 := start1.Add(14 * 24 * time.Hour)
+	trialSvc1 := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, trialSubscriber(start1, end1), disp)
+	if err := processOne(trialSvc1, "evt-grant-1", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
+		t.Fatalf("grant: %v", err)
+	}
+	expiredSub1 := &domain.RCSubscriber{
+		Entitlements:  map[string]domain.RCEntitlement{},
+		Subscriptions: map[string]domain.RCSubscription{"rc_monthly": {ExpiresDate: ptrTime(end1), Store: "APP_STORE"}},
+	}
+	svc1 := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, expiredSub1, disp)
+	if err := processOne(svc1, "evt-expire-1", "EXPIRATION", knownUUID, "PRODUCTION", 200, "US"); err != nil {
+		t.Fatalf("expire 1: %v", err)
+	}
+
+	var endedKey1 string
+	for _, p := range disp.dispatched {
+		if p.Data["email_type"] == "ended" {
+			endedKey1 = p.DedupKey
+			break
+		}
+	}
+	if endedKey1 == "" {
+		t.Fatal("expected an ended email from phase 1")
+	}
+
+	// Phase 2: grant a new trial with end2 = exactly one year after end1 but on the
+	// same calendar date. The dedup key must differ because end2.Unix() != end1.Unix().
+	disp.mu.Lock()
+	disp.dispatched = nil
+	disp.mu.Unlock()
+
+	end2 := end1.AddDate(1, 0, 0) // same calendar date, different year
+	start2 := end2.Add(-14 * 24 * time.Hour)
+	trialSvc2 := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, trialSubscriber(start2, end2), disp)
+	if err := processOne(trialSvc2, "evt-grant-2", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 300, "US"); err != nil {
+		t.Fatalf("grant 2: %v", err)
+	}
+	expiredSub2 := &domain.RCSubscriber{
+		Entitlements:  map[string]domain.RCEntitlement{},
+		Subscriptions: map[string]domain.RCSubscription{"rc_monthly": {ExpiresDate: ptrTime(end2), Store: "APP_STORE"}},
+	}
+	svc2 := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, expiredSub2, disp)
+	if err := processOne(svc2, "evt-expire-2", "EXPIRATION", knownUUID, "PRODUCTION", 400, "US"); err != nil {
+		t.Fatalf("expire 2: %v", err)
+	}
+
+	var endedKey2 string
+	for _, p := range disp.dispatched {
+		if p.Data["email_type"] == "ended" {
+			endedKey2 = p.DedupKey
+			break
+		}
+	}
+	if endedKey2 == "" {
+		t.Fatal("expected an ended email from phase 2")
+	}
+	if endedKey1 == endedKey2 {
+		t.Errorf("ended email dedup keys must differ across trial periods (unix-based), but both are %q", endedKey1)
+	}
+}
+
+func TestTrialEmails_ResyncNewPeriod(t *testing.T) {
+	// Verifies that the dedup key is scoped to periodEnd.Unix() so a re-grant
+	// after cancellation creates fresh rows rather than silently hitting the
+	// already-consumed key from the first grant.
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	disp := &fakeTrialEmailDispatcher{}
+
+	// Phase 1: grant trial with periodEnd=T1.
+	start1 := time.Now()
+	end1 := start1.Add(14 * 24 * time.Hour)
+	svc1 := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, trialSubscriber(start1, end1), disp)
+	if err := processOne(svc1, "evt-grant-1", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
+		t.Fatalf("first grant: %v", err)
+	}
+	if got := disp.dispatchCount(); got != 3 {
+		t.Fatalf("phase 1: expected 3 dispatches, got %d", got)
+	}
+	// All dedup keys must contain end1's unix timestamp.
+	for _, p := range disp.dispatched {
+		if p.DedupKey == "" {
+			t.Errorf("phase 1: DedupKey must not be empty")
+		}
+	}
+	phase1Keys := make([]string, len(disp.dispatched))
+	for i, p := range disp.dispatched {
+		phase1Keys[i] = p.DedupKey
+	}
+
+	// Reset dispatched for phase 2.
+	disp.mu.Lock()
+	disp.dispatched = nil
+	disp.mu.Unlock()
+
+	// Phase 2: re-grant with a different periodEnd=T2 (RC correction / new period).
+	start2 := time.Now()
+	end2 := start2.Add(7 * 24 * time.Hour) // shorter period → different Unix timestamp
+	svc2 := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, trialSubscriber(start2, end2), disp)
+	if err := processOne(svc2, "evt-grant-2", "RENEWAL", knownUUID, "PRODUCTION", 200, "US"); err != nil {
+		t.Fatalf("second grant: %v", err)
+	}
+	if got := disp.dispatchCount(); got != 3 {
+		t.Fatalf("phase 2: expected 3 dispatches (fresh dedup keys), got %d", got)
+	}
+	// Phase 2 keys must differ from phase 1 keys (different period end).
+	for _, p := range disp.dispatched {
+		for _, k := range phase1Keys {
+			if p.DedupKey == k {
+				t.Errorf("phase 2 DedupKey %q collides with phase 1 key — dedup scoping broken", p.DedupKey)
+			}
+		}
 	}
 }

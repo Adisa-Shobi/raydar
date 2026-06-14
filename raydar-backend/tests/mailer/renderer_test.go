@@ -78,3 +78,102 @@ func TestRenderEmailVerification(t *testing.T) {
 		t.Error("HTML should contain the email verification heading")
 	}
 }
+
+func TestRenderTrialEmail_AllTypes(t *testing.T) {
+	r := mailer.NewRenderer()
+
+	types := []string{"welcome", "halfway", "threedays", "ended"}
+	for _, emailType := range types {
+		t.Run(emailType, func(t *testing.T) {
+			html, text, err := r.RenderTrialEmail(emailType, mailer.TrialEmailData{TrialEndDate: "June 30"})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if html == "" {
+				t.Error("HTML output should not be empty")
+			}
+			if text == "" {
+				t.Error("text output should not be empty")
+			}
+			if !strings.Contains(html, "<!DOCTYPE") {
+				t.Error("HTML should be a full email document from the base template")
+			}
+		})
+	}
+}
+
+func TestRenderTrialEmail_TrialEndDate_Interpolated(t *testing.T) {
+	r := mailer.NewRenderer()
+
+	for _, emailType := range []string{"welcome", "threedays"} {
+		t.Run(emailType, func(t *testing.T) {
+			html, _, err := r.RenderTrialEmail(emailType, mailer.TrialEmailData{TrialEndDate: "July 14"})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !strings.Contains(html, "July 14") {
+				t.Errorf("HTML should contain the TrialEndDate for %s email", emailType)
+			}
+		})
+	}
+}
+
+func TestRenderTrialEmail_PriceFields_Interpolated(t *testing.T) {
+	r := mailer.NewRenderer()
+
+	// threedays uses AnnualPrice; ended uses both AnnualPrice and MonthlyPrice.
+	cases := []struct {
+		emailType    string
+		wantContains []string
+	}{
+		{"threedays", []string{"$49"}},
+		{"ended", []string{"$49", "$4.99/mo"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.emailType, func(t *testing.T) {
+			html, _, err := r.RenderTrialEmail(tc.emailType, mailer.TrialEmailData{
+				TrialEndDate: "June 30",
+				AnnualPrice:  "$49",
+				MonthlyPrice: "$4.99/mo",
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			for _, want := range tc.wantContains {
+				if !strings.Contains(html, want) {
+					t.Errorf("HTML should contain %q", want)
+				}
+			}
+		})
+	}
+}
+
+func TestRenderTrialEmail_PriceFields_FallbackDefaults(t *testing.T) {
+	r := mailer.NewRenderer()
+
+	// Empty price strings — renderer should fall back to its built-in defaults.
+	// ended template uses both fields; verify fallback for each.
+	html, _, err := r.RenderTrialEmail("ended", mailer.TrialEmailData{
+		TrialEndDate: "June 30",
+		AnnualPrice:  "",
+		MonthlyPrice: "",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(html, "$29") {
+		t.Error("HTML should contain the default AnnualPrice ($29) when field is empty")
+	}
+	if !strings.Contains(html, "$3.99/mo") {
+		t.Error("HTML should contain the default MonthlyPrice ($3.99/mo) when field is empty")
+	}
+}
+
+func TestRenderTrialEmail_UnknownType_ReturnsError(t *testing.T) {
+	r := mailer.NewRenderer()
+
+	_, _, err := r.RenderTrialEmail("not-a-real-type", mailer.TrialEmailData{TrialEndDate: "June 30"})
+	if err == nil {
+		t.Fatal("expected an error for unknown email type, got nil")
+	}
+}

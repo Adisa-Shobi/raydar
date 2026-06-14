@@ -10,17 +10,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	rendererPkg "github.com/shobi/raydar-backend/internal/mailer"
 	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/provider/mailer"
 	"github.com/shobi/raydar-backend/internal/provider/notification"
 	notifrepo "github.com/shobi/raydar-backend/internal/repository/notification"
 )
 
-// Notification delivery backoff (mirrors the billing worker's curve).
+// Shared backoff curve used by both the notification and billing workers.
 const (
-	notifInitialBackoff = 30 * time.Second
-	notifMaxBackoff     = time.Hour
-	notifMaxRetries     = 8
+	workerInitialBackoff = 30 * time.Second
+	workerMaxBackoff     = time.Hour
+	workerMaxRetries     = 8
 )
 
 // NotificationService orchestrates multi-channel notifications: Dispatch writes
@@ -28,7 +29,8 @@ const (
 // push/email. The notifications row IS the in-app delivery (no in_app row).
 type NotificationService struct {
 	push     notification.NotificationProvider
-	mailer   mailer.MailerProvider // may be nil when email is unconfigured
+	mailer   mailer.MailerProvider  // may be nil when email is unconfigured
+	renderer *rendererPkg.Renderer  // may be nil; used for category-specific templates
 	repo     notifrepo.Repository
 	settings *UserSettingsService
 	pool     *pgxpool.Pool // nil in unit tests → writes run on the provided ctx
@@ -41,11 +43,13 @@ func NewNotificationService(
 	repo notifrepo.Repository,
 	settings *UserSettingsService,
 	pool *pgxpool.Pool,
+	renderer *rendererPkg.Renderer,
 	logger *slog.Logger,
 ) *NotificationService {
 	return &NotificationService{
 		push:     push,
 		mailer:   emailer,
+		renderer: renderer,
 		repo:     repo,
 		settings: settings,
 		pool:     pool,
@@ -53,10 +57,11 @@ func NewNotificationService(
 	}
 }
 
-// Dispatch records a notification and queues its enabled channels. Best-effort:
-// it never returns an error, and its writes run in their own transaction so a
-// notification fault can't roll back the caller's ingestion.
-func (s *NotificationService) Dispatch(ctx context.Context, p domain.DispatchParams) {
+// Dispatch records a notification and queues its enabled channels. Writes run in
+// their own isolated transaction so a notification fault cannot roll back the
+// caller's ingestion transaction. Returns an error only if the outbox write fails
+// (callers that want River-backed retry should propagate it; others may discard).
+func (s *NotificationService) Dispatch(ctx context.Context, p domain.DispatchParams) error {
 	err := s.inIsolatedTx(ctx, p.UserID, func(ctx context.Context) error {
 		inserted, notifID, err := s.repo.InsertNotification(ctx, notifrepo.InsertParams{
 			UserID:   p.UserID,
@@ -77,22 +82,29 @@ func (s *NotificationService) Dispatch(ctx context.Context, p domain.DispatchPar
 		// No in_app delivery row — the notifications row is the in-app delivery.
 		// Email is gated on a configured mailer so an enabled-but-unsendable
 		// channel records skipped_by_pref instead of churning the DLQ.
-		s.queueChannel(ctx, notifID, domain.ChannelPush, channels.Push)
-		s.queueChannel(ctx, notifID, domain.ChannelEmail, channels.Email && s.mailer != nil)
+		s.queueChannel(ctx, notifID, domain.ChannelPush, channels.Push, p.DeliverAt)
+		s.queueChannel(ctx, notifID, domain.ChannelEmail, channels.Email && s.mailer != nil, p.DeliverAt)
 		return nil
 	})
 	if err != nil {
 		s.logger.WarnContext(ctx, "notification dispatch failed",
 			"user_id", p.UserID, "category", p.Category, "error", err)
+		return err
 	}
+	return nil
 }
 
-func (s *NotificationService) queueChannel(ctx context.Context, notifID, channel string, enabled bool) {
+func (s *NotificationService) queueChannel(ctx context.Context, notifID, channel string, enabled bool, deliverAt *time.Time) {
 	status := notifrepo.StatusSkippedByPref
 	if enabled {
 		status = notifrepo.StatusQueued
 	}
-	if err := s.repo.InsertDelivery(ctx, notifID, channel, status); err != nil {
+	// skipped_by_pref rows are always immediate; deliver_at only applies to queued rows.
+	var at *time.Time
+	if enabled {
+		at = deliverAt
+	}
+	if err := s.repo.InsertDelivery(ctx, notifID, channel, status, at); err != nil {
 		s.logger.WarnContext(ctx, "failed to insert delivery row",
 			"notification_id", notifID, "channel", channel, "error", err)
 	}
@@ -140,6 +152,19 @@ func (s *NotificationService) ClaimDueDeliveries(ctx context.Context, limit int,
 	return out, err
 }
 
+// CancelCategoryDeliveries cancels future-dated queued deliveries for userID+category.
+// Used by BillingService to revoke pending trial emails when a trial is cancelled or
+// re-synced. Runs under admin context so RLS does not filter across users.
+func (s *NotificationService) CancelCategoryDeliveries(ctx context.Context, userID, category string) (int, error) {
+	var n int
+	err := rls.RunAsAdminIfPool(ctx, s.pool, func(ctx context.Context) error {
+		cancelled, err := s.repo.CancelDeliveries(ctx, userID, category)
+		n = cancelled
+		return err
+	})
+	return n, err
+}
+
 // SendDelivery sends one claimed delivery and marks it sent. Returns a non-nil
 // error only for failures the worker should retry (FailDelivery handles backoff).
 func (s *NotificationService) SendDelivery(ctx context.Context, d notifrepo.DueDelivery) error {
@@ -160,11 +185,12 @@ func (s *NotificationService) SendDelivery(ctx context.Context, d notifrepo.DueD
 		if s.mailer == nil {
 			return domain.NewInternalError("notification", "send_email", errors.New("mailer not configured"))
 		}
+		htmlBody, textBody := s.renderEmailBody(ctx, d)
 		_, provErr := s.mailer.Send(ctx, domain.MailMessage{
 			To:       d.Email,
 			Subject:  d.Title,
-			HTMLBody: "<p>" + html.EscapeString(d.Body) + "</p>",
-			TextBody: d.Body,
+			HTMLBody: htmlBody,
+			TextBody: textBody,
 		})
 		if provErr != nil {
 			return provErr
@@ -178,6 +204,25 @@ func (s *NotificationService) SendDelivery(ctx context.Context, d notifrepo.DueD
 			"delivery_id", d.ID, "channel", d.Channel)
 		return s.markSent(ctx, d.ID, "", "")
 	}
+}
+
+// renderEmailBody returns the HTML and plain-text body for an email delivery.
+// Trial emails get a rendered template; all others fall back to the plain body.
+func (s *NotificationService) renderEmailBody(ctx context.Context, d notifrepo.DueDelivery) (htmlBody, textBody string) {
+	if d.Category == domain.CategoryTrial && s.renderer != nil {
+		emailType := d.Data["email_type"]
+		h, t, err := s.renderer.RenderTrialEmail(emailType, rendererPkg.TrialEmailData{
+			TrialEndDate: d.Data["trial_end_date"],
+			AnnualPrice:  d.Data["annual_price"],
+			MonthlyPrice: d.Data["monthly_price"],
+		})
+		if err == nil {
+			return h, t
+		}
+		s.logger.WarnContext(ctx, "trial email render failed, using plain body",
+			"email_type", emailType, "error", err)
+	}
+	return "<p>" + html.EscapeString(d.Body) + "</p>", d.Body
 }
 
 func (s *NotificationService) markSent(ctx context.Context, deliveryID, provider, receiptID string) error {
@@ -194,10 +239,10 @@ func (s *NotificationService) FailDelivery(ctx context.Context, d notifrepo.DueD
 	nonRetryable := errors.As(cause, &provErr) && !provErr.Retryable
 
 	var next *time.Time
-	if !nonRetryable && retry <= notifMaxRetries {
-		backoff := notifInitialBackoff << (retry - 1)
-		if backoff > notifMaxBackoff || backoff <= 0 { // <= 0 catches shift overflow
-			backoff = notifMaxBackoff
+	if !nonRetryable && retry <= workerMaxRetries {
+		backoff := workerInitialBackoff << (retry - 1)
+		if backoff > workerMaxBackoff || backoff <= 0 { // <= 0 catches shift overflow
+			backoff = workerMaxBackoff
 		}
 		t := time.Now().UTC().Add(backoff)
 		next = &t

@@ -15,6 +15,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/core/config"
 	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
+	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/provider/revenuecat"
 	"github.com/shobi/raydar-backend/internal/repository/billingwebhookevent"
@@ -27,23 +28,26 @@ type UserFinder interface {
 	FindByID(ctx context.Context, id string) (*user.User, error)
 }
 
-// Retry backoff bounds; the delay doubles each attempt up to the cap.
-const (
-	billingInitialBackoff = 30 * time.Second
-	billingMaxBackoff     = time.Hour
-)
+// TrialEmailDispatcher is satisfied by *NotificationService. Extracted as an
+// interface so BillingService does not import the service package (cycle) and
+// tests can inject a fake.
+type TrialEmailDispatcher interface {
+	Dispatch(ctx context.Context, p domain.DispatchParams) error
+	CancelCategoryDeliveries(ctx context.Context, userID, category string) (int, error)
+}
 
 // BillingService is the Plus subscription spine (#198): it enqueues RevenueCat
 // webhooks, processes them by re-syncing entitlement state from RC's REST API
 // (the source of truth), and resolves a user's effective Plus state.
 type BillingService struct {
-	entRepo   plusentitlement.Repository
-	eventRepo billingwebhookevent.Repository
-	userRepo  UserFinder
-	rcClient  revenuecat.Client
-	cfg       config.RevenueCatConfig
-	pool      *pgxpool.Pool
-	logger    *slog.Logger
+	entRepo         plusentitlement.Repository
+	eventRepo       billingwebhookevent.Repository
+	userRepo        UserFinder
+	rcClient        revenuecat.Client
+	cfg             config.RevenueCatConfig
+	pool            *pgxpool.Pool
+	notifDispatcher TrialEmailDispatcher // nil → trial email scheduling is skipped
+	logger          *slog.Logger
 }
 
 func NewBillingService(
@@ -53,16 +57,18 @@ func NewBillingService(
 	rcClient revenuecat.Client,
 	cfg config.RevenueCatConfig,
 	pool *pgxpool.Pool,
+	notifDispatcher TrialEmailDispatcher,
 	logger *slog.Logger,
 ) *BillingService {
 	return &BillingService{
-		entRepo:   entRepo,
-		eventRepo: eventRepo,
-		userRepo:  userRepo,
-		rcClient:  rcClient,
-		cfg:       cfg,
-		pool:      pool,
-		logger:    logger,
+		entRepo:         entRepo,
+		eventRepo:       eventRepo,
+		userRepo:        userRepo,
+		rcClient:        rcClient,
+		cfg:             cfg,
+		pool:            pool,
+		notifDispatcher: notifDispatcher,
+		logger:          logger,
 	}
 }
 
@@ -134,9 +140,9 @@ func (s *BillingService) FailEvent(ctx context.Context, e billingwebhookevent.Ev
 
 	var next *time.Time
 	if !nonRetryable && retry <= s.cfg.WorkerMaxRetries {
-		backoff := billingInitialBackoff << (retry - 1)
-		if backoff > billingMaxBackoff || backoff <= 0 { // <= 0 catches shift overflow
-			backoff = billingMaxBackoff
+		backoff := workerInitialBackoff << (retry - 1)
+		if backoff > workerMaxBackoff || backoff <= 0 { // <= 0 catches shift overflow
+			backoff = workerMaxBackoff
 		}
 		t := time.Now().UTC().Add(backoff)
 		next = &t
@@ -279,14 +285,225 @@ func (s *BillingService) syncUser(ctx context.Context, userID, regionFromBody, e
 	now := time.Now().UTC()
 	decision := s.computeSync(sub, regionFromBody, eventID, eventTSms, now)
 
-	return s.writeAsUser(ctx, userID, func(ctx context.Context) error {
+	// Before terminating, check if the existing row was in trial so we know
+	// whether to dispatch the ended email after the write. Must run as admin:
+	// plus_entitlements has FORCE RLS and the billing worker context carries no
+	// user-scoped GUC, so a plain GetByUser returns zero rows.
+	var prevTrialEndDate string
+	var prevTrialEndUnix int64
+	if decision.upsert == nil && s.notifDispatcher != nil {
+		_ = s.runAsAdminIfPool(ctx, func(ctx context.Context) error {
+			rows, err := s.entRepo.GetByUser(ctx, userID)
+			if err != nil {
+				return nil // best-effort; missed ended email is preferable to a hard error
+			}
+			for _, r := range rows {
+				// Assumption: at most one active trial row per user (UNIQUE(user_id, source)).
+				if r.InTrialPeriod() && r.PeriodEnd != nil {
+					prevTrialEndDate = r.PeriodEnd.Format("January 2")
+					prevTrialEndUnix = r.PeriodEnd.Unix()
+					break
+				}
+			}
+			return nil
+		})
+	}
+
+	if err := s.writeAsUser(ctx, userID, func(ctx context.Context) error {
 		if decision.upsert != nil {
 			decision.upsert.UserID = userID
 			_, err := s.entRepo.Upsert(ctx, *decision.upsert)
 			return err
 		}
 		return s.entRepo.Terminate(ctx, userID, eventTSms, decision.termStatus, eventID, decision.refundedAt)
-	})
+	}); err != nil {
+		return err
+	}
+
+	// Schedule or cancel trial lifecycle emails after a successful write.
+	// Note: scheduling happens outside the write transaction (the advisory lock has
+	// already released). A concurrent cancel webhook racing with this insert could
+	// leave stale jobs scheduled; full atomicity would require River's InsertTx inside
+	// writeAsUser. For RC's sequential-per-user webhook delivery this race is negligible.
+	// Cancel first on the trial branch too: if the trial period changed (e.g. RC
+	// corrects the expiry), old jobs with stale TrialEndDate are replaced cleanly.
+	if decision.upsert != nil && decision.upsert.PeriodType == domain.RCPeriodTypeTrial {
+		if err := s.cancelPendingTrialEmails(ctx, userID); err != nil {
+			// Cancel failed; skip reschedule to avoid duplicates. Already logged inside.
+			return nil
+		}
+		s.scheduleTrialEmails(ctx, userID, decision.upsert)
+	} else {
+		// On the terminate path, cancel failures are logged but don't block the
+		// ended email — the trial DID end, so the user should still be notified.
+		// Zombie lifecycle emails (halfway, threedays) are rare: they require both
+		// a DB failure here AND the rows to become due before the next successful sync.
+		if err := s.cancelPendingTrialEmails(ctx, userID); err != nil {
+			s.logger.WarnContext(ctx, "trial emails: cancel failed on terminate path; ended email still dispatched",
+				"user_id", userID, "error", err)
+		}
+		if prevTrialEndDate != "" {
+			s.scheduleTrialEndedEmail(ctx, userID, prevTrialEndDate, prevTrialEndUnix)
+		}
+	}
+	return nil
+}
+
+// trialThreeDayWarning is how far before trial end the 3-day email is scheduled.
+const trialThreeDayWarning = 72 * time.Hour
+
+// scheduleTrialEmails writes welcome, halfway, and threedays delivery rows
+// directly into the notification outbox. Callers must cancel pending rows first
+// so a re-sync with a changed period does not leave stale rows alongside new ones.
+// Best-effort: dispatch failures are logged but do not affect the entitlement write.
+func (s *BillingService) scheduleTrialEmails(ctx context.Context, userID string, p *plusentitlement.SyncParams) {
+	if s.notifDispatcher == nil {
+		return
+	}
+	if p.PeriodStart == nil || p.PeriodEnd == nil {
+		s.logger.WarnContext(ctx, "trial emails: skipping — period bounds missing", "user_id", userID)
+		return
+	}
+
+	now := time.Now().UTC()
+	start := *p.PeriodStart
+	end := *p.PeriodEnd
+	trialEndDate := end.Format("January 2")
+
+	welcomeAt := start
+	if welcomeAt.Before(now) {
+		welcomeAt = now
+	}
+	halfwayAt := start.Add(end.Sub(start) / 2)
+	threeDaysBeforeAt := end.Add(-trialThreeDayWarning)
+
+	sends := []struct {
+		emailType string
+		at        time.Time
+	}{
+		{mailerPkg.TrialTypeWelcome, welcomeAt},
+		{mailerPkg.TrialTypeHalfway, halfwayAt},
+		{mailerPkg.TrialTypeThreeDays, threeDaysBeforeAt},
+	}
+
+	var scheduled []string
+	for _, j := range sends {
+		// Skip if the scheduled time is at or after trial end — the email would
+		// arrive after expiry and make no sense.
+		// Also skip the 3-day email for trials shorter than 3 days: clamping
+		// threeDaysBeforeAt to now would send an inaccurate "3 days left" message
+		// when less time actually remains.
+		if !j.at.Before(end) ||
+			(j.emailType == mailerPkg.TrialTypeThreeDays && threeDaysBeforeAt.Before(start)) {
+			s.logger.InfoContext(ctx, "trial emails: skipping email outside trial window",
+				"user_id", userID, "email_type", j.emailType)
+			continue
+		}
+		at := j.at
+		if at.Before(now) {
+			at = now
+		}
+		// Nil DeliverAt = immediately claimable (triggers NOTIFY wakeup).
+		// Non-nil = held until deliver_at passes (ticker picks it up).
+		var deliverAt *time.Time
+		if at.After(now) {
+			deliverAt = &at
+		}
+		title := trialEmailTitle(j.emailType)
+		body := trialNotifBody(j.emailType, trialEndDate)
+		// Dedup key scoped to period end so a re-grant after cancellation creates
+		// fresh rows rather than silently hitting the already-consumed key.
+		dedupKey := fmt.Sprintf("trial:%s:%s:%d", j.emailType, userID, end.Unix())
+		if err := s.notifDispatcher.Dispatch(ctx, domain.DispatchParams{
+			UserID:    userID,
+			Category:  domain.CategoryTrial,
+			Title:     title,
+			Body:      body,
+			DeliverAt: deliverAt,
+			Data: map[string]string{
+				"email_type":     j.emailType,
+				"trial_end_date": trialEndDate,
+				"annual_price":   s.cfg.PlusAnnualPrice,
+				"monthly_price":  s.cfg.PlusMonthlyPrice,
+			},
+			DedupKey: dedupKey,
+		}); err != nil {
+			s.logger.WarnContext(ctx, "trial emails: dispatch failed",
+				"user_id", userID, "email_type", j.emailType, "error", err)
+		} else {
+			scheduled = append(scheduled, j.emailType)
+		}
+	}
+
+	s.logger.InfoContext(ctx, "trial emails scheduled",
+		"user_id", userID, "emails", scheduled,
+		"welcome_at", welcomeAt,
+		"halfway_at", halfwayAt,
+		"three_days_before_at", threeDaysBeforeAt)
+}
+
+// cancelPendingTrialEmails cancels future-dated queued trial delivery rows for userID.
+// Called when the user leaves trial (converts, expires, cancels, etc.).
+// Returns an error so callers on the trial branch can skip reschedule on failure.
+func (s *BillingService) cancelPendingTrialEmails(ctx context.Context, userID string) error {
+	if s.notifDispatcher == nil {
+		return nil
+	}
+	n, err := s.notifDispatcher.CancelCategoryDeliveries(ctx, userID, domain.CategoryTrial)
+	if err != nil {
+		s.logger.WarnContext(ctx, "trial emails: cancel failed", "user_id", userID, "error", err)
+		return err
+	}
+	if n > 0 {
+		s.logger.InfoContext(ctx, "pending trial emails cancelled", "user_id", userID, "count", n)
+	}
+	return nil
+}
+
+// scheduleTrialEndedEmail dispatches the ended email immediately (deliver_at=nil)
+// so the NOTIFY trigger fires and the worker processes it without waiting for the
+// next tick. Called when a terminate write lands on a row that was in trial.
+func (s *BillingService) scheduleTrialEndedEmail(ctx context.Context, userID, trialEndDate string, periodEndUnix int64) {
+	if s.notifDispatcher == nil {
+		return
+	}
+	if err := s.notifDispatcher.Dispatch(ctx, domain.DispatchParams{
+		UserID:   userID,
+		Category: domain.CategoryTrial,
+		Title:    trialEmailTitle(mailerPkg.TrialTypeEnded),
+		Body:     trialNotifBody(mailerPkg.TrialTypeEnded, trialEndDate),
+		Data: map[string]string{
+			"email_type":     mailerPkg.TrialTypeEnded,
+			"trial_end_date": trialEndDate,
+			"annual_price":   s.cfg.PlusAnnualPrice,
+			"monthly_price":  s.cfg.PlusMonthlyPrice,
+		},
+		// Dedup key uses the unix timestamp (not the display date string) so a
+		// re-granted trial that ends on the same calendar day in a different year
+		// produces a distinct key and the ended email is sent again.
+		DedupKey: fmt.Sprintf("trial:%s:%s:%d", mailerPkg.TrialTypeEnded, userID, periodEndUnix),
+	}); err != nil {
+		s.logger.WarnContext(ctx, "trial emails: ended dispatch failed", "user_id", userID, "error", err)
+	}
+}
+
+func trialEmailTitle(emailType string) string {
+	return mailerPkg.TrialEmailSubject(emailType)
+}
+
+func trialNotifBody(emailType, trialEndDate string) string {
+	switch emailType {
+	case mailerPkg.TrialTypeWelcome:
+		return fmt.Sprintf("Your Raydar Plus trial is now active. It ends on %s.", trialEndDate)
+	case mailerPkg.TrialTypeHalfway:
+		return "Plus has been working in the background — sorting transactions, watching for subscriptions, keeping an eye on your budgets."
+	case mailerPkg.TrialTypeThreeDays:
+		return fmt.Sprintf("Your trial ends on %s. You'll be charged automatically unless you cancel before then in your App Store or Google Play subscription settings.", trialEndDate)
+	case mailerPkg.TrialTypeEnded:
+		return "Your trial has ended and Raydar is back on Free. Your data is still here whenever you're ready."
+	default:
+		return ""
+	}
 }
 
 // downgradeUser terminates a user's paid entitlement straight from the event,

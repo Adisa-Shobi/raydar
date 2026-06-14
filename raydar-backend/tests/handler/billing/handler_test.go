@@ -17,7 +17,7 @@ import (
 // setupApp wires the billing routes with a fake auth and an always-404 gate.
 // Nil repos are safe: the exercised paths never reach them.
 func setupApp() *fiber.App {
-	svc := service.NewBillingService(nil, nil, nil, nil, config.RevenueCatConfig{}, nil, slog.New(slog.DiscardHandler))
+	svc := service.NewBillingService(nil, nil, nil, nil, config.RevenueCatConfig{}, nil, nil, slog.New(slog.DiscardHandler))
 	h := billingHandler.NewHandler(svc, slog.New(slog.DiscardHandler))
 
 	app := fiber.New()

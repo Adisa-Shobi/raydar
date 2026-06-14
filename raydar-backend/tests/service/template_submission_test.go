@@ -60,6 +60,7 @@ func TestCreateIntent_BlockedWhenApproved(t *testing.T) {
 	})
 	if provErr == nil {
 		t.Fatal("expected conflict, got nil")
+		return
 	}
 	if provErr.Kind != domain.ErrConflict || provErr.Code != service.CodeBankAlreadyApproved {
 		t.Fatalf("expected BANK_ALREADY_APPROVED conflict, got kind=%v code=%q", provErr.Kind, provErr.Code)
@@ -170,6 +171,7 @@ func TestConfirm_WrongState(t *testing.T) {
 	_, provErr := svc.Confirm(context.Background(), "user-1", sub.ID)
 	if provErr == nil {
 		t.Fatal("expected wrong-state error, got nil")
+		return
 	}
 	if provErr.Code != service.CodeWrongState {
 		t.Fatalf("expected WRONG_STATE code, got %q", provErr.Code)

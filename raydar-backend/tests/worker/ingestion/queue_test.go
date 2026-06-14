@@ -106,6 +106,7 @@ func TestRedisQueue_Dequeue_ReturnsCorrectJob(t *testing.T) {
 	}
 	if got == nil {
 		t.Fatal("expected job, got nil")
+		return
 	}
 	if got.ProviderName != testJob.ProviderName || got.EmailAddress != testJob.EmailAddress {
 		t.Errorf("job mismatch: got %+v, want %+v", got, testJob)
