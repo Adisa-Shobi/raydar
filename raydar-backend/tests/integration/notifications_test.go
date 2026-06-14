@@ -120,7 +120,7 @@ func TestNotifications_ClaimAndMarkSent(t *testing.T) {
 			return err
 		}
 		notifID = id
-		return repo.InsertDelivery(ctx, id, domain.ChannelPush, notifrepo.StatusQueued)
+		return repo.InsertDelivery(ctx, id, domain.ChannelPush, notifrepo.StatusQueued, nil)
 	}); err != nil {
 		t.Fatalf("seed delivery: %v", err)
 	}
