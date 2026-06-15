@@ -141,6 +141,10 @@ func (r *mockTemplateRepo) Delete(_ context.Context, _ string) error {
 	return nil
 }
 
+func (r *mockTemplateRepo) DeleteByID(_ context.Context, _ string) error {
+	return nil
+}
+
 var _ templaterepo.Repository = (*mockTemplateRepo)(nil)
 
 // --- Mock OAuth repo for ProcessJob ---

@@ -48,6 +48,13 @@ func (m *mockTplRepo) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+func (m *mockTplRepo) DeleteByID(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.store, id)
+	return nil
+}
+
 func (m *mockTplRepo) liveCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -286,6 +293,13 @@ func (r *failSecondCreateRepo) Create(_ context.Context, t domain.ParsingTemplat
 }
 
 func (r *failSecondCreateRepo) Delete(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.store, id)
+	return nil
+}
+
+func (r *failSecondCreateRepo) DeleteByID(_ context.Context, id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.store, id)

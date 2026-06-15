@@ -298,7 +298,7 @@ func (s *TemplateSubmissionService) AdminApprove(
 	// Called best-effort on any failure after the loop starts.
 	cleanupCreated := func() {
 		for _, id := range createdIDs {
-			if err := s.templateSvc.Delete(ctx, id); err != nil {
+			if err := s.templateSvc.DeleteByID(ctx, id); err != nil {
 				s.logger.WarnContext(ctx, "AdminApprove rollback: failed to delete orphaned template",
 					"template_id", id, "error", err)
 			}

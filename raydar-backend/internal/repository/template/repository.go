@@ -40,6 +40,7 @@ type Repository interface {
 	Create(ctx context.Context, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error)
 	UpdateRules(ctx context.Context, id string, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error)
 	Delete(ctx context.Context, id string) error
+	DeleteByID(ctx context.Context, id string) error
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -318,6 +319,25 @@ func (r *pgRepository) Delete(ctx context.Context, id string) error {
 			return ErrInUse
 		}
 		return fmt.Errorf("deleting parsing template: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteByID removes exactly one template row by its primary key.
+// Used for rollback of freshly created templates; unlike Delete it does not
+// touch other rows sharing the same sender_email.
+func (r *pgRepository) DeleteByID(ctx context.Context, id string) error {
+	result, err := database.From(ctx, r.db).Exec(ctx,
+		`DELETE FROM parsing_templates WHERE id = $1`, id,
+	)
+	if err != nil {
+		if pgerr.IsForeignKeyViolation(err) {
+			return ErrInUse
+		}
+		return fmt.Errorf("deleting parsing template by id: %w", err)
 	}
 	if result.RowsAffected() == 0 {
 		return ErrNotFound

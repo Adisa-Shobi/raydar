@@ -159,6 +159,20 @@ func (s *TemplateService) Delete(ctx context.Context, id string) *domain.Provide
 	return nil
 }
 
+func (s *TemplateService) DeleteByID(ctx context.Context, id string) *domain.ProviderError {
+	err := s.repo.DeleteByID(ctx, id)
+	if err != nil {
+		if err == template.ErrNotFound {
+			return domain.NewNotFoundError("template", "DeleteByID", err)
+		}
+		if err == template.ErrInUse {
+			return domain.NewConflictError("template", "DeleteByID", "template is in use and cannot be deleted", err)
+		}
+		return domain.NewInternalError("template", "DeleteByID", err)
+	}
+	return nil
+}
+
 func (s *TemplateService) Test(ctx context.Context, id string, msg *domain.EmailMessage) (*domain.ExtractedTransaction, *domain.ProviderError) {
 	tmpl, provErr := s.Get(ctx, id)
 	if provErr != nil {

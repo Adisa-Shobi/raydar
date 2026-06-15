@@ -276,6 +276,10 @@ func (m *mockTemplateRepo) Delete(_ context.Context, _ string) error {
 	return nil
 }
 
+func (m *mockTemplateRepo) DeleteByID(_ context.Context, _ string) error {
+	return nil
+}
+
 func (m *mockTemplateRepo) seed(templates ...domain.ParsingTemplate) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
