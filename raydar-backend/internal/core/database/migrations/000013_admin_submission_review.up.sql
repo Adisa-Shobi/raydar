@@ -33,3 +33,14 @@ CREATE TABLE submission_audit_log (
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX ON submission_audit_log (submission_id);
+
+-- Denormalize sender email so the dedup index can use it.
+ALTER TABLE template_submissions ADD COLUMN sender_email TEXT;
+
+-- Global dedup: one active submission per (sender_email, transaction_type) system-wide.
+-- Mirrors parsing_templates uniqueness. Fires once the forwarded email is attached and
+-- sender_email is known; awaiting_forward rows (sender_email IS NULL) are excluded.
+DROP INDEX IF EXISTS template_submissions_one_approved_per_bank;
+CREATE UNIQUE INDEX template_submissions_one_approved_per_bank
+    ON template_submissions (lower(trim(sender_email)), transaction_type)
+    WHERE status IN ('redacted_preview', 'pending', 'approved');

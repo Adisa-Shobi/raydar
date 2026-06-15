@@ -161,6 +161,19 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 		if errors.Is(err, templatesubmission.ErrNotFound) {
 			return ErrStaleSubmissionToken
 		}
+		// Another user's submission already reached redacted_preview for this
+		// sender+type. Reject this intent and treat the call as a no-op.
+		if errors.Is(err, templatesubmission.ErrBankAlreadyApproved) {
+			reason := fmt.Sprintf("%s: another submission already covers %s %s",
+				CodeTemplateAlreadyCovered, msg.From, intent.TransactionType)
+			if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
+				if !errors.Is(rejectErr, templatesubmission.ErrWrongState) {
+					s.logger.ErrorContext(ctx, "race-reject failed",
+						"intent_id", intent.ID, "error", rejectErr)
+				}
+			}
+			return nil
+		}
 		return err
 	}
 	s.logger.InfoContext(ctx, "forwarded email attached to intent",

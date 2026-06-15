@@ -82,13 +82,13 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 const baseSubmissionColumns = `
-	id, user_id, bank_name, country, transaction_type, status, submission_token, token_expires_at,
+	id, user_id, bank_name, country, sender_email, transaction_type, status, submission_token, token_expires_at,
 	submitted_at, reviewed_by, reviewed_at, rejection_reason, reviewed_by_email,
 	created_at, updated_at`
 
 func scanSubmission(row pgx.Row) (*domain.TemplateSubmission, error) {
 	var s domain.TemplateSubmission
-	err := row.Scan(&s.ID, &s.UserID, &s.BankName, &s.Country, &s.TransactionType, &s.Status,
+	err := row.Scan(&s.ID, &s.UserID, &s.BankName, &s.Country, &s.SenderEmail, &s.TransactionType, &s.Status,
 		&s.Token, &s.TokenExpiresAt, &s.SubmittedAt,
 		&s.ReviewedBy, &s.ReviewedAt, &s.RejectionReason, &s.ReviewedByEmail,
 		&s.CreatedAt, &s.UpdatedAt)
@@ -164,17 +164,21 @@ func (r *pgRepository) AttachRedactedEmail(ctx context.Context, intentID string,
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Status guard prevents double-attach via repeated forwards of the same token.
+	// sender_email is denormalized here so the global dedup index can use it.
 	sub, err := scanSubmission(tx.QueryRow(ctx, `
 		UPDATE template_submissions
-		   SET status = $1, updated_at = now()
-		 WHERE id = $2 AND status = $3
+		   SET status = $1, sender_email = $2, updated_at = now()
+		 WHERE id = $3 AND status = $4
 		 RETURNING `+baseSubmissionColumns,
-		domain.SubmissionStatusRedactedPreview, intentID, domain.SubmissionStatusAwaitingForward,
+		domain.SubmissionStatusRedactedPreview, email.SenderEmail, intentID, domain.SubmissionStatusAwaitingForward,
 	))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
+		if pgerr.IsUniqueViolationOn(err, oneApprovedPerBankIndex) {
+			return nil, ErrBankAlreadyApproved
+		}
 		return nil, fmt.Errorf("flipping intent to redacted_preview: %w", err)
 	}
 

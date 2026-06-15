@@ -1,3 +1,9 @@
+DROP INDEX IF EXISTS template_submissions_one_approved_per_bank;
+CREATE UNIQUE INDEX template_submissions_one_approved_per_bank
+    ON template_submissions (user_id, lower(trim(bank_name)), country)
+    WHERE status IN ('awaiting_forward', 'redacted_preview', 'pending', 'approved');
+ALTER TABLE template_submissions DROP COLUMN IF EXISTS sender_email;
+
 DROP TABLE IF EXISTS submission_audit_log;
 DROP INDEX IF EXISTS uq_template_sender_type_current;
 ALTER TABLE parsing_templates DROP CONSTRAINT IF EXISTS uq_template_version;
