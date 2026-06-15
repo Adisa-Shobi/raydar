@@ -111,7 +111,8 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 	// Dedup gate: if an approved template already covers this sender×type, reject
 	// the intent immediately — no preview needed, no admin queue entry.
 	if s.templateSvc != nil {
-		if _, notFoundErr := s.templateSvc.FindBySenderEmail(ctx, msg.From, intent.TransactionType); notFoundErr == nil {
+		_, tplErr := s.templateSvc.FindBySenderEmail(ctx, msg.From, intent.TransactionType)
+		if tplErr == nil {
 			reason := fmt.Sprintf("%s: approved template already exists for %s %s",
 				CodeTemplateAlreadyCovered, msg.From, intent.TransactionType)
 			if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
@@ -119,6 +120,8 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 					"intent_id", intent.ID, "error", rejectErr)
 			}
 			return nil
+		} else if tplErr.Kind != domain.ErrNotFound {
+			return tplErr
 		}
 	}
 
