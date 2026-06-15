@@ -134,6 +134,18 @@ class TemplateSubmission {
       status == SubmissionStatus.awaitingForward ||
       status == SubmissionStatus.redactedPreview;
 
+  bool get isExpired =>
+      status == SubmissionStatus.awaitingForward && isTokenExpired;
+
+  /// User-facing copy for the rejection reason; null when no rejection.
+  String? get displayRejectionReason {
+    if (rejectionReason == null) return null;
+    if (rejectionReason!.startsWith(submissionRejectedAlreadyCovered)) {
+      return 'A template for this sender already exists.';
+    }
+    return rejectionReason;
+  }
+
   /// The most recent redacted email, if one has been attached.
   TemplateSubmissionEmail? get latestEmail =>
       sampleEmails.isEmpty ? null : sampleEmails.last;

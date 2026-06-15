@@ -370,7 +370,7 @@ func (s *TemplateSubmissionService) AdminApprove(
 			UserID:   sub.UserID,
 			Category: domain.CategorySubmissionReviewed,
 			Title:    "Submission approved",
-			Body:     "Your " + sub.BankName + " template has been approved",
+			Body:     fmt.Sprintf("Your %s submission was approved! Thank you for contributing.", sub.BankName),
 			Data:     map[string]string{"route": domain.RouteMySubmissions},
 		}); dispatchErr != nil {
 			s.logger.WarnContext(ctx, "submission approved FCM failed (best-effort)",

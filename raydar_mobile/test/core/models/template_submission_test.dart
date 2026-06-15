@@ -107,6 +107,25 @@ void main() {
       expect(sub.sampleEmails, isEmpty);
     });
 
+    test('parses a non-null reviewed_at into a DateTime', () {
+      final json = {
+        'id': 'sub-5',
+        'bank_name': 'Zenith Bank',
+        'country': 'NG',
+        'status': 'approved',
+        'submission_token': 'RDR-AAAA-BBBB-CCCC',
+        'token_expires_at': '2025-06-03T10:30:00Z',
+        'submitted_at': '2025-06-02T10:30:00Z',
+        'reviewed_at': '2025-06-04T14:00:00Z',
+      };
+
+      final sub = TemplateSubmission.fromJson(json);
+
+      expect(sub.status, SubmissionStatus.approved);
+      expect(sub.reviewedAt, isNotNull);
+      expect(sub.reviewedAt, DateTime.utc(2025, 6, 4, 14, 0, 0));
+    });
+
     test('isTokenExpired reflects token_expires_at', () {
       final expired = TemplateSubmission.fromJson({
         'id': 'sub-4',
@@ -118,6 +137,74 @@ void main() {
         'submitted_at': '2000-01-01T00:00:00Z',
       });
       expect(expired.isTokenExpired, isTrue);
+    });
+  });
+
+  group('TemplateSubmission.isExpired', () {
+    TemplateSubmission make({
+      required String status,
+      required String tokenExpiresAt,
+    }) => TemplateSubmission.fromJson({
+      'id': 'x',
+      'bank_name': 'B',
+      'status': status,
+      'submission_token': 'RDR-0000-0000-0000',
+      'token_expires_at': tokenExpiresAt,
+      'submitted_at': '2025-01-01T00:00:00Z',
+    });
+
+    test('true when awaiting_forward and token is expired', () {
+      final sub = make(
+        status: 'awaiting_forward',
+        tokenExpiresAt: '2000-01-01T00:00:00Z',
+      );
+      expect(sub.isExpired, isTrue);
+    });
+
+    test('false when awaiting_forward but token is not expired', () {
+      final sub = make(
+        status: 'awaiting_forward',
+        tokenExpiresAt: '2099-01-01T00:00:00Z',
+      );
+      expect(sub.isExpired, isFalse);
+    });
+
+    test('false when token is expired but status is not awaiting_forward', () {
+      final sub = make(
+        status: 'pending',
+        tokenExpiresAt: '2000-01-01T00:00:00Z',
+      );
+      expect(sub.isExpired, isFalse);
+    });
+  });
+
+  group('TemplateSubmission.displayRejectionReason', () {
+    TemplateSubmission make({String? rejectionReason}) =>
+        TemplateSubmission.fromJson({
+          'id': 'x',
+          'bank_name': 'B',
+          'status': 'rejected',
+          'submission_token': 'RDR-0000-0000-0000',
+          'token_expires_at': '2099-01-01T00:00:00Z',
+          'submitted_at': '2025-01-01T00:00:00Z',
+          'rejection_reason': rejectionReason,
+        });
+
+    test('null when no rejection reason', () {
+      expect(make().displayRejectionReason, isNull);
+    });
+
+    test('returns friendly copy for dedup rejections', () {
+      final sub = make(rejectionReason: 'TEMPLATE_ALREADY_COVERED:hdfc-debit');
+      expect(
+        sub.displayRejectionReason,
+        'A template for this sender already exists.',
+      );
+    });
+
+    test('passes through admin-authored rejection reasons unchanged', () {
+      final sub = make(rejectionReason: 'Insufficient sample data provided.');
+      expect(sub.displayRejectionReason, 'Insufficient sample data provided.');
     });
   });
 }
