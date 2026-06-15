@@ -21,9 +21,9 @@ var ErrNotFound = errors.New("parsing template not found")
 // referenced by one or more sender configurations or transactions.
 var ErrInUse = errors.New("template is referenced by active records")
 
-// ErrSenderEmailExists is returned when Create is called for a sender_email that
+// ErrTemplateVersionExists is returned when Create is called for a sender_email that
 // already has at least one template version in the database.
-var ErrSenderEmailExists = errors.New("a template already exists for this sender email")
+var ErrTemplateVersionExists = errors.New("a template version already exists for this sender email and transaction type")
 
 // ErrSenderTypeExists is returned when Create would violate the
 // uq_template_sender_type_current index — there is already an active template
@@ -217,7 +217,7 @@ func (r *pgRepository) Create(ctx context.Context, t domain.ParsingTemplate, reg
 			return nil, ErrSenderTypeExists
 		}
 		if pgerr.IsUniqueViolation(err) {
-			return nil, ErrSenderEmailExists
+			return nil, ErrTemplateVersionExists
 		}
 		return nil, fmt.Errorf("inserting parsing template: %w", err)
 	}

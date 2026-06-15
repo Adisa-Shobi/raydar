@@ -114,9 +114,9 @@ func (s *TemplateService) Create(ctx context.Context, input CreateTemplateInput)
 		case template.ErrSenderTypeExists:
 			return nil, domain.NewConflictError("template", "Create",
 				"an active template already exists for this bank and transaction type", err)
-		case template.ErrSenderEmailExists:
+		case template.ErrTemplateVersionExists:
 			return nil, domain.NewConflictError("template", "Create",
-				"a template already exists for this sender email", err)
+				"a template version already exists for this sender email and transaction type", err)
 		default:
 			return nil, domain.NewInternalError("template", "Create", err)
 		}
