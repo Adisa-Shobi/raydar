@@ -147,11 +147,15 @@ const testUpdatedSettings = UserSettings(
   dateFormat: 'MM/dd/yyyy',
   baseCurrency: 'EUR',
   notificationPreferences: NotificationPreferences(
-    weeklyBrief: false,
-    spendingAlerts: true,
-    largeTransactionThreshold: 200,
-    monthlySpendingLimit: 5000,
-    reviewNeeded: true,
+    channels: {
+      'large_transaction': ChannelPrefs(push: true, email: true),
+      'monthly_spending': ChannelPrefs(push: true, email: true),
+      'review_needed': ChannelPrefs(push: true, email: true),
+    },
+    thresholds: NotificationThresholds(
+      largeTransactionThreshold: 200,
+      monthlySpendingLimit: 5000,
+    ),
   ),
 );
 
@@ -319,7 +323,7 @@ const testConnectedProviders = [
 TemplateSubmission buildSubmission({
   String id = 'sub-1',
   String bankName = 'Zenith Bank',
-  String country = 'NG',
+  String transactionType = 'debit',
   SubmissionStatus status = SubmissionStatus.awaitingForward,
   DateTime? tokenExpiresAt,
   List<TemplateSubmissionEmail> sampleEmails = const [],
@@ -327,7 +331,7 @@ TemplateSubmission buildSubmission({
   return TemplateSubmission(
     id: id,
     bankName: bankName,
-    country: country,
+    transactionType: transactionType,
     status: status,
     rawStatus: status.apiValue,
     token: 'RDR-AAAA-BBBB-CCCC',

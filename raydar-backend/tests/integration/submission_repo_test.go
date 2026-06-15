@@ -64,6 +64,7 @@ func seedIntent(t *testing.T, pool *pgxpool.Pool, repo templatesubmission.Reposi
 	if err := rls.RunInTx(context.Background(), pool, userID, func(ctx context.Context) error {
 		_, e := repo.CreateIntent(ctx, templatesubmission.CreateIntentParams{
 			UserID: userID, BankName: "Bank-" + token, Country: "US",
+			TransactionType: "debit",
 			Token: token, TokenExpiresAt: expiry,
 		})
 		return e

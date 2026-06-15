@@ -35,11 +35,12 @@ type DeliveryStatus struct {
 // Notification categories (mirror docs/notification-categories.yaml and the
 // mobile NotificationCategory enum; the drift test asserts they agree).
 const (
-	CategoryLargeTransaction = "large_transaction"
-	CategoryMonthlySpending  = "monthly_spending"
-	CategoryTrial            = "trial"
-	CategoryWeeklyBrief      = "weekly_brief"
-	CategoryReviewNeeded     = "review_needed"
+	CategoryLargeTransaction  = "large_transaction"
+	CategoryMonthlySpending   = "monthly_spending"
+	CategoryTrial             = "trial"
+	CategoryWeeklyBrief       = "weekly_brief"
+	CategoryReviewNeeded      = "review_needed"
+	CategorySubmissionReviewed = "submission_reviewed"
 
 	// Critical categories bypass user preferences and always send.
 	CategorySecurity = "security"
@@ -61,6 +62,14 @@ var AllNotificationCategories = []string{
 	CategoryTrial,
 	CategoryWeeklyBrief,
 	CategoryReviewNeeded,
+	CategorySubmissionReviewed,
+}
+
+// CategoryDefaultsAllOn lists categories that default to push+email+in_app for
+// users who have no stored preference for them (unlike the standard in_app-only
+// fallback). Add new "we really want you to see this" categories here.
+var CategoryDefaultsAllOn = map[string]bool{
+	CategorySubmissionReviewed: true,
 }
 
 // CategoryBypassesPrefs reports whether a category ignores the preference matrix

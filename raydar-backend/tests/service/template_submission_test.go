@@ -34,7 +34,7 @@ func TestCreateIntent_HappyPath(t *testing.T) {
 
 	sub, provErr := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
 		BankName: "Equity Bank",
-		Country:  "KE",
+		TransactionType: "debit",
 	})
 	if provErr != nil {
 		t.Fatalf("unexpected err: %+v", provErr)
@@ -52,11 +52,11 @@ func TestCreateIntent_HappyPath(t *testing.T) {
 
 func TestCreateIntent_BlockedWhenApproved(t *testing.T) {
 	repo := tsubrepo.New()
-	repo.ApprovedByKey[tsubrepo.Key("user-1", "Equity Bank", "KE")] = true
+	repo.ApprovedByKey[tsubrepo.Key("user-1", "Equity Bank", "debit")] = true
 	svc := newSvc(repo)
 
 	_, provErr := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity Bank", Country: "KE",
+		BankName: "Equity Bank", TransactionType: "debit",
 	})
 	if provErr == nil {
 		t.Fatal("expected conflict, got nil")
@@ -73,7 +73,7 @@ func TestAttachForward_MatchesActiveIntent(t *testing.T) {
 	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity Bank", Country: "KE",
+		BankName: "Equity Bank", TransactionType: "debit",
 	})
 
 	msg := &domain.EmailMessage{
@@ -131,7 +131,7 @@ func TestAttachForward_RedactorFailurePropagates(t *testing.T) {
 	repo := tsubrepo.New()
 	svc := service.NewTemplateSubmissionService(repo, failingRedactor{}, discardLog())
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity", Country: "KE",
+		BankName: "Equity", TransactionType: "debit",
 	})
 	msg := &domain.EmailMessage{Body: "anything"}
 	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err == nil {
@@ -148,7 +148,7 @@ func TestConfirm_FlipsRedactedPreviewToPending(t *testing.T) {
 	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity", Country: "KE",
+		BankName: "Equity", TransactionType: "debit",
 	})
 	_ = svc.AttachForward(context.Background(), "user-1", sub.Token, &domain.EmailMessage{Body: "Hello"})
 
@@ -165,7 +165,7 @@ func TestConfirm_WrongState(t *testing.T) {
 	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity", Country: "KE",
+		BankName: "Equity", TransactionType: "debit",
 	})
 	// No forward yet — state is awaiting_forward.
 	_, provErr := svc.Confirm(context.Background(), "user-1", sub.ID)
@@ -193,7 +193,7 @@ func TestDiscard_AwaitingForward(t *testing.T) {
 	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity", Country: "KE",
+		BankName: "Equity", TransactionType: "debit",
 	})
 	if provErr := svc.Discard(context.Background(), "user-1", sub.ID); provErr != nil {
 		t.Fatalf("Discard err: %+v", provErr)
@@ -207,7 +207,7 @@ func TestDiscard_WrongState(t *testing.T) {
 	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity", Country: "KE",
+		BankName: "Equity", TransactionType: "debit",
 	})
 	_ = svc.AttachForward(context.Background(), "user-1", sub.Token, &domain.EmailMessage{Body: "x"})
 	_, _ = svc.Confirm(context.Background(), "user-1", sub.ID)
@@ -225,7 +225,7 @@ func TestListMine_FiltersExpiredAwaitingIntents(t *testing.T) {
 	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity", Country: "KE",
+		BankName: "Equity", TransactionType: "debit",
 	})
 	// Force the row to be expired.
 	repo.ExpireIntent(sub.ID)
@@ -243,7 +243,7 @@ func TestListMine_KeepsTerminalAndPendingRegardlessOfTokenAge(t *testing.T) {
 	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity", Country: "KE",
+		BankName: "Equity", TransactionType: "debit",
 	})
 	_ = svc.AttachForward(context.Background(), "user-1", sub.Token, &domain.EmailMessage{Body: "x"})
 	_, _ = svc.Confirm(context.Background(), "user-1", sub.ID)
@@ -264,7 +264,7 @@ func TestListMine_KeepsRedactedPreviewAfterTokenExpiry(t *testing.T) {
 	repo := tsubrepo.New()
 	svc := newSvc(repo)
 	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity", Country: "KE",
+		BankName: "Equity", TransactionType: "debit",
 	})
 	_ = svc.AttachForward(context.Background(), "user-1", sub.Token, &domain.EmailMessage{Body: "x"})
 

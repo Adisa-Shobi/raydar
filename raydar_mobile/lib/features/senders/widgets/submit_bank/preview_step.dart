@@ -11,6 +11,7 @@ import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/senders/cubit/submit_bank_cubit.dart';
 import 'package:raydar_mobile/features/senders/cubit/submit_bank_state.dart';
 import 'package:raydar_mobile/features/senders/widgets/submit_bank/submit_step_scaffold.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 
 /// Redacted preview + confirm / cancel.
 class PreviewStep extends StatelessWidget {
@@ -25,7 +26,63 @@ class PreviewStep extends StatelessWidget {
     final email = state.submission?.latestEmail;
     final count = email?.redactionMetadata.totalRedactions ?? 0;
 
-    Widget badge() => Container(
+    return SubmitStepScaffold(
+      title: 'Review redacted sample',
+      onBack: () => context.pop(),
+      body: Padding(
+        padding: submitPad(context),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _RedactionBadge(count: count),
+            AppSpacing.verticalLg,
+            _EmailCard(email: email),
+            AppSpacing.verticalLg,
+            Text(
+              'We keep the structure (labels, layout and wording) so we can '
+              'build a parser. Everything personal is gone.',
+              style: context.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+      footer: [
+        AppButton(label: 'Confirm & submit', onPressed: cubit.confirm),
+        AppButton(
+          label: 'Cancel',
+          variant: AppButtonVariant.text,
+          onPressed: () async {
+            final confirmed = await showConfirmationSheet(
+              context: context,
+              icon: Icons.delete_outline,
+              title: 'Cancel submission?',
+              message:
+                  'This removes your forwarded email and stops the submission. '
+                  'You can start a new one anytime.',
+              confirmLabel: 'Cancel submission',
+              cancelLabel: 'Keep reviewing',
+            );
+            if (!confirmed || !context.mounted) return;
+            await cubit.discard();
+            if (context.mounted) context.pop();
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _RedactionBadge extends StatelessWidget {
+  const _RedactionBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
       padding: EdgeInsets.symmetric(
         horizontal: AppSpacing.md.w,
         vertical: AppSpacing.md.h,
@@ -49,7 +106,7 @@ class PreviewStep extends StatelessWidget {
                   TextSpan(
                     text: 'Personal info removed',
                     style: context.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurface,
+                      color: context.colorScheme.onSurface,
                     ),
                   ),
                   if (count > 0)
@@ -66,8 +123,19 @@ class PreviewStep extends StatelessWidget {
         ],
       ),
     );
+  }
+}
 
-    Widget metaRow(String label, String value) => Padding(
+class _MetaRow extends StatelessWidget {
+  const _MetaRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    return Padding(
       padding: EdgeInsets.only(bottom: AppSpacing.sm.h),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -92,8 +160,18 @@ class PreviewStep extends StatelessWidget {
         ],
       ),
     );
+  }
+}
 
-    Widget emailCard() => Container(
+class _EmailCard extends StatelessWidget {
+  const _EmailCard({required this.email});
+
+  final TemplateSubmissionEmail? email;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    return Container(
       width: double.infinity,
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
@@ -108,11 +186,14 @@ class PreviewStep extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if ((email?.senderEmail ?? '').isNotEmpty)
-                  metaRow('From', email!.senderEmail!),
+                  _MetaRow(label: 'From', value: email!.senderEmail!),
                 if ((email?.subject ?? '').isNotEmpty)
-                  metaRow('Subject', email!.subject),
+                  _MetaRow(label: 'Subject', value: email!.subject),
                 if (email?.receivedAt != null)
-                  metaRow('Date', formatEmailDate(email!.receivedAt!)),
+                  _MetaRow(
+                    label: 'Date',
+                    value: formatEmailDate(email!.receivedAt!),
+                  ),
               ],
             ),
           ),
@@ -144,42 +225,6 @@ class PreviewStep extends StatelessWidget {
           ),
         ],
       ),
-    );
-
-    return SubmitStepScaffold(
-      title: 'Review redacted sample',
-      onBack: () => context.pop(),
-      body: Padding(
-        padding: submitPad(context),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            badge(),
-            AppSpacing.verticalLg,
-            emailCard(),
-            AppSpacing.verticalLg,
-            Text(
-              'We keep the structure (labels, layout and wording) so we can '
-              'build a parser. Everything personal is gone.',
-              style: context.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
-          ],
-        ),
-      ),
-      footer: [
-        AppButton(label: 'Confirm & submit', onPressed: cubit.confirm),
-        AppButton(
-          label: 'Cancel',
-          variant: AppButtonVariant.text,
-          onPressed: () async {
-            await cubit.discard();
-            if (context.mounted) context.pop();
-          },
-        ),
-      ],
     );
   }
 }

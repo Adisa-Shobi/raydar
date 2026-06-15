@@ -27,6 +27,9 @@ enum SubmissionStatus {
   }
 }
 
+/// Prefix on rejection_reason for system-initiated dedup rejections.
+const submissionRejectedAlreadyCovered = 'TEMPLATE_ALREADY_COVERED';
+
 /// Server-side redaction summary for a sample email (per-rule counts).
 class RedactionMetadata {
   const RedactionMetadata({this.counts = const {}});
@@ -89,21 +92,26 @@ class TemplateSubmission {
   const TemplateSubmission({
     required this.id,
     required this.bankName,
-    required this.country,
+    this.country,
+    required this.transactionType,
     required this.status,
     required this.rawStatus,
     required this.token,
     required this.tokenExpiresAt,
     required this.submittedAt,
     this.reviewedAt,
+    this.rejectionReason,
     this.sampleEmails = const [],
   });
 
   final String id;
   final String bankName;
 
-  /// ISO 3166-1 alpha-2 country code.
-  final String country;
+  /// ISO 3166-1 alpha-2 country code (legacy; present on old rows only).
+  final String? country;
+
+  /// One of "debit", "credit", "reversal" — declared at intent time.
+  final String transactionType;
   final SubmissionStatus status;
 
   /// Raw status string from the API — use for display so unknown future
@@ -115,9 +123,16 @@ class TemplateSubmission {
   final DateTime tokenExpiresAt;
   final DateTime submittedAt;
   final DateTime? reviewedAt;
+  final String? rejectionReason;
   final List<TemplateSubmissionEmail> sampleEmails;
 
   bool get isTokenExpired => DateTime.now().isAfter(tokenExpiresAt);
+
+  /// Whether the submission can be resumed from My Submissions (in-flight
+  /// states only — terminal states are read-only).
+  bool get isResumable =>
+      status == SubmissionStatus.awaitingForward ||
+      status == SubmissionStatus.redactedPreview;
 
   /// The most recent redacted email, if one has been attached.
   TemplateSubmissionEmail? get latestEmail =>
@@ -130,13 +145,15 @@ class TemplateSubmission {
     return TemplateSubmission(
       id: json['id'] as String,
       bankName: json['bank_name'] as String,
-      country: json['country'] as String,
+      country: json['country'] as String?,
+      transactionType: json['transaction_type'] as String? ?? 'debit',
       status: SubmissionStatus.fromApi(rawStatus),
       rawStatus: rawStatus,
       token: json['submission_token'] as String? ?? '',
       tokenExpiresAt: DateTime.parse(json['token_expires_at'] as String),
       submittedAt: DateTime.parse(json['submitted_at'] as String),
       reviewedAt: reviewed == null ? null : DateTime.parse(reviewed),
+      rejectionReason: json['rejection_reason'] as String?,
       sampleEmails:
           rawEmails
               ?.map(
@@ -151,19 +168,22 @@ class TemplateSubmission {
   TemplateSubmission copyWith({
     String? id,
     String? bankName,
-    String? country,
+    Object? country = _sentinel,
+    String? transactionType,
     SubmissionStatus? status,
     String? rawStatus,
     String? token,
     DateTime? tokenExpiresAt,
     DateTime? submittedAt,
     Object? reviewedAt = _sentinel,
+    Object? rejectionReason = _sentinel,
     List<TemplateSubmissionEmail>? sampleEmails,
   }) {
     return TemplateSubmission(
       id: id ?? this.id,
       bankName: bankName ?? this.bankName,
-      country: country ?? this.country,
+      country: country == _sentinel ? this.country : country as String?,
+      transactionType: transactionType ?? this.transactionType,
       status: status ?? this.status,
       rawStatus: rawStatus ?? this.rawStatus,
       token: token ?? this.token,
@@ -172,6 +192,9 @@ class TemplateSubmission {
       reviewedAt: reviewedAt == _sentinel
           ? this.reviewedAt
           : reviewedAt as DateTime?,
+      rejectionReason: rejectionReason == _sentinel
+          ? this.rejectionReason
+          : rejectionReason as String?,
       sampleEmails: sampleEmails ?? this.sampleEmails,
     );
   }

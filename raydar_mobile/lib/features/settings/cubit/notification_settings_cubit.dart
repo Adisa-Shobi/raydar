@@ -54,33 +54,37 @@ class NotificationSettingsCubit extends Cubit<NotificationSettingsState> {
   void toggleWeeklyBrief() {
     final c = state.current;
     if (c == null) return;
-    emit(state.copyWith(current: c.copyWith(weeklyBrief: !c.weeklyBrief)));
+    emit(state.copyWith(current: c.withWeeklyBriefToggled()));
   }
 
   void toggleSpendingAlerts() {
     final c = state.current;
     if (c == null) return;
-    emit(
-      state.copyWith(current: c.copyWith(spendingAlerts: !c.spendingAlerts)),
-    );
+    emit(state.copyWith(current: c.withSpendingAlertsToggled()));
   }
 
   void updateThreshold(double value) {
     final c = state.current;
     if (c == null) return;
-    emit(state.copyWith(current: c.copyWith(largeTransactionThreshold: value)));
+    emit(state.copyWith(current: c.withLargeTransactionThreshold(value)));
   }
 
   void updateMonthlySpendingLimit(double value) {
     final c = state.current;
     if (c == null) return;
-    emit(state.copyWith(current: c.copyWith(monthlySpendingLimit: value)));
+    emit(state.copyWith(current: c.withMonthlySpendingLimit(value)));
   }
 
   void toggleReviewNeeded() {
     final c = state.current;
     if (c == null) return;
-    emit(state.copyWith(current: c.copyWith(reviewNeeded: !c.reviewNeeded)));
+    emit(state.copyWith(current: c.withReviewNeededToggled()));
+  }
+
+  void toggleSubmissionReviewed() {
+    final c = state.current;
+    if (c == null) return;
+    emit(state.copyWith(current: c.withSubmissionReviewedToggled()));
   }
 
   Future<void> save() async {

@@ -41,9 +41,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth, gate, intentR
 // --- Request / Response DTOs ---
 
 type createIntentRequest struct {
-	BankName string `json:"bank_name" validate:"required,min=1,max=200"`
-	// Country where the bank operates (ISO 3166-1 alpha-2).
-	Country string `json:"country" validate:"required,iso3166_1_alpha2"`
+	BankName        string `json:"bank_name"        validate:"required,min=1,max=200"`
+	TransactionType string `json:"transaction_type" validate:"required,oneof=debit credit reversal"`
 }
 
 type sampleEmailResponse struct {
@@ -56,15 +55,16 @@ type sampleEmailResponse struct {
 }
 
 type submissionResponse struct {
-	ID             string                `json:"id"`
-	BankName       string                `json:"bank_name"`
-	Country        string                `json:"country"`
-	Status         string                `json:"status"`
-	Token          string                `json:"submission_token"`
-	TokenExpiresAt time.Time             `json:"token_expires_at"`
-	SubmittedAt    time.Time             `json:"submitted_at"`
-	ReviewedAt     *time.Time            `json:"reviewed_at,omitempty"`
-	SampleEmails   []sampleEmailResponse `json:"sample_emails"`
+	ID              string                `json:"id"`
+	BankName        string                `json:"bank_name"`
+	TransactionType string                `json:"transaction_type"`
+	Status          string                `json:"status"`
+	Token           string                `json:"submission_token"`
+	TokenExpiresAt  time.Time             `json:"token_expires_at"`
+	SubmittedAt     time.Time             `json:"submitted_at"`
+	ReviewedAt      *time.Time            `json:"reviewed_at,omitempty"`
+	RejectionReason *string               `json:"rejection_reason,omitempty"`
+	SampleEmails    []sampleEmailResponse `json:"sample_emails"`
 }
 
 type listMineResponse struct {
@@ -88,15 +88,16 @@ func toSampleEmailResponses(emails []domain.TemplateSubmissionEmail) []sampleEma
 
 func toSubmissionResponse(s *domain.TemplateSubmission) submissionResponse {
 	return submissionResponse{
-		ID:             s.ID,
-		BankName:       s.BankName,
-		Country:        s.Country,
-		Status:         s.Status,
-		Token:          s.Token,
-		TokenExpiresAt: s.TokenExpiresAt,
-		SubmittedAt:    s.SubmittedAt,
-		ReviewedAt:     s.ReviewedAt,
-		SampleEmails:   toSampleEmailResponses(s.Emails),
+		ID:              s.ID,
+		BankName:        s.BankName,
+		TransactionType: s.TransactionType,
+		Status:          s.Status,
+		Token:           s.Token,
+		TokenExpiresAt:  s.TokenExpiresAt,
+		SubmittedAt:     s.SubmittedAt,
+		ReviewedAt:      s.ReviewedAt,
+		RejectionReason: s.RejectionReason,
+		SampleEmails:    toSampleEmailResponses(s.Emails),
 	}
 }
 
@@ -110,8 +111,8 @@ func (h *Handler) CreateIntent(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 
 	sub, provErr := h.service.CreateIntent(c.Context(), user.ID, domain.CreateIntentParams{
-		BankName: req.BankName,
-		Country:  req.Country,
+		BankName:        req.BankName,
+		TransactionType: req.TransactionType,
 	})
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:raydar_mobile/core/data/country_catalog.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
@@ -20,7 +19,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
     this.maxPollDuration = const Duration(minutes: 5),
   }) : _repository = repository,
        _onboarding = onboardingRepository,
-       super(SubmitBankState(countries: CountryCatalog.all));
+       super(const SubmitBankState());
 
   final TemplateSubmissionRepository _repository;
   final OnboardingRepository _onboarding;
@@ -88,8 +87,8 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
     emit(state.copyWith(bankName: value));
   }
 
-  void selectCountry(String code) {
-    emit(state.copyWith(selectedCountry: code));
+  void selectTransactionType(String type) {
+    emit(state.copyWith(transactionType: type));
   }
 
   /// Re-open an existing in-flight submission (from My Submissions) at the
@@ -130,13 +129,13 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
 
   /// Create the submission intent (and the forward token) from the form state.
   Future<void> createIntent() async {
-    final country = state.selectedCountry;
-    if (!state.isFormValid || country == null) return;
+    final txType = state.transactionType;
+    if (!state.isFormValid || txType == null) return;
     emit(state.copyWith(status: SubmitBankStatus.creatingIntent));
     try {
       final submission = await _repository.createIntent(
         bankName: state.bankName.trim(),
-        country: country.toUpperCase(),
+        transactionType: txType,
       );
       if (isClosed) return;
       // Show the forward instructions. Polling only begins once the user taps
@@ -150,8 +149,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
       );
     } on ApiException catch (e) {
       if (isClosed) return;
-      // Stay on the form so the user can fix the bank/country and retry; the
-      // screen surfaces e.message (e.g. duplicate or rate-limit) inline.
+      // Stay on the form so the user can fix the bank name / type and retry.
       emit(
         state.copyWith(
           status: SubmitBankStatus.create,
@@ -211,6 +209,22 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
         state.copyWith(
           status: SubmitBankStatus.reviewingPreview,
           submission: updated,
+        ),
+      );
+    } else if (updated.status == SubmissionStatus.rejected) {
+      _stopPolling();
+      final isAlreadyCovered =
+          updated.rejectionReason?.startsWith(
+            submissionRejectedAlreadyCovered,
+          ) ==
+          true;
+      emit(
+        state.copyWith(
+          status: isAlreadyCovered
+              ? SubmitBankStatus.alreadyCovered
+              : SubmitBankStatus.failure,
+          submission: updated,
+          errorCode: isAlreadyCovered ? 'TEMPLATE_ALREADY_COVERED' : null,
         ),
       );
     } else if (updated.isTokenExpired) {
@@ -317,9 +331,8 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
       SubmitBankState(
         status: SubmitBankStatus.create,
         forwardEmail: state.forwardEmail,
-        countries: state.countries,
         bankName: state.bankName,
-        selectedCountry: state.selectedCountry,
+        transactionType: state.transactionType,
       ),
     );
   }

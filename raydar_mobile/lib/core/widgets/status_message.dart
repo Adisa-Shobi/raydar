@@ -4,7 +4,7 @@ import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/app_button.dart';
 
-/// A centered status message with icon, title, subtitle, and optional action.
+/// A centered status message with icon, title, subtitle, and optional actions.
 ///
 /// Used for empty states and error states across the app.
 class StatusMessage extends StatelessWidget {
@@ -12,18 +12,26 @@ class StatusMessage extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
+    this.iconColor,
     this.actionLabel,
     this.onAction,
     this.actionVariant = AppButtonVariant.filled,
+    this.secondaryActionLabel,
+    this.onSecondaryAction,
     super.key,
   });
 
   final IconData icon;
+
+  /// Overrides the default icon color. Defaults to [onSurfaceVariant] at 40% opacity.
+  final Color? iconColor;
   final String title;
   final String subtitle;
   final String? actionLabel;
   final VoidCallback? onAction;
   final AppButtonVariant actionVariant;
+  final String? secondaryActionLabel;
+  final VoidCallback? onSecondaryAction;
 
   @override
   Widget build(BuildContext context) {
@@ -36,9 +44,9 @@ class StatusMessage extends StatelessWidget {
             Icon(
               icon,
               size: 48.r,
-              color: context.colorScheme.onSurfaceVariant.withValues(
-                alpha: 0.4,
-              ),
+              color:
+                  iconColor ??
+                  context.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
             ),
             SizedBox(height: AppSpacing.lg.h),
             Text(
@@ -62,6 +70,14 @@ class StatusMessage extends StatelessWidget {
                 label: actionLabel!,
                 onPressed: onAction,
                 variant: actionVariant,
+              ),
+            ],
+            if (secondaryActionLabel != null && onSecondaryAction != null) ...[
+              SizedBox(height: AppSpacing.sm.h),
+              AppButton(
+                label: secondaryActionLabel!,
+                onPressed: onSecondaryAction,
+                variant: AppButtonVariant.tonal,
               ),
             ],
           ],

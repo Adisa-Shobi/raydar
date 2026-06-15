@@ -42,14 +42,25 @@ type Repository interface {
 	Get(ctx context.Context, userID, intentID string) (*domain.TemplateSubmission, error)
 	ListByUser(ctx context.Context, userID string) ([]domain.TemplateSubmission, error)
 	DeleteExpired(ctx context.Context) (int64, error)
+
+	// SystemReject flips an awaiting_forward submission to rejected (dedup gate).
+	// No admin_email is required; the audit log is skipped.
+	SystemReject(ctx context.Context, submissionID, reason string) error
+
+	// Admin-only methods (no user_id filter).
+	ListPending(ctx context.Context, sort, order string, limit, offset int) ([]domain.TemplateSubmission, int, error)
+	GetForAdmin(ctx context.Context, submissionID string) (*domain.TemplateSubmission, error)
+	Approve(ctx context.Context, submissionID, adminEmail string, templateIDs []string) error
+	Reject(ctx context.Context, submissionID, adminEmail, reason string) error
 }
 
 type CreateIntentParams struct {
-	UserID         string
-	BankName       string
-	Country        string
-	Token          string
-	TokenExpiresAt time.Time
+	UserID          string
+	BankName        string
+	Country         string
+	TransactionType string
+	Token           string
+	TokenExpiresAt  time.Time
 }
 
 type AttachEmailParams struct {
@@ -71,14 +82,16 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 const baseSubmissionColumns = `
-	id, user_id, bank_name, country, status, submission_token, token_expires_at,
-	submitted_at, reviewed_by, reviewed_at, created_at, updated_at`
+	id, user_id, bank_name, country, transaction_type, status, submission_token, token_expires_at,
+	submitted_at, reviewed_by, reviewed_at, rejection_reason, reviewed_by_email,
+	created_at, updated_at`
 
 func scanSubmission(row pgx.Row) (*domain.TemplateSubmission, error) {
 	var s domain.TemplateSubmission
-	err := row.Scan(&s.ID, &s.UserID, &s.BankName, &s.Country, &s.Status,
+	err := row.Scan(&s.ID, &s.UserID, &s.BankName, &s.Country, &s.TransactionType, &s.Status,
 		&s.Token, &s.TokenExpiresAt, &s.SubmittedAt,
-		&s.ReviewedBy, &s.ReviewedAt, &s.CreatedAt, &s.UpdatedAt)
+		&s.ReviewedBy, &s.ReviewedAt, &s.RejectionReason, &s.ReviewedByEmail,
+		&s.CreatedAt, &s.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -88,10 +101,10 @@ func scanSubmission(row pgx.Row) (*domain.TemplateSubmission, error) {
 func (r *pgRepository) CreateIntent(ctx context.Context, p CreateIntentParams) (*domain.TemplateSubmission, error) {
 	row := database.From(ctx, r.db).QueryRow(ctx, `
 		INSERT INTO template_submissions
-		    (user_id, bank_name, country, status, submission_token, token_expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		    (user_id, bank_name, country, transaction_type, status, submission_token, token_expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING `+baseSubmissionColumns,
-		p.UserID, p.BankName, p.Country, domain.SubmissionStatusAwaitingForward,
+		p.UserID, p.BankName, p.Country, p.TransactionType, domain.SubmissionStatusAwaitingForward,
 		p.Token, p.TokenExpiresAt,
 	)
 	sub, err := scanSubmission(row)
@@ -404,4 +417,165 @@ func scanSubmissionEmail(row pgx.Row) (*domain.TemplateSubmissionEmail, error) {
 		}
 	}
 	return &e, nil
+}
+
+// --- Admin methods ---
+
+// ListPending returns all pending submissions without loading emails (no JOIN).
+func (r *pgRepository) ListPending(ctx context.Context, sort, order string, limit, offset int) ([]domain.TemplateSubmission, int, error) {
+	allowedSort := map[string]string{
+		"submitted_at":     "submitted_at",
+		"bank_name":        "bank_name",
+		"transaction_type": "transaction_type",
+	}
+	col, ok := allowedSort[sort]
+	if !ok {
+		col = "submitted_at"
+	}
+	if order != "asc" {
+		order = "desc"
+	}
+
+	var total int
+	if err := database.From(ctx, r.db).QueryRow(ctx,
+		`SELECT COUNT(*) FROM template_submissions WHERE status = $1`,
+		domain.SubmissionStatusPending,
+	).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("counting pending submissions: %w", err)
+	}
+	if total == 0 {
+		return nil, 0, nil
+	}
+
+	//nolint:gosec // col and order are validated above.
+	rows, err := database.From(ctx, r.db).Query(ctx,
+		`SELECT `+baseSubmissionColumns+`
+		 FROM template_submissions
+		 WHERE status = $1
+		 ORDER BY `+col+` `+order+`
+		 LIMIT $2 OFFSET $3`,
+		domain.SubmissionStatusPending, limit, offset,
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("listing pending submissions: %w", err)
+	}
+	defer rows.Close()
+
+	var subs []domain.TemplateSubmission
+	for rows.Next() {
+		s, err := scanSubmission(rows)
+		if err != nil {
+			return nil, 0, fmt.Errorf("scanning pending submission: %w", err)
+		}
+		subs = append(subs, *s)
+	}
+	return subs, total, rows.Err()
+}
+
+// GetForAdmin returns a single submission by ID with all emails. No user_id filter.
+func (r *pgRepository) GetForAdmin(ctx context.Context, submissionID string) (*domain.TemplateSubmission, error) {
+	sub, err := scanSubmission(database.From(ctx, r.db).QueryRow(ctx,
+		`SELECT `+baseSubmissionColumns+`
+		 FROM template_submissions
+		 WHERE id = $1`, submissionID,
+	))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("getting submission for admin: %w", err)
+	}
+	emails, err := r.fetchEmailsForSubmissions(ctx, []string{sub.ID})
+	if err != nil {
+		return nil, err
+	}
+	sub.Emails = emails[sub.ID]
+	return sub, nil
+}
+
+// Approve atomically flips the submission to approved and writes one audit log
+// row per template created. Returns ErrWrongState if status ≠ pending (lost race).
+func (r *pgRepository) Approve(ctx context.Context, submissionID, adminEmail string, templateIDs []string) error {
+	tx, err := database.From(ctx, r.db).Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("beginning approve tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE template_submissions
+		   SET status = $1, reviewed_by_email = $2, reviewed_at = now(), updated_at = now()
+		 WHERE id = $3 AND status = $4`,
+		domain.SubmissionStatusApproved, adminEmail, submissionID, domain.SubmissionStatusPending,
+	)
+	if err != nil {
+		return fmt.Errorf("updating submission to approved: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrWrongState
+	}
+
+	for _, tplID := range templateIDs {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO submission_audit_log (submission_id, action, admin_email, template_id)
+			VALUES ($1, 'approved', $2, $3)`,
+			submissionID, adminEmail, tplID,
+		); err != nil {
+			return fmt.Errorf("inserting audit log row: %w", err)
+		}
+	}
+
+	return tx.Commit(ctx)
+}
+
+// SystemReject flips an awaiting_forward submission to rejected (dedup gate).
+// Returns ErrWrongState if the submission is no longer awaiting_forward.
+func (r *pgRepository) SystemReject(ctx context.Context, submissionID, reason string) error {
+	tag, err := database.From(ctx, r.db).Exec(ctx, `
+		UPDATE template_submissions
+		   SET status = $1, rejection_reason = $2, reviewed_at = now(), updated_at = now()
+		 WHERE id = $3 AND status = $4`,
+		domain.SubmissionStatusRejected, reason, submissionID, domain.SubmissionStatusAwaitingForward,
+	)
+	if err != nil {
+		return fmt.Errorf("system-rejecting submission: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrWrongState
+	}
+	return nil
+}
+
+// Reject atomically flips the submission to rejected. Returns ErrWrongState if
+// status ≠ pending (lost race).
+func (r *pgRepository) Reject(ctx context.Context, submissionID, adminEmail, reason string) error {
+	tx, err := database.From(ctx, r.db).Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("beginning reject tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE template_submissions
+		   SET status = $1, reviewed_by_email = $2, rejection_reason = $3,
+		       reviewed_at = now(), updated_at = now()
+		 WHERE id = $4 AND status = $5`,
+		domain.SubmissionStatusRejected, adminEmail, reason, submissionID, domain.SubmissionStatusPending,
+	)
+	if err != nil {
+		return fmt.Errorf("updating submission to rejected: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrWrongState
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO submission_audit_log (submission_id, action, admin_email, reason)
+		VALUES ($1, 'rejected', $2, $3)`,
+		submissionID, adminEmail, reason,
+	); err != nil {
+		return fmt.Errorf("inserting audit log row for rejection: %w", err)
+	}
+
+	return tx.Commit(ctx)
 }

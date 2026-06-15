@@ -1,5 +1,7 @@
 import 'package:raydar_mobile/core/models/models.dart';
 
+const _sentinel = Object();
+
 enum MySubmissionsStatus { initial, loading, success, failure }
 
 class MySubmissionsState {
@@ -16,12 +18,14 @@ class MySubmissionsState {
   MySubmissionsState copyWith({
     MySubmissionsStatus? status,
     List<TemplateSubmission>? submissions,
-    String? errorMessage,
+    Object? errorMessage = _sentinel,
   }) {
     return MySubmissionsState(
       status: status ?? this.status,
       submissions: submissions ?? this.submissions,
-      errorMessage: errorMessage,
+      errorMessage: errorMessage == _sentinel
+          ? this.errorMessage
+          : errorMessage as String?,
     );
   }
 }

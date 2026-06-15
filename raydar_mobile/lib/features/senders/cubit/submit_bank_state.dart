@@ -7,6 +7,7 @@ import 'package:raydar_mobile/core/models/models.dart';
 ///                      └▶ optIn ─▶ create ─▶ creatingIntent ─▶ awaitingForward
 ///   awaitingForward ─(I've forwarded)────────────▶ waiting
 ///   waiting ─(poll sees redacted_preview)────────▶ reviewingPreview
+///   waiting ─(backend rejects: already covered)──▶ alreadyCovered
 ///   waiting ─(token expired)─────────────────────▶ expired
 ///   reviewingPreview ─(confirm)──────────────────▶ confirming ─▶ confirmed
 enum SubmitBankStatus {
@@ -21,6 +22,7 @@ enum SubmitBankStatus {
   confirming,
   confirmed,
   expired,
+  alreadyCovered,
   failure,
 }
 
@@ -30,8 +32,7 @@ class SubmitBankState {
     this.submission,
     this.forwardEmail,
     this.bankName = '',
-    this.selectedCountry,
-    this.countries = const [],
+    this.transactionType,
     this.pollTimedOut = false,
     this.errorMessage,
     this.errorCode,
@@ -45,40 +46,32 @@ class SubmitBankState {
   /// this is NOT necessarily the login email.
   final String? forwardEmail;
 
-  /// Opt-in form fields.
+  /// Intent form fields.
   final String bankName;
-  final String? selectedCountry;
 
-  /// Selectable countries (ISO 3166-1 alpha-2), from the offline catalog.
-  final List<Country> countries;
+  /// One of "debit", "credit", "reversal" — declared at intent time.
+  final String? transactionType;
 
   /// Set when polling has run past its cap without the forward arriving.
   final bool pollTimedOut;
   final String? errorMessage;
 
-  /// Backend error code (e.g. BANK_ALREADY_APPROVED, RATE_LIMITED) so the UI
-  /// can special-case messaging.
+  /// Backend error code (e.g. TEMPLATE_ALREADY_COVERED, RATE_LIMITED) so the
+  /// UI can special-case messaging.
   final String? errorCode;
 
   bool get isBusy =>
       status == SubmitBankStatus.creatingIntent ||
       status == SubmitBankStatus.confirming;
 
-  bool get isFormValid => bankName.trim().isNotEmpty && selectedCountry != null;
-
-  /// Display name for the currently selected country, if any.
-  String? get selectedCountryName => countries
-      .where((c) => c.code == selectedCountry)
-      .map((c) => c.name)
-      .firstOrNull;
+  bool get isFormValid => bankName.trim().isNotEmpty && transactionType != null;
 
   SubmitBankState copyWith({
     SubmitBankStatus? status,
     TemplateSubmission? submission,
     String? forwardEmail,
     String? bankName,
-    String? selectedCountry,
-    List<Country>? countries,
+    String? transactionType,
     bool? pollTimedOut,
     String? errorMessage,
     String? errorCode,
@@ -88,8 +81,7 @@ class SubmitBankState {
       submission: submission ?? this.submission,
       forwardEmail: forwardEmail ?? this.forwardEmail,
       bankName: bankName ?? this.bankName,
-      selectedCountry: selectedCountry ?? this.selectedCountry,
-      countries: countries ?? this.countries,
+      transactionType: transactionType ?? this.transactionType,
       pollTimedOut: pollTimedOut ?? this.pollTimedOut,
       errorMessage: errorMessage,
       errorCode: errorCode,

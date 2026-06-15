@@ -119,7 +119,7 @@ func (r *mockTemplateRepo) FindByID(_ context.Context, id string) (*domain.Parsi
 	}
 	return nil, nil
 }
-func (r *mockTemplateRepo) FindBySenderEmail(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
+func (r *mockTemplateRepo) FindBySenderEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
 func (r *mockTemplateRepo) List(_ context.Context, _, _ string, _ int) ([]domain.ParsingTemplate, error) {

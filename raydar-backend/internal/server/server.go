@@ -168,10 +168,11 @@ func New(deps Deps) (*Server, error) {
 		redactor := service.NewRegexPIIRedactor()
 		submSvc := service.NewTemplateSubmissionService(submRepo, redactor, deps.Logger)
 		// Rate limiter sits behind requireAuth, so c.Locals("user") is always set.
+		const intentRateLimitWindow = 24 * time.Hour
 		intentRL := ratelimit.Middleware(ratelimit.Config{
 			Group:  "template_submissions_intent",
 			Limit:  10,
-			Window: 24 * time.Hour,
+			Window: intentRateLimitWindow,
 			KeyFunc: func(c *fiber.Ctx) string {
 				return c.Locals("user").(*domain.AuthUser).ID
 			},
@@ -196,8 +197,10 @@ func New(deps Deps) (*Server, error) {
 			adminAuthSvc := service.NewAdminAuthService(
 				deps.GoogleIDTokenVerifier, deps.AuthProvider, allowlistRepo, deps.Logger,
 			)
-			adminHandler.NewHandler(adminAuthSvc, tplSvc, failureSvc).
+			adminHandler.NewHandler(adminAuthSvc, tplSvc, failureSvc, submSvc).
 				RegisterRoutes(api, authH.RequireScope(token.ScopeAdminTemplates))
+			// Set templateSvc; notifSvc will be wired below if notifications are enabled.
+			submSvc.WithAdminDeps(tplSvc, nil)
 		}
 
 		// --- Sender configuration CRUD ---
@@ -230,6 +233,9 @@ func New(deps Deps) (*Server, error) {
 					notifProv, notifMailer, notifRepo, uSettingsSvc, deps.Pool, notifRenderer, deps.Logger,
 				)
 				notificationHandler.NewHandler(notificationSvc).RegisterRoutes(api, authH.RequireAuth())
+				// Wire notification capability into the submission service now that
+				// both are initialised (submission handler was registered earlier).
+				submSvc.WithAdminDeps(tplSvc, notificationSvc)
 				// 0,0 → default 15s interval / batch 20 (see outbox.NewWorker).
 				// WithListenNotify adds Postgres LISTEN/NOTIFY for sub-second wakeup
 				// on immediate inserts; the 15s ticker remains as fallback for
@@ -375,7 +381,8 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 // runSubmissionCleanup garbage-collects expired awaiting_forward rows. Read
 // paths already filter at query time; this just keeps the table bounded.
 func (s *Server) runSubmissionCleanup(ctx context.Context) {
-	ticker := time.NewTicker(time.Hour)
+	const submissionSweepInterval = time.Hour
+	ticker := time.NewTicker(submissionSweepInterval)
 	defer ticker.Stop()
 	for {
 		select {

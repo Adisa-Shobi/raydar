@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/settings/cubit/notification_settings_cubit.dart';
@@ -85,60 +86,6 @@ class _NotificationSettingsView extends StatelessWidget {
           final prefs = state.current!;
           final prefix = '${state.currencySymbol} ';
 
-          Widget buildToggles() {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'NOTIFICATION TOGGLES',
-                  style: context.textTheme.labelSmall?.copyWith(
-                    color: context.colorScheme.onSurfaceVariant,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                SizedBox(height: AppSpacing.sm.h),
-                NotificationToggleTile(
-                  title: 'Weekly spending summary',
-                  subtitle: 'Receive a curated report every Monday morning.',
-                  value: prefs.weeklyBrief,
-                  onChanged: (_) => cubit.toggleWeeklyBrief(),
-                ),
-                SizedBox(height: AppSpacing.sm.h),
-                NotificationToggleTile(
-                  title: 'Spending limits',
-                  subtitle:
-                      'Track your budget progress and get notified for high-value transactions.',
-                  value: prefs.spendingAlerts,
-                  onChanged: (_) => cubit.toggleSpendingAlerts(),
-                  child: Column(
-                    children: [
-                      ThresholdInput(
-                        label: 'Alert for transactions over',
-                        value: prefs.largeTransactionThreshold,
-                        onChanged: cubit.updateThreshold,
-                        prefix: prefix,
-                      ),
-                      SizedBox(height: AppSpacing.md.h),
-                      ThresholdInput(
-                        label: 'Set monthly limit',
-                        value: prefs.monthlySpendingLimit,
-                        onChanged: cubit.updateMonthlySpendingLimit,
-                        prefix: prefix,
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: AppSpacing.sm.h),
-                NotificationToggleTile(
-                  title: 'Notify when transactions need review',
-                  subtitle: 'Alerts for uncategorized or suspicious activity.',
-                  value: prefs.reviewNeeded,
-                  onChanged: (_) => cubit.toggleReviewNeeded(),
-                ),
-              ],
-            );
-          }
-
           return SingleChildScrollView(
             child: SafeArea(
               child: Padding(
@@ -147,7 +94,11 @@ class _NotificationSettingsView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     AppSpacing.verticalXl,
-                    buildToggles(),
+                    _NotificationToggles(
+                      prefs: prefs,
+                      cubit: cubit,
+                      currencyPrefix: prefix,
+                    ),
                     AppSpacing.verticalXl,
                   ],
                 ),
@@ -199,6 +150,81 @@ class _SaveBar extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _NotificationToggles extends StatelessWidget {
+  const _NotificationToggles({
+    required this.prefs,
+    required this.cubit,
+    required this.currencyPrefix,
+  });
+
+  final NotificationPreferences prefs;
+  final NotificationSettingsCubit cubit;
+  final String currencyPrefix;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'NOTIFICATION TOGGLES',
+          style: context.textTheme.labelSmall?.copyWith(
+            color: context.colorScheme.onSurfaceVariant,
+            letterSpacing: 1.2,
+          ),
+        ),
+        SizedBox(height: AppSpacing.sm.h),
+        NotificationToggleTile(
+          title: 'Weekly spending summary',
+          subtitle: 'Receive a curated report every Monday morning.',
+          value: prefs.weeklyBrief,
+          onChanged: (_) => cubit.toggleWeeklyBrief(),
+        ),
+        SizedBox(height: AppSpacing.sm.h),
+        NotificationToggleTile(
+          title: 'Spending limits',
+          subtitle:
+              'Track your budget progress and get notified for high-value transactions.',
+          value: prefs.spendingAlerts,
+          onChanged: (_) => cubit.toggleSpendingAlerts(),
+          child: Column(
+            children: [
+              ThresholdInput(
+                label: 'Alert for transactions over',
+                value: prefs.largeTransactionThreshold,
+                onChanged: cubit.updateThreshold,
+                prefix: currencyPrefix,
+              ),
+              SizedBox(height: AppSpacing.md.h),
+              ThresholdInput(
+                label: 'Set monthly limit',
+                value: prefs.monthlySpendingLimit,
+                onChanged: cubit.updateMonthlySpendingLimit,
+                prefix: currencyPrefix,
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: AppSpacing.sm.h),
+        NotificationToggleTile(
+          title: 'Notify when transactions need review',
+          subtitle: 'Alerts for uncategorized or suspicious activity.',
+          value: prefs.reviewNeeded,
+          onChanged: (_) => cubit.toggleReviewNeeded(),
+        ),
+        SizedBox(height: AppSpacing.sm.h),
+        NotificationToggleTile(
+          title: 'Submission reviewed',
+          subtitle:
+              'Get notified when a bank template you submitted is approved or rejected.',
+          value: prefs.submissionReviewed,
+          onChanged: (_) => cubit.toggleSubmissionReviewed(),
+        ),
+      ],
     );
   }
 }

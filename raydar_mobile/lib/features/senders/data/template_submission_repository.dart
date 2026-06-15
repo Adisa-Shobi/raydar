@@ -10,16 +10,16 @@ class TemplateSubmissionRepository {
   final Dio _dio;
 
   /// POST /templates/submissions/intents → 201 submission.
-  /// Throws ApiException with code `BANK_ALREADY_APPROVED` (409) or
-  /// `RATE_LIMITED` (429) which the caller maps to friendly copy.
+  /// Throws ApiException with code `RATE_LIMITED` (429) which the caller maps
+  /// to friendly copy.
   Future<TemplateSubmission> createIntent({
     required String bankName,
-    required String country,
+    required String transactionType,
   }) async {
     try {
       final response = await _dio.post(
         ApiEndpoints.submissionIntents,
-        data: {'bank_name': bankName, 'country': country},
+        data: {'bank_name': bankName, 'transaction_type': transactionType},
       );
       return TemplateSubmission.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {
