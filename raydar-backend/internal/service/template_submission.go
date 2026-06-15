@@ -116,6 +116,11 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 			reason := fmt.Sprintf("%s: approved template already exists for %s %s",
 				CodeTemplateAlreadyCovered, msg.From, intent.TransactionType)
 			if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
+				if errors.Is(rejectErr, templatesubmission.ErrWrongState) {
+					// Another worker already advanced the submission past awaiting_forward;
+					// the dedup reject is moot.
+					return nil
+				}
 				s.logger.ErrorContext(ctx, "dedup system-reject failed",
 					"intent_id", intent.ID, "error", rejectErr)
 				return fmt.Errorf("system-reject failed: %w", rejectErr)
