@@ -567,7 +567,7 @@ function ReviewView({ submission }: { submission: Submission }) {
           onClick={() => approveMutation.mutate()}
           disabled={
             approveMutation.isPending ||
-            form.selectedTypes.size === 0 ||
+            Array.from(form.selectedTypes).filter((t) => !coveredTypes.has(t)).length === 0 ||
             !form.amountPattern ||
             !form.merchantPattern
           }
