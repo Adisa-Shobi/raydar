@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
+import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/utils/date_formatter.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -113,9 +114,7 @@ class _SubmissionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colorScheme;
     final txLabel = submission.transactionType.capitalized;
-    final isExpired =
-        submission.status == SubmissionStatus.awaitingForward &&
-        submission.isTokenExpired;
+    final isExpired = submission.isExpired;
 
     return InkWell(
       onTap: onTap,
@@ -162,14 +161,24 @@ class _SubmissionTile extends StatelessWidget {
                     ),
                   ),
                   if (submission.status == SubmissionStatus.rejected &&
-                      submission.rejectionReason != null) ...[
+                      submission.displayRejectionReason != null) ...[
                     AppSpacing.verticalXs,
                     Text(
-                      _rejectionDisplay(submission.rejectionReason!),
+                      submission.displayRejectionReason!,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: context.textTheme.bodySmall?.copyWith(
                         color: colors.error,
+                      ),
+                    ),
+                  ],
+                  if (submission.status == SubmissionStatus.approved &&
+                      submission.reviewedAt != null) ...[
+                    AppSpacing.verticalXs,
+                    Text(
+                      'Approved ${relativeTime(submission.reviewedAt!)}',
+                      style: context.textTheme.bodySmall?.copyWith(
+                        color: AppColors.confidenceHigh,
                       ),
                     ),
                   ],
@@ -187,14 +196,4 @@ class _SubmissionTile extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Maps internal-prefixed rejection reasons to user-facing copy.
-/// System dedup rejections start with "TEMPLATE_ALREADY_COVERED:"; everything
-/// else is admin-authored and shown as-is.
-String _rejectionDisplay(String reason) {
-  if (reason.startsWith(submissionRejectedAlreadyCovered)) {
-    return 'A template for this sender already exists.';
-  }
-  return reason;
 }
