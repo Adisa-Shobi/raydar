@@ -64,7 +64,7 @@ class ForwardStep extends StatelessWidget {
                     ForwardStepItem(
                       n: 3,
                       done: emailCopiedOnce,
-                      title: 'Forward it to yourself',
+                      title: 'Forward it to your connected email',
                       trailing: EmailChip(
                         email: email,
                         copied: emailCopied,
@@ -131,22 +131,22 @@ class ForwardStep extends StatelessWidget {
       ),
     );
   }
-}
 
-/// Open the default mail app. Launch directly and handle failure rather than
-/// gating on `canLaunchUrl`, which returns false on Android 11+ without
-/// `<queries>` manifest entries even when the launch would succeed.
-Future<void> _openEmailApp(BuildContext context) async {
-  try {
-    await launchUrl(
-      Uri(scheme: 'mailto'),
-      mode: LaunchMode.externalApplication,
-    );
-  } catch (_) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Couldn’t open your email app.')),
+  /// Launch directly and handle failure rather than gating on `canLaunchUrl`,
+  /// which returns false on Android 11+ without `<queries>` manifest entries
+  /// even when the launch would succeed.
+  Future<void> _openEmailApp(BuildContext context) async {
+    try {
+      await launchUrl(
+        Uri(scheme: 'mailto'),
+        mode: LaunchMode.externalApplication,
       );
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't open your email app.")),
+        );
+      }
     }
   }
 }

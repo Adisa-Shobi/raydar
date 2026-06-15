@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
+const BACKEND_TIMEOUT_MS = 10_000;
+if (!API_URL) throw new Error("NEXT_PUBLIC_API_URL is not set");
 
 /**
  * Forward a request to the backend API with the admin token from the HttpOnly cookie.
@@ -21,7 +23,11 @@ export async function proxyToBackend(path: string, options: RequestInit = {}): P
   merged.set("Content-Type", "application/json");
   merged.set("Authorization", `Bearer ${token}`);
 
-  const res = await fetch(`${API_URL}${path}`, { ...options, headers: merged });
+  const res = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: merged,
+    signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
+  });
 
   // 204 No Content — return empty body
   if (res.status === 204) {
@@ -31,6 +37,6 @@ export async function proxyToBackend(path: string, options: RequestInit = {}): P
   const text = await res.text();
   return new Response(text, {
     status: res.status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": res.headers.get("Content-Type") ?? "application/json" },
   });
 }

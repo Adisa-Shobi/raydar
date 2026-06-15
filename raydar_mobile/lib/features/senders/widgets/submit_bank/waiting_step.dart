@@ -33,7 +33,7 @@ class WaitingStep extends StatelessWidget {
             RadarSweep(size: 208.r),
             AppSpacing.verticalXxl,
             Text(
-              still ? 'Still watching' : 'Watching for your email…',
+              still ? 'Still watching…' : 'Watching for your email…',
               style: context.textTheme.titleLarge?.copyWith(
                 color: colors.primary,
               ),
@@ -42,10 +42,10 @@ class WaitingStep extends StatelessWidget {
             AppSpacing.verticalSm,
             Text(
               still
-                  ? "It can take a minute. We'll show it here as soon as it "
-                        'arrives. You can leave and check back in My Submissions.'
+                  ? "It's taking a bit longer than usual. We'll show it here "
+                        'as soon as it arrives. You can leave and check back in My Submissions.'
                   : "We'll detect your forwarded email from ${state.submission?.bankName ?? 'your bank'} "
-                        'automatically.',
+                        'automatically. This usually takes under a minute.',
               textAlign: TextAlign.center,
               style: context.textTheme.bodyMedium?.copyWith(
                 color: colors.onSurfaceVariant,

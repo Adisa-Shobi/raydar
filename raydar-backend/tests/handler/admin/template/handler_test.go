@@ -368,10 +368,10 @@ func TestCreate_MissingRules_Returns400(t *testing.T) {
 	}
 }
 
-func TestCreate_DuplicateSenderEmail_Returns409(t *testing.T) {
+func TestCreate_DuplicateTemplateVersion_Returns409(t *testing.T) {
 	svc := &mockTemplateService{
 		createErr: domain.NewConflictError("template", "Create",
-			"a template already exists for this sender email", nil),
+			"a template version already exists for this sender email and transaction type", nil),
 	}
 	app := setupApp(svc, &mockParseFailureSvc{})
 

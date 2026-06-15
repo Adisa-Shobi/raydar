@@ -3,13 +3,17 @@ import 'package:raydar_mobile/core/models/models.dart';
 
 void main() {
   group('NotificationPreferences', () {
-    test('fromJson parses valid JSON', () {
+    test('fromJson parses channel matrix', () {
       final json = {
-        'weekly_brief': false,
-        'spending_alerts': true,
-        'large_transaction_threshold': 250.0,
-        'monthly_spending_limit': 5000.0,
-        'review_needed': true,
+        'channels': {
+          'weekly_brief': {'push': false, 'email': false, 'in_app': true},
+          'large_transaction': {'push': true, 'email': true, 'in_app': true},
+          'review_needed': {'push': true, 'email': false, 'in_app': true},
+        },
+        'thresholds': {
+          'large_transaction_threshold': 250.0,
+          'monthly_spending_limit': 5000.0,
+        },
       };
 
       final prefs = NotificationPreferences.fromJson(json);
@@ -21,41 +25,61 @@ void main() {
       expect(prefs.reviewNeeded, isTrue);
     });
 
-    test('fromJson uses defaults for missing fields', () {
+    test('fromJson uses convenience-getter defaults for empty input', () {
       final prefs = NotificationPreferences.fromJson(const {});
 
-      expect(prefs.weeklyBrief, isTrue);
+      // Defaults from convenience getters when channels map is empty.
+      expect(prefs.weeklyBrief, isFalse);
       expect(prefs.spendingAlerts, isTrue);
       expect(prefs.largeTransactionThreshold, 100.0);
       expect(prefs.monthlySpendingLimit, 0.0);
       expect(prefs.reviewNeeded, isFalse);
     });
 
-    test('toJson produces correct map', () {
+    test('toJson emits channels + thresholds shape', () {
       const prefs = NotificationPreferences(
-        weeklyBrief: false,
-        largeTransactionThreshold: 500,
+        thresholds: NotificationThresholds(largeTransactionThreshold: 500),
       );
 
       final json = prefs.toJson();
 
-      expect(json['weekly_brief'], isFalse);
-      expect(json['large_transaction_threshold'], 500.0);
+      expect(json.containsKey('channels'), isTrue);
+      expect(json.containsKey('thresholds'), isTrue);
+      expect(
+        (json['thresholds']
+            as Map<String, dynamic>)['large_transaction_threshold'],
+        500.0,
+      );
     });
 
-    test('copyWith updates targeted fields', () {
+    test('toggle helpers flip convenience getters', () {
       const prefs = NotificationPreferences();
-      final updated = prefs.copyWith(weeklyBrief: false, reviewNeeded: true);
 
-      expect(updated.weeklyBrief, isFalse);
-      expect(updated.reviewNeeded, isTrue);
-      expect(updated.spendingAlerts, isTrue); // unchanged
+      final withWeekly = prefs.withWeeklyBriefToggled();
+      expect(withWeekly.weeklyBrief, isTrue);
+      expect(withWeekly.reviewNeeded, isFalse); // unchanged
+
+      final withReview = prefs.withReviewNeededToggled();
+      expect(withReview.reviewNeeded, isTrue);
+      expect(withReview.weeklyBrief, isFalse); // unchanged
     });
 
-    test('equality compares all fields', () {
+    test('copyWith updates channels, leaves thresholds unchanged', () {
+      const prefs = NotificationPreferences();
+      final updated = prefs.copyWith(
+        channels: const {'weekly_brief': ChannelPrefs(push: true, email: true)},
+      );
+
+      expect(updated.weeklyBrief, isTrue);
+      expect(updated.largeTransactionThreshold, 100.0); // default unchanged
+    });
+
+    test('equality compares channels and thresholds', () {
       const a = NotificationPreferences();
       const b = NotificationPreferences();
-      const c = NotificationPreferences(weeklyBrief: false);
+      final c = NotificationPreferences(
+        channels: const {'weekly_brief': ChannelPrefs(push: true)},
+      );
 
       expect(a, equals(b));
       expect(a, isNot(equals(c)));
@@ -69,11 +93,14 @@ void main() {
         'date_format': 'MM/dd/yyyy',
         'base_currency': 'EUR',
         'notification_preferences': {
-          'weekly_brief': false,
-          'spending_alerts': true,
-          'large_transaction_threshold': 200.0,
-          'monthly_spending_limit': 1000.0,
-          'review_needed': true,
+          'channels': {
+            'large_transaction': {'push': true, 'email': true, 'in_app': true},
+            'review_needed': {'push': true, 'email': false, 'in_app': true},
+          },
+          'thresholds': {
+            'large_transaction_threshold': 200.0,
+            'monthly_spending_limit': 1000.0,
+          },
         },
       };
 
@@ -82,7 +109,7 @@ void main() {
       expect(settings.timezone, 'America/New_York');
       expect(settings.dateFormat, 'MM/dd/yyyy');
       expect(settings.baseCurrency, 'EUR');
-      expect(settings.notificationPreferences.weeklyBrief, isFalse);
+      expect(settings.notificationPreferences.spendingAlerts, isTrue);
       expect(settings.notificationPreferences.largeTransactionThreshold, 200.0);
     });
 
@@ -94,7 +121,7 @@ void main() {
       expect(settings.baseCurrency, 'USD');
       expect(settings.countryOfResidence, '');
       expect(settings.countriesOfBanking, isEmpty);
-      expect(settings.notificationPreferences.weeklyBrief, isTrue);
+      expect(settings.notificationPreferences.weeklyBrief, isFalse);
     });
 
     test('fromJson parses country fields when present', () {

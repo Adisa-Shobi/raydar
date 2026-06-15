@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
-import 'package:raydar_mobile/core/data/country_catalog.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
@@ -33,11 +32,6 @@ class MySubmissionsScreen extends StatelessWidget {
 
 class _MySubmissionsView extends StatelessWidget {
   const _MySubmissionsView();
-
-  /// In-flight submissions can be reopened; terminal ones are read-only.
-  bool canResume(SubmissionStatus status) =>
-      status == SubmissionStatus.awaitingForward ||
-      status == SubmissionStatus.redactedPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -90,7 +84,7 @@ class _MySubmissionsView extends StatelessWidget {
                 final submission = state.submissions[index];
                 return _SubmissionTile(
                   submission: submission,
-                  onTap: canResume(submission.status)
+                  onTap: submission.isResumable
                       ? () async {
                           await context.push(
                             Routes.submitBank,
@@ -118,8 +112,7 @@ class _SubmissionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colorScheme;
-    final country =
-        CountryCatalog.nameForCode(submission.country) ?? submission.country;
+    final txLabel = submission.transactionType.capitalized;
     final isExpired =
         submission.status == SubmissionStatus.awaitingForward &&
         submission.isTokenExpired;
@@ -163,11 +156,23 @@ class _SubmissionTile extends StatelessWidget {
                   ),
                   AppSpacing.verticalXs,
                   Text(
-                    '$country · ${relativeTime(submission.submittedAt)}',
+                    '$txLabel · ${relativeTime(submission.submittedAt)}',
                     style: context.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
                   ),
+                  if (submission.status == SubmissionStatus.rejected &&
+                      submission.rejectionReason != null) ...[
+                    AppSpacing.verticalXs,
+                    Text(
+                      _rejectionDisplay(submission.rejectionReason!),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.textTheme.bodySmall?.copyWith(
+                        color: colors.error,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -182,4 +187,14 @@ class _SubmissionTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Maps internal-prefixed rejection reasons to user-facing copy.
+/// System dedup rejections start with "TEMPLATE_ALREADY_COVERED:"; everything
+/// else is admin-authored and shown as-is.
+String _rejectionDisplay(String reason) {
+  if (reason.startsWith(submissionRejectedAlreadyCovered)) {
+    return 'A template for this sender already exists.';
+  }
+  return reason;
 }

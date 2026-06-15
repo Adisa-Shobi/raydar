@@ -69,7 +69,7 @@ func readBody(resp *http.Response) map[string]any {
 }
 
 func validIntentRequest() map[string]any {
-	return map[string]any{"bank_name": "Equity Bank", "country": "KE"}
+	return map[string]any{"bank_name": "Equity Bank", "transaction_type": "debit"}
 }
 
 // --- Tests ---
@@ -117,7 +117,7 @@ func TestCreateIntent_HappyPath(t *testing.T) {
 
 func TestCreateIntent_BlockedWhenApproved(t *testing.T) {
 	repo := tsubrepo.New()
-	repo.ApprovedByKey[tsubrepo.Key("user-1", "Equity Bank", "KE")] = true
+	repo.ApprovedByKey[tsubrepo.Key("user-1", "Equity Bank", "debit")] = true
 	app := setupApp(repo, "user-1")
 
 	resp := doPost(app, "/api/v1/templates/submissions/intents", validIntentRequest())
@@ -138,10 +138,9 @@ func TestCreateIntent_ValidationErrors(t *testing.T) {
 		name string
 		body map[string]any
 	}{
-		{"missing bank", map[string]any{"country": "KE"}},
-		{"missing country", map[string]any{"bank_name": "Equity"}},
-		{"lowercase country", map[string]any{"bank_name": "Equity", "country": "ke"}},
-		{"unknown country", map[string]any{"bank_name": "Equity", "country": "ZZ"}},
+		{"missing bank", map[string]any{"transaction_type": "debit"}},
+		{"missing tx type", map[string]any{"bank_name": "Equity"}},
+		{"invalid tx type", map[string]any{"bank_name": "Equity", "transaction_type": "wire"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -229,7 +228,7 @@ func TestCrossUser_GetConfirmDiscard_ReturnsNotFound(t *testing.T) {
 	repo := tsubrepo.New()
 	// Seed an intent owned by user-2 directly.
 	_, _ = repo.CreateIntent(context.Background(), templatesubmission.CreateIntentParams{
-		UserID: "user-2", BankName: "GTBank", Country: "NG",
+		UserID: "user-2", BankName: "GTBank", TransactionType: "credit",
 		Token: "RDR-VVVV-WWWW-XXXX", TokenExpiresAt: time.Now().Add(time.Hour),
 	})
 	var victimID string
@@ -306,11 +305,11 @@ func TestListMine_IsolatesUsers(t *testing.T) {
 	repo := tsubrepo.New()
 	// Seed both users with intents directly through the repo.
 	_, _ = repo.CreateIntent(context.Background(), templatesubmission.CreateIntentParams{
-		UserID: "user-1", BankName: "Equity", Country: "KE",
+		UserID: "user-1", BankName: "Equity", TransactionType: "debit",
 		Token: "RDR-AAAA-AAAA-AAAA", TokenExpiresAt: time.Now().Add(time.Hour),
 	})
 	_, _ = repo.CreateIntent(context.Background(), templatesubmission.CreateIntentParams{
-		UserID: "user-2", BankName: "GTBank", Country: "NG",
+		UserID: "user-2", BankName: "GTBank", TransactionType: "credit",
 		Token: "RDR-BBBB-BBBB-BBBB", TokenExpiresAt: time.Now().Add(time.Hour),
 	})
 

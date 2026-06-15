@@ -28,11 +28,11 @@ void main() {
     maxPollDuration: maxPollDuration,
   );
 
-  // Valid opt-in form state, ready to create an intent.
+  // Valid form state, ready to create an intent.
   SubmitBankState validForm() => const SubmitBankState(
     status: SubmitBankStatus.optIn,
     bankName: 'Zenith Bank',
-    selectedCountry: 'ng',
+    transactionType: 'debit',
     forwardEmail: 'test@example.com',
   );
 
@@ -68,14 +68,11 @@ void main() {
         ],
       );
 
-      test(
-        'countries are populated from the offline catalog at construction',
-        () {
-          final cubit = buildCubit();
-          expect(cubit.state.countries, isNotEmpty);
-          addTearDown(cubit.close);
-        },
-      );
+      test('initial transactionType is null (user must select)', () {
+        final cubit = buildCubit();
+        expect(cubit.state.transactionType, isNull);
+        addTearDown(cubit.close);
+      });
 
       blocTest<SubmitBankCubit, SubmitBankState>(
         'emits needsEmailConnection when no account is connected',
@@ -124,7 +121,7 @@ void main() {
         setUp: () => when(
           () => repository.createIntent(
             bankName: any(named: 'bankName'),
-            country: any(named: 'country'),
+            transactionType: any(named: 'transactionType'),
           ),
         ).thenAnswer((_) async => buildSubmission()),
         build: buildCubit,
@@ -157,7 +154,7 @@ void main() {
             when(
               () => repository.createIntent(
                 bankName: any(named: 'bankName'),
-                country: any(named: 'country'),
+                transactionType: any(named: 'transactionType'),
               ),
             ).thenThrow(
               const ApiException(
@@ -192,7 +189,7 @@ void main() {
             when(
               () => repository.createIntent(
                 bankName: any(named: 'bankName'),
-                country: any(named: 'country'),
+                transactionType: any(named: 'transactionType'),
               ),
             ).thenThrow(
               const ApiException(code: 'RATE_LIMITED', message: 'slow down'),
@@ -219,7 +216,7 @@ void main() {
         setUp: () => when(
           () => repository.createIntent(
             bankName: any(named: 'bankName'),
-            country: any(named: 'country'),
+            transactionType: any(named: 'transactionType'),
           ),
         ).thenAnswer((_) async => buildSubmission()),
         build: buildCubit,
@@ -496,7 +493,7 @@ void main() {
         seed: () => const SubmitBankState(
           status: SubmitBankStatus.create,
           bankName: 'Zenith Bank',
-          selectedCountry: 'NG',
+          transactionType: 'debit',
         ),
         act: (cubit) => cubit.backToOptIn(),
         expect: () => [

@@ -24,3 +24,6 @@ categories:
   - key: review_needed
     description: A transaction needs categorization/review. Emission deferred.
     default: {push: false, email: false, in_app: true}
+  - key: submission_reviewed
+    description: A contributor's bank template submission was approved or rejected by an admin.
+    default: {push: true, email: true, in_app: true}

@@ -3,19 +3,24 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 	"unicode/utf8"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/parser"
 	"github.com/shobi/raydar-backend/internal/repository/templatesubmission"
 )
 
 // Client-facing error codes carried by ProviderError.Code.
 const (
-	CodeBankAlreadyApproved = "BANK_ALREADY_APPROVED"
-	CodeIntentNotFound      = "INTENT_NOT_FOUND"
-	CodeWrongState          = "WRONG_STATE"
+	CodeBankAlreadyApproved    = "BANK_ALREADY_APPROVED"
+	CodeIntentNotFound         = "INTENT_NOT_FOUND"
+	CodeWrongState             = "WRONG_STATE"
+	CodeTemplateAlreadyCovered = "TEMPLATE_ALREADY_COVERED"
+	CodeTypeAlreadyCovered     = "TYPE_ALREADY_COVERED"
 )
 
 // ErrStaleSubmissionToken signals to the worker that a forward matched no
@@ -25,9 +30,11 @@ var ErrStaleSubmissionToken = errors.New("submission token matches no active int
 const tokenRetries = 3
 
 type TemplateSubmissionService struct {
-	repo     templatesubmission.Repository
-	redactor PIIRedactor
-	logger   *slog.Logger
+	repo         templatesubmission.Repository
+	redactor     PIIRedactor
+	templateSvc  *TemplateService
+	notifSvc     *NotificationService
+	logger       *slog.Logger
 }
 
 func NewTemplateSubmissionService(repo templatesubmission.Repository, redactor PIIRedactor, logger *slog.Logger) *TemplateSubmissionService {
@@ -36,6 +43,12 @@ func NewTemplateSubmissionService(repo templatesubmission.Repository, redactor P
 		redactor: redactor,
 		logger:   logger,
 	}
+}
+
+func (s *TemplateSubmissionService) WithAdminDeps(tplSvc *TemplateService, notifSvc *NotificationService) *TemplateSubmissionService {
+	s.templateSvc = tplSvc
+	s.notifSvc = notifSvc
+	return s
 }
 
 // CreateIntent issues a new submission token and persists an awaiting_forward
@@ -51,11 +64,12 @@ func (s *TemplateSubmissionService) CreateIntent(ctx context.Context, userID str
 			return nil, domain.NewInternalError("template_submission", "CreateIntent", err)
 		}
 		sub, err := s.repo.CreateIntent(ctx, templatesubmission.CreateIntentParams{
-			UserID:         userID,
-			BankName:       params.BankName,
-			Country:        params.Country,
-			Token:          token,
-			TokenExpiresAt: expiry,
+			UserID:          userID,
+			BankName:        params.BankName,
+			Country:         params.Country,
+			TransactionType: params.TransactionType,
+			Token:           token,
+			TokenExpiresAt:  expiry,
 		})
 		if err == nil {
 			return sub, nil
@@ -94,6 +108,29 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 		return err
 	}
 
+	// Dedup gate: if an approved template already covers this sender×type, reject
+	// the intent immediately — no preview needed, no admin queue entry.
+	if s.templateSvc != nil {
+		_, tplErr := s.templateSvc.FindBySenderEmail(ctx, msg.From, intent.TransactionType)
+		if tplErr == nil {
+			reason := fmt.Sprintf("%s: approved template already exists for %s %s",
+				CodeTemplateAlreadyCovered, msg.From, intent.TransactionType)
+			if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
+				if errors.Is(rejectErr, templatesubmission.ErrWrongState) {
+					// Another worker already advanced the submission past awaiting_forward;
+					// the dedup reject is moot.
+					return nil
+				}
+				s.logger.ErrorContext(ctx, "dedup system-reject failed",
+					"intent_id", intent.ID, "error", rejectErr)
+				return fmt.Errorf("system-reject failed: %w", rejectErr)
+			}
+			return nil
+		} else if tplErr.Kind != domain.ErrNotFound {
+			return tplErr
+		}
+	}
+
 	bodyToRedact := msg.BodyHTML
 	if bodyToRedact == "" {
 		bodyToRedact = msg.Body
@@ -123,6 +160,19 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 		// fails. Treat as stale (the redacted_preview already exists).
 		if errors.Is(err, templatesubmission.ErrNotFound) {
 			return ErrStaleSubmissionToken
+		}
+		// Another user's submission already reached redacted_preview for this
+		// sender+type. Reject this intent and treat the call as a no-op.
+		if errors.Is(err, templatesubmission.ErrBankAlreadyApproved) {
+			reason := fmt.Sprintf("%s: another submission already covers %s %s",
+				CodeTemplateAlreadyCovered, msg.From, intent.TransactionType)
+			if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
+				if !errors.Is(rejectErr, templatesubmission.ErrWrongState) {
+					s.logger.ErrorContext(ctx, "race-reject failed",
+						"intent_id", intent.ID, "error", rejectErr)
+				}
+			}
+			return nil
 		}
 		return err
 	}
@@ -213,4 +263,226 @@ func (s *TemplateSubmissionService) wrongStateErr(op string) *domain.ProviderErr
 	)
 	e.Code = CodeWrongState
 	return e
+}
+
+// --- Admin methods ---
+
+var validTransactionTypes = []string{"credit", "debit", "reversal"}
+
+// AdminApproveInput is the payload for AdminApprove.
+type AdminApproveInput struct {
+	SenderEmail     string
+	LogoURL         *string
+	CategoryDefault *string
+	Regions         []string
+	Rules           domain.ParsingRules
+	Types           []string // subset of {"credit","debit","reversal"}; ≥1 required
+}
+
+// AdminApprove creates one parsing template per entry in input.Types (all share
+// the same rules) and flips the submission to approved.
+func (s *TemplateSubmissionService) AdminApprove(
+	ctx context.Context,
+	submissionID, adminEmail string,
+	input AdminApproveInput,
+) ([]*domain.ParsingTemplate, *domain.ProviderError) {
+	sub, err := s.repo.GetForAdmin(ctx, submissionID)
+	if err != nil {
+		if errors.Is(err, templatesubmission.ErrNotFound) {
+			return nil, s.notFoundErr("AdminApprove")
+		}
+		return nil, domain.NewInternalError("template_submission", "AdminApprove", err)
+	}
+
+	// Explicit status guard before any template creation (CQ1).
+	if sub.Status != domain.SubmissionStatusPending {
+		return nil, s.wrongStateErr("AdminApprove")
+	}
+	if len(input.Types) == 0 {
+		return nil, domain.NewValidationError("template_submission", "AdminApprove",
+			"at least one transaction type is required", nil)
+	}
+
+	for _, txType := range input.Types {
+		if !slices.Contains(validTransactionTypes, txType) {
+			return nil, domain.NewValidationError("template_submission", "AdminApprove",
+				fmt.Sprintf("invalid transaction type %q", txType), nil)
+		}
+	}
+
+	var created []*domain.ParsingTemplate
+	var createdIDs []string
+
+	// cleanupCreated deletes any templates already created this call.
+	// Called best-effort on any failure after the loop starts.
+	cleanupCreated := func() {
+		for _, id := range createdIDs {
+			if err := s.templateSvc.DeleteByID(ctx, id); err != nil {
+				s.logger.WarnContext(ctx, "AdminApprove rollback: failed to delete orphaned template",
+					"template_id", id, "error", err)
+			}
+		}
+	}
+
+	for _, txType := range input.Types {
+		rules := input.Rules
+		typeVal := txType
+		rules.TypeDefault = &typeVal
+
+		tpl, provErr := s.templateSvc.Create(ctx, CreateTemplateInput{
+			ProviderName:       sub.BankName,
+			SenderEmail:        input.SenderEmail,
+			CategoryDefault:    input.CategoryDefault,
+			LogoURL:            input.LogoURL,
+			Regions:            input.Regions,
+			Rules:              rules,
+			TransactionType:    txType,
+			SourceSubmissionID: &submissionID,
+		})
+		if provErr != nil {
+			cleanupCreated()
+			if provErr.Kind == domain.ErrConflict {
+				e := domain.NewConflictError("template_submission", "AdminApprove",
+					fmt.Sprintf("an active template already exists for %s %s", sub.BankName, txType), nil)
+				e.Code = CodeTypeAlreadyCovered
+				return nil, e
+			}
+			return nil, provErr
+		}
+		created = append(created, tpl)
+		createdIDs = append(createdIDs, tpl.ID)
+	}
+
+	// Atomic approve; ErrWrongState means a concurrent request beat us.
+	if err := s.repo.Approve(ctx, submissionID, adminEmail, createdIDs); err != nil {
+		cleanupCreated()
+		if errors.Is(err, templatesubmission.ErrWrongState) {
+			s.logger.WarnContext(ctx, "approve lost race; templates cleaned up",
+				"submission_id", submissionID)
+			return nil, s.wrongStateErr("AdminApprove")
+		}
+		return nil, domain.NewInternalError("template_submission", "AdminApprove", err)
+	}
+
+	// Best-effort FCM; dispatch after tx commits (A1).
+	if s.notifSvc != nil {
+		if dispatchErr := s.notifSvc.Dispatch(ctx, domain.DispatchParams{
+			UserID:   sub.UserID,
+			Category: domain.CategorySubmissionReviewed,
+			Title:    "Submission approved",
+			Body:     "Your " + sub.BankName + " template has been approved",
+			Data:     map[string]string{"route": domain.RouteMySubmissions},
+		}); dispatchErr != nil {
+			s.logger.WarnContext(ctx, "submission approved FCM failed (best-effort)",
+				"submission_id", submissionID, "error", dispatchErr)
+		}
+	}
+
+	return created, nil
+}
+
+// AdminReject flips the submission to rejected and notifies the contributor.
+func (s *TemplateSubmissionService) AdminReject(
+	ctx context.Context,
+	submissionID, adminEmail, reason string,
+) *domain.ProviderError {
+	sub, err := s.repo.GetForAdmin(ctx, submissionID)
+	if err != nil {
+		if errors.Is(err, templatesubmission.ErrNotFound) {
+			return s.notFoundErr("AdminReject")
+		}
+		return domain.NewInternalError("template_submission", "AdminReject", err)
+	}
+	if sub.Status != domain.SubmissionStatusPending {
+		return s.wrongStateErr("AdminReject")
+	}
+
+	if err := s.repo.Reject(ctx, submissionID, adminEmail, reason); err != nil {
+		if errors.Is(err, templatesubmission.ErrWrongState) {
+			return s.wrongStateErr("AdminReject")
+		}
+		return domain.NewInternalError("template_submission", "AdminReject", err)
+	}
+
+	// Best-effort FCM (A1).
+	if s.notifSvc != nil {
+		if dispatchErr := s.notifSvc.Dispatch(ctx, domain.DispatchParams{
+			UserID:   sub.UserID,
+			Category: domain.CategorySubmissionReviewed,
+			Title:    "Submission rejected",
+			Body:     reason,
+			Data:     map[string]string{"route": domain.RouteMySubmissions},
+		}); dispatchErr != nil {
+			s.logger.WarnContext(ctx, "submission rejected FCM failed (best-effort)",
+				"submission_id", submissionID, "error", dispatchErr)
+		}
+	}
+
+	return nil
+}
+
+// ListPending returns pending submissions (no emails loaded) for the admin queue.
+func (s *TemplateSubmissionService) ListPending(ctx context.Context, sort, order string, limit, offset int) ([]domain.TemplateSubmission, int, *domain.ProviderError) {
+	subs, total, err := s.repo.ListPending(ctx, sort, order, limit, offset)
+	if err != nil {
+		return nil, 0, domain.NewInternalError("template_submission", "ListPending", err)
+	}
+	return subs, total, nil
+}
+
+// GetForAdmin returns a submission by ID with all emails, no user_id check.
+func (s *TemplateSubmissionService) GetForAdmin(ctx context.Context, submissionID string) (*domain.TemplateSubmission, *domain.ProviderError) {
+	sub, err := s.repo.GetForAdmin(ctx, submissionID)
+	if err != nil {
+		if errors.Is(err, templatesubmission.ErrNotFound) {
+			return nil, s.notFoundErr("GetForAdmin")
+		}
+		return nil, domain.NewInternalError("template_submission", "GetForAdmin", err)
+	}
+	return sub, nil
+}
+
+// TestSubmissionRules parses the sample email at emailIndex using the supplied
+// rules without persisting anything.
+func (s *TemplateSubmissionService) TestSubmissionRules(
+	ctx context.Context,
+	submissionID string,
+	emailIndex int,
+	rules domain.ParsingRules,
+) (*domain.ExtractedTransaction, *domain.ProviderError) {
+	sub, err := s.repo.GetForAdmin(ctx, submissionID)
+	if err != nil {
+		if errors.Is(err, templatesubmission.ErrNotFound) {
+			return nil, s.notFoundErr("TestSubmissionRules")
+		}
+		return nil, domain.NewInternalError("template_submission", "TestSubmissionRules", err)
+	}
+	if len(sub.Emails) == 0 {
+		return nil, domain.NewValidationError("template_submission", "TestSubmissionRules",
+			"submission has no sample emails", nil)
+	}
+	if emailIndex < 0 || emailIndex >= len(sub.Emails) {
+		return nil, domain.NewValidationError("template_submission", "TestSubmissionRules",
+			fmt.Sprintf("email_index %d out of range (0–%d)", emailIndex, len(sub.Emails)-1), nil)
+	}
+
+	sample := sub.Emails[emailIndex]
+	rulesJSON, provErr := marshalRules(rules)
+	if provErr != nil {
+		return nil, provErr
+	}
+	msg := &domain.EmailMessage{
+		From:    sample.SenderEmail,
+		Subject: sample.Subject,
+		Body:    sample.Body,
+	}
+	if sample.ReceivedAt != nil {
+		msg.ReceivedAt = *sample.ReceivedAt
+	}
+	extracted, parseErr := parser.Parse(msg, &domain.ParsingTemplate{ParsingRules: rulesJSON})
+	if parseErr != nil {
+		return nil, domain.NewValidationError("template_submission", "TestSubmissionRules",
+			"parsing failed: "+parseErr.Error(), parseErr)
+	}
+	return extracted, nil
 }

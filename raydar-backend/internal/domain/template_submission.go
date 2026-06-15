@@ -5,19 +5,23 @@ import "time"
 // TemplateSubmission moves through awaiting_forward → redacted_preview →
 // pending → approved | rejected.
 type TemplateSubmission struct {
-	ID             string
-	UserID         string
-	BankName       string
-	Country        string // ISO 3166-1 alpha-2
-	Status         string
-	Token          string
-	TokenExpiresAt time.Time
-	SubmittedAt    time.Time
-	ReviewedBy     *string // admin_users.id; FK added in #206.
-	ReviewedAt     *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Emails         []TemplateSubmissionEmail
+	ID              string
+	UserID          string
+	BankName        string
+	Country         string // ISO 3166-1 alpha-2 (legacy; kept for existing rows)
+	SenderEmail     *string // populated when the forwarded email is attached
+	TransactionType string // "debit" | "credit" | "reversal" — declared at intent time
+	Status          string
+	Token           string
+	TokenExpiresAt  time.Time
+	SubmittedAt     time.Time
+	ReviewedBy      *string // admin_users.id
+	ReviewedAt      *time.Time
+	RejectionReason *string
+	ReviewedByEmail *string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Emails          []TemplateSubmissionEmail
 }
 
 type TemplateSubmissionEmail struct {
@@ -38,8 +42,9 @@ type RedactionMetadata struct {
 }
 
 type CreateIntentParams struct {
-	BankName string
-	Country  string
+	BankName        string
+	Country         string
+	TransactionType string // "debit" | "credit" | "reversal"
 }
 
 // Must stay aligned with the CHECK constraint in migration 000003.
@@ -50,3 +55,7 @@ const (
 	SubmissionStatusApproved        = "approved"
 	SubmissionStatusRejected        = "rejected"
 )
+
+// RouteMySubmissions is the mobile deep-link route for the My Submissions
+// screen, embedded in approval/rejection notification payloads.
+const RouteMySubmissions = "/settings/submissions"

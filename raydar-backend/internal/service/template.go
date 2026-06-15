@@ -13,12 +13,14 @@ import (
 )
 
 type CreateTemplateInput struct {
-	ProviderName    string
-	SenderEmail     string
-	CategoryDefault *string
-	LogoURL         *string
-	Regions         []string
-	Rules           domain.ParsingRules
+	ProviderName       string
+	SenderEmail        string
+	CategoryDefault    *string
+	LogoURL            *string
+	Regions            []string
+	Rules              domain.ParsingRules
+	TransactionType    string  // "credit" | "debit" | "reversal"; defaults to "debit"
+	SourceSubmissionID *string // links template to its originating submission
 }
 
 type UpdateTemplateInput struct {
@@ -50,14 +52,14 @@ func (s *TemplateService) Get(ctx context.Context, id string) (*domain.ParsingTe
 	return t, nil
 }
 
-func (s *TemplateService) FindBySenderEmail(ctx context.Context, email string) (*domain.ParsingTemplate, *domain.ProviderError) {
-	t, err := s.repo.FindBySenderEmail(ctx, email)
+func (s *TemplateService) FindBySenderEmail(ctx context.Context, email, transactionType string) (*domain.ParsingTemplate, *domain.ProviderError) {
+	t, err := s.repo.FindBySenderEmail(ctx, email, transactionType)
 	if err != nil {
 		return nil, domain.NewInternalError("template", "FindBySenderEmail", err)
 	}
 	if t == nil {
 		return nil, domain.NewNotFoundError("template", "FindBySenderEmail",
-			fmt.Errorf("no current template for sender email %s", email))
+			fmt.Errorf("no current %s template for sender email %s", transactionType, email))
 	}
 	return t, nil
 }
@@ -98,19 +100,26 @@ func (s *TemplateService) Create(ctx context.Context, input CreateTemplateInput)
 		return nil, provErr
 	}
 	t := domain.ParsingTemplate{
-		ProviderName:    input.ProviderName,
-		SenderEmail:     input.SenderEmail,
-		CategoryDefault: input.CategoryDefault,
-		LogoURL:         input.LogoURL,
-		ParsingRules:    rulesJSON,
+		ProviderName:       input.ProviderName,
+		SenderEmail:        input.SenderEmail,
+		CategoryDefault:    input.CategoryDefault,
+		LogoURL:            input.LogoURL,
+		ParsingRules:       rulesJSON,
+		TransactionType:    input.TransactionType,
+		SourceSubmissionID: input.SourceSubmissionID,
 	}
 	created, err := s.repo.Create(ctx, t, input.Regions)
 	if err != nil {
-		if err == template.ErrSenderEmailExists {
+		switch err {
+		case template.ErrSenderTypeExists:
 			return nil, domain.NewConflictError("template", "Create",
-				"a template already exists for this sender email", err)
+				"an active template already exists for this bank and transaction type", err)
+		case template.ErrTemplateVersionExists:
+			return nil, domain.NewConflictError("template", "Create",
+				"a template version already exists for this sender email and transaction type", err)
+		default:
+			return nil, domain.NewInternalError("template", "Create", err)
 		}
-		return nil, domain.NewInternalError("template", "Create", err)
 	}
 	return created, nil
 }
@@ -146,6 +155,20 @@ func (s *TemplateService) Delete(ctx context.Context, id string) *domain.Provide
 			return domain.NewConflictError("template", "Delete", "template is in use and cannot be deleted", err)
 		}
 		return domain.NewInternalError("template", "Delete", err)
+	}
+	return nil
+}
+
+func (s *TemplateService) DeleteByID(ctx context.Context, id string) *domain.ProviderError {
+	err := s.repo.DeleteByID(ctx, id)
+	if err != nil {
+		if err == template.ErrNotFound {
+			return domain.NewNotFoundError("template", "DeleteByID", err)
+		}
+		if err == template.ErrInUse {
+			return domain.NewConflictError("template", "DeleteByID", "template is in use and cannot be deleted", err)
+		}
+		return domain.NewInternalError("template", "DeleteByID", err)
 	}
 	return nil
 }

@@ -101,7 +101,7 @@ void main() {
         skip: 2,
         expect: () => [
           isA<NotificationSettingsState>()
-              .having((s) => s.current?.weeklyBrief, 'weeklyBrief', isFalse)
+              .having((s) => s.current?.weeklyBrief, 'weeklyBrief', isTrue)
               .having((s) => s.hasChanges, 'hasChanges', isTrue),
         ],
       );

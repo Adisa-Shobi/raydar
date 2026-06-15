@@ -21,18 +21,26 @@ var ErrNotFound = errors.New("parsing template not found")
 // referenced by one or more sender configurations or transactions.
 var ErrInUse = errors.New("template is referenced by active records")
 
-// ErrSenderEmailExists is returned when Create is called for a sender_email that
+// ErrTemplateVersionExists is returned when Create is called for a sender_email that
 // already has at least one template version in the database.
-var ErrSenderEmailExists = errors.New("a template already exists for this sender email")
+var ErrTemplateVersionExists = errors.New("a template version already exists for this sender email and transaction type")
+
+// ErrSenderTypeExists is returned when Create would violate the
+// uq_template_sender_type_current index — there is already an active template
+// for this (sender_email, transaction_type) pair.
+var ErrSenderTypeExists = errors.New("an active template already exists for this bank and transaction type")
+
+const senderTypeCurrentIndex = "uq_template_sender_type_current"
 
 type Repository interface {
 	FindByID(ctx context.Context, id string) (*domain.ParsingTemplate, error)
-	FindBySenderEmail(ctx context.Context, senderEmail string) (*domain.ParsingTemplate, error)
+	FindBySenderEmail(ctx context.Context, senderEmail, transactionType string) (*domain.ParsingTemplate, error)
 	List(ctx context.Context, regionCode, cursor string, limit int) ([]domain.ParsingTemplate, error)
 	ListRegions(ctx context.Context) ([]domain.Region, error)
 	Create(ctx context.Context, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error)
 	UpdateRules(ctx context.Context, id string, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error)
 	Delete(ctx context.Context, id string) error
+	DeleteByID(ctx context.Context, id string) error
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -49,14 +57,16 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.Parsing
 	var t domain.ParsingTemplate
 	err := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
-		       t.category_default, t.logo_url, t.parsing_rules, t.created_at,
+		       t.category_default, t.logo_url, t.parsing_rules,
+		       t.transaction_type, t.source_submission_id, t.created_at,
 		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
 		FROM parsing_templates t
 		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = t.id
 		WHERE t.id = $1
 		GROUP BY t.id`, id,
 	).Scan(&t.ID, &t.ProviderName, &t.SenderEmail, &t.Version, &t.IsCurrent,
-		&t.CategoryDefault, &t.LogoURL, &t.ParsingRules, &t.CreatedAt, &t.Regions)
+		&t.CategoryDefault, &t.LogoURL, &t.ParsingRules,
+		&t.TransactionType, &t.SourceSubmissionID, &t.CreatedAt, &t.Regions)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
@@ -66,18 +76,20 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.Parsing
 	return &t, nil
 }
 
-func (r *pgRepository) FindBySenderEmail(ctx context.Context, senderEmail string) (*domain.ParsingTemplate, error) {
+func (r *pgRepository) FindBySenderEmail(ctx context.Context, senderEmail, transactionType string) (*domain.ParsingTemplate, error) {
 	var t domain.ParsingTemplate
 	err := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
-		       t.category_default, t.logo_url, t.parsing_rules, t.created_at,
+		       t.category_default, t.logo_url, t.parsing_rules,
+		       t.transaction_type, t.source_submission_id, t.created_at,
 		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
 		FROM parsing_templates t
 		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = t.id
-		WHERE t.sender_email = $1 AND t.is_current = true
-		GROUP BY t.id`, senderEmail,
+		WHERE t.sender_email = $1 AND t.transaction_type = $2 AND t.is_current = true
+		GROUP BY t.id`, senderEmail, transactionType,
 	).Scan(&t.ID, &t.ProviderName, &t.SenderEmail, &t.Version, &t.IsCurrent,
-		&t.CategoryDefault, &t.LogoURL, &t.ParsingRules, &t.CreatedAt, &t.Regions)
+		&t.CategoryDefault, &t.LogoURL, &t.ParsingRules,
+		&t.TransactionType, &t.SourceSubmissionID, &t.CreatedAt, &t.Regions)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
@@ -105,7 +117,8 @@ func (r *pgRepository) List(ctx context.Context, regionCode, cursor string, limi
 		regionArg := nextArg(regionCode)
 		query = `
 		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
-		       t.category_default, t.logo_url, t.parsing_rules, t.created_at,
+		       t.category_default, t.logo_url, t.parsing_rules,
+		       t.transaction_type, t.source_submission_id, t.created_at,
 		       COALESCE(array_agg(all_ptr.region_code) FILTER (WHERE all_ptr.region_code IS NOT NULL), '{}')
 		FROM parsing_templates t
 		INNER JOIN parsing_template_regions ptr ON ptr.template_id = t.id AND ptr.region_code = ` + regionArg + `
@@ -114,7 +127,8 @@ func (r *pgRepository) List(ctx context.Context, regionCode, cursor string, limi
 	} else {
 		query = `
 		SELECT t.id, t.provider_name, t.sender_email, t.version, t.is_current,
-		       t.category_default, t.logo_url, t.parsing_rules, t.created_at,
+		       t.category_default, t.logo_url, t.parsing_rules,
+		       t.transaction_type, t.source_submission_id, t.created_at,
 		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
 		FROM parsing_templates t
 		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = t.id
@@ -145,7 +159,8 @@ func (r *pgRepository) List(ctx context.Context, regionCode, cursor string, limi
 	for rows.Next() {
 		var t domain.ParsingTemplate
 		if err := rows.Scan(&t.ID, &t.ProviderName, &t.SenderEmail, &t.Version, &t.IsCurrent,
-			&t.CategoryDefault, &t.LogoURL, &t.ParsingRules, &t.CreatedAt, &t.Regions); err != nil {
+			&t.CategoryDefault, &t.LogoURL, &t.ParsingRules,
+			&t.TransactionType, &t.SourceSubmissionID, &t.CreatedAt, &t.Regions); err != nil {
 			return nil, fmt.Errorf("scanning parsing template: %w", err)
 		}
 		results = append(results, t)
@@ -178,19 +193,31 @@ func (r *pgRepository) Create(ctx context.Context, t domain.ParsingTemplate, reg
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	txType := t.TransactionType
+	if txType == "" {
+		txType = "debit"
+	}
+
 	var created domain.ParsingTemplate
 	err = tx.QueryRow(ctx, `
 		INSERT INTO parsing_templates
-		    (provider_name, sender_email, version, is_current, category_default, logo_url, parsing_rules)
-		VALUES ($1, $2, 1, true, $3, $4, $5)
+		    (provider_name, sender_email, version, is_current, category_default, logo_url,
+		     parsing_rules, transaction_type, source_submission_id)
+		VALUES ($1, $2, 1, true, $3, $4, $5, $6, $7)
 		RETURNING id, provider_name, sender_email, version, is_current,
-		          category_default, logo_url, parsing_rules, created_at`,
+		          category_default, logo_url, parsing_rules,
+		          transaction_type, source_submission_id, created_at`,
 		t.ProviderName, t.SenderEmail, t.CategoryDefault, t.LogoURL, t.ParsingRules,
+		txType, t.SourceSubmissionID,
 	).Scan(&created.ID, &created.ProviderName, &created.SenderEmail, &created.Version, &created.IsCurrent,
-		&created.CategoryDefault, &created.LogoURL, &created.ParsingRules, &created.CreatedAt)
+		&created.CategoryDefault, &created.LogoURL, &created.ParsingRules,
+		&created.TransactionType, &created.SourceSubmissionID, &created.CreatedAt)
 	if err != nil {
+		if pgerr.IsUniqueViolationOn(err, senderTypeCurrentIndex) {
+			return nil, ErrSenderTypeExists
+		}
 		if pgerr.IsUniqueViolation(err) {
-			return nil, ErrSenderEmailExists
+			return nil, ErrTemplateVersionExists
 		}
 		return nil, fmt.Errorf("inserting parsing template: %w", err)
 	}
@@ -214,13 +241,13 @@ func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.Pars
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Fetch current template to get sender_email and version.
-	var senderEmail string
+	// Fetch current template to get sender_email, version, and transaction_type.
+	var senderEmail, currentTxType string
 	var currentVersion int
 	err = tx.QueryRow(ctx,
-		`SELECT sender_email, version FROM parsing_templates WHERE id = $1 AND is_current = true`,
+		`SELECT sender_email, version, transaction_type FROM parsing_templates WHERE id = $1 AND is_current = true`,
 		id,
-	).Scan(&senderEmail, &currentVersion)
+	).Scan(&senderEmail, &currentVersion, &currentTxType)
 	if err == pgx.ErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -235,17 +262,21 @@ func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.Pars
 		return nil, fmt.Errorf("marking old template version inactive: %w", err)
 	}
 
-	// Insert new version.
+	// Insert new version, preserving the transaction_type of the old template.
 	var updated domain.ParsingTemplate
 	err = tx.QueryRow(ctx, `
 		INSERT INTO parsing_templates
-		    (provider_name, sender_email, version, is_current, category_default, logo_url, parsing_rules)
-		VALUES ($1, $2, $3, true, $4, $5, $6)
+		    (provider_name, sender_email, version, is_current, category_default, logo_url,
+		     parsing_rules, transaction_type)
+		VALUES ($1, $2, $3, true, $4, $5, $6, $7)
 		RETURNING id, provider_name, sender_email, version, is_current,
-		          category_default, logo_url, parsing_rules, created_at`,
+		          category_default, logo_url, parsing_rules,
+		          transaction_type, source_submission_id, created_at`,
 		t.ProviderName, senderEmail, currentVersion+1, t.CategoryDefault, t.LogoURL, t.ParsingRules,
+		currentTxType,
 	).Scan(&updated.ID, &updated.ProviderName, &updated.SenderEmail, &updated.Version, &updated.IsCurrent,
-		&updated.CategoryDefault, &updated.LogoURL, &updated.ParsingRules, &updated.CreatedAt)
+		&updated.CategoryDefault, &updated.LogoURL, &updated.ParsingRules,
+		&updated.TransactionType, &updated.SourceSubmissionID, &updated.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("inserting new template version: %w", err)
 	}
@@ -288,6 +319,25 @@ func (r *pgRepository) Delete(ctx context.Context, id string) error {
 			return ErrInUse
 		}
 		return fmt.Errorf("deleting parsing template: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteByID removes exactly one template row by its primary key.
+// Used for rollback of freshly created templates; unlike Delete it does not
+// touch other rows sharing the same sender_email.
+func (r *pgRepository) DeleteByID(ctx context.Context, id string) error {
+	result, err := database.From(ctx, r.db).Exec(ctx,
+		`DELETE FROM parsing_templates WHERE id = $1`, id,
+	)
+	if err != nil {
+		if pgerr.IsForeignKeyViolation(err) {
+			return ErrInUse
+		}
+		return fmt.Errorf("deleting parsing template by id: %w", err)
 	}
 	if result.RowsAffected() == 0 {
 		return ErrNotFound

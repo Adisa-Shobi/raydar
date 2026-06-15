@@ -28,11 +28,15 @@ type NotificationPreferences struct {
 	Thresholds NotificationThresholds  `json:"thresholds"`
 }
 
-// ChannelsFor returns the channels enabled for a category, defaulting to
-// in_app-only when the category is unknown to the user's stored prefs.
+// ChannelsFor returns the channels enabled for a category. If the user has no
+// stored preference for a category, defaults to all-on for categories in
+// CategoryDefaultsAllOn, or in_app-only otherwise.
 func (p NotificationPreferences) ChannelsFor(category string) ChannelPrefs {
 	if c, ok := p.Channels[category]; ok {
 		return c
+	}
+	if CategoryDefaultsAllOn[category] {
+		return ChannelPrefs{Push: true, Email: true, InApp: true}
 	}
 	return ChannelPrefs{InApp: true}
 }

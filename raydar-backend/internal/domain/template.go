@@ -6,16 +6,18 @@ import (
 )
 
 type ParsingTemplate struct {
-	ID              string
-	ProviderName    string
-	SenderEmail     string
-	Version         int
-	IsCurrent       bool
-	CategoryDefault *string
-	LogoURL         *string
-	ParsingRules    json.RawMessage
-	Regions         []string // populated by JOIN, not stored on template
-	CreatedAt       time.Time
+	ID                 string
+	ProviderName       string
+	SenderEmail        string
+	Version            int
+	IsCurrent          bool
+	CategoryDefault    *string
+	LogoURL            *string
+	ParsingRules       json.RawMessage
+	Regions            []string // populated by JOIN, not stored on template
+	TransactionType    string   // "credit" | "debit" | "reversal"
+	SourceSubmissionID *string
+	CreatedAt          time.Time
 }
 
 type ParsingRules struct {

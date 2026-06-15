@@ -17,13 +17,20 @@ type Mock struct {
 	mu sync.Mutex
 
 	Intents       map[string]*domain.TemplateSubmission // by id
-	ApprovedByKey map[string]bool                       // key = user|bank|country
+	ApprovedByKey map[string]bool                       // key = user|bank|txtype
 
 	// Error injection — leave nil for the default code path.
 	CreateErr          error
 	ConfirmErr         error
 	DiscardErr         error
 	HasActiveIntentErr error
+	SystemRejectErr    error
+
+	// Admin injection — leave nil for default (not-found / success).
+	ForAdminResult *domain.TemplateSubmission
+	ForAdminErr    error
+	ApproveErr     error
+	RejectErr      error
 
 	// Call counters (always tracked).
 	CreateCalls          int
@@ -31,6 +38,7 @@ type Mock struct {
 	DiscardCalls         int
 	AttachCalls          int
 	HasActiveIntentCalls int
+	SystemRejectCalls    int
 }
 
 func New() *Mock {
@@ -40,7 +48,7 @@ func New() *Mock {
 	}
 }
 
-func Key(user, bank, country string) string { return user + "|" + bank + "|" + country }
+func Key(user, bank, txType string) string { return user + "|" + bank + "|" + txType }
 
 func (m *Mock) CreateIntent(_ context.Context, p templatesubmission.CreateIntentParams) (*domain.TemplateSubmission, error) {
 	m.mu.Lock()
@@ -49,21 +57,21 @@ func (m *Mock) CreateIntent(_ context.Context, p templatesubmission.CreateIntent
 	if m.CreateErr != nil {
 		return nil, m.CreateErr
 	}
-	if m.ApprovedByKey[Key(p.UserID, p.BankName, p.Country)] {
+	if m.ApprovedByKey[Key(p.UserID, p.BankName, p.TransactionType)] {
 		return nil, templatesubmission.ErrBankAlreadyApproved
 	}
 	now := time.Now()
 	sub := &domain.TemplateSubmission{
-		ID:             "intent-" + p.Token,
-		UserID:         p.UserID,
-		BankName:       p.BankName,
-		Country:        p.Country,
-		Status:         domain.SubmissionStatusAwaitingForward,
-		Token:          p.Token,
-		TokenExpiresAt: p.TokenExpiresAt,
-		SubmittedAt:    now,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ID:              "intent-" + p.Token,
+		UserID:          p.UserID,
+		BankName:        p.BankName,
+		TransactionType: p.TransactionType,
+		Status:          domain.SubmissionStatusAwaitingForward,
+		Token:           p.Token,
+		TokenExpiresAt:  p.TokenExpiresAt,
+		SubmittedAt:     now,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 	m.Intents[sub.ID] = sub
 	return sub, nil
@@ -226,6 +234,46 @@ func (m *Mock) ExpireIntent(intentID string) {
 	if in, ok := m.Intents[intentID]; ok {
 		in.TokenExpiresAt = time.Now().Add(-1 * time.Hour)
 	}
+}
+
+func (m *Mock) SystemReject(_ context.Context, submissionID, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.SystemRejectCalls++
+	if m.SystemRejectErr != nil {
+		return m.SystemRejectErr
+	}
+	in, ok := m.Intents[submissionID]
+	if !ok || in.Status != domain.SubmissionStatusAwaitingForward {
+		return templatesubmission.ErrWrongState
+	}
+	in.Status = domain.SubmissionStatusRejected
+	return nil
+}
+
+// --- Admin methods ---
+
+func (m *Mock) ListPending(_ context.Context, _, _ string, _, _ int) ([]domain.TemplateSubmission, int, error) {
+	return nil, 0, nil
+}
+
+func (m *Mock) GetForAdmin(_ context.Context, _ string) (*domain.TemplateSubmission, error) {
+	if m.ForAdminErr != nil {
+		return nil, m.ForAdminErr
+	}
+	if m.ForAdminResult != nil {
+		cp := *m.ForAdminResult
+		return &cp, nil
+	}
+	return nil, templatesubmission.ErrNotFound
+}
+
+func (m *Mock) Approve(_ context.Context, _, _ string, _ []string) error {
+	return m.ApproveErr
+}
+
+func (m *Mock) Reject(_ context.Context, _, _, _ string) error {
+	return m.RejectErr
 }
 
 var _ templatesubmission.Repository = (*Mock)(nil)
