@@ -171,6 +171,7 @@ type RulesFormState = {
   currency: string;
   currencyPattern: string;
   typePattern: string;
+  typeDefault: string;
   logoUrl: string;
   categoryDefault: string;
   emailInput: string;
@@ -200,6 +201,7 @@ function initialFormState(senderEmail: string, declaredType?: string): RulesForm
     currency: "",
     currencyPattern: "",
     typePattern: "",
+    typeDefault: "",
     logoUrl: "",
     categoryDefault: "",
     emailInput: senderEmail,
@@ -266,6 +268,7 @@ function ReviewView({ submission }: { submission: Submission }) {
       ...(form.currency ? { currency: form.currency } : {}),
       ...(form.currencyPattern ? { currency_pattern: form.currencyPattern } : {}),
       ...(form.typePattern ? { type_pattern: form.typePattern } : {}),
+      ...(form.typeDefault ? { type_default: form.typeDefault } : {}),
     };
   }
 
@@ -426,13 +429,14 @@ function ReviewView({ submission }: { submission: Submission }) {
           />
         </Field>
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Merchant type">
-            <TextInput
+          <Field label="Merchant extraction type">
+            <select
               value={form.merchantType}
-              onChange={(v) => dispatch({ type: "setField", field: "merchantType", value: v })}
-              required
-              placeholder="regex"
-            />
+              disabled
+              className="w-full bg-surface-high rounded-lg px-4 py-3 text-sm text-on-surface focus:outline-none appearance-none opacity-60 cursor-not-allowed"
+            >
+              <option value="regex">regex</option>
+            </select>
           </Field>
           <Field label="Merchant pattern">
             <MonoInput
@@ -476,6 +480,26 @@ function ReviewView({ submission }: { submission: Submission }) {
             onChange={(v) => dispatch({ type: "setField", field: "typePattern", value: v })}
             placeholder="e.g. (debit|credit|reversal)"
           />
+        </Field>
+        <Field
+          label="Type default"
+          optional
+          hint="Fallback used during test — each approved template's default is fixed to its own type"
+        >
+          <select
+            value={form.typeDefault}
+            onChange={(e) =>
+              dispatch({ type: "setField", field: "typeDefault", value: e.target.value })
+            }
+            className="w-full bg-surface-high rounded-lg px-4 py-3 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 appearance-none"
+          >
+            <option value="">None</option>
+            {ALL_TX_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
         </Field>
       </section>
 

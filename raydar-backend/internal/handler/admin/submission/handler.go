@@ -37,6 +37,7 @@ type rulesRequest struct {
 	Currency           *string                   `json:"currency"`
 	CurrencyPattern    *string                   `json:"currency_pattern"`
 	TypePattern        *string                   `json:"type_pattern"`
+	TypeDefault        *string                   `json:"type_default"`
 }
 
 type testRequest struct {
@@ -134,6 +135,7 @@ func toRules(r rulesRequest) domain.ParsingRules {
 		Currency:           r.Currency,
 		CurrencyPattern:    r.CurrencyPattern,
 		TypePattern:        r.TypePattern,
+		TypeDefault:        r.TypeDefault,
 	}
 }
 
