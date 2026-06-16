@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import DOMPurify from "dompurify";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useReducer, useState } from "react";
+import { use, useEffect, useReducer, useRef, useState } from "react";
 import { Nav } from "@/components/Nav";
 import { STATUS_LABELS, STATUS_STYLES } from "@/lib/submission-status";
 import {
@@ -27,7 +28,7 @@ async function fetchSubmission(id: string): Promise<Submission> {
 }
 
 async function fetchTemplatesBySender(senderEmail: string): Promise<Template[]> {
-  const params = new URLSearchParams({ sender_email: senderEmail });
+  const params = new URLSearchParams({ bank_email: senderEmail });
   const res = await fetch(`/api/templates?${params}`);
   if (!res.ok) return [];
   const data: TemplateListResponse = await res.json();
@@ -230,13 +231,13 @@ function formReducer(state: RulesFormState, action: FormAction): RulesFormState 
 // ─── Active review view (pending) ────────────────────────────────────────────
 
 function ReviewView({ submission }: { submission: Submission }) {
-  const senderEmail = submission.emails[0]?.sender_email ?? "";
+  const bankEmail = submission.emails[0]?.bank_email ?? "";
   const router = useRouter();
   const queryClient = useQueryClient();
   const [form, dispatch] = useReducer(
     formReducer,
-    { senderEmail, declaredType: submission.transaction_type },
-    ({ senderEmail, declaredType }) => initialFormState(senderEmail, declaredType)
+    { bankEmail, declaredType: submission.transaction_type },
+    ({ bankEmail, declaredType }) => initialFormState(bankEmail, declaredType)
   );
   const [emailIndex, setEmailIndex] = useState(0);
   const [showRejectModal, setShowRejectModal] = useState(false);
@@ -287,7 +288,7 @@ function ReviewView({ submission }: { submission: Submission }) {
     mutationFn: async (): Promise<{ templates: { id: string; transaction_type: string }[] }> => {
       const types = Array.from(form.selectedTypes).filter((t) => !coveredTypes.has(t));
       const payload: ApproveInput = {
-        sender_email: form.emailInput,
+        bank_email: form.emailInput,
         rules: buildRules(),
         types: types as TxType[],
         regions: form.selectedRegions,
@@ -357,7 +358,7 @@ function ReviewView({ submission }: { submission: Submission }) {
       <section className="space-y-5 animate-enter stagger-3">
         <SectionHeading>Provider details</SectionHeading>
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Sender email">
+          <Field label="Bank email">
             <TextInput
               type="email"
               value={form.emailInput}
@@ -611,29 +612,102 @@ function EmailsSection({ emails }: { emails: SubmissionEmail[] }) {
         Sample email{emails.length !== 1 ? "s" : ""}
       </p>
       {emails.map((email, i) => (
-        <div key={email?.id ?? i} className="bg-surface-lowest rounded-2xl overflow-hidden">
-          {(email?.subject || email?.sender_email) && (
-            <div className="px-6 py-4 border-b border-outline-variant/10 space-y-1">
-              {email.sender_email && (
-                <p className="text-xs text-on-surface-variant font-mono">
-                  From: {email.sender_email}
-                </p>
-              )}
-              {email.subject && (
-                <p className="text-xs text-on-surface-variant">Subject: {email.subject}</p>
-              )}
-              {email.received_at && (
-                <p className="text-xs text-outline">{formatDate(email.received_at)}</p>
-              )}
-            </div>
-          )}
-          <pre className="px-6 py-5 text-xs font-mono text-on-surface leading-relaxed overflow-x-auto whitespace-pre-wrap break-words">
-            {email?.body ?? ""}
-          </pre>
-        </div>
+        <EmailCard key={email?.id ?? i} email={email} />
       ))}
     </div>
   );
+}
+
+function EmailCard({ email }: { email: SubmissionEmail }) {
+  const [viewMode, setViewMode] = useState<"raw" | "rendered">("raw");
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  function handleCopy() {
+    navigator.clipboard.writeText(stripForwardedWrapper(email?.body ?? ""));
+    setCopied(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCopied(false), 1500);
+  }
+
+  return (
+    <div className="bg-surface-lowest rounded-2xl overflow-hidden">
+      {/* Header: metadata + controls */}
+      <div className="px-6 py-4 border-b border-outline-variant/10">
+        <div className="flex items-start gap-4">
+          {/* Left: metadata */}
+          <div className="space-y-1 min-w-0 flex-1">
+            {email?.bank_email && (
+              <p className="text-xs text-on-surface-variant font-mono">From: {email.bank_email}</p>
+            )}
+            {email?.subject && (
+              <p className="text-xs text-on-surface-variant">Subject: {email.subject}</p>
+            )}
+            {email?.received_at && (
+              <p className="text-xs text-outline">{formatDate(email.received_at)}</p>
+            )}
+          </div>
+
+          {/* Right: Raw / Rendered toggle + Copy */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="flex rounded-lg overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setViewMode("raw")}
+                className={`text-xs px-2.5 py-1 transition-colors ${
+                  viewMode === "raw"
+                    ? "bg-primary text-on-primary"
+                    : "bg-surface-high text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                Raw
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("rendered")}
+                className={`text-xs px-2.5 py-1 transition-colors ${
+                  viewMode === "rendered"
+                    ? "bg-primary text-on-primary"
+                    : "bg-surface-high text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                Rendered
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="text-xs text-on-surface-variant hover:text-on-surface transition-colors"
+            >
+              {copied ? "Copied ✓" : "Copy"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Body */}
+      {viewMode === "raw" ? (
+        <pre className="px-6 py-5 text-xs font-mono text-on-surface leading-relaxed overflow-x-auto whitespace-pre-wrap break-words">
+          {email?.body ?? ""}
+        </pre>
+      ) : (
+        <RenderedEmailBody html={email?.body ?? ""} />
+      )}
+    </div>
+  );
+}
+
+function RenderedEmailBody({ html }: { html: string }) {
+  const sanitized = DOMPurify.sanitize(html);
+  const cls = "px-6 py-5 text-sm text-on-surface leading-relaxed overflow-x-auto max-w-none";
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
+  return <div dangerouslySetInnerHTML={{ __html: sanitized }} className={cls} />;
 }
 
 // ─── Test result card ─────────────────────────────────────────────────────────
@@ -869,4 +943,20 @@ function formatDate(iso: string) {
     month: "short",
     year: "numeric",
   });
+}
+
+// Best-effort: strips the Gmail forwarded-message wrapper divs (.gmail_attr,
+// .gmail_extra) so the copy contains just the bank email's own HTML structure.
+// Falls back to the original string if DOMParser is unavailable or throws.
+function stripForwardedWrapper(html: string): string {
+  if (typeof window === "undefined") return html;
+  try {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.querySelectorAll(".gmail_attr, .gmail_extra").forEach((el) => {
+      el.remove();
+    });
+    return doc.body.innerHTML;
+  } catch {
+    return html;
+  }
 }

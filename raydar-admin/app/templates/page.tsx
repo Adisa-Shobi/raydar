@@ -149,7 +149,7 @@ export default function TemplatesPage() {
                     <div className="min-w-0">
                       <p className="font-semibold text-primary truncate">{t.provider_name}</p>
                       <p className="text-xs text-on-surface-variant mt-0.5 truncate">
-                        {t.sender_email}
+                        {t.bank_email}
                       </p>
                     </div>
                   </div>

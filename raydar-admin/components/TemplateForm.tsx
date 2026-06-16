@@ -29,7 +29,7 @@ export function TemplateForm({ mode, initial }: Props) {
   const router = useRouter();
 
   const [providerName, setProviderName] = useState(initial?.provider_name ?? "");
-  const [senderEmail, setSenderEmail] = useState(initial?.sender_email ?? "");
+  const [bankEmail, setBankEmail] = useState(initial?.bank_email ?? "");
   const [logoUrl, setLogoUrl] = useState(initial?.logo_url ?? "");
   const [categoryDefault, setCategoryDefault] = useState(initial?.category_default ?? "");
   const [selectedRegions, setSelectedRegions] = useState<string[]>(initial?.regions ?? []);
@@ -87,7 +87,7 @@ export function TemplateForm({ mode, initial }: Props) {
     if (mode === "create") {
       return {
         provider_name: providerName,
-        sender_email: senderEmail,
+        bank_email: bankEmail,
         ...(logoUrl ? { logo_url: logoUrl } : {}),
         ...(categoryDefault ? { category_default: categoryDefault } : {}),
         regions: selectedRegions,
@@ -130,11 +130,11 @@ export function TemplateForm({ mode, initial }: Props) {
           />
         </Field>
         {mode === "create" && (
-          <Field label="Sender email">
+          <Field label="Bank email">
             <TextInput
               type="email"
-              value={senderEmail}
-              onChange={setSenderEmail}
+              value={bankEmail}
+              onChange={setBankEmail}
               required
               placeholder="alerts@acmebank.com"
             />

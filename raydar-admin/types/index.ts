@@ -16,7 +16,7 @@ export interface ParsingRules {
 export interface Template {
   id: string;
   provider_name: string;
-  sender_email: string;
+  bank_email: string;
   transaction_type?: string;
   version: number;
   is_current: boolean;
@@ -85,7 +85,7 @@ export interface AdminToken {
 
 export interface CreateTemplateInput {
   provider_name: string;
-  sender_email: string;
+  bank_email: string;
   category_default?: string;
   logo_url?: string;
   regions: string[];
@@ -117,7 +117,7 @@ export interface SubmissionEmail {
   id: string;
   subject: string;
   body: string;
-  sender_email: string;
+  bank_email: string;
   received_at: string | null;
 }
 
@@ -142,7 +142,7 @@ export const ALL_TX_TYPES = ["debit", "credit", "reversal"] as const;
 export type TxType = (typeof ALL_TX_TYPES)[number];
 
 export interface ApproveInput {
-  sender_email: string;
+  bank_email: string;
   logo_url?: string;
   category_default?: string;
   regions: string[];
