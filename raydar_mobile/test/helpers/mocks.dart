@@ -86,7 +86,7 @@ final testTemplates = [
   SenderTemplate(
     id: 'tmpl-1',
     providerName: 'Chase Bank',
-    senderEmail: 'alerts@chase.com',
+    bankEmail: 'alerts@chase.com',
     version: 1,
     isCurrent: true,
     regions: const ['us'],
@@ -95,7 +95,7 @@ final testTemplates = [
   SenderTemplate(
     id: 'tmpl-2',
     providerName: 'Barclays',
-    senderEmail: 'noreply@barclays.co.uk',
+    bankEmail: 'noreply@barclays.co.uk',
     version: 1,
     isCurrent: true,
     regions: const ['gb'],
@@ -104,7 +104,7 @@ final testTemplates = [
   SenderTemplate(
     id: 'tmpl-3',
     providerName: 'Access Bank',
-    senderEmail: 'alerts@accessbank.com',
+    bankEmail: 'alerts@accessbank.com',
     version: 1,
     isCurrent: true,
     regions: const ['ng'],
@@ -346,7 +346,7 @@ final testRedactedEmail = TemplateSubmissionEmail(
   id: 'email-1',
   subject: 'Account Alert',
   body: 'Dear [REDACTED], your account [REDACTED] received NGN 1,200.00',
-  senderEmail: '[REDACTED]@zenithbank.com',
+  bankEmail: '[REDACTED]@zenithbank.com',
   receivedAt: DateTime(2025, 1, 1, 9, 15),
   redactionMetadata: const RedactionMetadata(
     counts: {'email': 1, 'account_number': 1, 'name_pattern': 1},

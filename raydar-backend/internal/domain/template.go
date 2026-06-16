@@ -8,7 +8,7 @@ import (
 type ParsingTemplate struct {
 	ID                 string
 	ProviderName       string
-	SenderEmail        string
+	BankEmail          string
 	Version            int
 	IsCurrent          bool
 	CategoryDefault    *string

@@ -49,7 +49,7 @@ type sampleEmailResponse struct {
 	ID                string                   `json:"id"`
 	Subject           string                   `json:"subject"`
 	Body              string                   `json:"body"`
-	SenderEmail       string                   `json:"sender_email,omitempty"`
+	BankEmail         string                   `json:"bank_email,omitempty"`
 	ReceivedAt        *time.Time               `json:"received_at,omitempty"`
 	RedactionMetadata domain.RedactionMetadata `json:"redaction_metadata"`
 }
@@ -78,7 +78,7 @@ func toSampleEmailResponses(emails []domain.TemplateSubmissionEmail) []sampleEma
 			ID:                e.ID,
 			Subject:           e.Subject,
 			Body:              e.Body,
-			SenderEmail:       e.SenderEmail,
+			BankEmail:         e.BankEmail,
 			ReceivedAt:        e.ReceivedAt,
 			RedactionMetadata: e.RedactionMetadata,
 		}

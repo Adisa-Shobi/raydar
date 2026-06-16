@@ -64,7 +64,7 @@ type rulesRequest struct {
 
 type createRequest struct {
 	ProviderName    string       `json:"provider_name"    validate:"required"`
-	SenderEmail     string       `json:"sender_email"     validate:"required,email"`
+	BankEmail       string       `json:"bank_email"       validate:"required,email"`
 	CategoryDefault *string      `json:"category_default"`
 	LogoURL         *string      `json:"logo_url"`
 	Regions         []string     `json:"regions"`
@@ -93,7 +93,7 @@ type testRequest struct {
 type templateResponse struct {
 	ID              string          `json:"id"`
 	ProviderName    string          `json:"provider_name"`
-	SenderEmail     string          `json:"sender_email"`
+	BankEmail       string          `json:"bank_email"`
 	Version         int             `json:"version"`
 	IsCurrent       bool            `json:"is_current"`
 	CategoryDefault *string         `json:"category_default,omitempty"`
@@ -141,7 +141,7 @@ func toTemplateResponse(t *domain.ParsingTemplate) templateResponse {
 	return templateResponse{
 		ID:              t.ID,
 		ProviderName:    t.ProviderName,
-		SenderEmail:     t.SenderEmail,
+		BankEmail:       t.BankEmail,
 		Version:         t.Version,
 		IsCurrent:       t.IsCurrent,
 		CategoryDefault: t.CategoryDefault,
@@ -230,7 +230,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 
 	created, provErr := h.service.Create(c.Context(), service.CreateTemplateInput{
 		ProviderName:    req.ProviderName,
-		SenderEmail:     req.SenderEmail,
+		BankEmail:       req.BankEmail,
 		CategoryDefault: req.CategoryDefault,
 		LogoURL:         req.LogoURL,
 		Regions:         req.Regions,

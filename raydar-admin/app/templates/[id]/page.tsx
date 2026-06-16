@@ -102,7 +102,7 @@ export default function TemplateDetailPage({ params }: { params: Promise<{ id: s
                 ← Templates
               </Link>
               <h1 className="text-3xl font-semibold text-primary mt-3">{template.provider_name}</h1>
-              <p className="text-sm text-on-surface-variant mt-1">{template.sender_email}</p>
+              <p className="text-sm text-on-surface-variant mt-1">{template.bank_email}</p>
               <div className="flex items-center gap-2 mt-3">
                 {template.regions.map((r) => (
                   <span
@@ -172,7 +172,7 @@ export default function TemplateDetailPage({ params }: { params: Promise<{ id: s
 // ─── Test Panel ───────────────────────────────────────────────────────────────
 
 function TestPanel({ template }: { template: Template }) {
-  const [from, setFrom] = useState(template.sender_email);
+  const [from, setFrom] = useState(template.bank_email);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [receivedAt, setReceivedAt] = useState(() => {

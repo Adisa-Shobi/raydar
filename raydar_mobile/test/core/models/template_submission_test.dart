@@ -43,7 +43,7 @@ void main() {
             'subject': 'Account Alert',
             'body':
                 'Dear [REDACTED], your account [REDACTED] received NGN 1,200',
-            'sender_email': '[REDACTED]@zenithbank.com',
+            'bank_email': '[REDACTED]@zenithbank.com',
             'received_at': '2025-06-02T09:15:00Z',
             'redaction_metadata': {
               'counts': {'email': 1, 'account_number': 1},
@@ -65,7 +65,7 @@ void main() {
 
       final email = sub.latestEmail!;
       expect(email.subject, 'Account Alert');
-      expect(email.senderEmail, '[REDACTED]@zenithbank.com');
+      expect(email.bankEmail, '[REDACTED]@zenithbank.com');
       expect(email.redactionMetadata.counts['email'], 1);
       expect(email.redactionMetadata.totalRedactions, 2);
     });

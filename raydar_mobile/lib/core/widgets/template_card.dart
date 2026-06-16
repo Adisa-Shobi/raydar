@@ -74,7 +74,7 @@ class TemplateCard extends StatelessWidget {
             ),
             SizedBox(height: AppSpacing.xs.h),
             Text(
-              template.senderEmail,
+              template.bankEmail,
               style: text.labelSmall?.copyWith(
                 color: colors.onSurfaceVariant,
                 fontWeight: FontWeight.w400,

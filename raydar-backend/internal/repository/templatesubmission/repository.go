@@ -66,7 +66,7 @@ type CreateIntentParams struct {
 type AttachEmailParams struct {
 	Subject           string
 	Body              string // redacted
-	SenderEmail       string
+	BankEmail         *string // nil when extraction failed; stored as NULL so dedup index ignores it
 	ReceivedAt        *time.Time
 	RedactionMetadata domain.RedactionMetadata
 }
@@ -82,13 +82,13 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 const baseSubmissionColumns = `
-	id, user_id, bank_name, country, sender_email, transaction_type, status, submission_token, token_expires_at,
+	id, user_id, bank_name, country, bank_email, transaction_type, status, submission_token, token_expires_at,
 	submitted_at, reviewed_by, reviewed_at, rejection_reason, reviewed_by_email,
 	created_at, updated_at`
 
 func scanSubmission(row pgx.Row) (*domain.TemplateSubmission, error) {
 	var s domain.TemplateSubmission
-	err := row.Scan(&s.ID, &s.UserID, &s.BankName, &s.Country, &s.SenderEmail, &s.TransactionType, &s.Status,
+	err := row.Scan(&s.ID, &s.UserID, &s.BankName, &s.Country, &s.BankEmail, &s.TransactionType, &s.Status,
 		&s.Token, &s.TokenExpiresAt, &s.SubmittedAt,
 		&s.ReviewedBy, &s.ReviewedAt, &s.RejectionReason, &s.ReviewedByEmail,
 		&s.CreatedAt, &s.UpdatedAt)
@@ -164,13 +164,13 @@ func (r *pgRepository) AttachRedactedEmail(ctx context.Context, intentID string,
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Status guard prevents double-attach via repeated forwards of the same token.
-	// sender_email is denormalized here so the global dedup index can use it.
+	// bank_email is denormalized here so the global dedup index can use it.
 	sub, err := scanSubmission(tx.QueryRow(ctx, `
 		UPDATE template_submissions
-		   SET status = $1, sender_email = $2, updated_at = now()
+		   SET status = $1, bank_email = $2, updated_at = now()
 		 WHERE id = $3 AND status = $4
 		 RETURNING `+baseSubmissionColumns,
-		domain.SubmissionStatusRedactedPreview, email.SenderEmail, intentID, domain.SubmissionStatusAwaitingForward,
+		domain.SubmissionStatusRedactedPreview, email.BankEmail, intentID, domain.SubmissionStatusAwaitingForward,
 	))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -189,11 +189,11 @@ func (r *pgRepository) AttachRedactedEmail(ctx context.Context, intentID string,
 
 	emailRow, err := scanSubmissionEmail(tx.QueryRow(ctx, `
 		INSERT INTO template_submission_emails
-		    (submission_id, subject, body, sender_email, received_at, redaction_metadata)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id, submission_id, subject, body, sender_email, received_at,
+		    (submission_id, subject, body, bank_email, received_at, redaction_metadata)
+		VALUES ($1, $2, $3, COALESCE($4, ''), $5, $6)
+		RETURNING id, submission_id, subject, body, bank_email, received_at,
 		          redaction_metadata, created_at`,
-		sub.ID, email.Subject, email.Body, email.SenderEmail, email.ReceivedAt, metaJSON,
+		sub.ID, email.Subject, email.Body, email.BankEmail, email.ReceivedAt, metaJSON,
 	))
 	if err != nil {
 		return nil, fmt.Errorf("inserting redacted email: %w", err)
@@ -387,7 +387,7 @@ func (r *pgRepository) fetchEmailsForSubmissions(ctx context.Context, submission
 		return out, nil
 	}
 	rows, err := database.From(ctx, r.db).Query(ctx, `
-		SELECT id, submission_id, subject, body, sender_email, received_at,
+		SELECT id, submission_id, subject, body, bank_email, received_at,
 		       redaction_metadata, created_at
 		FROM template_submission_emails
 		WHERE submission_id = ANY($1::uuid[])
@@ -410,7 +410,7 @@ func (r *pgRepository) fetchEmailsForSubmissions(ctx context.Context, submission
 func scanSubmissionEmail(row pgx.Row) (*domain.TemplateSubmissionEmail, error) {
 	var e domain.TemplateSubmissionEmail
 	var metaJSON []byte
-	if err := row.Scan(&e.ID, &e.SubmissionID, &e.Subject, &e.Body, &e.SenderEmail,
+	if err := row.Scan(&e.ID, &e.SubmissionID, &e.Subject, &e.Body, &e.BankEmail,
 		&e.ReceivedAt, &metaJSON, &e.CreatedAt,
 	); err != nil {
 		return nil, fmt.Errorf("scanning submission email: %w", err)

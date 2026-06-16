@@ -185,8 +185,8 @@ class _EmailCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if ((email?.senderEmail ?? '').isNotEmpty)
-                  _MetaRow(label: 'From', value: email!.senderEmail!),
+                if ((email?.bankEmail ?? '').isNotEmpty)
+                  _MetaRow(label: 'From', value: email!.bankEmail!),
                 if ((email?.subject ?? '').isNotEmpty)
                   _MetaRow(label: 'Subject', value: email!.subject),
                 if (email?.receivedAt != null)

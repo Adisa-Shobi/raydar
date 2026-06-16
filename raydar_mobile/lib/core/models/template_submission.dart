@@ -57,7 +57,7 @@ class TemplateSubmissionEmail {
     required this.id,
     required this.subject,
     required this.body,
-    this.senderEmail,
+    this.bankEmail,
     this.receivedAt,
     required this.redactionMetadata,
   });
@@ -67,7 +67,7 @@ class TemplateSubmissionEmail {
 
   /// Redacted body — personal info already stripped server-side.
   final String body;
-  final String? senderEmail;
+  final String? bankEmail;
   final DateTime? receivedAt;
   final RedactionMetadata redactionMetadata;
 
@@ -78,7 +78,7 @@ class TemplateSubmissionEmail {
       id: json['id'] as String,
       subject: json['subject'] as String? ?? '',
       body: json['body'] as String? ?? '',
-      senderEmail: json['sender_email'] as String?,
+      bankEmail: json['bank_email'] as String?,
       receivedAt: received == null ? null : DateTime.parse(received),
       redactionMetadata: rawMeta is Map<String, dynamic>
           ? RedactionMetadata.fromJson(rawMeta)
