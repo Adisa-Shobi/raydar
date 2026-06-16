@@ -6,7 +6,7 @@ void main() {
     final validJson = {
       'id': 'tmpl-1',
       'provider_name': 'Chase Bank',
-      'sender_email': 'alerts@chase.com',
+      'bank_email': 'alerts@chase.com',
       'version': 1,
       'is_current': true,
       'category_default': 'banking',
@@ -21,7 +21,7 @@ void main() {
 
         expect(template.id, 'tmpl-1');
         expect(template.providerName, 'Chase Bank');
-        expect(template.senderEmail, 'alerts@chase.com');
+        expect(template.bankEmail, 'alerts@chase.com');
         expect(template.version, 1);
         expect(template.isCurrent, isTrue);
         expect(template.categoryDefault, 'banking');

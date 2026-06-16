@@ -82,7 +82,7 @@ CREATE TRIGGER trg_oauth_updated_at
 CREATE TABLE parsing_templates (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     provider_name    TEXT NOT NULL,
-    sender_email     TEXT NOT NULL,
+    bank_email       TEXT NOT NULL,
     version          INTEGER NOT NULL,
     is_current       BOOLEAN NOT NULL DEFAULT true,
     category_default TEXT,
@@ -91,10 +91,10 @@ CREATE TABLE parsing_templates (
 
     parsing_rules    JSONB NOT NULL,
 
-    CONSTRAINT uq_template_version UNIQUE (sender_email, version)
+    CONSTRAINT uq_template_version UNIQUE (bank_email, version)
 );
 
-CREATE INDEX idx_template_current ON parsing_templates (sender_email)
+CREATE INDEX idx_template_current ON parsing_templates (bank_email)
     WHERE is_current = true;
 
 -- ============================================================
@@ -158,14 +158,14 @@ CREATE TRIGGER trg_template_submissions_updated_at
     BEFORE UPDATE ON template_submissions
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- subject + sender_email default to '' so Go scanners can read into plain
+-- subject + bank_email default to '' so Go scanners can read into plain
 -- string fields ('' means "not provided").
 CREATE TABLE template_submission_emails (
     id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     submission_id      UUID NOT NULL REFERENCES template_submissions(id) ON DELETE CASCADE,
     subject            TEXT NOT NULL DEFAULT '',
     body               TEXT NOT NULL,
-    sender_email       TEXT NOT NULL DEFAULT '',
+    bank_email         TEXT NOT NULL DEFAULT '',
     received_at        TIMESTAMPTZ,
     redaction_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -179,7 +179,7 @@ CREATE INDEX idx_template_submission_emails_submission
 -- ============================================================
 
 -- 1. M-Pesa (Safaricom)
-INSERT INTO parsing_templates (id, provider_name, sender_email, version, is_current, category_default, parsing_rules) VALUES
+INSERT INTO parsing_templates (id, provider_name, bank_email, version, is_current, category_default, parsing_rules) VALUES
     ('00000000-0000-0000-0000-000000000001', 'M-Pesa (Safaricom)', 'mpesa@safaricom.co.ke', 1, true, 'Transfers & Payments',
      '{"amount_pattern": "Ksh([0-9,]+\\.?\\d*)", "merchant_extraction": {"type": "regex", "pattern": "(?:sent to|paid to|received from)\\s+(.+?)\\s+on"}, "date_formats": ["2/1/06", "2006-01-02"], "currency": "KES"}'::jsonb);
 
@@ -187,7 +187,7 @@ INSERT INTO parsing_template_regions (template_id, region_code) VALUES
     ('00000000-0000-0000-0000-000000000001', 'east_africa');
 
 -- 2. UBA
-INSERT INTO parsing_templates (id, provider_name, sender_email, version, is_current, category_default, parsing_rules) VALUES
+INSERT INTO parsing_templates (id, provider_name, bank_email, version, is_current, category_default, parsing_rules) VALUES
     ('00000000-0000-0000-0000-000000000002', 'UBA', 'UBA.Alert@ubagroup.com', 1, true, 'Transfers & Payments',
      '{"amount_pattern": "Transaction Amount</td>\\s*<td[^>]*>([\\d,]+\\.\\d{2})</td>", "currency_pattern": "Transaction Currency</td>\\s*<td[^>]*>([A-Z]{3})</td>", "merchant_extraction": {"type": "regex", "pattern": "Transaction Narration</td>\\s*<td[^>]*>(.+?)</td>"}, "date_formats": ["02-Jan-2006 15:04"], "type_pattern": "(?i)(credit|debit|reversal)"}'::jsonb);
 

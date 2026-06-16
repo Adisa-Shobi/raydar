@@ -237,11 +237,11 @@ func (m *mockTemplateRepo) FindByID(_ context.Context, id string) (*domain.Parsi
 	return nil, nil
 }
 
-func (m *mockTemplateRepo) FindBySenderEmail(_ context.Context, senderEmail, transactionType string) (*domain.ParsingTemplate, error) {
+func (m *mockTemplateRepo) FindByBankEmail(_ context.Context, bankEmail, transactionType string) (*domain.ParsingTemplate, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.templates {
-		if m.templates[i].SenderEmail == senderEmail && m.templates[i].TransactionType == transactionType && m.templates[i].IsCurrent {
+		if m.templates[i].BankEmail == bankEmail && m.templates[i].TransactionType == transactionType && m.templates[i].IsCurrent {
 			t := m.templates[i]
 			return &t, nil
 		}
@@ -618,7 +618,7 @@ func makeTemplate(id, providerName, senderEmail string, version int) domain.Pars
 	return domain.ParsingTemplate{
 		ID:           id,
 		ProviderName: providerName,
-		SenderEmail:  senderEmail,
+		BankEmail:    senderEmail,
 		Version:      version,
 		IsCurrent:    true,
 		ParsingRules: rules,

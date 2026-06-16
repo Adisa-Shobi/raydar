@@ -45,7 +45,7 @@ type testRequest struct {
 }
 
 type approveRequest struct {
-	SenderEmail     string       `json:"sender_email"     validate:"required,email"`
+	BankEmail       string       `json:"bank_email"       validate:"required,email"`
 	LogoURL         *string      `json:"logo_url"`
 	CategoryDefault *string      `json:"category_default"`
 	Regions         []string     `json:"regions"`
@@ -63,7 +63,7 @@ type emailResponse struct {
 	ID          string  `json:"id"`
 	Subject     string  `json:"subject"`
 	Body        string  `json:"body"`
-	SenderEmail string  `json:"sender_email"`
+	BankEmail   string  `json:"bank_email"`
 	ReceivedAt  *string `json:"received_at"`
 }
 
@@ -103,7 +103,7 @@ func toSubmissionResponse(s *domain.TemplateSubmission) submissionResponse {
 			ID:          e.ID,
 			Subject:     e.Subject,
 			Body:        e.Body,
-			SenderEmail: e.SenderEmail,
+			BankEmail:   e.BankEmail,
 			ReceivedAt:  recAt,
 		}
 	}
@@ -206,7 +206,7 @@ func (h *Handler) Approve(c *fiber.Ctx) error {
 	adminEmail := c.Locals("user").(*domain.AuthUser).Email
 
 	templates, provErr := h.svc.AdminApprove(c.Context(), c.Params("id"), adminEmail, service.AdminApproveInput{
-		SenderEmail:     req.SenderEmail,
+		BankEmail:       req.BankEmail,
 		LogoURL:         req.LogoURL,
 		CategoryDefault: req.CategoryDefault,
 		Regions:         req.Regions,

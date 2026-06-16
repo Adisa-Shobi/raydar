@@ -111,7 +111,7 @@ func makeTemplate(id, provider, senderEmail string) *domain.ParsingTemplate {
 	return &domain.ParsingTemplate{
 		ID:           id,
 		ProviderName: provider,
-		SenderEmail:  senderEmail,
+		BankEmail:    senderEmail,
 		Version:      1,
 		IsCurrent:    true,
 		Regions:      []string{"KE"},
@@ -123,7 +123,7 @@ func makeTemplate(id, provider, senderEmail string) *domain.ParsingTemplate {
 func validCreateBody() map[string]any {
 	return map[string]any{
 		"provider_name": "M-Pesa",
-		"sender_email":  "mpesa@safaricom.co.ke",
+		"bank_email":    "mpesa@safaricom.co.ke",
 		"regions":       []string{"KE"},
 		"rules": map[string]any{
 			"amount_pattern": `KES([\d,]+\.\d{2})`,
@@ -320,12 +320,12 @@ func TestCreate_MissingProviderName_Returns400(t *testing.T) {
 	}
 }
 
-func TestCreate_InvalidSenderEmail_Returns400(t *testing.T) {
+func TestCreate_InvalidBankEmail_Returns400(t *testing.T) {
 	svc := &mockTemplateService{}
 	app := setupApp(svc, &mockParseFailureSvc{})
 
 	body := validCreateBody()
-	body["sender_email"] = "not-an-email"
+	body["bank_email"] = "not-an-email"
 	resp := doRequest(app, http.MethodPost, "/templates/", body)
 
 	if resp.StatusCode != http.StatusBadRequest {
@@ -333,12 +333,12 @@ func TestCreate_InvalidSenderEmail_Returns400(t *testing.T) {
 	}
 }
 
-func TestCreate_InvalidSenderEmail_ErrorMessageDescribesFormat(t *testing.T) {
+func TestCreate_InvalidBankEmail_ErrorMessageDescribesFormat(t *testing.T) {
 	svc := &mockTemplateService{}
 	app := setupApp(svc, &mockParseFailureSvc{})
 
 	body := validCreateBody()
-	body["sender_email"] = "not-an-email"
+	body["bank_email"] = "not-an-email"
 	resp := doRequest(app, http.MethodPost, "/templates/", body)
 
 	if resp.StatusCode != http.StatusBadRequest {

@@ -108,13 +108,24 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 		return err
 	}
 
-	// Dedup gate: if an approved template already covers this sender×type, reject
+	bankEmail := ExtractForwardedFrom(msg.Body)
+	var bankEmailPtr *string
+	if bankEmail == "" {
+		s.logger.WarnContext(ctx, "could not extract bank email from forwarded body",
+			"intent_id", intent.ID,
+			"event", "bank_email_extraction_failed")
+	} else {
+		bankEmailPtr = &bankEmail
+	}
+
+	// Dedup gate: if an approved template already covers this bank×type, reject
 	// the intent immediately — no preview needed, no admin queue entry.
-	if s.templateSvc != nil {
-		_, tplErr := s.templateSvc.FindBySenderEmail(ctx, msg.From, intent.TransactionType)
+	// Skip when bankEmail is unknown (extraction failed); admin fills it in manually.
+	if s.templateSvc != nil && bankEmail != "" {
+		_, tplErr := s.templateSvc.FindByBankEmail(ctx, bankEmail, intent.TransactionType)
 		if tplErr == nil {
 			reason := fmt.Sprintf("%s: approved template already exists for %s %s",
-				CodeTemplateAlreadyCovered, msg.From, intent.TransactionType)
+				CodeTemplateAlreadyCovered, bankEmail, intent.TransactionType)
 			if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
 				if errors.Is(rejectErr, templatesubmission.ErrWrongState) {
 					// Another worker already advanced the submission past awaiting_forward;
@@ -151,7 +162,7 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 	_, err = s.repo.AttachRedactedEmail(ctx, intent.ID, templatesubmission.AttachEmailParams{
 		Subject:           msg.Subject,
 		Body:              redactedBody,
-		SenderEmail:       msg.From,
+		BankEmail:         bankEmailPtr,
 		ReceivedAt:        receivedAt,
 		RedactionMetadata: meta,
 	})
@@ -162,10 +173,14 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 			return ErrStaleSubmissionToken
 		}
 		// Another user's submission already reached redacted_preview for this
-		// sender+type. Reject this intent and treat the call as a no-op.
+		// bank+type. Reject this intent and treat the call as a no-op.
 		if errors.Is(err, templatesubmission.ErrBankAlreadyApproved) {
+			bankLabel := bankEmail
+			if bankLabel == "" {
+				bankLabel = "<unknown>"
+			}
 			reason := fmt.Sprintf("%s: another submission already covers %s %s",
-				CodeTemplateAlreadyCovered, msg.From, intent.TransactionType)
+				CodeTemplateAlreadyCovered, bankLabel, intent.TransactionType)
 			if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
 				if !errors.Is(rejectErr, templatesubmission.ErrWrongState) {
 					s.logger.ErrorContext(ctx, "race-reject failed",
@@ -271,7 +286,7 @@ var validTransactionTypes = []string{"credit", "debit", "reversal"}
 
 // AdminApproveInput is the payload for AdminApprove.
 type AdminApproveInput struct {
-	SenderEmail     string
+	BankEmail       string
 	LogoURL         *string
 	CategoryDefault *string
 	Regions         []string
@@ -331,7 +346,7 @@ func (s *TemplateSubmissionService) AdminApprove(
 
 		tpl, provErr := s.templateSvc.Create(ctx, CreateTemplateInput{
 			ProviderName:       sub.BankName,
-			SenderEmail:        input.SenderEmail,
+			BankEmail:          input.BankEmail,
 			CategoryDefault:    input.CategoryDefault,
 			LogoURL:            input.LogoURL,
 			Regions:            input.Regions,
@@ -472,7 +487,7 @@ func (s *TemplateSubmissionService) TestSubmissionRules(
 		return nil, provErr
 	}
 	msg := &domain.EmailMessage{
-		From:    sample.SenderEmail,
+		From:    sample.BankEmail,
 		Subject: sample.Subject,
 		Body:    sample.Body,
 	}

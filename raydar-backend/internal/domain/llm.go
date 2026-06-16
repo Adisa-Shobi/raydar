@@ -4,7 +4,7 @@ import "time"
 
 type ExtractionRequest struct {
 	EmailBody   string
-	SenderEmail string
+	BankEmail   string
 	SenderName  string
 	Subject     string
 }

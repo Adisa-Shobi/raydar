@@ -41,6 +41,13 @@ type Mock struct {
 	SystemRejectCalls    int
 }
 
+func derefOr(s *string, fallback string) string {
+	if s == nil {
+		return fallback
+	}
+	return *s
+}
+
 func New() *Mock {
 	return &Mock{
 		Intents:       map[string]*domain.TemplateSubmission{},
@@ -123,7 +130,7 @@ func (m *Mock) AttachRedactedEmail(_ context.Context, intentID string, p templat
 		SubmissionID:      intentID,
 		Subject:           p.Subject,
 		Body:              p.Body,
-		SenderEmail:       p.SenderEmail,
+		BankEmail:         derefOr(p.BankEmail, ""),
 		RedactionMetadata: p.RedactionMetadata,
 	}}
 	cp := *in

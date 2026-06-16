@@ -64,7 +64,7 @@ func (m *mockTplRepo) liveCount() int {
 func (m *mockTplRepo) FindByID(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
-func (m *mockTplRepo) FindBySenderEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
+func (m *mockTplRepo) FindByBankEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
 func (m *mockTplRepo) List(_ context.Context, _, _ string, _ int) ([]domain.ParsingTemplate, error) {
@@ -95,7 +95,7 @@ func pendingSub(id, bankName string) *domain.TemplateSubmission {
 		Country:  "KE",
 		Status:   domain.SubmissionStatusPending,
 		Emails: []domain.TemplateSubmissionEmail{
-			{ID: "e1", SubmissionID: id, SenderEmail: "alerts@bank.ke", Subject: "Debit alert", Body: "You were debited KES 500.00"},
+			{ID: "e1", SubmissionID: id, BankEmail: "alerts@bank.ke", Subject: "Debit alert", Body: "You were debited KES 500.00"},
 		},
 	}
 }
@@ -118,7 +118,7 @@ func TestAdminApprove_HappyPath_SingleType(t *testing.T) {
 
 	created, provErr := svc.AdminApprove(context.Background(), "sub-1", "admin@raydar.io",
 		service.AdminApproveInput{
-			SenderEmail: "alerts@equitybank.co.ke",
+			BankEmail:   "alerts@equitybank.co.ke",
 			Rules:       simpleRules(),
 			Types:       []string{"debit"},
 		})
@@ -144,7 +144,7 @@ func TestAdminApprove_HappyPath_MultipleTypes(t *testing.T) {
 
 	created, provErr := svc.AdminApprove(context.Background(), "sub-2", "admin@raydar.io",
 		service.AdminApproveInput{
-			SenderEmail: "alerts@equitybank.co.ke",
+			BankEmail:   "alerts@equitybank.co.ke",
 			Rules:       simpleRules(),
 			Types:       []string{"debit", "credit"},
 		})
@@ -315,7 +315,7 @@ func (r *failSecondCreateRepo) liveCount() int {
 func (r *failSecondCreateRepo) FindByID(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
-func (r *failSecondCreateRepo) FindBySenderEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
+func (r *failSecondCreateRepo) FindByBankEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
 func (r *failSecondCreateRepo) List(_ context.Context, _, _ string, _ int) ([]domain.ParsingTemplate, error) {
@@ -434,7 +434,7 @@ func TestTestSubmissionRules_HappyPath(t *testing.T) {
 		ID:     "sub-20",
 		Status: domain.SubmissionStatusPending,
 		Emails: []domain.TemplateSubmissionEmail{
-			{SenderEmail: "alerts@bank.ke", Subject: "Debit", Body: "You were debited KES 500.00"},
+			{BankEmail: "alerts@bank.ke", Subject: "Debit", Body: "You were debited KES 500.00"},
 		},
 	}
 	svc := newSvc(subRepo)

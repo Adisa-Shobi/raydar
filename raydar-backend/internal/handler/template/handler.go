@@ -31,7 +31,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 type templateResponse struct {
 	ID              string   `json:"id"`
 	ProviderName    string   `json:"provider_name"`
-	SenderEmail     string   `json:"sender_email"`
+	BankEmail       string   `json:"bank_email"`
 	Version         int      `json:"version"`
 	IsCurrent       bool     `json:"is_current"`
 	CategoryDefault *string  `json:"category_default,omitempty"`
@@ -62,7 +62,7 @@ func toTemplateResponse(t *domain.ParsingTemplate) templateResponse {
 	return templateResponse{
 		ID:              t.ID,
 		ProviderName:    t.ProviderName,
-		SenderEmail:     t.SenderEmail,
+		BankEmail:       t.BankEmail,
 		Version:         t.Version,
 		IsCurrent:       t.IsCurrent,
 		CategoryDefault: t.CategoryDefault,

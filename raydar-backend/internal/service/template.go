@@ -14,7 +14,7 @@ import (
 
 type CreateTemplateInput struct {
 	ProviderName       string
-	SenderEmail        string
+	BankEmail          string
 	CategoryDefault    *string
 	LogoURL            *string
 	Regions            []string
@@ -52,14 +52,14 @@ func (s *TemplateService) Get(ctx context.Context, id string) (*domain.ParsingTe
 	return t, nil
 }
 
-func (s *TemplateService) FindBySenderEmail(ctx context.Context, email, transactionType string) (*domain.ParsingTemplate, *domain.ProviderError) {
-	t, err := s.repo.FindBySenderEmail(ctx, email, transactionType)
+func (s *TemplateService) FindByBankEmail(ctx context.Context, email, transactionType string) (*domain.ParsingTemplate, *domain.ProviderError) {
+	t, err := s.repo.FindByBankEmail(ctx, email, transactionType)
 	if err != nil {
-		return nil, domain.NewInternalError("template", "FindBySenderEmail", err)
+		return nil, domain.NewInternalError("template", "FindByBankEmail", err)
 	}
 	if t == nil {
-		return nil, domain.NewNotFoundError("template", "FindBySenderEmail",
-			fmt.Errorf("no current %s template for sender email %s", transactionType, email))
+		return nil, domain.NewNotFoundError("template", "FindByBankEmail",
+			fmt.Errorf("no current %s template for bank email %s", transactionType, email))
 	}
 	return t, nil
 }
@@ -101,7 +101,7 @@ func (s *TemplateService) Create(ctx context.Context, input CreateTemplateInput)
 	}
 	t := domain.ParsingTemplate{
 		ProviderName:       input.ProviderName,
-		SenderEmail:        input.SenderEmail,
+		BankEmail:          input.BankEmail,
 		CategoryDefault:    input.CategoryDefault,
 		LogoURL:            input.LogoURL,
 		ParsingRules:       rulesJSON,
@@ -116,7 +116,7 @@ func (s *TemplateService) Create(ctx context.Context, input CreateTemplateInput)
 				"an active template already exists for this bank and transaction type", err)
 		case template.ErrTemplateVersionExists:
 			return nil, domain.NewConflictError("template", "Create",
-				"a template version already exists for this sender email and transaction type", err)
+				"a template version already exists for this bank email and transaction type", err)
 		default:
 			return nil, domain.NewInternalError("template", "Create", err)
 		}

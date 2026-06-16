@@ -9,7 +9,7 @@ type TemplateSubmission struct {
 	UserID          string
 	BankName        string
 	Country         string // ISO 3166-1 alpha-2 (legacy; kept for existing rows)
-	SenderEmail     *string // populated when the forwarded email is attached
+	BankEmail       *string // populated when the forwarded email is attached
 	TransactionType string // "debit" | "credit" | "reversal" — declared at intent time
 	Status          string
 	Token           string
@@ -29,7 +29,7 @@ type TemplateSubmissionEmail struct {
 	SubmissionID      string
 	Subject           string
 	Body              string // redacted
-	SenderEmail       string
+	BankEmail         string
 	ReceivedAt        *time.Time
 	RedactionMetadata RedactionMetadata
 	CreatedAt         time.Time
