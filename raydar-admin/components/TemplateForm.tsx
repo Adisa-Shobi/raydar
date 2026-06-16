@@ -215,11 +215,10 @@ export function TemplateForm({ mode, initial }: Props) {
               <option value="regex">regex</option>
             </select>
           </Field>
-          <Field label="Merchant pattern">
+          <Field label="Merchant pattern" optional>
             <MonoInput
               value={merchantPattern}
               onChange={setMerchantPattern}
-              required
               placeholder="e.g. at (.+)"
             />
           </Field>
