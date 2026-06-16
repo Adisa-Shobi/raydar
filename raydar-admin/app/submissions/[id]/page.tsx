@@ -438,11 +438,10 @@ function ReviewView({ submission }: { submission: Submission }) {
               <option value="regex">regex</option>
             </select>
           </Field>
-          <Field label="Merchant pattern">
+          <Field label="Merchant pattern" optional>
             <MonoInput
               value={form.merchantPattern}
               onChange={(v) => dispatch({ type: "setField", field: "merchantPattern", value: v })}
-              required
               placeholder="e.g. at (.+)"
             />
           </Field>
@@ -568,7 +567,7 @@ function ReviewView({ submission }: { submission: Submission }) {
             <button
               type="button"
               onClick={() => testMutation.mutate()}
-              disabled={testMutation.isPending || !form.amountPattern || !form.merchantPattern}
+              disabled={testMutation.isPending || !form.amountPattern}
               className="bg-surface-lowest border border-outline-variant text-on-surface text-sm font-medium px-5 py-2.5 rounded-xl hover:bg-surface-low disabled:opacity-50 transition-colors"
             >
               {testMutation.isPending ? "Testing…" : "Run test"}
@@ -593,8 +592,7 @@ function ReviewView({ submission }: { submission: Submission }) {
           disabled={
             approveMutation.isPending ||
             Array.from(form.selectedTypes).filter((t) => !coveredTypes.has(t)).length === 0 ||
-            !form.amountPattern ||
-            !form.merchantPattern
+            !form.amountPattern
           }
           className="bg-primary text-on-primary text-sm font-medium px-6 py-2.5 rounded-xl hover:bg-primary/90 disabled:opacity-50 transition-colors"
         >
