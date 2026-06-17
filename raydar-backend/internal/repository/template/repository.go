@@ -352,23 +352,34 @@ func (r *pgRepository) DeleteByID(ctx context.Context, id string) error {
 }
 
 func (r *pgRepository) Publish(ctx context.Context, id string) (*domain.ParsingTemplate, error) {
-	_, err := database.From(ctx, r.db).Exec(ctx,
-		`UPDATE parsing_templates SET is_published = true WHERE id = $1 AND is_current = true AND is_published = false`,
-		id,
-	)
+	var t domain.ParsingTemplate
+	err := database.From(ctx, r.db).QueryRow(ctx, `
+		WITH updated AS (
+			UPDATE parsing_templates SET is_published = true
+			WHERE id = $1 AND is_current = true
+			RETURNING id, provider_name, bank_email, version, is_current, is_published,
+			          category_default, logo_url, parsing_rules,
+			          transaction_type, source_submission_id, created_at
+		)
+		SELECT u.id, u.provider_name, u.bank_email, u.version, u.is_current, u.is_published,
+		       u.category_default, u.logo_url, u.parsing_rules,
+		       u.transaction_type, u.source_submission_id, u.created_at,
+		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
+		FROM updated u
+		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = u.id
+		GROUP BY u.id, u.provider_name, u.bank_email, u.version, u.is_current, u.is_published,
+		         u.category_default, u.logo_url, u.parsing_rules,
+		         u.transaction_type, u.source_submission_id, u.created_at`, id,
+	).Scan(&t.ID, &t.ProviderName, &t.BankEmail, &t.Version, &t.IsCurrent, &t.IsPublished,
+		&t.CategoryDefault, &t.LogoURL, &t.ParsingRules,
+		&t.TransactionType, &t.SourceSubmissionID, &t.CreatedAt, &t.Regions)
+	if err == pgx.ErrNoRows {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, fmt.Errorf("publishing parsing template: %w", err)
 	}
-	// Fetch regardless of RowsAffected: 0 rows means already published (idempotent),
-	// which is fine. A missing template will surface as nil → ErrNotFound below.
-	t, err := r.FindByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if t == nil {
-		return nil, ErrNotFound
-	}
-	return t, nil
+	return &t, nil
 }
 
 // insertRegions bulk-inserts region associations for a template inside an existing transaction.
