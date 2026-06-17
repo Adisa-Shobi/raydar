@@ -381,11 +381,14 @@ func (r *pgRepository) Publish(ctx context.Context, id string) (*domain.ParsingT
 	).Scan(&t.ID, &t.ProviderName, &t.BankEmail, &t.Version, &t.IsCurrent, &t.IsPublished,
 		&t.CategoryDefault, &t.LogoURL, &t.ParsingRules,
 		&t.TransactionType, &t.SourceSubmissionID, &t.CreatedAt, &t.Regions)
-	if err == pgx.ErrNoRows || !t.IsCurrent {
+	if err == pgx.ErrNoRows {
 		return nil, false, ErrNotFound
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("reading published template: %w", err)
+	}
+	if !t.IsCurrent {
+		return nil, false, ErrNotFound
 	}
 
 	if err := tx.Commit(ctx); err != nil {
