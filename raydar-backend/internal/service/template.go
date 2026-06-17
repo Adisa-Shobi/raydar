@@ -175,15 +175,15 @@ func (s *TemplateService) DeleteByID(ctx context.Context, id string) *domain.Pro
 	return nil
 }
 
-func (s *TemplateService) Publish(ctx context.Context, id string) (*domain.ParsingTemplate, *domain.ProviderError) {
-	t, err := s.repo.Publish(ctx, id)
+func (s *TemplateService) Publish(ctx context.Context, id string) (*domain.ParsingTemplate, bool, *domain.ProviderError) {
+	t, justPublished, err := s.repo.Publish(ctx, id)
 	if err != nil {
 		if err == template.ErrNotFound {
-			return nil, domain.NewNotFoundError("template", "Publish", err)
+			return nil, false, domain.NewNotFoundError("template", "Publish", err)
 		}
-		return nil, domain.NewInternalError("template", "Publish", err)
+		return nil, false, domain.NewInternalError("template", "Publish", err)
 	}
-	return t, nil
+	return t, justPublished, nil
 }
 
 func (s *TemplateService) Test(ctx context.Context, id string, msg *domain.EmailMessage) (*domain.ExtractedTransaction, *domain.ProviderError) {

@@ -103,8 +103,8 @@ func (m *mockTemplateRepo) DeleteByID(_ context.Context, _ string) error {
 	return nil
 }
 
-func (m *mockTemplateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
-	return nil, nil
+func (m *mockTemplateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
+	return nil, false, nil
 }
 
 func (m *mockTemplateRepo) seed(templates ...domain.ParsingTemplate) {

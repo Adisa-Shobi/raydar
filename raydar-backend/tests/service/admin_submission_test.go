@@ -76,8 +76,8 @@ func (m *mockTplRepo) ListRegions(_ context.Context) ([]domain.Region, error) {
 func (m *mockTplRepo) UpdateRules(_ context.Context, _ string, _ domain.ParsingTemplate, _ []string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
-func (m *mockTplRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
-	return nil, nil
+func (m *mockTplRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
+	return nil, false, nil
 }
 
 // --- helpers ---
@@ -330,8 +330,8 @@ func (r *failSecondCreateRepo) ListRegions(_ context.Context) ([]domain.Region, 
 func (r *failSecondCreateRepo) UpdateRules(_ context.Context, _ string, _ domain.ParsingTemplate, _ []string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
-func (r *failSecondCreateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
-	return nil, nil
+func (r *failSecondCreateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
+	return nil, false, nil
 }
 
 // --- AdminReject ---

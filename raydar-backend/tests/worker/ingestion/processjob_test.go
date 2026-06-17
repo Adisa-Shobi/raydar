@@ -145,8 +145,8 @@ func (r *mockTemplateRepo) DeleteByID(_ context.Context, _ string) error {
 	return nil
 }
 
-func (r *mockTemplateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
-	return nil, nil
+func (r *mockTemplateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
+	return nil, false, nil
 }
 
 var _ templaterepo.Repository = (*mockTemplateRepo)(nil)

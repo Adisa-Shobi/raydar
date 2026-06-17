@@ -29,7 +29,7 @@ type TemplateService interface {
 	ListRegions(ctx context.Context) ([]domain.Region, *domain.ProviderError)
 	Create(ctx context.Context, input service.CreateTemplateInput) (*domain.ParsingTemplate, *domain.ProviderError)
 	Update(ctx context.Context, id string, input service.UpdateTemplateInput) (*domain.ParsingTemplate, *domain.ProviderError)
-	Publish(ctx context.Context, id string) (*domain.ParsingTemplate, *domain.ProviderError)
+	Publish(ctx context.Context, id string) (*domain.ParsingTemplate, bool, *domain.ProviderError)
 	Delete(ctx context.Context, id string) *domain.ProviderError
 	Test(ctx context.Context, id string, msg *domain.EmailMessage) (*domain.ExtractedTransaction, *domain.ProviderError)
 }
@@ -273,11 +273,11 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 
 func (h *Handler) Publish(c *fiber.Ctx) error {
 	id := c.Params("id")
-	tpl, provErr := h.service.Publish(c.Context(), id)
+	tpl, justPublished, provErr := h.service.Publish(c.Context(), id)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
-	if tpl.SourceSubmissionID != nil {
+	if h.notifier != nil && justPublished && tpl.SourceSubmissionID != nil {
 		h.notifier.NotifyContributorPublished(c.Context(), *tpl.SourceSubmissionID, tpl.ProviderName)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, toTemplateResponse(tpl))

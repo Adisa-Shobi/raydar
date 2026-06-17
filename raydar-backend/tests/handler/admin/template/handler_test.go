@@ -34,6 +34,7 @@ type mockTemplateService struct {
 	updateErr    *domain.ProviderError
 	deleteErr      *domain.ProviderError
 	publishResult  *domain.ParsingTemplate
+	publishJust    bool
 	publishErr     *domain.ProviderError
 	testResult     *domain.ExtractedTransaction
 	testErr        *domain.ProviderError
@@ -63,8 +64,8 @@ func (m *mockTemplateService) Delete(_ context.Context, _ string) *domain.Provid
 	return m.deleteErr
 }
 
-func (m *mockTemplateService) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, *domain.ProviderError) {
-	return m.publishResult, m.publishErr
+func (m *mockTemplateService) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, *domain.ProviderError) {
+	return m.publishResult, m.publishJust, m.publishErr
 }
 
 func (m *mockTemplateService) Test(_ context.Context, _ string, _ *domain.EmailMessage) (*domain.ExtractedTransaction, *domain.ProviderError) {
@@ -673,3 +674,115 @@ func TestStats_ServiceError_Returns500(t *testing.T) {
 type stubErr struct{ msg string }
 
 func (e *stubErr) Error() string { return e.msg }
+
+// --- Mock Notifier ---
+
+type mockNotifier struct {
+	called       bool
+	submissionID string
+	bankName     string
+}
+
+func (m *mockNotifier) NotifyContributorPublished(_ context.Context, submissionID, bankName string) {
+	m.called = true
+	m.submissionID = submissionID
+	m.bankName = bankName
+}
+
+// --- Publish helpers ---
+
+func setupPublishApp(svc *mockTemplateService, n *mockNotifier) *fiber.App {
+	app := fiber.New()
+	h := adminTemplateHandler.NewHandler(svc, &mockParseFailureSvc{}, n)
+	h.RegisterRoutes(app.Group(""))
+	return app
+}
+
+func submissionID(s string) *string { return &s }
+
+// --- Publish tests ---
+
+func TestPublish_FirstPublish_WithSubmission_CallsNotifier(t *testing.T) {
+	tpl := makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke")
+	tpl.SourceSubmissionID = submissionID("sub-1")
+	n := &mockNotifier{}
+	svc := &mockTemplateService{publishResult: tpl, publishJust: true}
+	app := setupPublishApp(svc, n)
+
+	resp := doRequest(app, http.MethodPost, "/templates/tpl-1/publish", nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if !n.called {
+		t.Error("notifier should have been called on first publish with submission")
+	}
+	if n.submissionID != "sub-1" {
+		t.Errorf("submissionID = %q, want %q", n.submissionID, "sub-1")
+	}
+}
+
+func TestPublish_FirstPublish_NoSubmission_SkipsNotifier(t *testing.T) {
+	tpl := makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke")
+	n := &mockNotifier{}
+	svc := &mockTemplateService{publishResult: tpl, publishJust: true}
+	app := setupPublishApp(svc, n)
+
+	resp := doRequest(app, http.MethodPost, "/templates/tpl-1/publish", nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if n.called {
+		t.Error("notifier should not be called when SourceSubmissionID is nil")
+	}
+}
+
+func TestPublish_Republish_SkipsNotifier(t *testing.T) {
+	tpl := makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke")
+	tpl.SourceSubmissionID = submissionID("sub-1")
+	n := &mockNotifier{}
+	svc := &mockTemplateService{publishResult: tpl, publishJust: false}
+	app := setupPublishApp(svc, n)
+
+	resp := doRequest(app, http.MethodPost, "/templates/tpl-1/publish", nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if n.called {
+		t.Error("notifier should not be called on idempotent re-publish")
+	}
+}
+
+func TestPublish_NotFound_Returns404(t *testing.T) {
+	n := &mockNotifier{}
+	svc := &mockTemplateService{publishErr: domain.NewNotFoundError("template", "Publish", nil)}
+	app := setupPublishApp(svc, n)
+
+	resp := doRequest(app, http.MethodPost, "/templates/nonexistent/publish", nil)
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+	if n.called {
+		t.Error("notifier should not be called on 404")
+	}
+	_ = resp.Body.Close()
+}
+
+func TestPublish_ServiceError_Returns500(t *testing.T) {
+	n := &mockNotifier{}
+	svc := &mockTemplateService{publishErr: domain.NewInternalError("template", "Publish", nil)}
+	app := setupPublishApp(svc, n)
+
+	resp := doRequest(app, http.MethodPost, "/templates/tpl-1/publish", nil)
+
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusInternalServerError)
+	}
+	if n.called {
+		t.Error("notifier should not be called on 500")
+	}
+	_ = resp.Body.Close()
+}

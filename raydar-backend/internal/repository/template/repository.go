@@ -39,7 +39,7 @@ type Repository interface {
 	ListRegions(ctx context.Context) ([]domain.Region, error)
 	Create(ctx context.Context, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error)
 	UpdateRules(ctx context.Context, id string, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error)
-	Publish(ctx context.Context, id string) (*domain.ParsingTemplate, error)
+	Publish(ctx context.Context, id string) (*domain.ParsingTemplate, bool, error)
 	Delete(ctx context.Context, id string) error
 	DeleteByID(ctx context.Context, id string) error
 }
@@ -351,35 +351,47 @@ func (r *pgRepository) DeleteByID(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *pgRepository) Publish(ctx context.Context, id string) (*domain.ParsingTemplate, error) {
+func (r *pgRepository) Publish(ctx context.Context, id string) (*domain.ParsingTemplate, bool, error) {
+	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return nil, false, fmt.Errorf("beginning publish transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	result, err := tx.Exec(ctx,
+		`UPDATE parsing_templates SET is_published = true
+		 WHERE id = $1 AND is_current = true AND is_published = false`,
+		id,
+	)
+	if err != nil {
+		return nil, false, fmt.Errorf("publishing parsing template: %w", err)
+	}
+	justPublished := result.RowsAffected() == 1
+
 	var t domain.ParsingTemplate
-	err := database.From(ctx, r.db).QueryRow(ctx, `
-		WITH updated AS (
-			UPDATE parsing_templates SET is_published = true
-			WHERE id = $1 AND is_current = true
-			RETURNING id, provider_name, bank_email, version, is_current, is_published,
-			          category_default, logo_url, parsing_rules,
-			          transaction_type, source_submission_id, created_at
-		)
-		SELECT u.id, u.provider_name, u.bank_email, u.version, u.is_current, u.is_published,
-		       u.category_default, u.logo_url, u.parsing_rules,
-		       u.transaction_type, u.source_submission_id, u.created_at,
+	err = tx.QueryRow(ctx, `
+		SELECT t.id, t.provider_name, t.bank_email, t.version, t.is_current, t.is_published,
+		       t.category_default, t.logo_url, t.parsing_rules,
+		       t.transaction_type, t.source_submission_id, t.created_at,
 		       COALESCE(array_agg(ptr.region_code) FILTER (WHERE ptr.region_code IS NOT NULL), '{}')
-		FROM updated u
-		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = u.id
-		GROUP BY u.id, u.provider_name, u.bank_email, u.version, u.is_current, u.is_published,
-		         u.category_default, u.logo_url, u.parsing_rules,
-		         u.transaction_type, u.source_submission_id, u.created_at`, id,
+		FROM parsing_templates t
+		LEFT JOIN parsing_template_regions ptr ON ptr.template_id = t.id
+		WHERE t.id = $1
+		GROUP BY t.id`, id,
 	).Scan(&t.ID, &t.ProviderName, &t.BankEmail, &t.Version, &t.IsCurrent, &t.IsPublished,
 		&t.CategoryDefault, &t.LogoURL, &t.ParsingRules,
 		&t.TransactionType, &t.SourceSubmissionID, &t.CreatedAt, &t.Regions)
-	if err == pgx.ErrNoRows {
-		return nil, ErrNotFound
+	if err == pgx.ErrNoRows || !t.IsCurrent {
+		return nil, false, ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("publishing parsing template: %w", err)
+		return nil, false, fmt.Errorf("reading published template: %w", err)
 	}
-	return &t, nil
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, false, fmt.Errorf("committing publish: %w", err)
+	}
+	return &t, justPublished, nil
 }
 
 // insertRegions bulk-inserts region associations for a template inside an existing transaction.
