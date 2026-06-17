@@ -32,16 +32,18 @@ type mockTemplateService struct {
 	createErr    *domain.ProviderError
 	updated      *domain.ParsingTemplate
 	updateErr    *domain.ProviderError
-	deleteErr    *domain.ProviderError
-	testResult   *domain.ExtractedTransaction
-	testErr      *domain.ProviderError
+	deleteErr      *domain.ProviderError
+	publishResult  *domain.ParsingTemplate
+	publishErr     *domain.ProviderError
+	testResult     *domain.ExtractedTransaction
+	testErr        *domain.ProviderError
 }
 
 func (m *mockTemplateService) Get(_ context.Context, _ string) (*domain.ParsingTemplate, *domain.ProviderError) {
 	return m.getTemplate, m.getErr
 }
 
-func (m *mockTemplateService) List(_ context.Context, _, _ string, _ int) ([]domain.ParsingTemplate, bool, *domain.ProviderError) {
+func (m *mockTemplateService) List(_ context.Context, _, _ string, _ int, _ bool) ([]domain.ParsingTemplate, bool, *domain.ProviderError) {
 	return m.listItems, m.listHasMore, m.listErr
 }
 
@@ -59,6 +61,10 @@ func (m *mockTemplateService) Update(_ context.Context, _ string, _ service.Upda
 
 func (m *mockTemplateService) Delete(_ context.Context, _ string) *domain.ProviderError {
 	return m.deleteErr
+}
+
+func (m *mockTemplateService) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, *domain.ProviderError) {
+	return m.publishResult, m.publishErr
 }
 
 func (m *mockTemplateService) Test(_ context.Context, _ string, _ *domain.EmailMessage) (*domain.ExtractedTransaction, *domain.ProviderError) {
@@ -80,7 +86,7 @@ func (m *mockParseFailureSvc) StatsForTemplate(_ context.Context, _ string) (par
 
 func setupApp(tplSvc *mockTemplateService, failureSvc *mockParseFailureSvc) *fiber.App {
 	app := fiber.New()
-	h := adminTemplateHandler.NewHandler(tplSvc, failureSvc)
+	h := adminTemplateHandler.NewHandler(tplSvc, failureSvc, nil)
 	h.RegisterRoutes(app.Group(""))
 	return app
 }

@@ -166,6 +166,11 @@ export default function TemplatesPage() {
                         </span>
                       ))}
                     </div>
+                    {!t.is_published && (
+                      <span className="text-xs font-medium bg-warning-container text-on-warning-container px-2 py-0.5 rounded-md">
+                        Draft
+                      </span>
+                    )}
                     <span className="text-xs text-outline tabular">v{t.version}</span>
                     <span className="text-xs text-on-surface-variant tabular hidden md:block">
                       {formatDate(t.created_at)}

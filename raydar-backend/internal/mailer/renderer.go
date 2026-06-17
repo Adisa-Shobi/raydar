@@ -20,6 +20,12 @@ type Renderer struct {
 	trialHalfway              *template.Template
 	trialThreeDays            *template.Template
 	trialEnded                *template.Template
+	templateLive              *template.Template
+}
+
+// TemplateLiveData is the template data for the contributor "template now live" email.
+type TemplateLiveData struct {
+	BankName string
 }
 
 // Trial email type constants — referenced by billing service and the cmd QA tool.
@@ -70,6 +76,7 @@ func NewRenderer() *Renderer {
 		trialHalfway:              parse("trial_halfway"),
 		trialThreeDays:            parse("trial_threedays"),
 		trialEnded:                parse("trial_ended"),
+		templateLive:              parse("template_live"),
 	}
 }
 
@@ -106,6 +113,15 @@ func (r *Renderer) RenderPasswordResetConfirmation(data PasswordResetConfirmatio
 		return "", "", err
 	}
 	text = fmt.Sprintf("The password for your Raydar account (%s) was successfully changed.\n\nIf you did not make this change, please contact support immediately.", data.Email)
+	return html, text, nil
+}
+
+func (r *Renderer) RenderTemplateLive(data TemplateLiveData) (html string, text string, err error) {
+	html, err = execute(r.templateLive, data)
+	if err != nil {
+		return "", "", err
+	}
+	text = fmt.Sprintf("Your %s template has been approved and is now live on Raydar. Transactions from this bank will be automatically tracked.\n\nThank you for contributing to the Raydar community.", data.BankName)
 	return html, text, nil
 }
 

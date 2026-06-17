@@ -21,6 +21,7 @@ type CreateTemplateInput struct {
 	Rules              domain.ParsingRules
 	TransactionType    string  // "credit" | "debit" | "reversal"; defaults to "debit"
 	SourceSubmissionID *string // links template to its originating submission
+	IsPublished        bool
 }
 
 type UpdateTemplateInput struct {
@@ -64,8 +65,8 @@ func (s *TemplateService) FindByBankEmail(ctx context.Context, email, transactio
 	return t, nil
 }
 
-func (s *TemplateService) List(ctx context.Context, regionCode, cursor string, limit int) ([]domain.ParsingTemplate, bool, *domain.ProviderError) {
-	items, err := s.repo.List(ctx, regionCode, cursor, limit)
+func (s *TemplateService) List(ctx context.Context, regionCode, cursor string, limit int, publishedOnly bool) ([]domain.ParsingTemplate, bool, *domain.ProviderError) {
+	items, err := s.repo.List(ctx, regionCode, cursor, limit, publishedOnly)
 	if err != nil {
 		return nil, false, domain.NewInternalError("template", "List", err)
 	}
@@ -107,6 +108,7 @@ func (s *TemplateService) Create(ctx context.Context, input CreateTemplateInput)
 		ParsingRules:       rulesJSON,
 		TransactionType:    input.TransactionType,
 		SourceSubmissionID: input.SourceSubmissionID,
+		IsPublished:        input.IsPublished,
 	}
 	created, err := s.repo.Create(ctx, t, input.Regions)
 	if err != nil {
@@ -171,6 +173,17 @@ func (s *TemplateService) DeleteByID(ctx context.Context, id string) *domain.Pro
 		return domain.NewInternalError("template", "DeleteByID", err)
 	}
 	return nil
+}
+
+func (s *TemplateService) Publish(ctx context.Context, id string) (*domain.ParsingTemplate, *domain.ProviderError) {
+	t, err := s.repo.Publish(ctx, id)
+	if err != nil {
+		if err == template.ErrNotFound {
+			return nil, domain.NewNotFoundError("template", "Publish", err)
+		}
+		return nil, domain.NewInternalError("template", "Publish", err)
+	}
+	return t, nil
 }
 
 func (s *TemplateService) Test(ctx context.Context, id string, msg *domain.EmailMessage) (*domain.ExtractedTransaction, *domain.ProviderError) {

@@ -53,7 +53,7 @@ func (m *mockTemplateRepo) FindByBankEmail(_ context.Context, bankEmail, transac
 	return nil, nil
 }
 
-func (m *mockTemplateRepo) List(_ context.Context, regionCode, _ string, limit int) ([]domain.ParsingTemplate, error) {
+func (m *mockTemplateRepo) List(_ context.Context, regionCode, _ string, limit int, _ bool) ([]domain.ParsingTemplate, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var results []domain.ParsingTemplate
@@ -101,6 +101,10 @@ func (m *mockTemplateRepo) Delete(_ context.Context, _ string) error {
 
 func (m *mockTemplateRepo) DeleteByID(_ context.Context, _ string) error {
 	return nil
+}
+
+func (m *mockTemplateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
+	return nil, nil
 }
 
 func (m *mockTemplateRepo) seed(templates ...domain.ParsingTemplate) {

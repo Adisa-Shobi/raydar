@@ -28,6 +28,14 @@
   --color-error-container: #fed7d7;
   --color-on-error-container: #63171b;
 
+  /* Warning (draft badges) */
+  --color-warning-container: #fef3c7;
+  --color-on-warning-container: #b45309;
+
+  /* Success (published badges) */
+  --color-success-container: #d1fae5;
+  --color-on-success-container: #047857;
+
   /* Accent */
   --color-accent: #3b82f6;
 

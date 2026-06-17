@@ -122,7 +122,7 @@ func (r *mockTemplateRepo) FindByID(_ context.Context, id string) (*domain.Parsi
 func (r *mockTemplateRepo) FindByBankEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
-func (r *mockTemplateRepo) List(_ context.Context, _, _ string, _ int) ([]domain.ParsingTemplate, error) {
+func (r *mockTemplateRepo) List(_ context.Context, _, _ string, _ int, _ bool) ([]domain.ParsingTemplate, error) {
 	return nil, nil
 }
 func (r *mockTemplateRepo) ListRegions(_ context.Context) ([]domain.Region, error) {
@@ -143,6 +143,10 @@ func (r *mockTemplateRepo) Delete(_ context.Context, _ string) error {
 
 func (r *mockTemplateRepo) DeleteByID(_ context.Context, _ string) error {
 	return nil
+}
+
+func (r *mockTemplateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
+	return nil, nil
 }
 
 var _ templaterepo.Repository = (*mockTemplateRepo)(nil)
