@@ -226,7 +226,7 @@ func (s *NotificationService) renderEmailBody(ctx context.Context, d notifrepo.D
 		}
 		s.logger.WarnContext(ctx, "trial email render failed, using plain body",
 			"email_type", emailType, "error", err)
-	case domain.CategorySubmissionReviewed:
+	case domain.CategoryTemplateLive:
 		h, t, err := s.renderer.RenderTemplateLive(rendererPkg.TemplateLiveData{
 			BankName: d.Data["bank_name"],
 		})

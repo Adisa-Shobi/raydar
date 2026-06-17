@@ -406,20 +406,6 @@ func (s *TemplateSubmissionService) AdminReject(
 		return domain.NewInternalError("template_submission", "AdminReject", err)
 	}
 
-	// Best-effort FCM (A1).
-	if s.notifSvc != nil {
-		if dispatchErr := s.notifSvc.Dispatch(ctx, domain.DispatchParams{
-			UserID:   sub.UserID,
-			Category: domain.CategorySubmissionReviewed,
-			Title:    "Submission rejected",
-			Body:     reason,
-			Data:     map[string]string{"route": domain.RouteMySubmissions},
-		}); dispatchErr != nil {
-			s.logger.WarnContext(ctx, "submission rejected FCM failed (best-effort)",
-				"submission_id", submissionID, "error", dispatchErr)
-		}
-	}
-
 	return nil
 }
 
@@ -437,7 +423,7 @@ func (s *TemplateSubmissionService) NotifyContributorPublished(ctx context.Conte
 	}
 	if dispatchErr := s.notifSvc.Dispatch(ctx, domain.DispatchParams{
 		UserID:   sub.UserID,
-		Category: domain.CategorySubmissionReviewed,
+		Category: domain.CategoryTemplateLive,
 		Title:    "Template now live",
 		Body:     fmt.Sprintf("Your %s template is now live! Thank you for contributing.", bankName),
 		Data:     map[string]string{"bank_name": bankName, "route": domain.RouteMySubmissions},

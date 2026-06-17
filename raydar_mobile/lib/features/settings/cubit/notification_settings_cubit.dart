@@ -81,12 +81,6 @@ class NotificationSettingsCubit extends Cubit<NotificationSettingsState> {
     emit(state.copyWith(current: c.withReviewNeededToggled()));
   }
 
-  void toggleSubmissionReviewed() {
-    final c = state.current;
-    if (c == null) return;
-    emit(state.copyWith(current: c.withSubmissionReviewedToggled()));
-  }
-
   Future<void> save() async {
     final c = state.current;
     if (c == null || !state.hasChanges) return;

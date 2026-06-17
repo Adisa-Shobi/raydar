@@ -27,8 +27,7 @@ CREATE TABLE users (
             "monthly_spending":  {"push": true,  "email": false, "in_app": true},
             "trial":             {"push": true,  "email": true,  "in_app": true},
             "weekly_brief":      {"push": false, "email": true,  "in_app": true},
-            "review_needed":         {"push": false, "email": false, "in_app": true},
-            "submission_reviewed":   {"push": true,  "email": true,  "in_app": true}
+            "review_needed":         {"push": false, "email": false, "in_app": true}
         },
         "thresholds": {
             "large_transaction_threshold": 100,

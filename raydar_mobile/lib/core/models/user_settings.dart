@@ -5,7 +5,6 @@ const _kLargeTransaction = 'large_transaction';
 const _kMonthlySpending = 'monthly_spending';
 const _kWeeklyBrief = 'weekly_brief';
 const _kReviewNeeded = 'review_needed';
-const _kSubmissionReviewed = 'submission_reviewed';
 
 /// Per-category delivery channel switches.
 /// `inApp` is always-on server-side (the notifications row IS the in-app
@@ -115,7 +114,6 @@ class NotificationPreferences {
   // spendingAlerts controls both large_transaction and monthly_spending.
   bool get spendingAlerts => channels[_kLargeTransaction]?.push ?? true;
   bool get reviewNeeded => channels[_kReviewNeeded]?.push ?? false;
-  bool get submissionReviewed => channels[_kSubmissionReviewed]?.push ?? true;
   double get largeTransactionThreshold => thresholds.largeTransactionThreshold;
   double get monthlySpendingLimit => thresholds.monthlySpendingLimit;
 
@@ -134,9 +132,6 @@ class NotificationPreferences {
 
   NotificationPreferences withReviewNeededToggled() =>
       _setEnabled(_kReviewNeeded, !reviewNeeded);
-
-  NotificationPreferences withSubmissionReviewedToggled() =>
-      _setEnabled(_kSubmissionReviewed, !submissionReviewed);
 
   NotificationPreferences withLargeTransactionThreshold(double value) =>
       copyWith(

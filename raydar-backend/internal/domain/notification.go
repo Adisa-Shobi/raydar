@@ -35,12 +35,14 @@ type DeliveryStatus struct {
 // Notification categories (mirror docs/notification-categories.yaml and the
 // mobile NotificationCategory enum; the drift test asserts they agree).
 const (
-	CategoryLargeTransaction  = "large_transaction"
-	CategoryMonthlySpending   = "monthly_spending"
-	CategoryTrial             = "trial"
-	CategoryWeeklyBrief       = "weekly_brief"
-	CategoryReviewNeeded      = "review_needed"
-	CategorySubmissionReviewed = "submission_reviewed"
+	CategoryLargeTransaction = "large_transaction"
+	CategoryMonthlySpending  = "monthly_spending"
+	CategoryTrial            = "trial"
+	CategoryWeeklyBrief      = "weekly_brief"
+	CategoryReviewNeeded     = "review_needed"
+
+	// Transactional categories bypass user preferences (no toggle, always send).
+	CategoryTemplateLive = "template_live"
 
 	// Critical categories bypass user preferences and always send.
 	CategorySecurity = "security"
@@ -55,27 +57,24 @@ const (
 )
 
 // AllNotificationCategories is the matrix-managed category set; security/account
-// bypass prefs and are intentionally excluded.
+// and template_live bypass prefs and are intentionally excluded.
 var AllNotificationCategories = []string{
 	CategoryLargeTransaction,
 	CategoryMonthlySpending,
 	CategoryTrial,
 	CategoryWeeklyBrief,
 	CategoryReviewNeeded,
-	CategorySubmissionReviewed,
 }
 
 // CategoryDefaultsAllOn lists categories that default to push+email+in_app for
 // users who have no stored preference for them (unlike the standard in_app-only
 // fallback). Add new "we really want you to see this" categories here.
-var CategoryDefaultsAllOn = map[string]bool{
-	CategorySubmissionReviewed: true,
-}
+var CategoryDefaultsAllOn = map[string]bool{}
 
 // CategoryBypassesPrefs reports whether a category ignores the preference matrix
-// (critical security/account messages always send on all channels).
+// (critical and transactional categories always send on all channels).
 func CategoryBypassesPrefs(category string) bool {
-	return category == CategorySecurity || category == CategoryAccount
+	return category == CategorySecurity || category == CategoryAccount || category == CategoryTemplateLive
 }
 
 // DispatchParams is the semantic notification event a caller emits; the
