@@ -20,6 +20,7 @@ export interface Template {
   transaction_type?: string;
   version: number;
   is_current: boolean;
+  is_published: boolean;
   category_default?: string;
   logo_url?: string;
   regions: string[];

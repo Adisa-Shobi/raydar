@@ -83,7 +83,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 
 	regionCode := c.Query("region")
 
-	items, hasMore, provErr := h.service.List(c.Context(), regionCode, pp.Cursor, pp.Limit)
+	items, hasMore, provErr := h.service.List(c.Context(), regionCode, pp.Cursor, pp.Limit, true)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

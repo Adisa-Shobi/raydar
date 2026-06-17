@@ -25,7 +25,7 @@ func NewHandler(
 ) *Handler {
 	return &Handler{
 		auth:       authsubhandler.NewHandler(authSvc),
-		template:   templatesubhandler.NewHandler(tplSvc, failureSvc),
+		template:   templatesubhandler.NewHandler(tplSvc, failureSvc, submSvc),
 		submission: submissionsubhandler.NewHandler(submSvc),
 	}
 }

@@ -207,9 +207,14 @@ func (s *NotificationService) SendDelivery(ctx context.Context, d notifrepo.DueD
 }
 
 // renderEmailBody returns the HTML and plain-text body for an email delivery.
-// Trial emails get a rendered template; all others fall back to the plain body.
+// Category-specific templates are rendered when a renderer is configured; all
+// others fall back to the plain body wrapped in a paragraph tag.
 func (s *NotificationService) renderEmailBody(ctx context.Context, d notifrepo.DueDelivery) (htmlBody, textBody string) {
-	if d.Category == domain.CategoryTrial && s.renderer != nil {
+	if s.renderer == nil {
+		return "<p>" + html.EscapeString(d.Body) + "</p>", d.Body
+	}
+	switch d.Category {
+	case domain.CategoryTrial:
 		emailType := d.Data["email_type"]
 		h, t, err := s.renderer.RenderTrialEmail(emailType, rendererPkg.TrialEmailData{
 			TrialEndDate: d.Data["trial_end_date"],
@@ -221,6 +226,15 @@ func (s *NotificationService) renderEmailBody(ctx context.Context, d notifrepo.D
 		}
 		s.logger.WarnContext(ctx, "trial email render failed, using plain body",
 			"email_type", emailType, "error", err)
+	case domain.CategoryTemplateLive:
+		h, t, err := s.renderer.RenderTemplateLive(rendererPkg.TemplateLiveData{
+			BankName: d.Data["bank_name"],
+		})
+		if err == nil {
+			return h, t
+		}
+		s.logger.WarnContext(ctx, "template_live email render failed, using plain body",
+			"error", err)
 	}
 	return "<p>" + html.EscapeString(d.Body) + "</p>", d.Body
 }

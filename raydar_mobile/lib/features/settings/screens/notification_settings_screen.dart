@@ -216,14 +216,6 @@ class _NotificationToggles extends StatelessWidget {
           value: prefs.reviewNeeded,
           onChanged: (_) => cubit.toggleReviewNeeded(),
         ),
-        SizedBox(height: AppSpacing.sm.h),
-        NotificationToggleTile(
-          title: 'Submission reviewed',
-          subtitle:
-              'Get notified when a bank template you submitted is approved or rejected.',
-          value: prefs.submissionReviewed,
-          onChanged: (_) => cubit.toggleSubmissionReviewed(),
-        ),
       ],
     );
   }

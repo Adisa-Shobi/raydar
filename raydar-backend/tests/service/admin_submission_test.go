@@ -67,7 +67,7 @@ func (m *mockTplRepo) FindByID(_ context.Context, _ string) (*domain.ParsingTemp
 func (m *mockTplRepo) FindByBankEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
-func (m *mockTplRepo) List(_ context.Context, _, _ string, _ int) ([]domain.ParsingTemplate, error) {
+func (m *mockTplRepo) List(_ context.Context, _, _ string, _ int, _ bool) ([]domain.ParsingTemplate, error) {
 	return nil, nil
 }
 func (m *mockTplRepo) ListRegions(_ context.Context) ([]domain.Region, error) {
@@ -75,6 +75,9 @@ func (m *mockTplRepo) ListRegions(_ context.Context) ([]domain.Region, error) {
 }
 func (m *mockTplRepo) UpdateRules(_ context.Context, _ string, _ domain.ParsingTemplate, _ []string) (*domain.ParsingTemplate, error) {
 	return nil, nil
+}
+func (m *mockTplRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
+	return nil, false, nil
 }
 
 // --- helpers ---
@@ -318,7 +321,7 @@ func (r *failSecondCreateRepo) FindByID(_ context.Context, _ string) (*domain.Pa
 func (r *failSecondCreateRepo) FindByBankEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
-func (r *failSecondCreateRepo) List(_ context.Context, _, _ string, _ int) ([]domain.ParsingTemplate, error) {
+func (r *failSecondCreateRepo) List(_ context.Context, _, _ string, _ int, _ bool) ([]domain.ParsingTemplate, error) {
 	return nil, nil
 }
 func (r *failSecondCreateRepo) ListRegions(_ context.Context) ([]domain.Region, error) {
@@ -326,6 +329,9 @@ func (r *failSecondCreateRepo) ListRegions(_ context.Context) ([]domain.Region, 
 }
 func (r *failSecondCreateRepo) UpdateRules(_ context.Context, _ string, _ domain.ParsingTemplate, _ []string) (*domain.ParsingTemplate, error) {
 	return nil, nil
+}
+func (r *failSecondCreateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
+	return nil, false, nil
 }
 
 // --- AdminReject ---

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
@@ -35,6 +35,7 @@ type Tab = "test" | "rules" | "stats";
 export default function TemplateDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("test");
 
   const {
@@ -55,6 +56,20 @@ export default function TemplateDetailPage({ params }: { params: Promise<{ id: s
       }
     },
     onSuccess: () => router.push("/templates"),
+  });
+
+  const publishMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/templates/${id}/publish`, { method: "POST" });
+      if (!res.ok) {
+        const body = await res.json();
+        throw new Error(body?.error?.message ?? "Publish failed");
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["template", id] });
+      queryClient.invalidateQueries({ queryKey: ["templates"] });
+    },
   });
 
   function handleDelete() {
@@ -113,10 +128,29 @@ export default function TemplateDetailPage({ params }: { params: Promise<{ id: s
                   </span>
                 ))}
                 <span className="text-xs text-outline tabular">v{template.version}</span>
+                {template.is_published ? (
+                  <span className="text-xs font-medium bg-success-container text-on-success-container px-2 py-0.5 rounded-md">
+                    Published
+                  </span>
+                ) : (
+                  <span className="text-xs font-medium bg-warning-container text-on-warning-container px-2 py-0.5 rounded-md">
+                    Draft
+                  </span>
+                )}
               </div>
             </div>
 
             <div className="flex items-center gap-5 mt-1">
+              {!template.is_published && (
+                <button
+                  type="button"
+                  onClick={() => publishMutation.mutate()}
+                  disabled={publishMutation.isPending}
+                  className="text-xs font-medium bg-primary text-on-primary px-3 py-1.5 rounded-lg hover:bg-primary/90 disabled:opacity-50 transition-colors"
+                >
+                  {publishMutation.isPending ? "Publishing…" : "Publish"}
+                </button>
+              )}
               <Link
                 href={`/templates/${id}/edit`}
                 className="text-xs text-on-surface-variant hover:text-on-surface transition-colors"
@@ -134,6 +168,11 @@ export default function TemplateDetailPage({ params }: { params: Promise<{ id: s
             </div>
           </div>
 
+          {publishMutation.error && (
+            <div className="mt-4 text-sm text-on-error-container bg-error-container rounded-xl px-4 py-3">
+              {publishMutation.error.message}
+            </div>
+          )}
           {deleteMutation.error && (
             <div className="mt-4 text-sm text-on-error-container bg-error-container rounded-xl px-4 py-3">
               {deleteMutation.error.message}

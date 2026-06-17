@@ -11,6 +11,7 @@ type ParsingTemplate struct {
 	BankEmail          string
 	Version            int
 	IsCurrent          bool
+	IsPublished        bool
 	CategoryDefault    *string
 	LogoURL            *string
 	ParsingRules       json.RawMessage

@@ -353,6 +353,7 @@ func (s *TemplateSubmissionService) AdminApprove(
 			Rules:              rules,
 			TransactionType:    txType,
 			SourceSubmissionID: &submissionID,
+			IsPublished:        false,
 		})
 		if provErr != nil {
 			cleanupCreated()
@@ -377,20 +378,6 @@ func (s *TemplateSubmissionService) AdminApprove(
 			return nil, s.wrongStateErr("AdminApprove")
 		}
 		return nil, domain.NewInternalError("template_submission", "AdminApprove", err)
-	}
-
-	// Best-effort FCM; dispatch after tx commits (A1).
-	if s.notifSvc != nil {
-		if dispatchErr := s.notifSvc.Dispatch(ctx, domain.DispatchParams{
-			UserID:   sub.UserID,
-			Category: domain.CategorySubmissionReviewed,
-			Title:    "Submission approved",
-			Body:     fmt.Sprintf("Your %s submission was approved! Thank you for contributing.", sub.BankName),
-			Data:     map[string]string{"route": domain.RouteMySubmissions},
-		}); dispatchErr != nil {
-			s.logger.WarnContext(ctx, "submission approved FCM failed (best-effort)",
-				"submission_id", submissionID, "error", dispatchErr)
-		}
 	}
 
 	return created, nil
@@ -419,21 +406,32 @@ func (s *TemplateSubmissionService) AdminReject(
 		return domain.NewInternalError("template_submission", "AdminReject", err)
 	}
 
-	// Best-effort FCM (A1).
-	if s.notifSvc != nil {
-		if dispatchErr := s.notifSvc.Dispatch(ctx, domain.DispatchParams{
-			UserID:   sub.UserID,
-			Category: domain.CategorySubmissionReviewed,
-			Title:    "Submission rejected",
-			Body:     reason,
-			Data:     map[string]string{"route": domain.RouteMySubmissions},
-		}); dispatchErr != nil {
-			s.logger.WarnContext(ctx, "submission rejected FCM failed (best-effort)",
-				"submission_id", submissionID, "error", dispatchErr)
-		}
-	}
-
 	return nil
+}
+
+// NotifyContributorPublished fires the "template now live" push + email to the
+// submission's contributor. Best-effort: logs on failure, never returns an error.
+func (s *TemplateSubmissionService) NotifyContributorPublished(ctx context.Context, submissionID, bankName string) {
+	if s.notifSvc == nil {
+		return
+	}
+	sub, err := s.repo.GetForAdmin(ctx, submissionID)
+	if err != nil || sub == nil {
+		s.logger.WarnContext(ctx, "NotifyContributorPublished: submission lookup failed",
+			"submission_id", submissionID, "error", err)
+		return
+	}
+	if dispatchErr := s.notifSvc.Dispatch(ctx, domain.DispatchParams{
+		UserID:   sub.UserID,
+		Category: domain.CategoryTemplateLive,
+		Title:    "Template now live",
+		Body:     fmt.Sprintf("Your %s template is now live! Thank you for contributing.", bankName),
+		Data:     map[string]string{"bank_name": bankName, "route": domain.RouteMySubmissions},
+		DedupKey: fmt.Sprintf("submission_published_%s", submissionID),
+	}); dispatchErr != nil {
+		s.logger.WarnContext(ctx, "NotifyContributorPublished FCM failed (best-effort)",
+			"submission_id", submissionID, "error", dispatchErr)
+	}
 }
 
 // ListPending returns pending submissions (no emails loaded) for the admin queue.
