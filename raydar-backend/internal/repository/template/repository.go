@@ -246,14 +246,16 @@ func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.Pars
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Fetch current template to get bank_email, version, transaction_type, and is_published.
+	// Fetch current template to get bank_email, version, transaction_type, is_published,
+	// and source_submission_id.
 	var bankEmail, currentTxType string
 	var currentVersion int
 	var currentIsPublished bool
+	var currentSourceSubmissionID *string
 	err = tx.QueryRow(ctx,
-		`SELECT bank_email, version, transaction_type, is_published FROM parsing_templates WHERE id = $1 AND is_current = true`,
+		`SELECT bank_email, version, transaction_type, is_published, source_submission_id FROM parsing_templates WHERE id = $1 AND is_current = true`,
 		id,
-	).Scan(&bankEmail, &currentVersion, &currentTxType, &currentIsPublished)
+	).Scan(&bankEmail, &currentVersion, &currentTxType, &currentIsPublished, &currentSourceSubmissionID)
 	if err == pgx.ErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -268,18 +270,18 @@ func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.Pars
 		return nil, fmt.Errorf("marking old template version inactive: %w", err)
 	}
 
-	// Insert new version, preserving transaction_type and is_published of the old template.
+	// Insert new version, preserving transaction_type, is_published, and source_submission_id of the old template.
 	var updated domain.ParsingTemplate
 	err = tx.QueryRow(ctx, `
 		INSERT INTO parsing_templates
 		    (provider_name, bank_email, version, is_current, is_published, category_default, logo_url,
-		     parsing_rules, transaction_type)
-		VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8)
+		     parsing_rules, transaction_type, source_submission_id)
+		VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, $9)
 		RETURNING id, provider_name, bank_email, version, is_current, is_published,
 		          category_default, logo_url, parsing_rules,
 		          transaction_type, source_submission_id, created_at`,
 		t.ProviderName, bankEmail, currentVersion+1, currentIsPublished, t.CategoryDefault, t.LogoURL, t.ParsingRules,
-		currentTxType,
+		currentTxType, currentSourceSubmissionID,
 	).Scan(&updated.ID, &updated.ProviderName, &updated.BankEmail, &updated.Version, &updated.IsCurrent, &updated.IsPublished,
 		&updated.CategoryDefault, &updated.LogoURL, &updated.ParsingRules,
 		&updated.TransactionType, &updated.SourceSubmissionID, &updated.CreatedAt)
