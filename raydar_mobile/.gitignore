@@ -45,6 +45,9 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Claude Code agent worktrees
+.claude/worktrees/
+
 # Environment config — env.json + env.dev.json / env.staging.json / env.prod.json
 env.json
 env.*.json

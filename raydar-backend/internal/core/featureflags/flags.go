@@ -37,6 +37,11 @@ var (
 
 var FlagSubmitNewBank = Flag{Key: "enable_submit_new_bank", Default: false}
 
+var (
+	FlagConversionBus    = Flag{Key: "enable_conversion_bus", Default: false}
+	FlagConversionTenure = Flag{Key: "enable_conversion_tenure", Default: false}
+)
+
 var AllFlags = []Flag{
 	FlagPlusPaywall,
 	FlagPlusFeatureAi,
@@ -48,6 +53,8 @@ var AllFlags = []Flag{
 	FlagPlusFeatureNetWorth,
 	FlagPlusFeatureTaxExport,
 	FlagSubmitNewBank,
+	FlagConversionBus,
+	FlagConversionTenure,
 }
 
 type EvalContext struct {

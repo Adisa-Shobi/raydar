@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/conversion/conversion.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -23,6 +25,7 @@ class TransactionListScreen extends StatelessWidget {
           TransactionListCubit(
               repository: context.read<TransactionRepository>(),
               senderRepository: context.read<SenderRepository>(),
+              conversionBus: sl<ConversionEventBus>(),
             )
             ..loadTransactions()
             ..loadFilterData(),

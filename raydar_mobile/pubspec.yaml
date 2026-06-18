@@ -33,6 +33,7 @@ dependencies:
   flutter_app_lock: ^4.3.0
   flutter_biometric_change_detector: ^1.1.0
   purchases_flutter: ^10.2.0
+  shared_preferences: ^2.5.5
 
 dev_dependencies:
   flutter_test:

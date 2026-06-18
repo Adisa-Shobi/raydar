@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raydar_mobile/core/config/config.dart';
 import 'package:raydar_mobile/core/billing/billing.dart';
+import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
@@ -26,6 +27,7 @@ import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 import 'package:raydar_mobile/firebase_options.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final sl = GetIt.instance;
 
@@ -54,6 +56,27 @@ Future<void> setupDependencies() async {
     () => EntitlementCubit(
       repository: sl<BillingRepository>(),
       billing: sl<BillingService>(),
+    ),
+  );
+
+  // Conversion event bus
+  final prefs = await SharedPreferences.getInstance();
+  sl.registerLazySingleton<SharedPreferences>(() => prefs);
+  sl.registerLazySingleton<ConversionEventBus>(() => ConversionEventBus());
+  sl.registerLazySingleton<ConversionPromptStore>(
+    () => ConversionPromptStore(sl<SharedPreferences>()),
+  );
+  sl.registerLazySingleton<ConversionPromptCubit>(
+    () => ConversionPromptCubit(store: sl<ConversionPromptStore>()),
+  );
+  sl.registerLazySingleton<ConversionEngine>(
+    () => ConversionEngine(
+      bus: sl<ConversionEventBus>(),
+      triggers: buildTriggers(),
+      entitlement: sl<EntitlementCubit>(),
+      featureFlags: sl<FeatureFlagsService>(),
+      store: sl<ConversionPromptStore>(),
+      promptCubit: sl<ConversionPromptCubit>(),
     ),
   );
 
@@ -153,6 +176,11 @@ Future<void> setupDependencies() async {
       }
       // Refresh app-wide Plus state for the signed-in user (server truth).
       unawaited(sl<EntitlementCubit>().refresh());
+      // Emit tenure fact if account age is known. The engine is the sole gate.
+      if (user.createdAt != null) {
+        final days = DateTime.now().difference(user.createdAt!).inDays;
+        sl<ConversionEventBus>().emit(AppSessionStarted(accountAgeDays: days));
+      }
       return;
     }
     if (authState.status != AuthStatus.unauthenticated) return;
@@ -168,6 +196,13 @@ Future<void> setupDependencies() async {
       sl<LockCubit>().onPinCleared();
     } catch (err, stack) {
       AppLogger.error('Auth-lock cleanup failed', err, stack);
+    }
+    // Clear conversion cooldown history so a new user on the same device
+    // starts fresh (SharedPreferences survives SecureStorageService.clearAll).
+    try {
+      await sl<ConversionPromptStore>().clear();
+    } catch (err, stack) {
+      AppLogger.error('Conversion store clear failed', err, stack);
     }
   });
 
@@ -195,6 +230,10 @@ Future<void> setupDependencies() async {
   // Force-create EntitlementCubit so its RevenueCat CustomerInfo listener is
   // registered once, post-configure (before the auth listener can fire logIn).
   sl<EntitlementCubit>();
+
+  // Start the conversion engine once so the broadcast subscription is live
+  // before the first auth event fires.
+  sl<ConversionEngine>().start();
 
   // Awaited so the cold-start deep link (post-frame callback inside
   // initialize) fires after checkAuthStatus has set the router state.

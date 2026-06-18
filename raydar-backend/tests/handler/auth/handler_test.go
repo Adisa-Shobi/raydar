@@ -262,8 +262,9 @@ func TestSignupMissingFields(t *testing.T) {
 }
 
 func TestLoginSuccess(t *testing.T) {
+	accountCreatedAt := time.Date(2024, 1, 15, 10, 30, 0, 0, time.UTC)
 	mock := &mockAuthProvider{
-		loginUser:  &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"},
+		loginUser:  &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom", CreatedAt: accountCreatedAt},
 		loginToken: &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"},
 	}
 	app := setupApp(mock)
@@ -298,6 +299,67 @@ func TestLoginSuccess(t *testing.T) {
 	}
 	if want := featureflags.HashUserID("u1", "test-user-id-secret"); uh != want {
 		t.Errorf("user.user_hash = %q, want %q (HMAC of u1)", uh, want)
+	}
+
+	ca, ok := user["created_at"].(string)
+	if !ok || ca == "" {
+		t.Errorf("user.created_at = %v, want a non-empty RFC3339 string", user["created_at"])
+	}
+	if want := accountCreatedAt.UTC().Format(time.RFC3339); ca != want {
+		t.Errorf("user.created_at = %q, want %q", ca, want)
+	}
+}
+
+func TestSocialLoginCreatedAt(t *testing.T) {
+	accountCreatedAt := time.Date(2024, 3, 20, 8, 0, 0, 0, time.UTC)
+	mock := &mockAuthProvider{
+		socialLoginUser:  &domain.AuthUser{ID: "u2", Email: "b@c.com", Provider: "google", CreatedAt: accountCreatedAt},
+		socialLoginToken: &domain.AuthToken{AccessToken: "sat", RefreshToken: "srt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"},
+	}
+	app := setupApp(mock)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/auth/login/social", jsonBody(map[string]string{
+		"provider": "google", "code": "auth-code",
+	}))
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	user, ok := body["user"].(map[string]any)
+	if !ok {
+		t.Fatal("response missing 'user' object")
+		return
+	}
+
+	ca, ok := user["created_at"].(string)
+	if !ok || ca == "" {
+		t.Errorf("user.created_at = %v, want a non-empty RFC3339 string", user["created_at"])
+	}
+	if want := accountCreatedAt.UTC().Format(time.RFC3339); ca != want {
+		t.Errorf("user.created_at = %q, want %q", ca, want)
+	}
+}
+
+func TestLoginCreatedAtOmittedWhenZero(t *testing.T) {
+	mock := &mockAuthProvider{
+		loginUser:  &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"}, // zero CreatedAt
+		loginToken: &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"},
+	}
+	app := setupApp(mock)
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/auth/login", jsonBody(map[string]string{
+		"email": "a@b.com", "password": "strongpass123",
+	}))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	user := body["user"].(map[string]any)
+	if _, present := user["created_at"]; present {
+		t.Errorf("created_at should be omitted (omitempty) when zero, got %v", user["created_at"])
 	}
 }
 

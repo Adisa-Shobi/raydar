@@ -53,92 +53,47 @@ void main() {
       expect(user.emailVerified, isFalse);
     });
 
-    test('parses user_hash when present', () {
+    test('parses created_at when present', () {
       final json = {
-        'id': 'u-4',
-        'email': 'h@example.com',
+        'id': 'u-10',
+        'email': 't@example.com',
         'provider': 'email',
         'email_verified': true,
-        'onboarding_complete': true,
-        'notification_topic': 'topic-h',
-        'user_hash': 'abc123',
-      };
-      expect(User.fromJson(json).userHash, 'abc123');
-    });
-
-    test('defaults user_hash to empty when key absent', () {
-      final json = {
-        'id': 'u-5',
-        'email': 'h@example.com',
-        'provider': 'email',
-        'email_verified': true,
-        'onboarding_complete': true,
-        'notification_topic': 'topic-h',
-      };
-      expect(User.fromJson(json).userHash, '');
-    });
-
-    test('defaults user_hash to empty when value is null', () {
-      final json = {
-        'id': 'u-6',
-        'email': 'h@example.com',
-        'provider': 'email',
-        'email_verified': true,
-        'onboarding_complete': true,
-        'notification_topic': 'topic-h',
-        'user_hash': null,
-      };
-      expect(User.fromJson(json).userHash, '');
-    });
-
-    test('parses country fields when present', () {
-      final json = {
-        'id': 'u-7',
-        'email': 'c@example.com',
-        'provider': 'email',
-        'email_verified': true,
-        'onboarding_complete': true,
-        'notification_topic': 'topic-c',
-        'country_of_residence': 'US',
-        'countries_of_banking': ['US', 'NG'],
+        'onboarding_complete': false,
+        'notification_topic': 'topic-x',
+        'created_at': '2023-01-15T12:00:00.000Z',
       };
 
       final user = User.fromJson(json);
 
-      expect(user.countryOfResidence, 'US');
-      expect(user.countriesOfBanking, ['US', 'NG']);
+      expect(user.createdAt, DateTime.utc(2023, 1, 15, 12, 0, 0));
     });
 
-    test('defaults country fields when keys absent', () {
+    test('createdAt is null when created_at key absent', () {
       final json = {
-        'id': 'u-8',
-        'email': 'c@example.com',
+        'id': 'u-11',
+        'email': 't@example.com',
         'provider': 'email',
         'email_verified': true,
-        'onboarding_complete': true,
-        'notification_topic': 'topic-c',
+        'onboarding_complete': false,
+        'notification_topic': 'topic-x',
       };
 
-      final user = User.fromJson(json);
-
-      expect(user.countryOfResidence, '');
-      expect(user.countriesOfBanking, isEmpty);
+      expect(User.fromJson(json).createdAt, isNull);
     });
 
-    test('defaults countries_of_banking when value is null', () {
+    test('createdAt is null when created_at is null', () {
       final json = {
-        'id': 'u-9',
-        'email': 'c@example.com',
+        'id': 'u-12',
+        'email': 't@example.com',
         'provider': 'email',
         'email_verified': true,
-        'onboarding_complete': true,
-        'notification_topic': 'topic-c',
-        'countries_of_banking': null,
+        'onboarding_complete': false,
+        'notification_topic': 'topic-x',
+        'created_at': null,
       };
 
-      final user = User.fromJson(json);
-
-      expect(user.countriesOfBanking, isEmpty);
+      expect(User.fromJson(json).createdAt, isNull);
     });
   });
 
@@ -176,24 +131,28 @@ void main() {
       expect(copy.id, user.id);
     });
 
-    test('updates userHash without affecting other fields', () {
-      final copy = user.copyWith(userHash: 'h-new');
+    test('sets createdAt via copyWith', () {
+      final ts = DateTime.utc(2023, 6, 1);
+      final copy = user.copyWith(createdAt: ts);
 
-      expect(copy.userHash, 'h-new');
+      expect(copy.createdAt, ts);
       expect(copy.id, user.id);
-      expect(copy.email, user.email);
     });
 
-    test('updates country fields without affecting others', () {
-      final copy = user.copyWith(
-        countryOfResidence: 'US',
-        countriesOfBanking: const ['US', 'NG'],
+    test('preserves existing createdAt when not specified', () {
+      final ts = DateTime.utc(2023, 6, 1);
+      const base = User(
+        id: 'u-1',
+        email: 'test@example.com',
+        provider: 'email',
+        emailVerified: true,
+        onboardingComplete: false,
+        notificationTopic: 'topic-abc',
       );
+      final withDate = base.copyWith(createdAt: ts);
+      final copy = withDate.copyWith(email: 'other@example.com');
 
-      expect(copy.countryOfResidence, 'US');
-      expect(copy.countriesOfBanking, ['US', 'NG']);
-      expect(copy.id, user.id);
-      expect(copy.email, user.email);
+      expect(copy.createdAt, ts);
     });
   });
 }

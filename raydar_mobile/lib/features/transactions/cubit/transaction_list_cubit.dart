@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
@@ -12,12 +13,15 @@ class TransactionListCubit extends Cubit<TransactionListState> {
   TransactionListCubit({
     required TransactionRepository repository,
     required SenderRepository senderRepository,
+    required ConversionEventBus conversionBus,
   }) : _repo = repository,
        _senderRepo = senderRepository,
+       _conversionBus = conversionBus,
        super(const TransactionListState());
 
   final TransactionRepository _repo;
   final SenderRepository _senderRepo;
+  final ConversionEventBus _conversionBus;
   Timer? _debounce;
 
   /// Incremented on every new search/filter load to discard stale responses.
@@ -97,6 +101,14 @@ class TransactionListCubit extends Cubit<TransactionListState> {
           transactions: page.transactions,
           cursor: page.cursor,
           hasMore: page.hasMore,
+        ),
+      );
+      // Publish page-level counts for conversion triggers.
+      _conversionBus.emit(
+        TransactionsLoaded(
+          recurringCount: page.transactions
+              .where((t) => t.isRecurring == true)
+              .length,
         ),
       );
     } on ApiException catch (e) {

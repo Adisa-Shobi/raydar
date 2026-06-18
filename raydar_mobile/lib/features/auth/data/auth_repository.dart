@@ -160,6 +160,7 @@ class AuthRepository {
     final emailVerified = await _storage.getEmailVerified();
     final onboardingComplete = await _storage.getOnboardingComplete();
     final notificationTopic = await _storage.getNotificationTopic();
+    final createdAtRaw = await _storage.getUserCreatedAt();
 
     if (id == null ||
         email == null ||
@@ -175,6 +176,7 @@ class AuthRepository {
       emailVerified: emailVerified,
       onboardingComplete: onboardingComplete,
       notificationTopic: notificationTopic,
+      createdAt: DateTime.tryParse(createdAtRaw ?? ''),
     );
   }
 
@@ -199,6 +201,7 @@ class AuthRepository {
       emailVerified: user.emailVerified,
       onboardingComplete: user.onboardingComplete,
       notificationTopic: user.notificationTopic,
+      createdAt: user.createdAt?.toIso8601String(),
     );
 
     return user;

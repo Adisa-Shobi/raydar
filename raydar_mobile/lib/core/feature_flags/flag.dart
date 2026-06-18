@@ -52,4 +52,14 @@ class Flag {
     key: 'enable_submit_new_bank',
     defaultValue: false,
   );
+
+  /// Conversion event bus — master kill-switch + per-trigger gates. All default false.
+  static const conversionBus = Flag(
+    key: 'enable_conversion_bus',
+    defaultValue: false,
+  );
+  static const conversionTenure = Flag(
+    key: 'enable_conversion_tenure',
+    defaultValue: false,
+  );
 }
