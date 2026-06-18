@@ -63,7 +63,7 @@ void main() {
 
   group('beginPresenting', () {
     blocTest<ConversionPromptCubit, ConversionPromptState>(
-      'within cap: returns request, marks shown, emits isPresenting=true with pending=null',
+      'within cap: claims slot, emits isPresenting=true with pending=null, no markShown yet',
       build: build,
       act: (c) async {
         c.request(_req1);
@@ -72,7 +72,7 @@ void main() {
       verify: (c) {
         expect(c.state.isPresenting, isTrue);
         expect(c.state.pending, isNull);
-        verify(() => store.markShown('multi_currency')).called(1);
+        verifyNever(() => store.markShown(any()));
       },
     );
 
@@ -113,6 +113,33 @@ void main() {
     });
   });
 
+  group('confirmShown', () {
+    test('delegates to store.markShown with the trigger id', () async {
+      final cubit = build();
+      cubit.request(_req1);
+      await cubit.beginPresenting();
+      await cubit.confirmShown(_req1.triggerId);
+      verify(() => store.markShown(_req1.triggerId)).called(1);
+      await cubit.close();
+    });
+  });
+
+  group('dropped-on-unmount regression', () {
+    test(
+      'beginPresenting then endPresenting without confirmShown leaves markShown uncalled and isPresenting false',
+      () async {
+        final cubit = build();
+        cubit.request(_req1);
+        await cubit.beginPresenting();
+        cubit
+            .endPresenting(); // simulates the finally-block firing without confirmShown
+        expect(cubit.state.isPresenting, isFalse);
+        verifyNever(() => store.markShown(any()));
+        await cubit.close();
+      },
+    );
+  });
+
   group('single-flight queue', () {
     blocTest<ConversionPromptCubit, ConversionPromptState>(
       'endPresenting drains queue into pending',
@@ -148,18 +175,15 @@ void main() {
     test(
       'endPresenting sets pending; cap check happens at next beginPresenting',
       () async {
-        // Cap is open initially for markShown; close it for the second beginPresenting.
         var capCallCount = 0;
         when(() => store.withinGlobalCap()).thenAnswer((_) async {
           capCallCount++;
-          // First call (from beginPresenting req1): within cap.
-          // Second call (from beginPresenting req2): exhausted.
-          return capCallCount == 1;
+          return capCallCount == 1; // first call open, second exhausted
         });
 
         final cubit = build();
         cubit.request(_req1);
-        await cubit.beginPresenting(); // presents req1, increments cap
+        await cubit.beginPresenting(); // claims slot for req1
 
         cubit.request(_req2); // enqueued
         cubit.endPresenting(); // drains req2 into pending

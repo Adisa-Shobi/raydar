@@ -20,7 +20,8 @@ class ConversionPromptCubit extends Cubit<ConversionPromptState> {
     emit(state.copyWith(pending: req));
   }
 
-  /// Consumes the pending request. Returns null if the session cap is exhausted.
+  /// Claims the single-flight slot. Returns null if the session cap is exhausted.
+  /// The caller must invoke [confirmShown] once the paywall is actually displayed.
   Future<PromptRequest?> beginPresenting() async {
     final req = state.pending;
     if (req == null) return null;
@@ -29,10 +30,13 @@ class ConversionPromptCubit extends Cubit<ConversionPromptState> {
       emit(state.copyWith(clearPending: true, isPresenting: false));
       return null;
     }
-    await _store.markShown(req.triggerId);
     emit(state.copyWith(clearPending: true, isPresenting: true));
     return req;
   }
+
+  /// Records a real display. Call only once the paywall is confirmed to show —
+  /// dropped prompts (e.g. context unmounted) must not burn the cooldown.
+  Future<void> confirmShown(String triggerId) => _store.markShown(triggerId);
 
   /// Advances the queue after the sheet closes.
   void endPresenting() {

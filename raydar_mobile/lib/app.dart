@@ -66,10 +66,14 @@ class App extends StatelessWidget {
                       final cubit = context.read<ConversionPromptCubit>();
                       final req = await cubit.beginPresenting();
                       if (req == null) {
-                        return; // global cap exhausted — dropped.
+                        return; // session cap exhausted — dropped.
                       }
-                      if (!context.mounted) return;
                       try {
+                        if (!context.mounted) {
+                          return; // unmounted — no show recorded.
+                        }
+                        await cubit.confirmShown(req.triggerId);
+                        if (!context.mounted) return;
                         await showPlusPaywall(
                           context,
                           contextLine: req.contextLine,
