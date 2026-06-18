@@ -85,3 +85,15 @@ flags:
     owner: adisa-shobi
     consumer_ticket: "#205"
     removal_target: "2026-12-01"
+  - key: enable_conversion_bus
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#N/A"
+    removal_target: "N/A"
+  - key: enable_conversion_tenure
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#N/A"
+    removal_target: "N/A"
