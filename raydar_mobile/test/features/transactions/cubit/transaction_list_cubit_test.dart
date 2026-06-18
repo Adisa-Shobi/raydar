@@ -1,6 +1,7 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/transactions/cubit/transaction_list_cubit.dart';
 import 'package:raydar_mobile/features/transactions/cubit/transaction_list_state.dart';
@@ -10,15 +11,23 @@ import '../../../helpers/mocks.dart';
 void main() {
   late MockTransactionRepository transactionRepo;
   late MockSenderRepository senderRepo;
+  late MockConversionEventBus conversionBus;
+
+  setUpAll(() {
+    registerFallbackValue(const TransactionsLoaded(recurringCount: 0));
+  });
 
   setUp(() {
     transactionRepo = MockTransactionRepository();
     senderRepo = MockSenderRepository();
+    conversionBus = MockConversionEventBus();
+    when(() => conversionBus.emit(any())).thenReturn(null);
   });
 
   TransactionListCubit buildCubit() => TransactionListCubit(
     repository: transactionRepo,
     senderRepository: senderRepo,
+    conversionBus: conversionBus,
   );
 
   group('TransactionListCubit', () {
@@ -64,6 +73,34 @@ void main() {
               .having((s) => s.cursor, 'cursor', 'cursor-abc')
               .having((s) => s.hasMore, 'hasMore', isTrue),
         ],
+        verify: (_) {
+          verify(
+            () => conversionBus.emit(any(that: isA<TransactionsLoaded>())),
+          ).called(1);
+        },
+      );
+
+      blocTest<TransactionListCubit, TransactionListState>(
+        'does not emit to conversion bus on API error',
+        setUp: () {
+          when(
+            () => transactionRepo.fetchTransactions(
+              cursor: any(named: 'cursor'),
+              limit: any(named: 'limit'),
+              senderId: any(named: 'senderId'),
+              category: any(named: 'category'),
+              dateFrom: any(named: 'dateFrom'),
+              dateTo: any(named: 'dateTo'),
+              minAmount: any(named: 'minAmount'),
+              maxAmount: any(named: 'maxAmount'),
+            ),
+          ).thenThrow(const ApiException(code: 'NET', message: 'fail'));
+        },
+        build: buildCubit,
+        act: (cubit) => cubit.loadTransactions(),
+        verify: (_) {
+          verifyNever(() => conversionBus.emit(any()));
+        },
       );
 
       blocTest<TransactionListCubit, TransactionListState>(
@@ -188,6 +225,9 @@ void main() {
               .having((s) => s.status, 'status', TransactionListStatus.loaded)
               .having((s) => s.transactions, 'transactions', testTransactions),
         ],
+        // REGRESSION GUARD: refresh/search must never emit to the conversion
+        // bus — only the initial loadTransactions load does.
+        verify: (_) => verifyNever(() => conversionBus.emit(any())),
       );
 
       blocTest<TransactionListCubit, TransactionListState>(

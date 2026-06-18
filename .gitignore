@@ -3,3 +3,4 @@ issues_breakdown.md
 .DS_Store
 .idea
 .vscode
+.claude/worktrees/

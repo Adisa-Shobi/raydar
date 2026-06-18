@@ -72,6 +72,9 @@ class SecureStorageService {
   }
 
   // ── User info ──
+  // createdAt lives here with the rest of the user record by design: cold start
+  // rehydrates User from these keys (no /me fetch), and clearAll() on logout
+  // prevents cross-user tenure bleed that SharedPreferences would not avoid.
 
   Future<void> saveUserInfo({
     required String userId,
@@ -80,6 +83,7 @@ class SecureStorageService {
     required bool emailVerified,
     required bool onboardingComplete,
     required String notificationTopic,
+    String? createdAt,
   }) async {
     await Future.wait([
       _storage.write(key: StorageKeys.userId, value: userId),
@@ -97,8 +101,13 @@ class SecureStorageService {
         key: StorageKeys.notificationTopic,
         value: notificationTopic,
       ),
+      if (createdAt != null)
+        _storage.write(key: StorageKeys.userCreatedAt, value: createdAt),
     ]);
   }
+
+  Future<String?> getUserCreatedAt() =>
+      _storage.read(key: StorageKeys.userCreatedAt);
 
   Future<String?> getUserId() => _storage.read(key: StorageKeys.userId);
 

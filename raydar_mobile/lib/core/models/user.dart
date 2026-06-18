@@ -9,6 +9,7 @@ class User {
     this.userHash = '',
     this.countryOfResidence = '',
     this.countriesOfBanking = const [],
+    this.createdAt,
   });
 
   final String id;
@@ -20,6 +21,7 @@ class User {
   final String userHash;
   final String countryOfResidence;
   final List<String> countriesOfBanking;
+  final DateTime? createdAt;
 
   factory User.fromJson(Map<String, dynamic> json) {
     final banking = json['countries_of_banking'];
@@ -35,6 +37,7 @@ class User {
       countriesOfBanking: banking is List
           ? List<String>.unmodifiable(banking.cast<String>())
           : const [],
+      createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
     );
   }
 
@@ -48,6 +51,7 @@ class User {
     String? userHash,
     String? countryOfResidence,
     List<String>? countriesOfBanking,
+    DateTime? createdAt,
   }) {
     return User(
       id: id ?? this.id,
@@ -59,6 +63,7 @@ class User {
       userHash: userHash ?? this.userHash,
       countryOfResidence: countryOfResidence ?? this.countryOfResidence,
       countriesOfBanking: countriesOfBanking ?? this.countriesOfBanking,
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 }

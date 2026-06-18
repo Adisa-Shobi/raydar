@@ -3,6 +3,7 @@ package auth
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -42,6 +43,12 @@ func (h *Handler) toUserResponse(u *domain.AuthUser) userResponse {
 		OnboardingComplete: u.OnboardingComplete,
 		NotificationTopic:  u.AlertTopic(),
 		UserHash:           featureflags.HashUserID(u.ID, h.userIDSecret),
+		CreatedAt: func() string {
+			if u.CreatedAt.IsZero() {
+				return ""
+			}
+			return u.CreatedAt.UTC().Format(time.RFC3339)
+		}(),
 	}
 }
 
@@ -117,6 +124,7 @@ type userResponse struct {
 	OnboardingComplete bool   `json:"onboarding_complete"`
 	NotificationTopic  string `json:"notification_topic"`
 	UserHash           string `json:"user_hash,omitempty"`
+	CreatedAt          string `json:"created_at,omitempty"`
 }
 
 type tokenResponse struct {
