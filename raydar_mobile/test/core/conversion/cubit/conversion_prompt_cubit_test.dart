@@ -126,6 +126,20 @@ void main() {
 
   group('dropped-on-unmount regression', () {
     test(
+      'cancelPending from an unclaimed pending releases the slot (unmount guard)',
+      () async {
+        final cubit = build();
+        cubit.request(_req1); // pending = req1, never claimed
+        cubit
+            .cancelPending(); // guard path: root unmounted before beginPresenting
+        expect(cubit.state.pending, isNull);
+        expect(cubit.state.isPresenting, isFalse);
+        verifyNever(() => store.markShown(any()));
+        await cubit.close();
+      },
+    );
+
+    test(
       'beginPresenting then endPresenting without confirmShown leaves markShown uncalled and isPresenting false',
       () async {
         final cubit = build();

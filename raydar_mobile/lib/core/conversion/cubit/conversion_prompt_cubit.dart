@@ -39,6 +39,13 @@ class ConversionPromptCubit extends Cubit<ConversionPromptState> {
   /// dropped prompts (e.g. context unmounted) must not burn the cooldown.
   Future<void> confirmShown(String triggerId) => _store.markShown(triggerId);
 
+  /// Cancels a pending prompt without recording a show. Use when the
+  /// presentation context is gone before [beginPresenting] was called.
+  void cancelPending() {
+    _queue.clear();
+    emit(state.copyWith(clearPending: true, isPresenting: false));
+  }
+
   /// Advances the queue after the sheet closes.
   void endPresenting() {
     final next = _queue.isNotEmpty ? _queue.removeFirst() : null;

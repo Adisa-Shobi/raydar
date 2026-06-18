@@ -62,8 +62,12 @@ class App extends StatelessWidget {
                   listener: (context, state) {
                     // post-frame so the listener never fires mid-router-redirect.
                     WidgetsBinding.instance.addPostFrameCallback((_) async {
-                      if (!context.mounted) return;
-                      final cubit = context.read<ConversionPromptCubit>();
+                      final cubit = sl<ConversionPromptCubit>();
+                      if (!context.mounted) {
+                        cubit
+                            .cancelPending(); // root unmounted — drop without recording
+                        return;
+                      }
                       final req = await cubit.beginPresenting();
                       if (req == null) {
                         return; // session cap exhausted — dropped.
