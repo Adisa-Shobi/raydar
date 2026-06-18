@@ -27,6 +27,7 @@ class ConversionPromptCubit extends Cubit<ConversionPromptState> {
     if (req == null) return null;
     final ok = await _store.withinGlobalCap();
     if (!ok) {
+      _queue.clear();
       emit(state.copyWith(clearPending: true, isPresenting: false));
       return null;
     }

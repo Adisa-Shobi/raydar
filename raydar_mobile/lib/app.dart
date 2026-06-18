@@ -72,12 +72,11 @@ class App extends StatelessWidget {
                         if (!context.mounted) {
                           return; // unmounted — no show recorded.
                         }
-                        await cubit.confirmShown(req.triggerId);
-                        if (!context.mounted) return;
-                        await showPlusPaywall(
+                        final didShow = await showPlusPaywall(
                           context,
                           contextLine: req.contextLine,
                         );
+                        if (didShow) await cubit.confirmShown(req.triggerId);
                       } finally {
                         cubit.endPresenting();
                       }

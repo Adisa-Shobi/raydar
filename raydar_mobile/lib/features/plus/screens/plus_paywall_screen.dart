@@ -16,16 +16,20 @@ import 'package:raydar_mobile/features/plus/widgets/offer_body.dart';
 import 'package:raydar_mobile/features/plus/widgets/paywall_skeleton.dart';
 import 'package:raydar_mobile/features/plus/widgets/paywall_top_bar.dart';
 
-/// Presents the Plus paywall as a tall modal sheet. Confirmation + states all
-/// live inside this one sheet, driven by [PlusPaywallCubit]'s status.
-Future<void> showPlusPaywall(BuildContext context, {String? contextLine}) {
+/// Presents the Plus paywall as a tall modal sheet. Returns true when a sheet
+/// was actually shown (resolves on dismissal), false when the paywall flag is
+/// off. Callers must not record a show until this returns true.
+Future<bool> showPlusPaywall(
+  BuildContext context, {
+  String? contextLine,
+}) async {
   // Defense-in-depth: entry points are gated, so reaching here with the flag
   // off is a caller bug.
   if (!sl<FeatureFlagsService>().isEnabled(Flag.plusPaywall)) {
     AppLogger.warning('showPlusPaywall called while Flag.plusPaywall is off');
-    return Future<void>.value();
+    return false;
   }
-  return showModalBottomSheet<void>(
+  await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useRootNavigator: true,
@@ -40,6 +44,7 @@ Future<void> showPlusPaywall(BuildContext context, {String? contextLine}) {
       child: const PlusPaywallScreen(),
     ),
   );
+  return true;
 }
 
 class PlusPaywallScreen extends StatelessWidget {

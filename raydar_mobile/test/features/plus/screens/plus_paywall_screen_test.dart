@@ -14,12 +14,15 @@ void main() {
       FeatureFlagsService(overrides: {Flag.plusPaywall.key: false}),
     );
 
+    bool? result;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Builder(
             builder: (context) => ElevatedButton(
-              onPressed: () => showPlusPaywall(context),
+              onPressed: () async {
+                result = await showPlusPaywall(context);
+              },
               child: const Text('open'),
             ),
           ),
@@ -31,5 +34,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(PlusPaywallScreen), findsNothing);
+    expect(result, isFalse);
   });
 }

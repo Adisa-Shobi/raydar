@@ -200,5 +200,37 @@ void main() {
         await cubit.close();
       },
     );
+
+    test(
+      'cap exhausted clears the queue so stale prompts cannot resurface',
+      () async {
+        var capCallCount = 0;
+        when(() => store.withinGlobalCap()).thenAnswer((_) async {
+          capCallCount++;
+          return capCallCount == 1; // first open, rest exhausted
+        });
+
+        final cubit = build();
+        cubit.request(_req1);
+        await cubit.beginPresenting(); // claims req1 (cap open)
+
+        cubit.request(_req2); // enqueued
+        cubit.request(
+          const PromptRequest(triggerId: 'third', contextLine: 'x'),
+        ); // enqueued
+        cubit.endPresenting(); // drains req2 into pending; 'third' still queued
+        expect(cubit.state.pending, _req2);
+
+        final result = await cubit
+            .beginPresenting(); // cap closed → clear queue
+        expect(result, isNull);
+        expect(cubit.state.pending, isNull);
+
+        cubit.endPresenting(); // queue was cleared — nothing resurfaces
+        expect(cubit.state.pending, isNull);
+
+        await cubit.close();
+      },
+    );
   });
 }
