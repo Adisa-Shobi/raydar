@@ -1,5 +1,6 @@
 import 'package:raydar_mobile/core/conversion/conversion_event.dart';
 import 'package:raydar_mobile/core/conversion/conversion_gate.dart';
+import 'package:raydar_mobile/core/conversion/prompt_style.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 
 /// A conversion trigger. Implement and register in [conversion_registry.dart].
@@ -12,6 +13,9 @@ abstract class ConversionTrigger {
 
   /// Lifetime show cap. Override to set a trigger-specific limit.
   int get showCap;
+
+  /// How the prompt is presented when this trigger fires.
+  PromptStyle get style;
 
   /// True when this trigger handles [event]. Use a type check, not a Type value.
   bool observes(ConversionEvent event);

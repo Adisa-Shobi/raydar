@@ -67,6 +67,7 @@ class ConversionEngine {
         winner = PromptRequest(
           triggerId: trigger.id,
           contextLine: decision.contextLine ?? '',
+          style: trigger.style,
         );
         break;
       } catch (err, st) {

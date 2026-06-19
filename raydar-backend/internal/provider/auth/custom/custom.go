@@ -211,14 +211,7 @@ func (p *CustomAuthProvider) Login(ctx context.Context, email, pw string) (*doma
 		return nil, nil, provErr
 	}
 
-	return &domain.AuthUser{
-		ID:                 u.ID,
-		Email:              u.Email,
-		Provider:           ProviderName,
-		EmailVerified:      u.EmailVerified,
-		OnboardingComplete: u.OnboardingComplete,
-		CreatedAt:          u.CreatedAt,
-	}, authToken, nil
+	return p.toAuthUser(u), authToken, nil
 }
 
 func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.SocialProvider, code string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
@@ -289,13 +282,10 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 		return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
 	}
 
-	return &domain.AuthUser{
-		ID:                 userID,
-		Email:              identity.Email,
-		Provider:           providerStr,
-		EmailVerified:      true,
-		OnboardingComplete: u != nil && u.OnboardingComplete,
-	}, authToken, nil
+	au := p.toAuthUser(u)
+	au.Provider = providerStr
+	au.EmailVerified = true
+	return au, authToken, nil
 }
 
 func (p *CustomAuthProvider) ValidateToken(ctx context.Context, tokenStr string) (*domain.AuthUser, *domain.ProviderError) {
@@ -390,6 +380,17 @@ func (p *CustomAuthProvider) RefreshToken(ctx context.Context, refreshToken stri
 		ExpiresAt:    expiresAt,
 		TokenType:    "Bearer",
 	}, nil
+}
+
+func (p *CustomAuthProvider) toAuthUser(u *user.User) *domain.AuthUser {
+	return &domain.AuthUser{
+		ID:                 u.ID,
+		Email:              u.Email,
+		Provider:           ProviderName,
+		EmailVerified:      u.EmailVerified,
+		OnboardingComplete: u.OnboardingComplete,
+		CreatedAt:          u.CreatedAt,
+	}
 }
 
 func (p *CustomAuthProvider) Logout(ctx context.Context, tokenStr string) *domain.ProviderError {

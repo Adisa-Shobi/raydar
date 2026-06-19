@@ -1,1 +1,5 @@
-[2026-06-12T14:54:02.406Z] [error] Failed to load resource: the server responded with a status of 401 (Unauthorized)
+[2026-06-19T10:13:32.908Z] [error] Connecting to 'https://www.gstatic.com/intl/en/brandstudio/kato/cookie_choice_component/config.json' violates the following Content Security Policy directive: "connect-src 'self' https://www.google-analytics.com/ https://stats.g.doubleclick.net/". The action has been blocked.
+[2026-06-19T10:13:32.926Z] [error] Connecting to 'https://www.gstatic.com/brandstudio/kato/cookie_choice_component/config.json' violates the following Content Security Policy directive: "connect-src 'self' https://www.google-analytics.com/ https://stats.g.doubleclick.net/". The action has been blocked.
+[2026-06-19T10:13:35.306Z] [error] Framing 'https://feedback-pa.clients6.google.com/' violates the following Content Security Policy directive: "frame-src 'self' https://www.googletagmanager.com/ https://accounts.google.com/". The request has been blocked.
+
+[2026-06-19T10:17:37.733Z] [error] Failed to load resource: the server responded with a status of 404 ()

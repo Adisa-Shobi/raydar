@@ -4,3 +4,4 @@ issues_breakdown.md
 .idea
 .vscode
 .claude/worktrees/
+.gstack/
