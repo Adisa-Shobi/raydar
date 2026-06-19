@@ -12,6 +12,41 @@ void main() {
       store = ConversionPromptStore(prefs);
     });
 
+    group('snooze', () {
+      test('canShow returns false while within snooze window', () async {
+        await store.snooze('tenure');
+        expect(await store.canShow('tenure'), isFalse);
+      });
+
+      test('canShow returns true after snooze expires', () async {
+        final prefs = await SharedPreferences.getInstance();
+        // Write an already-expired snooze
+        final past = DateTime.now().subtract(const Duration(seconds: 1));
+        await prefs.setString(
+          'conversion_snooze_tenure',
+          past.toIso8601String(),
+        );
+        expect(await store.canShow('tenure'), isTrue);
+      });
+
+      test('snooze does not increment show count or session cap', () async {
+        await store.snooze('tenure');
+        expect(await store.belowShowCap('tenure'), isTrue);
+        expect(await store.withinGlobalCap(), isTrue);
+      });
+
+      test('clear() wipes the snooze key', () async {
+        await store.snooze('tenure');
+        await store.clear();
+        final prefs = await SharedPreferences.getInstance();
+        expect(
+          prefs.getKeys().where((k) => k.startsWith('conversion_')),
+          isEmpty,
+        );
+        expect(await store.canShow('tenure'), isTrue);
+      });
+    });
+
     group('canShow / markShown cooldown', () {
       test('canShow returns true when no previous record', () async {
         expect(await store.canShow('multi_currency'), isTrue);

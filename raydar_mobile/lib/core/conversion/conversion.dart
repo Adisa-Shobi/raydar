@@ -7,4 +7,5 @@ export 'conversion_registry.dart';
 export 'conversion_trigger.dart';
 export 'cubit/conversion_prompt_cubit.dart';
 export 'cubit/conversion_prompt_state.dart';
+export 'prompt_style.dart';
 export 'triggers/tenure_trigger.dart';

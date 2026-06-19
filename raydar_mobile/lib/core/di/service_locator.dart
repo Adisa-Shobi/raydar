@@ -204,6 +204,10 @@ Future<void> setupDependencies() async {
     } catch (err, stack) {
       AppLogger.error('Conversion store clear failed', err, stack);
     }
+    // Flush in-memory cubit state — the singleton survives across logins so
+    // active banners and queued requests must be cleared to prevent cross-user
+    // bleed and banner-on-login-screen artifacts.
+    sl<ConversionPromptCubit>().cancelPending();
   });
 
   // Interceptor wiring (imperative — not a get_it registration)

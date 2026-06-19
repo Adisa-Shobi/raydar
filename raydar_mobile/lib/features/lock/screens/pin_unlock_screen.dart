@@ -12,6 +12,8 @@ import 'package:raydar_mobile/core/utils/initials.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/lock/cubit/lock_cubit.dart';
+import 'package:raydar_mobile/core/conversion/conversion.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/features/lock/cubit/pin_unlock_cubit.dart';
 import 'package:raydar_mobile/features/lock/cubit/pin_unlock_state.dart';
 import 'package:raydar_mobile/features/lock/data/lock_repository.dart';
@@ -46,14 +48,25 @@ class _PinUnlockView extends StatefulWidget {
 }
 
 class _PinUnlockViewState extends State<_PinUnlockView> {
+  static const _promptHold = 'lock';
+
   @override
   void initState() {
     super.initState();
-    // The lock screen mounts on cold start and every resume re-show; re-check
-    // biometric enrollment so a changed face/fingerprint drops the opt-in.
+    // Pause conversion prompts while the lock screen is visible so a modal
+    // cannot surface above the PIN entry. Any screen that needs to suppress
+    // prompts follows the same pausePresentation / resumePresentation pattern.
+    sl<ConversionPromptCubit>().pausePresentation(_promptHold);
+    // Re-check biometric enrollment so a changed face/fingerprint drops the opt-in.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<LockCubit>().revalidateBiometric();
     });
+  }
+
+  @override
+  void dispose() {
+    sl<ConversionPromptCubit>().resumePresentation(_promptHold);
+    super.dispose();
   }
 
   void _onStatusChange(BuildContext context, PinUnlockState state) {
@@ -67,7 +80,9 @@ class _PinUnlockViewState extends State<_PinUnlockView> {
       case PinUnlockStatus.success:
         // Hold briefly so the dots settle, then let AppLock dismiss the lock.
         final appLock = AppLock.of(context);
-        Future.delayed(LockConstants.successDwell, () => appLock?.didUnlock());
+        Future.delayed(LockConstants.successDwell, () {
+          appLock?.didUnlock();
+        });
       case PinUnlockStatus.idle:
       case PinUnlockStatus.verifying:
       case PinUnlockStatus.biometricScanning:

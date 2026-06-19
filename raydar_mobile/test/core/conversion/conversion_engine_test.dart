@@ -9,6 +9,7 @@ import 'package:raydar_mobile/core/conversion/conversion_prompt_store.dart';
 import 'package:raydar_mobile/core/conversion/conversion_trigger.dart';
 import 'package:raydar_mobile/core/conversion/cubit/conversion_prompt_cubit.dart';
 import 'package:raydar_mobile/core/conversion/cubit/conversion_prompt_state.dart';
+import 'package:raydar_mobile/core/conversion/prompt_style.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -38,6 +39,9 @@ class _AlwaysShowTrigger implements ConversionTrigger {
   int get showCap => 3;
 
   @override
+  PromptStyle get style => PromptStyle.banner;
+
+  @override
   bool observes(ConversionEvent event) => event is TransactionsLoaded;
 
   @override
@@ -61,6 +65,9 @@ class _CapturingTrigger implements ConversionTrigger {
 
   @override
   int get showCap => 3;
+
+  @override
+  PromptStyle get style => PromptStyle.banner;
 
   @override
   bool observes(ConversionEvent event) => event is TransactionsLoaded;
@@ -90,6 +97,9 @@ class _TrackingTrigger implements ConversionTrigger {
   int get showCap => 3;
 
   @override
+  PromptStyle get style => PromptStyle.banner;
+
+  @override
   bool observes(ConversionEvent event) => event is TransactionsLoaded;
 
   @override
@@ -114,6 +124,9 @@ class _ThrowingTrigger implements ConversionTrigger {
   int get showCap => 3;
 
   @override
+  PromptStyle get style => PromptStyle.banner;
+
+  @override
   bool observes(ConversionEvent event) => event is TransactionsLoaded;
 
   @override
@@ -133,6 +146,9 @@ class _GateAwareTrigger implements ConversionTrigger {
 
   @override
   int get showCap => 3;
+
+  @override
+  PromptStyle get style => PromptStyle.banner;
 
   @override
   bool observes(ConversionEvent event) => event is TransactionsLoaded;
@@ -157,7 +173,11 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(
-      const PromptRequest(triggerId: 'x', contextLine: 'y'),
+      const PromptRequest(
+        triggerId: 'x',
+        contextLine: 'y',
+        style: PromptStyle.banner,
+      ),
     );
     registerFallbackValue(Flag.conversionBus);
     SharedPreferences.setMockInitialValues({});

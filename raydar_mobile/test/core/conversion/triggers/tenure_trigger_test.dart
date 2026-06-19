@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/conversion/conversion_event.dart';
 import 'package:raydar_mobile/core/conversion/conversion_gate.dart';
+import 'package:raydar_mobile/core/conversion/prompt_style.dart';
 import 'package:raydar_mobile/core/conversion/triggers/tenure_trigger.dart';
 import 'package:raydar_mobile/core/feature_flags/flag.dart';
 
@@ -18,6 +19,10 @@ void main() {
   setUp(() {
     trigger = TenureTrigger();
     gate = MockConversionGate();
+  });
+
+  test('style is banner', () {
+    expect(trigger.style, PromptStyle.banner);
   });
 
   group('TenureTrigger.observes', () {
