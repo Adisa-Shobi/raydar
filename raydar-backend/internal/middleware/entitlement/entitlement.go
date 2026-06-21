@@ -83,8 +83,9 @@ func RequirePlus(r Resolver, feature PlusFeature, logger *slog.Logger) fiber.Han
 	}
 }
 
-// Load resolves and stashes entitlement without blocking. Resolver errors default to free
-// with Resolved:false so a billing blip never breaks free-tier endpoints.
+// Load resolves and stashes entitlement without blocking. Mount after RequireAuth.
+// Resolver errors default to free with Resolved:false so a billing blip never breaks
+// free-tier endpoints.
 func Load(r Resolver, logger *slog.Logger) fiber.Handler {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
