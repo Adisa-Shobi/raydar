@@ -11,10 +11,8 @@ class Flag {
     defaultValue: false,
   );
 
-  /// Per-feature Plus flags. Default false (fail-closed): a feature is dark until
-  /// explicitly enabled in GrowthBook. These flags serve dual duty — they gate the
-  /// backend endpoint and drive the paywall's "What's included" list. A feature is
-  /// advertised and reachable only once its flag is turned on.
+  /// Per-feature Plus flags. Default false (fail-closed); dark until enabled in GrowthBook.
+  /// Dual-duty: gates the backend endpoint AND drives the paywall feature list.
   static const plusFeatureAi = Flag(
     key: 'enable_plus_feature_ai',
     defaultValue: false,

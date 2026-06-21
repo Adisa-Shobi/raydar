@@ -22,14 +22,9 @@ type Flag struct {
 
 var FlagPlusPaywall = Flag{Key: "enable_plus_paywall", Default: false}
 
-// Per-feature Plus flags. Default false (fail-closed): a feature is dark until explicitly
-// enabled in GrowthBook. These flags serve dual duty — they gate the endpoint (via
-// featureGate → 404) and drive the paywall's "What's included" list. A feature is
-// advertised and reachable only once its flag is turned on.
-//
-// DEPLOY NOTE: before merging any default change, set all 8 flags explicitly ON in
-// GrowthBook so the paywall list cannot regress during deploy (remote value wins over code
-// default; the code default only governs SDK-outage = fail-closed).
+// Per-feature Plus flags. Default false (fail-closed); a feature is dark until turned on
+// in GrowthBook. Dual-duty: gates the endpoint AND drives the paywall feature list.
+// DEPLOY: set all 8 ON in GrowthBook before merging — remote value wins over code default.
 var (
 	FlagPlusFeatureAi               = Flag{Key: "enable_plus_feature_ai", Default: false}
 	FlagPlusFeatureRecurring        = Flag{Key: "enable_plus_feature_recurring", Default: false}

@@ -173,8 +173,6 @@ func NewInternalError(provider, operation string, cause error) *ProviderError {
 }
 
 // NewPaymentRequiredError returns a ProviderError that maps to 402 PLUS_REQUIRED.
-// Details carries structured data for the client (e.g. {"feature":"insights"}).
-// Code is intentionally left empty so the Kind-derived "PLUS_REQUIRED" stands.
 func NewPaymentRequiredError(provider, operation, message string, details map[string]any) *ProviderError {
 	return &ProviderError{
 		Kind:      ErrPaymentRequired,

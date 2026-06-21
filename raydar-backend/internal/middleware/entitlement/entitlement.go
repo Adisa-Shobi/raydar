@@ -1,15 +1,10 @@
 // Package entitlement provides Fiber middleware for gating Plus (premium) features.
 //
-// Two axes compose to form the full gate:
+// Fully-gated endpoint (auth + availability + entitlement):
 //
-//	featureGate(flag)   → 404 until the feature is launched   (availability, in server/)
-//	RequirePlus(f)      → 402 PLUS_REQUIRED unless entitled   (entitlement, this package)
+//	plusFeatureGates(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger, entitlement.PlusInsights)
 //
-// Usage for a fully-gated endpoint (auth + availability + entitlement):
-//
-//	plusFeatureGates(deps, billingSvc, entitlement.PlusInsights)
-//
-// Usage for a metered endpoint (serves both free and Plus):
+// Metered endpoint (serves both tiers):
 //
 //	entitlement.Load(billingSvc, logger)  // non-blocking; handler reads HasPlus(c)
 package entitlement
@@ -25,19 +20,15 @@ import (
 	"github.com/shobi/raydar-backend/internal/httputil"
 )
 
-// Resolver is the server-truth Plus entitlement check.
-// *service.BillingService satisfies this interface.
-// Declared on the consumer side so this package has no dependency on service.
+// Resolver is the server-truth Plus entitlement check. *service.BillingService satisfies it.
 type Resolver interface {
 	ResolveEntitlement(ctx context.Context, userID string) (domain.EntitlementState, error)
 }
 
-// PlusFeature pairs a feature-flag with the wire name that rides in the 402 body's
-// details.feature field. Having a single value per feature prevents the flag and the
-// client-facing string from drifting apart.
+// PlusFeature pairs a feature flag with its 402 wire name so they can't drift apart.
 type PlusFeature struct {
 	Flag featureflags.Flag
-	Name string // details.feature in the 402 response; used by mobile to pick paywall context
+	Name string // details.feature in 402 body; mobile uses this to pick paywall context
 }
 
 // Plus feature registry. One entry per gateable Plus feature; add here as features land.
@@ -55,19 +46,14 @@ var (
 const stateLocal = "plus.entitlement"
 
 // stashed is written to c.Locals by RequirePlus and Load.
-// Resolved distinguishes a confirmed read from a defaulted-on-error result so
-// handlers can distinguish "confirmed free" from "resolver failed → assumed free".
+// Resolved:false means the resolver failed and state defaulted to free.
 type stashed struct {
 	State    domain.EntitlementState
 	Resolved bool
 }
 
-// RequirePlus returns a Fiber middleware that blocks free users with 402 PLUS_REQUIRED.
-// Must be mounted after RequireAuth (reads c.Locals("user")).
-//
-//   - Free user: 402 with body {"error":{"code":"PLUS_REQUIRED","message":"...","details":{"feature":"<name>"}}}
-//   - Plus user: calls c.Next() and stashes {State, Resolved:true} for downstream handlers.
-//   - Resolver error: 500; the request neither grants nor reveals Plus access.
+// RequirePlus blocks free users with 402 PLUS_REQUIRED. Mount after RequireAuth.
+// Resolver error returns 500 — never grants unverified Plus access.
 func RequirePlus(r Resolver, feature PlusFeature, logger *slog.Logger) fiber.Handler {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -97,12 +83,8 @@ func RequirePlus(r Resolver, feature PlusFeature, logger *slog.Logger) fiber.Han
 	}
 }
 
-// Load resolves and stashes the entitlement WITHOUT blocking. Intended for endpoints
-// that serve both free and Plus users; handlers branch with HasPlus(c) or State(c).
-//
-// On resolver error: stashes {FreeEntitlement, Resolved:false} and continues so a
-// transient billing read does not break free-tier-capable endpoints. The Resolved:false
-// lets a handler log or meter the silent downgrade.
+// Load resolves and stashes entitlement without blocking. Resolver errors default to free
+// with Resolved:false so a billing blip never breaks free-tier endpoints.
 func Load(r Resolver, logger *slog.Logger) fiber.Handler {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -123,14 +105,12 @@ func Load(r Resolver, logger *slog.Logger) fiber.Handler {
 	}
 }
 
-// read retrieves the stashed entitlement from c.Locals. Single source for all public helpers.
 func read(c *fiber.Ctx) (stashed, bool) {
 	s, ok := c.Locals(stateLocal).(stashed)
 	return s, ok
 }
 
-// State returns the stashed EntitlementState and whether it was set.
-// Returns false if no gate ran (RequirePlus or Load not in the chain).
+// State returns the stashed EntitlementState. Second return is false if no gate ran.
 func State(c *fiber.Ctx) (domain.EntitlementState, bool) {
 	s, ok := read(c)
 	if !ok {
@@ -139,15 +119,13 @@ func State(c *fiber.Ctx) (domain.EntitlementState, bool) {
 	return s.State, true
 }
 
-// Resolved reports whether the stashed state came from a successful resolver read.
-// Returns false when no gate ran OR the resolver failed under Load.
+// Resolved reports whether the resolver succeeded (false when no gate ran or Load failed).
 func Resolved(c *fiber.Ctx) bool {
 	s, ok := read(c)
 	return ok && s.Resolved
 }
 
-// HasPlus is the convenience helper for in-handler branching.
-// Returns false when no gate ran (fail-safe: denies, never accidentally grants).
+// HasPlus returns false when no gate ran — fail-safe, never accidentally grants.
 func HasPlus(c *fiber.Ctx) bool {
 	s, ok := read(c)
 	return ok && s.State.HasPlus

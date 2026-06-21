@@ -26,15 +26,11 @@ func featureGate(ff featureflags.FeatureFlags, flag featureflags.Flag, userIDSec
 	}
 }
 
-// plusFeatureGates returns the two-axis Plus gate chain for a feature endpoint.
+// plusFeatureGates returns the availability + entitlement gate chain for a Plus endpoint.
 // Mount after RequireAuth:
 //
 //	gates := plusFeatureGates(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger, entitlement.PlusInsights)
 //	api.Get("/insights", append([]fiber.Handler{authH.RequireAuth()}, gates...)...)
-//
-// Axis 1 — featureGate: 404 while the feature flag is off (availability).
-// Axis 2 — RequirePlus: 402 PLUS_REQUIRED unless the user has Plus (entitlement).
-// The ordering is intentional: a free user never sees a 402 for an unlaunched feature.
 func plusFeatureGates(ff featureflags.FeatureFlags, userIDSecret string, resolver entitlement.Resolver, logger *slog.Logger, feature entitlement.PlusFeature) []fiber.Handler {
 	return []fiber.Handler{
 		featureGate(ff, feature.Flag, userIDSecret),

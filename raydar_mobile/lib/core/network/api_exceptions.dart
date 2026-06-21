@@ -100,9 +100,7 @@ class ServerException extends ApiException {
     : super(code: 'server_error');
 }
 
-/// Thrown when the server returns 402 PLUS_REQUIRED.
-/// [feature] is the value of details.feature from the error body (e.g. "insights"),
-/// which can be forwarded to showPlusPaywall as a contextLine.
+/// Thrown on 402 PLUS_REQUIRED. [feature] maps to details.feature (e.g. "insights").
 class PlusRequiredException extends ApiException {
   const PlusRequiredException({required super.message, this.feature})
     : super(code: 'PLUS_REQUIRED');
