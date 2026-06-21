@@ -51,6 +51,9 @@ type ProviderError struct {
 	// Code overrides the Kind-derived code in the HTTP response body when
 	// set, so clients can branch on fine-grained failures within a Kind.
 	Code string
+	// Details carries structured data attached to the error response body
+	// (e.g. purge_at for ACCOUNT_PENDING_DELETION). Omitted from JSON when nil.
+	Details map[string]any
 }
 
 // Error returns a safe string that never includes the internal Cause.

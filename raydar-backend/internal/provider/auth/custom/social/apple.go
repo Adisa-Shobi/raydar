@@ -115,7 +115,8 @@ func (a *appleVerifier) Verify(ctx context.Context, code string) (*Identity, err
 	}
 
 	var tokenResp struct {
-		IDToken string `json:"id_token"`
+		IDToken      string `json:"id_token"`
+		RefreshToken string `json:"refresh_token"`
 	}
 	if err := json.Unmarshal(body, &tokenResp); err != nil {
 		return nil, fmt.Errorf("decoding apple token response: %w", err)
@@ -141,11 +142,51 @@ func (a *appleVerifier) Verify(ctx context.Context, code string) (*Identity, err
 
 	emailVerified := ParseEmailVerified(rawClaims["email_verified"])
 
-	return &Identity{
+	id := &Identity{
 		Subject:       idToken.Subject,
 		Email:         email,
 		EmailVerified: emailVerified,
-	}, nil
+	}
+	if tokenResp.RefreshToken != "" {
+		id.RefreshToken = &tokenResp.RefreshToken
+	}
+	return id, nil
+}
+
+// Revoke calls Apple's token-revocation endpoint for the given refresh token.
+// Required by App Store Guideline 5.1.1(v) at account purge time.
+// Best-effort: the caller should log and proceed even on failure.
+func (a *appleVerifier) Revoke(ctx context.Context, refreshToken string) error {
+	clientSecret, err := a.generateClientSecret()
+	if err != nil {
+		return fmt.Errorf("generating apple client secret for revoke: %w", err)
+	}
+
+	data := url.Values{
+		"client_id":       {a.clientID},
+		"client_secret":   {clientSecret},
+		"token":           {refreshToken},
+		"token_type_hint": {"refresh_token"},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		"https://appleid.apple.com/auth/revoke", strings.NewReader(data.Encode()))
+	if err != nil {
+		return fmt.Errorf("building apple revoke request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("calling apple revoke endpoint: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("apple revoke returned status %d: %s", resp.StatusCode, body)
+	}
+	return nil
 }
 
 // ParseEmailVerified handles Apple's quirk where email_verified can be

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -92,6 +93,12 @@ func (m *mockUserRepo) UpdateSettings(_ context.Context, userID string, params d
 	return &cp, nil
 }
 
+func (m *mockUserRepo) SoftDelete(_ context.Context, _ string) error        { return nil }
+func (m *mockUserRepo) Reactivate(_ context.Context, _ string) error        { return nil }
+func (m *mockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
+	return nil, nil
+}
+
 var _ userRepo.Repository = (*mockUserRepo)(nil)
 
 // --- Helpers ---
@@ -120,7 +127,7 @@ func defaultSettings() domain.UserSettings {
 
 func setupApp(repo *mockUserRepo) *fiber.App {
 	svc := service.NewUserSettingsService(repo, discardLogger())
-	h := userHandler.NewHandler(svc)
+	h := userHandler.NewHandler(svc, nil)
 
 	app := fiber.New()
 

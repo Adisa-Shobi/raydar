@@ -43,4 +43,15 @@ const (
 	MsgSocialLoginFailed  = "Social login failed"
 	MsgEmailNotVerified   = "Email not verified"
 	MsgVerificationSent   = "Verification code sent"
+	MsgDeletionCodeSent   = "If your account exists, a deletion code has been sent"
+	// MsgAccountDeletionWarning is echoed in the DELETE /user response to remind
+	// users that deleting their Raydar account does not cancel store subscriptions.
+	MsgAccountDeletionWarning = "Your account has been scheduled for deletion. " +
+		"Deleting your Raydar account does not cancel any active App Store or Google Play subscriptions. " +
+		"Please cancel those separately."
 )
+
+// GraceWindow is the account-deletion recovery window. Purge fires after this
+// duration; purge_at = deleted_at + GraceWindow. One constant ensures the
+// client-displayed deadline can never drift from the actual purge cutoff.
+const GraceWindow = 30 * 24 * time.Hour

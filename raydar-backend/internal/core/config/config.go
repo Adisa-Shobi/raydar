@@ -102,24 +102,26 @@ type GmailConfig struct {
 }
 
 type AuthConfig struct {
-	JWTPrivateKey      string        `env:"AUTH_JWT_PRIVATE_KEY"`
-	JWTPublicKey       string        `env:"AUTH_JWT_PUBLIC_KEY"`
-	AccessTokenExpiry  time.Duration `env:"AUTH_ACCESS_TOKEN_EXPIRY"  envDefault:"15m"`
-	RefreshTokenExpiry time.Duration `env:"AUTH_REFRESH_TOKEN_EXPIRY" envDefault:"168h"`
-	PasswordPepper     string        `env:"AUTH_PASSWORD_PEPPER"`
-	Argon2Memory       uint32        `env:"AUTH_ARGON2_MEMORY"        envDefault:"19456"`
-	Argon2Iterations   uint32        `env:"AUTH_ARGON2_ITERATIONS"    envDefault:"2"`
-	Argon2Parallelism  uint8         `env:"AUTH_ARGON2_PARALLELISM"   envDefault:"1"`
-	Issuer             string        `env:"AUTH_JWT_ISSUER"           envDefault:"raydar"`
-	Audience           string        `env:"AUTH_JWT_AUDIENCE"         envDefault:"raydar-api"`
-	GoogleClientID     string        `env:"AUTH_GOOGLE_CLIENT_ID"`
-	GoogleClientSecret string        `env:"AUTH_GOOGLE_CLIENT_SECRET"`
-	AppleClientID      string        `env:"AUTH_APPLE_CLIENT_ID"`
-	AppleTeamID        string        `env:"AUTH_APPLE_TEAM_ID"`
-	AppleKeyID         string        `env:"AUTH_APPLE_KEY_ID"`
-	ApplePrivateKey    string        `env:"AUTH_APPLE_PRIVATE_KEY"`
-	GoogleRedirectURL  string        `env:"AUTH_GOOGLE_REDIRECT_URL"`
-	AppleRedirectURL   string        `env:"AUTH_APPLE_REDIRECT_URL"`
+	JWTPrivateKey            string        `env:"AUTH_JWT_PRIVATE_KEY"`
+	JWTPublicKey             string        `env:"AUTH_JWT_PUBLIC_KEY"`
+	AccessTokenExpiry        time.Duration `env:"AUTH_ACCESS_TOKEN_EXPIRY"          envDefault:"15m"`
+	RefreshTokenExpiry       time.Duration `env:"AUTH_REFRESH_TOKEN_EXPIRY"         envDefault:"168h"`
+	PasswordPepper           string        `env:"AUTH_PASSWORD_PEPPER"`
+	Argon2Memory             uint32        `env:"AUTH_ARGON2_MEMORY"                envDefault:"19456"`
+	Argon2Iterations         uint32        `env:"AUTH_ARGON2_ITERATIONS"            envDefault:"2"`
+	Argon2Parallelism        uint8         `env:"AUTH_ARGON2_PARALLELISM"           envDefault:"1"`
+	Issuer                   string        `env:"AUTH_JWT_ISSUER"                   envDefault:"raydar"`
+	Audience                 string        `env:"AUTH_JWT_AUDIENCE"                 envDefault:"raydar-api"`
+	GoogleClientID           string        `env:"AUTH_GOOGLE_CLIENT_ID"`
+	GoogleClientSecret       string        `env:"AUTH_GOOGLE_CLIENT_SECRET"`
+	AppleClientID            string        `env:"AUTH_APPLE_CLIENT_ID"`
+	AppleTeamID              string        `env:"AUTH_APPLE_TEAM_ID"`
+	AppleKeyID               string        `env:"AUTH_APPLE_KEY_ID"`
+	ApplePrivateKey          string        `env:"AUTH_APPLE_PRIVATE_KEY"`
+	GoogleRedirectURL        string        `env:"AUTH_GOOGLE_REDIRECT_URL"`
+	AppleRedirectURL         string        `env:"AUTH_APPLE_REDIRECT_URL"`
+	TimingFloor              time.Duration `env:"AUTH_TIMING_FLOOR"                 envDefault:"200ms"`
+	PasswordResetTokenExpiry time.Duration `env:"AUTH_PASSWORD_RESET_TOKEN_EXPIRY"  envDefault:"5m"`
 }
 
 type OpenAIConfig struct {
@@ -163,8 +165,12 @@ type RedisConfig struct {
 }
 
 type RateLimitConfig struct {
-	AuthLimit  int64         `env:"RATE_LIMIT_AUTH_LIMIT"  envDefault:"10"`
-	AuthWindow time.Duration `env:"RATE_LIMIT_AUTH_WINDOW" envDefault:"1m"`
+	AuthLimit           int64         `env:"RATE_LIMIT_AUTH_LIMIT"           envDefault:"10"`
+	AuthWindow          time.Duration `env:"RATE_LIMIT_AUTH_WINDOW"          envDefault:"1m"`
+	DeletionLimit       int64         `env:"RATE_LIMIT_DELETION_LIMIT"       envDefault:"5"`
+	DeletionWindow      time.Duration `env:"RATE_LIMIT_DELETION_WINDOW"      envDefault:"1h"`
+	PasswordResetLimit  int64         `env:"RATE_LIMIT_PASSWORD_RESET_LIMIT" envDefault:"3"`
+	PasswordResetWindow time.Duration `env:"RATE_LIMIT_PASSWORD_RESET_WINDOW" envDefault:"15m"`
 }
 
 type OAuthConfig struct {

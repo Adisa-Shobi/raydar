@@ -315,6 +315,25 @@ func (r *memUserRepo) UpdateSettings(_ context.Context, _ string, _ domain.Updat
 	return nil, nil
 }
 
+func (r *memUserRepo) Reactivate(_ context.Context, userID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u, ok := r.users[userID]; ok {
+		u.DeletedAt = nil
+	}
+	return nil
+}
+
+// softDelete marks a user as pending deletion (test helper only).
+func (r *memUserRepo) softDelete(userID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u, ok := r.users[userID]; ok {
+		now := time.Now()
+		u.DeletedAt = &now
+	}
+}
+
 // addSocialUser adds a user without a password hash (social-only account).
 func (r *memUserRepo) addSocialUser(email string) string {
 	r.mu.Lock()
@@ -487,6 +506,14 @@ func (s *memSocialIdentityStore) Insert(_ context.Context, userID, provider, sub
 	return nil
 }
 
+func (s *memSocialIdentityStore) SetRefreshToken(_ context.Context, _, _ string, _ []byte) error {
+	return nil
+}
+
+func (s *memSocialIdentityStore) FindRefreshToken(_ context.Context, _, _ string) ([]byte, error) {
+	return nil, nil
+}
+
 func (s *memSocialIdentityStore) countForUser(userID string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -526,6 +553,14 @@ type testEnv struct {
 }
 
 func newTestEnv(t *testing.T) *testEnv {
+	t.Helper()
+	return newTestEnvWithTimingFloor(t, 0)
+}
+
+// newTestEnvWithTimingFloor creates an env where the timing floor is non-zero,
+// so the four OTP-existence endpoints actually pad to that floor.
+// Pass 0 to disable the floor (same as newTestEnv).
+func newTestEnvWithTimingFloor(t *testing.T, floor time.Duration) *testEnv {
 	t.Helper()
 	clock := newTestClock()
 	privPEM, pubPEM := generateTestKeyPair(t)
@@ -576,6 +611,7 @@ func newTestEnv(t *testing.T) *testEnv {
 			SocialVerifiers: make(map[domain.SocialProvider]social.Verifier),
 			SocialIDs:       newMemSocialIdentityStore(),
 			NowFunc:         clock.Now,
+			TimingFloor:     floor,
 		}),
 	}
 }

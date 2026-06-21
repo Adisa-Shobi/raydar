@@ -26,6 +26,17 @@ type AuthProvider interface {
 	// --- Session Management ---
 
 	Logout(ctx context.Context, token string) *domain.ProviderError
+	// RevokeAllUserSessions invalidates every access + refresh token for the
+	// user immediately. Called during account deletion.
+	RevokeAllUserSessions(ctx context.Context, userID string) *domain.ProviderError
+	// RevokeSocialGrants revokes any third-party OAuth grants held by the user
+	// (currently Apple Sign In). Best-effort: provider failures are logged but
+	// do not surface as an error. Called at hard-purge time.
+	RevokeSocialGrants(ctx context.Context, userID string) *domain.ProviderError
+	// Reactivate restores a pending-deletion account within the grace window.
+	// Requires a valid password; social-only accounts reactivate via SocialLogin.
+	// Idempotent: already-active accounts receive a fresh session after credential check.
+	Reactivate(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
 
 	// --- Password Management ---
 

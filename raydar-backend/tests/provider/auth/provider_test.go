@@ -70,6 +70,18 @@ func (m *mockProvider) IssueScoped(_ context.Context, _, _ string, _ time.Durati
 	return "", time.Time{}, nil
 }
 
+func (m *mockProvider) RevokeAllUserSessions(_ context.Context, _ string) *domain.ProviderError {
+	return nil
+}
+
+func (m *mockProvider) RevokeSocialGrants(_ context.Context, _ string) *domain.ProviderError {
+	return nil
+}
+
+func (m *mockProvider) Reactivate(_ context.Context, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	return nil, nil, nil
+}
+
 // Compile-time interface satisfaction check.
 var _ auth.AuthProvider = (*mockProvider)(nil)
 

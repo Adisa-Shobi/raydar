@@ -16,6 +16,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
 	authhandler "github.com/shobi/raydar-backend/internal/handler/auth"
+	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom"
 	"github.com/shobi/raydar-backend/internal/service"
 )
@@ -120,17 +121,36 @@ func (m *mockAuthProvider) IssueScoped(_ context.Context, _, _ string, _ time.Du
 	return "", time.Time{}, nil
 }
 
+func (m *mockAuthProvider) RevokeAllUserSessions(_ context.Context, _ string) *domain.ProviderError {
+	return nil
+}
+
+func (m *mockAuthProvider) RevokeSocialGrants(_ context.Context, _ string) *domain.ProviderError {
+	return nil
+}
+
+func (m *mockAuthProvider) Reactivate(_ context.Context, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	return nil, nil, nil
+}
+
 // --- Helpers ---
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
+// nilMail returns a no-op mail service for tests that don't exercise email dispatch.
+func nilMail() *mailerPkg.Service {
+	return mailerPkg.NewService(nil, nil, discardLogger())
+}
+
+func passthroughRL() fiber.Handler { return func(c *fiber.Ctx) error { return c.Next() } }
+
 func setupApp(mock *mockAuthProvider) *fiber.App {
-	svc := service.NewAuthService(mock, nil, nil, discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", nil)
+	svc := service.NewAuthService(mock, nilMail(), discardLogger())
+	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", nil, 0)
 	app := fiber.New()
-	h.RegisterRoutes(app.Group("/api/v1"))
+	h.RegisterRoutes(app.Group("/api/v1"), passthroughRL())
 	return app
 }
 
@@ -368,10 +388,10 @@ func TestLoginEmitsEmptyUserHashWhenSecretEmpty(t *testing.T) {
 		loginUser:  &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"},
 		loginToken: &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"},
 	}
-	svc := service.NewAuthService(mock, nil, nil, discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger(), "", nil)
+	svc := service.NewAuthService(mock, nilMail(), discardLogger())
+	h := authhandler.NewHandler(svc, discardLogger(), "", nil, 0)
 	app := fiber.New()
-	h.RegisterRoutes(app.Group("/api/v1"))
+	h.RegisterRoutes(app.Group("/api/v1"), passthroughRL())
 
 	resp := doRequest(app, http.MethodPost, "/api/v1/auth/login", jsonBody(map[string]string{
 		"email": "a@b.com", "password": "strongpass123",
@@ -554,6 +574,29 @@ func TestResetPasswordSuccess(t *testing.T) {
 	}
 	if err := resp.Body.Close(); err != nil {
 		t.Errorf("failed to close response body: %v", err)
+	}
+}
+
+func TestVerifyResetPINExpiresInReflectsConfig(t *testing.T) {
+	const resetExpiry = 10 * time.Minute
+	mock := &mockAuthProvider{}
+	svc := service.NewAuthService(mock, nilMail(), discardLogger())
+	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", nil, resetExpiry)
+	app := fiber.New()
+	h.RegisterRoutes(app.Group("/api/v1"), passthroughRL())
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/auth/verify-reset-pin", jsonBody(map[string]string{
+		"email": "a@b.com",
+		"code":  "123456",
+	}))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	expiresIn, _ := body["expires_in"].(float64)
+	if expiresIn != float64(int(resetExpiry/time.Second)) {
+		t.Errorf("expires_in = %v, want %v", expiresIn, int(resetExpiry/time.Second))
 	}
 }
 

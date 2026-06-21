@@ -28,6 +28,7 @@ type User struct {
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
 	NotificationPreferences []byte
+	DeletedAt               *time.Time
 }
 
 type Repository interface {
@@ -40,6 +41,12 @@ type Repository interface {
 	SetOnboardingComplete(ctx context.Context, userID string, complete bool) error
 	GetSettings(ctx context.Context, userID string) (*domain.UserSettings, error)
 	UpdateSettings(ctx context.Context, userID string, params domain.UpdateSettingsParams) (*domain.UserSettings, error)
+	SoftDelete(ctx context.Context, userID string) error
+	Reactivate(ctx context.Context, userID string) error
+	// PurgeDeletedBefore returns the IDs of users whose deleted_at is before
+	// cutoff. The caller is responsible for revoking OAuth grants per user
+	// and then issuing the hard-delete via the raw pool.
+	PurgeDeletedBefore(ctx context.Context, cutoff time.Time) ([]string, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -56,7 +63,8 @@ func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, er
 	row := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT id, email, auth_provider, auth_provider_id,
 		       base_currency, timezone, date_format, password_hash,
-		       email_verified, onboarding_complete, created_at, updated_at, notification_preferences
+		       email_verified, onboarding_complete, created_at, updated_at, notification_preferences,
+		       deleted_at
 		FROM users WHERE email = $1`, email)
 
 	var u User
@@ -64,6 +72,7 @@ func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, er
 		&u.ID, &u.Email, &u.AuthProvider, &u.AuthProviderID,
 		&u.BaseCurrency, &u.Timezone, &u.DateFormat, &u.PasswordHash,
 		&u.EmailVerified, &u.OnboardingComplete, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
+		&u.DeletedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -78,7 +87,8 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 	row := database.From(ctx, r.db).QueryRow(ctx, `
 		SELECT id, email, auth_provider, auth_provider_id,
 		       base_currency, timezone, date_format, password_hash,
-		       email_verified, onboarding_complete, created_at, updated_at, notification_preferences
+		       email_verified, onboarding_complete, created_at, updated_at, notification_preferences,
+		       deleted_at
 		FROM users WHERE id = $1`, id)
 
 	var u User
@@ -86,6 +96,7 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 		&u.ID, &u.Email, &u.AuthProvider, &u.AuthProviderID,
 		&u.BaseCurrency, &u.Timezone, &u.DateFormat, &u.PasswordHash,
 		&u.EmailVerified, &u.OnboardingComplete, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
+		&u.DeletedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -260,4 +271,44 @@ func (r *pgRepository) UpdateSettings(ctx context.Context, userID string, params
 		CountriesOfBanking:      countriesOfBanking,
 		NotificationPreferences: notif,
 	}, nil
+}
+
+func (r *pgRepository) SoftDelete(ctx context.Context, userID string) error {
+	_, err := database.From(ctx, r.db).Exec(ctx,
+		`UPDATE users SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`, userID)
+	if err != nil {
+		return fmt.Errorf("soft-deleting user: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) Reactivate(ctx context.Context, userID string) error {
+	_, err := database.From(ctx, r.db).Exec(ctx,
+		`UPDATE users SET deleted_at = NULL WHERE id = $1`, userID)
+	if err != nil {
+		return fmt.Errorf("reactivating user: %w", err)
+	}
+	return nil
+}
+
+func (r *pgRepository) PurgeDeletedBefore(ctx context.Context, cutoff time.Time) ([]string, error) {
+	rows, err := r.db.Query(ctx,
+		`SELECT id FROM users WHERE deleted_at < $1`, cutoff)
+	if err != nil {
+		return nil, fmt.Errorf("querying users for purge: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scanning purge user id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating purge users: %w", err)
+	}
+	return ids, nil
 }
