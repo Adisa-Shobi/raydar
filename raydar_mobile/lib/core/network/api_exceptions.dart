@@ -31,6 +31,7 @@ class ApiException implements Exception {
     String code = 'unknown';
     String message = 'Something went wrong';
     List<String> details = [];
+    String? plusFeature;
 
     if (data is Map<String, dynamic>) {
       final errorBody = data['error'];
@@ -40,6 +41,8 @@ class ApiException implements Exception {
         final rawDetails = errorBody['details'];
         if (rawDetails is List) {
           details = rawDetails.map((e) => e.toString()).toList();
+        } else if (rawDetails is Map<String, dynamic>) {
+          plusFeature = rawDetails['feature'] as String?;
         }
       }
     }
@@ -47,6 +50,7 @@ class ApiException implements Exception {
     final statusCode = response.statusCode ?? 0;
     return switch (statusCode) {
       401 => UnauthorizedException(message: message, details: details),
+      402 => PlusRequiredException(message: message, feature: plusFeature),
       403 => ForbiddenException(message: message, details: details),
       404 => NotFoundException(message: message, details: details),
       422 => ValidationException(
@@ -94,4 +98,14 @@ class NotFoundException extends ApiException {
 class ServerException extends ApiException {
   const ServerException({required super.message, super.details})
     : super(code: 'server_error');
+}
+
+/// Thrown when the server returns 402 PLUS_REQUIRED.
+/// [feature] is the value of details.feature from the error body (e.g. "insights"),
+/// which can be forwarded to showPlusPaywall as a contextLine.
+class PlusRequiredException extends ApiException {
+  const PlusRequiredException({required super.message, this.feature})
+    : super(code: 'PLUS_REQUIRED');
+
+  final String? feature;
 }

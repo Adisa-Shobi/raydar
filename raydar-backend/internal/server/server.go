@@ -311,13 +311,17 @@ func New(deps Deps) (*Server, error) {
 
 	// --- Billing: Plus subscription plumbing (RevenueCat, #198) ---
 	// Independent of OAuth/email — needs only the DB pool and JWT auth.
+	//
+	// billingSvc is declared outside the if block so it can be injected into Plus feature
+	// handlers via plusFeatureGates(). It satisfies entitlement.Resolver as-is.
+	var billingSvc *service.BillingService
 	if authH != nil {
 		entRepo := plusentitlementRepo.NewPgRepository(deps.Pool)
 		billingEventRepo := billingwebhookeventRepo.NewPgRepository(deps.Pool)
 		billingUserRepo := userRepo.NewPgRepository(deps.Pool)
 		rcClient := revenuecat.NewHTTPClient(deps.Config.RevenueCat.APIBaseURL, deps.Config.RevenueCat.SecretAPIKey)
 
-		billingSvc := service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Pool, notificationSvc, deps.Logger)
+		billingSvc = service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Pool, notificationSvc, deps.Logger)
 		plusGate := featureGate(
 			deps.FeatureFlags,
 			featureflags.FlagPlusPaywall,
@@ -333,6 +337,10 @@ func New(deps Deps) (*Server, error) {
 				"webhook_auth_set", rc.WebhookAuthHeader != "", "secret_api_key_set", rc.SecretAPIKey != "")
 		}
 	}
+	// billingSvc is available here for Plus feature handlers:
+	//   gates := plusFeatureGates(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger, entitlement.PlusInsights)
+	//   myHandler.NewHandler(...).RegisterRoutes(api, authH.RequireAuth(), gates...)
+	_ = billingSvc // suppress unused-variable warning until the first feature handler lands
 
 	return &Server{
 		app:                     app,

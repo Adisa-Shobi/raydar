@@ -22,17 +22,23 @@ type Flag struct {
 
 var FlagPlusPaywall = Flag{Key: "enable_plus_paywall", Default: false}
 
-// Per-row kill-switches for the paywall "What's included" list. Default true
-// (fail-open to the aspirational value prop); flip off until each feature ships.
+// Per-feature Plus flags. Default false (fail-closed): a feature is dark until explicitly
+// enabled in GrowthBook. These flags serve dual duty — they gate the endpoint (via
+// featureGate → 404) and drive the paywall's "What's included" list. A feature is
+// advertised and reachable only once its flag is turned on.
+//
+// DEPLOY NOTE: before merging any default change, set all 8 flags explicitly ON in
+// GrowthBook so the paywall list cannot regress during deploy (remote value wins over code
+// default; the code default only governs SDK-outage = fail-closed).
 var (
-	FlagPlusFeatureAi               = Flag{Key: "enable_plus_feature_ai", Default: true}
-	FlagPlusFeatureRecurring        = Flag{Key: "enable_plus_feature_recurring", Default: true}
-	FlagPlusFeatureInsights         = Flag{Key: "enable_plus_feature_insights", Default: true}
-	FlagPlusFeatureCustomCategories = Flag{Key: "enable_plus_feature_custom_categories", Default: true}
-	FlagPlusFeatureBudgetAlerts     = Flag{Key: "enable_plus_feature_budget_alerts", Default: true}
-	FlagPlusFeatureHousehold        = Flag{Key: "enable_plus_feature_household", Default: true}
-	FlagPlusFeatureNetWorth         = Flag{Key: "enable_plus_feature_net_worth", Default: true}
-	FlagPlusFeatureTaxExport        = Flag{Key: "enable_plus_feature_tax_export", Default: true}
+	FlagPlusFeatureAi               = Flag{Key: "enable_plus_feature_ai", Default: false}
+	FlagPlusFeatureRecurring        = Flag{Key: "enable_plus_feature_recurring", Default: false}
+	FlagPlusFeatureInsights         = Flag{Key: "enable_plus_feature_insights", Default: false}
+	FlagPlusFeatureCustomCategories = Flag{Key: "enable_plus_feature_custom_categories", Default: false}
+	FlagPlusFeatureBudgetAlerts     = Flag{Key: "enable_plus_feature_budget_alerts", Default: false}
+	FlagPlusFeatureHousehold        = Flag{Key: "enable_plus_feature_household", Default: false}
+	FlagPlusFeatureNetWorth         = Flag{Key: "enable_plus_feature_net_worth", Default: false}
+	FlagPlusFeatureTaxExport        = Flag{Key: "enable_plus_feature_tax_export", Default: false}
 )
 
 var FlagSubmitNewBank = Flag{Key: "enable_submit_new_bank", Default: false}
