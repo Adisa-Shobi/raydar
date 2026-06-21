@@ -54,10 +54,23 @@ func ErrSignupFailed(cause error) *domain.ProviderError {
 	}
 }
 
+func ErrAccountGone() *domain.ProviderError {
+	return &domain.ProviderError{
+		Kind:      domain.ErrNotFound,
+		Provider:  ProviderName,
+		Operation: "Reactivate",
+		Message:   "account has been permanently deleted",
+		Code:      "ACCOUNT_GONE",
+	}
+}
+
 // TimedResponse pads execution to a fixed floor duration, preventing timing
 // side-channels from leaking whether a code path was fast (user not found)
-// or slow (Argon2id ran).
+// or slow (Argon2id ran). floor = 0 disables padding (useful in tests).
 func TimedResponse[T any](ctx context.Context, floor time.Duration, now func() time.Time, fn func() (T, *domain.ProviderError)) (T, *domain.ProviderError) {
+	if floor <= 0 {
+		return fn()
+	}
 	start := now()
 	result, provErr := fn()
 	elapsed := now().Sub(start)

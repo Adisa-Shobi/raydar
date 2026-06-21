@@ -926,6 +926,12 @@ func (m *mockUserRepo) UpdateSettings(_ context.Context, _ string, _ domain.Upda
 	return m.settings, nil
 }
 
+func (m *mockUserRepo) SoftDelete(_ context.Context, _ string) error        { return nil }
+func (m *mockUserRepo) Reactivate(_ context.Context, _ string) error        { return nil }
+func (m *mockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
+	return nil, nil
+}
+
 var _ user.Repository = (*mockUserRepo)(nil)
 
 // mockExchangeRateProvider returns configurable rates from FetchAllRates.

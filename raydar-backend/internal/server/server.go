@@ -28,7 +28,7 @@ import (
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
-	"github.com/shobi/raydar-backend/internal/middleware/rls"
+	"github.com/shobi/raydar-backend/internal/provider/auth/custom/otp"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
 	"github.com/shobi/raydar-backend/internal/provider/mailer"
 	"github.com/shobi/raydar-backend/internal/provider/revenuecat"
@@ -49,23 +49,26 @@ import (
 	userRepo "github.com/shobi/raydar-backend/internal/repository/user"
 	"github.com/shobi/raydar-backend/internal/service"
 
+	accountpurge "github.com/shobi/raydar-backend/internal/worker/accountpurge"
 	billingWorkerPkg "github.com/shobi/raydar-backend/internal/worker/billing"
 	emailIngestion "github.com/shobi/raydar-backend/internal/worker/ingestion"
 	notificationWorkerPkg "github.com/shobi/raydar-backend/internal/worker/notification"
+	submissioncleanup "github.com/shobi/raydar-backend/internal/worker/submissioncleanup"
 )
 
 // Server owns the Fiber app lifecycle and all domain wiring.
 type Server struct {
-	app                 *fiber.App
-	emailSvc            *service.EmailService
-	ingestionWorker     *emailIngestion.Worker
-	sweepWorker         *emailIngestion.SweepWorker
-	fallbackSweepWorker *emailIngestion.FallbackSweepWorker
-	billingWorker       *billingWorkerPkg.Worker
-	notificationWorker  *notificationWorkerPkg.Worker
-	submissionRepo      templatesubmissionRepo.Repository
-	config              *Deps
-	logger              *slog.Logger
+	app                     *fiber.App
+	emailSvc                *service.EmailService
+	ingestionWorker         *emailIngestion.Worker
+	sweepWorker             *emailIngestion.SweepWorker
+	fallbackSweepWorker     *emailIngestion.FallbackSweepWorker
+	billingWorker           *billingWorkerPkg.Worker
+	notificationWorker      *notificationWorkerPkg.Worker
+	accountPurgeWorker      *accountpurge.Worker
+	submissionCleanupWorker *submissioncleanup.Worker
+	config                  *Deps
+	logger                  *slog.Logger
 }
 
 func New(deps Deps) (*Server, error) {
@@ -82,34 +85,51 @@ func New(deps Deps) (*Server, error) {
 
 	var authH *authHandler.Handler
 	var uSettingsSvc *service.UserSettingsService
+	var accountSvc *service.AccountService
+	var accountPurgeWorker *accountpurge.Worker
 	if deps.AuthProvider != nil {
 		var mailerProv mailer.MailerProvider
-		var renderer *mailerPkg.Renderer
 		if deps.MailerProviders != nil && len(deps.MailerProviders.List()) > 0 {
 			mp, err := deps.MailerProviders.Get(deps.Config.Providers.Mailer)
 			if err == nil {
 				mailerProv = mp
-				renderer = sharedRenderer
 			}
 		}
+		mailSvc := mailerPkg.NewService(mailerProv, sharedRenderer, deps.Logger)
 
-		authSvc := service.NewAuthService(deps.AuthProvider, mailerProv, renderer, deps.Logger)
+		authSvc := service.NewAuthService(deps.AuthProvider, mailSvc, deps.Logger)
 
-		authRL := ratelimit.Middleware(ratelimit.Config{
-			Group:  "auth",
-			Limit:  deps.Config.RateLimit.AuthLimit,
-			Window: deps.Config.RateLimit.AuthWindow,
-			Store:  ratelimit.NewRedisStore(deps.RDB),
-			Logger: deps.Logger,
-		})
+		rl := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger)
+		cfg := deps.Config.RateLimit
 
-		authH = authHandler.NewHandler(authSvc, deps.Logger, deps.Config.FeatureFlags.UserIDSecret, deps.Pool)
-		authH.RegisterRoutes(api, authRL)
+		authRL := rl.Build("auth", cfg.AuthLimit, cfg.AuthWindow, ratelimit.IPKey(), false)
 
-		// --- User settings ---
+		// Single atomic Redis round-trip: checks IP (shared auth bucket) and
+		// per-email (password-reset bucket) together. Fail-closed because a
+		// Redis outage during reset is safer than allowing unlimited attempts.
+		pwResetRL := rl.BuildCombined(
+			ratelimit.LimiterSpec{Group: "auth", Limit: cfg.AuthLimit, Window: cfg.AuthWindow, KeyFunc: ratelimit.IPKey()},
+			ratelimit.LimiterSpec{Group: "password_reset", Limit: cfg.PasswordResetLimit, Window: cfg.PasswordResetWindow, KeyFunc: ratelimit.EmailBodyKey(), FailClosed: true},
+		)
+
+		authH = authHandler.NewHandler(authSvc, deps.Logger, deps.Config.FeatureFlags.UserIDSecret, deps.Pool, deps.Config.Auth.PasswordResetTokenExpiry)
+		authH.RegisterRoutes(api, pwResetRL, authRL)
+
+		// --- User settings + account deletion ---
 		uRepo := userRepo.NewPgRepository(deps.Pool)
 		uSettingsSvc = service.NewUserSettingsService(uRepo, deps.Logger)
-		userHandler.NewHandler(uSettingsSvc).RegisterRoutes(api, authH.RequireAuth())
+
+		deletionRL := rl.Build("account_deletion", cfg.DeletionLimit, cfg.DeletionWindow,
+			func(c *fiber.Ctx) string { return c.Locals("user").(*domain.AuthUser).ID },
+			true,
+		)
+		accountSvc = service.NewAccountService(
+			uRepo, authSvc, mailSvc, nil, nil,
+			otp.NewPgStore(deps.Pool),
+			deps.Pool, deps.Logger,
+		)
+		accountPurgeWorker = accountpurge.NewWorker(accountSvc, deps.Logger)
+		userHandler.NewHandler(uSettingsSvc, accountSvc).RegisterRoutes(api, authH.RequireAuth(), deletionRL)
 
 		// --- Supported currencies (read-only) ---
 		curRepo := currencyRepo.NewPgRepository(deps.Pool)
@@ -142,6 +162,7 @@ func New(deps Deps) (*Server, error) {
 	var notificationWorker *notificationWorkerPkg.Worker
 	var notificationSvc *service.NotificationService
 	var submRepo templatesubmissionRepo.Repository
+	var submissionCleanupWorker *submissioncleanup.Worker
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
 		if err != nil {
@@ -150,6 +171,10 @@ func New(deps Deps) (*Server, error) {
 
 		repo := oauthRepo.NewPgRepository(deps.Pool)
 		oauthSvc := service.NewOAuthService(deps.OAuthProviders, repo, enc, deps.Logger)
+
+		if accountSvc != nil {
+			accountSvc.WithOAuthDeps(repo, oauthSvc)
+		}
 
 		if len(deps.EmailProviders.List()) > 0 {
 			emailSvc = service.NewEmailService(deps.EmailProviders, oauthSvc, repo, deps.Logger)
@@ -165,20 +190,15 @@ func New(deps Deps) (*Server, error) {
 
 		// --- Template Submissions (forward-based intake) ---
 		submRepo = templatesubmissionRepo.NewPgRepository(deps.Pool)
+		submissionCleanupWorker = submissioncleanup.NewWorker(submRepo, deps.Pool, deps.Logger)
 		redactor := service.NewRegexPIIRedactor()
 		submSvc := service.NewTemplateSubmissionService(submRepo, redactor, deps.Logger)
 		// Rate limiter sits behind requireAuth, so c.Locals("user") is always set.
-		const intentRateLimitWindow = 24 * time.Hour
-		intentRL := ratelimit.Middleware(ratelimit.Config{
-			Group:  "template_submissions_intent",
-			Limit:  10,
-			Window: intentRateLimitWindow,
-			KeyFunc: func(c *fiber.Ctx) string {
-				return c.Locals("user").(*domain.AuthUser).ID
-			},
-			Store:  ratelimit.NewRedisStore(deps.RDB),
-			Logger: deps.Logger,
-		})
+		intentRL := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger).Build(
+			"template_submissions_intent", 10, 24*time.Hour,
+			func(c *fiber.Ctx) string { return c.Locals("user").(*domain.AuthUser).ID },
+			false,
+		)
 		submGate := featureGate(
 			deps.FeatureFlags,
 			featureflags.FlagSubmitNewBank,
@@ -315,16 +335,17 @@ func New(deps Deps) (*Server, error) {
 	}
 
 	return &Server{
-		app:                 app,
-		emailSvc:            emailSvc,
-		ingestionWorker:     ingestionWorker,
-		sweepWorker:         sweepWorker,
-		fallbackSweepWorker: fallbackSweepWorker,
-		billingWorker:       billingWorker,
-		notificationWorker:  notificationWorker,
-		submissionRepo:      submRepo,
-		config:              &deps,
-		logger:              deps.Logger,
+		app:                     app,
+		emailSvc:                emailSvc,
+		ingestionWorker:         ingestionWorker,
+		sweepWorker:             sweepWorker,
+		fallbackSweepWorker:     fallbackSweepWorker,
+		billingWorker:           billingWorker,
+		notificationWorker:      notificationWorker,
+		accountPurgeWorker:      accountPurgeWorker,
+		submissionCleanupWorker: submissionCleanupWorker,
+		config:                  &deps,
+		logger:                  deps.Logger,
 	}, nil
 }
 
@@ -373,47 +394,11 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 	if s.fallbackSweepWorker != nil {
 		go s.fallbackSweepWorker.Run(ctx)
 	}
-	if s.submissionRepo != nil {
-		go s.runSubmissionCleanup(ctx)
+	if s.submissionCleanupWorker != nil {
+		go s.submissionCleanupWorker.Run(ctx)
 	}
-}
-
-// runSubmissionCleanup garbage-collects expired awaiting_forward rows. Read
-// paths already filter at query time; this just keeps the table bounded.
-func (s *Server) runSubmissionCleanup(ctx context.Context) {
-	const submissionSweepInterval = time.Hour
-	ticker := time.NewTicker(submissionSweepInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.submissionCleanupTick(ctx)
-		}
-	}
-}
-
-func (s *Server) submissionCleanupTick(ctx context.Context) {
-	defer func() {
-		if r := recover(); r != nil {
-			s.logger.ErrorContext(ctx, "submission cleanup panic recovered", "panic", r)
-		}
-	}()
-	// Cleanup acts on rows across users — run as admin so RLS read+delete
-	// policies don't filter by app.current_user_id (which isn't meaningful here).
-	err := rls.RunAsAdmin(ctx, s.config.Pool, func(ctx context.Context) error {
-		n, err := s.submissionRepo.DeleteExpired(ctx)
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			s.logger.InfoContext(ctx, "submission cleanup ran", "deleted", n)
-		}
-		return nil
-	})
-	if err != nil {
-		s.logger.ErrorContext(ctx, "submission cleanup failed", "error", err)
+	if s.accountPurgeWorker != nil {
+		go s.accountPurgeWorker.Run(ctx)
 	}
 }
 

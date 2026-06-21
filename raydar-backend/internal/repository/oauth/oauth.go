@@ -99,8 +99,9 @@ func (r *pgRepository) FindByUserAndProvider(ctx context.Context, userID, provid
 func (r *pgRepository) FindUserIDByConnectedEmail(ctx context.Context, email string) (string, error) {
 	var userID string
 	err := database.From(ctx, r.db).QueryRow(ctx, `
-		SELECT user_id FROM user_oauth_connections
-		WHERE email = $1 AND is_connected = true`, email).Scan(&userID)
+		SELECT c.user_id FROM user_oauth_connections c
+		JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
+		WHERE c.email = $1 AND c.is_connected = true`, email).Scan(&userID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", nil
@@ -199,9 +200,10 @@ func (r *pgRepository) GetLastSync(ctx context.Context, userID, provider string)
 
 func (r *pgRepository) ListConnectedEmails(ctx context.Context) ([]ConnectedEmail, error) {
 	rows, err := database.From(ctx, r.db).Query(ctx, `
-		SELECT provider, email
-		FROM user_oauth_connections
-		WHERE is_connected = true AND email IS NOT NULL`)
+		SELECT c.provider, c.email
+		FROM user_oauth_connections c
+		JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
+		WHERE c.is_connected = true AND c.email IS NOT NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("listing connected emails: %w", err)
 	}
@@ -220,10 +222,11 @@ func (r *pgRepository) ListConnectedEmails(ctx context.Context) ([]ConnectedEmai
 
 func (r *pgRepository) ListConnected(ctx context.Context) ([]Connection, error) {
 	rows, err := database.From(ctx, r.db).Query(ctx, `
-		SELECT id, user_id, provider, is_connected, access_token_enc, refresh_token_enc,
-		       token_expires_at, email, created_at, updated_at
-		FROM user_oauth_connections
-		WHERE is_connected = true`)
+		SELECT c.id, c.user_id, c.provider, c.is_connected, c.access_token_enc, c.refresh_token_enc,
+		       c.token_expires_at, c.email, c.created_at, c.updated_at
+		FROM user_oauth_connections c
+		JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
+		WHERE c.is_connected = true`)
 	if err != nil {
 		return nil, fmt.Errorf("listing connected: %w", err)
 	}

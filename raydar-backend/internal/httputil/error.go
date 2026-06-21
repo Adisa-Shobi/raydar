@@ -9,8 +9,9 @@ import (
 )
 
 type ErrorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Details map[string]any `json:"details,omitempty"`
 }
 
 type ErrorResponse struct {
@@ -60,6 +61,7 @@ func MapProviderError(provErr *domain.ProviderError) (int, ErrorResponse) {
 		Error: ErrorBody{
 			Code:    code,
 			Message: provErr.Message,
+			Details: provErr.Details,
 		},
 	}
 }

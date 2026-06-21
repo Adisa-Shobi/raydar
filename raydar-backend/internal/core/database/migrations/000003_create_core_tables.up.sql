@@ -35,11 +35,15 @@ CREATE TABLE users (
         }
     }'::jsonb,
 
+    deleted_at               TIMESTAMPTZ,
+
     CONSTRAINT fk_users_base_currency
         FOREIGN KEY (base_currency) REFERENCES supported_currencies(code)
 );
 
 CREATE INDEX idx_users_auth_provider_id ON users (auth_provider, auth_provider_id);
+-- Partial index for the purge background job scan (only non-NULL rows need scanning).
+CREATE INDEX idx_users_deleted_at ON users (deleted_at) WHERE deleted_at IS NOT NULL;
 
 CREATE TRIGGER trg_users_updated_at
     BEFORE UPDATE ON users

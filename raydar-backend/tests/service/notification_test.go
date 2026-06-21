@@ -228,6 +228,12 @@ func (r *notifMockUserRepo) SetOnboardingComplete(_ context.Context, _ string, _
 	return nil
 }
 
+func (r *notifMockUserRepo) SoftDelete(_ context.Context, _ string) error        { return nil }
+func (r *notifMockUserRepo) Reactivate(_ context.Context, _ string) error        { return nil }
+func (r *notifMockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
+	return nil, nil
+}
+
 // --- Mock TransactionRepo ---
 
 type mockTxnRepo struct {

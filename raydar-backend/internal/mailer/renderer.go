@@ -16,6 +16,7 @@ type Renderer struct {
 	passwordResetConfirmation *template.Template
 	welcome                   *template.Template
 	emailVerification         *template.Template
+	accountDeletion           *template.Template
 	trialWelcome              *template.Template
 	trialHalfway              *template.Template
 	trialThreeDays            *template.Template
@@ -59,6 +60,10 @@ type PasswordResetConfirmationData struct {
 	Email string
 }
 
+type AccountDeletionData struct {
+	Code string
+}
+
 func NewRenderer() *Renderer {
 	base := template.Must(template.ParseFS(templateFS, "templates/base.html"))
 
@@ -72,6 +77,7 @@ func NewRenderer() *Renderer {
 		passwordResetConfirmation: parse("password_reset_confirmation"),
 		welcome:                   parse("welcome"),
 		emailVerification:         parse("email_verification"),
+		accountDeletion:           parse("account_deletion"),
 		trialWelcome:              parse("trial_welcome"),
 		trialHalfway:              parse("trial_halfway"),
 		trialThreeDays:            parse("trial_threedays"),
@@ -95,6 +101,15 @@ func (r *Renderer) RenderWelcome(data WelcomeData) (html string, text string, er
 		return "", "", err
 	}
 	text = fmt.Sprintf("Welcome to Raydar!\n\nYour account has been created with %s. You can now start tracking your transactions and managing your finances.", data.Email)
+	return html, text, nil
+}
+
+func (r *Renderer) RenderAccountDeletion(data AccountDeletionData) (html string, text string, err error) {
+	html, err = execute(r.accountDeletion, data)
+	if err != nil {
+		return "", "", err
+	}
+	text = fmt.Sprintf("Your account deletion code is: %s\n\nThis code expires in 10 minutes. If you did not request account deletion, you can safely ignore this email.", data.Code)
 	return html, text, nil
 }
 

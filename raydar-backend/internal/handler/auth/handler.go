@@ -16,21 +16,23 @@ import (
 )
 
 type Handler struct {
-	service      *service.AuthService
-	logger       *slog.Logger
-	userIDSecret string
+	service            *service.AuthService
+	logger             *slog.Logger
+	userIDSecret       string
+	resetSessionExpiry time.Duration
 	// pool is used by RequireAuth/RequireScope to open the per-request RLS tx.
 	// May be nil in tests that don't touch the DB; middleware then skips the
 	// tx step.
 	pool *pgxpool.Pool
 }
 
-func NewHandler(svc *service.AuthService, logger *slog.Logger, userIDSecret string, pool *pgxpool.Pool) *Handler {
+func NewHandler(svc *service.AuthService, logger *slog.Logger, userIDSecret string, pool *pgxpool.Pool, resetSessionExpiry time.Duration) *Handler {
 	return &Handler{
-		service:      svc,
-		logger:       logger,
-		userIDSecret: userIDSecret,
-		pool:         pool,
+		service:            svc,
+		logger:             logger,
+		userIDSecret:       userIDSecret,
+		pool:               pool,
+		resetSessionExpiry: resetSessionExpiry,
 	}
 }
 
@@ -52,18 +54,28 @@ func (h *Handler) toUserResponse(u *domain.AuthUser) userResponse {
 	}
 }
 
-func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handler) {
+// RegisterRoutes mounts auth routes. resetRL is applied only to the two
+// password-reset endpoints (forgot-password and verify-reset-pin); it typically
+// combines the IP and per-email limiters in a single atomic Redis call.
+// middleware (variadic) is applied to all other auth routes as group middleware.
+func (h *Handler) RegisterRoutes(router fiber.Router, resetRL fiber.Handler, middleware ...fiber.Handler) {
+	// General auth routes — group middleware (e.g. IP rate limiter) applies.
 	auth := router.Group("/auth", middleware...)
 	auth.Post("/signup", h.Signup)
 	auth.Post("/login", h.Login)
 	auth.Post("/login/social", h.SocialLogin)
 	auth.Post("/refresh", h.RefreshToken)
-	auth.Post("/forgot-password", h.ForgotPassword)
-	auth.Post("/verify-reset-pin", h.VerifyResetPIN)
 	auth.Post("/reset-password", h.RequireScope(token.ScopePasswordReset), h.ResetPassword)
 	auth.Post("/verify-email", h.VerifyEmail)
 	auth.Post("/resend-verification", h.ResendVerification)
 	auth.Post("/logout", h.RequireAuth(), h.Logout)
+	auth.Post("/reactivate", h.Reactivate)
+
+	// Reset routes bypass the group RL and use the combined limiter instead,
+	// which checks IP + email atomically in one Redis round-trip.
+	reset := router.Group("/auth")
+	reset.Post("/forgot-password", resetRL, h.ForgotPassword)
+	reset.Post("/verify-reset-pin", resetRL, h.VerifyResetPIN)
 }
 
 // --- Request DTOs ---
@@ -107,6 +119,11 @@ type verifyEmailRequest struct {
 
 type resendVerificationRequest struct {
 	Email string `json:"email" validate:"required,email"`
+}
+
+type reactivateRequest struct {
+	Email    string `json:"email"    validate:"required,email"`
+	Password string `json:"password"`
 }
 
 // --- Response DTOs ---
@@ -258,7 +275,7 @@ func (h *Handler) VerifyResetPIN(c *fiber.Ctx) error {
 
 	return httputil.NoCacheJSON(c, http.StatusOK, resetTokenResponse{
 		ResetToken: resetToken,
-		ExpiresIn:  300,
+		ExpiresIn:  int(h.resetSessionExpiry / time.Second),
 	})
 }
 
@@ -323,6 +340,23 @@ func (h *Handler) Logout(c *fiber.Ctx) error {
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
 		Message: "Logged out successfully",
+	})
+}
+
+func (h *Handler) Reactivate(c *fiber.Ctx) error {
+	req, err := httputil.BindAndValidate[reactivateRequest](c)
+	if err != nil {
+		return nil
+	}
+
+	user, token, provErr := h.service.Reactivate(c.Context(), req.Email, req.Password)
+	if provErr != nil {
+		return httputil.WriteProviderError(c, provErr)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusOK, authResponse{
+		User:  h.toUserResponse(user),
+		Token: toTokenResponse(token),
 	})
 }
 
