@@ -177,14 +177,24 @@ void main() {
     blocTest<PlusPaywallCubit, PlusPaywallState>(
       'emits loaded with packages, savings, and annual default',
       setUp: () => stubOfferings(m: monthly, a: annual),
-      build: buildCubit,
+      build: () => buildCubit(
+        flagOverrides: {
+          'enable_plus_feature_ai': true,
+          'enable_plus_feature_recurring': true,
+          'enable_plus_feature_insights': true,
+          'enable_plus_feature_custom_categories': true,
+          'enable_plus_feature_budget_alerts': true,
+          'enable_plus_feature_household': true,
+          'enable_plus_feature_net_worth': true,
+          'enable_plus_feature_tax_export': true,
+        },
+      ),
       act: (c) => c.load(),
       verify: (c) {
         expect(c.state.status, PlusPaywallStatus.loaded);
         expect(c.state.plan, PlusPlan.annual);
         expect(c.state.savingsPercent, 39); // 1 - 29/(3.99*12) ≈ 39%
         expect(c.state.selectedTrialEligible, isTrue);
-        // All per-feature flags default on → full catalog visible.
         expect(c.state.visibleFeatures.length, 8);
       },
     );
@@ -194,9 +204,12 @@ void main() {
       setUp: () => stubOfferings(m: monthly, a: annual),
       build: () => buildCubit(
         flagOverrides: {
-          'enable_plus_feature_household': false,
-          'enable_plus_feature_net_worth': false,
-          'enable_plus_feature_tax_export': false,
+          'enable_plus_feature_ai': true,
+          'enable_plus_feature_recurring': true,
+          'enable_plus_feature_insights': true,
+          'enable_plus_feature_custom_categories': true,
+          'enable_plus_feature_budget_alerts': true,
+          // household, net_worth, tax_export remain false (default)
         },
       ),
       act: (c) => c.load(),
