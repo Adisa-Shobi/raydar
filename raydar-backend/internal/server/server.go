@@ -333,8 +333,12 @@ func New(deps Deps) (*Server, error) {
 			deps.Logger.Warn("billing: RevenueCat is partially configured — webhook auth and secret API key should both be set",
 				"webhook_auth_set", rc.WebhookAuthHeader != "", "secret_api_key_set", rc.SecretAPIKey != "")
 		}
+
+		// Plus feature handlers:
+		//   gates := plusFeatureGates(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger, entitlement.PlusInsights)
+		//   insightsHandler.NewHandler(...).RegisterRoutes(api, append([]fiber.Handler{authH.RequireAuth()}, gates...)...)
+		_ = billingSvc
 	}
-	_ = billingSvc // available for plusFeatureGates(...) once feature handlers land
 
 	return &Server{
 		app:                     app,
