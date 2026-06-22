@@ -74,9 +74,10 @@ class OnboardingPreferencesCubit extends Cubit<OnboardingPreferencesState> {
       if (state.weeklyBrief != prefs.weeklyBrief) {
         prefs = prefs.withWeeklyBriefToggled();
       }
-      if (state.spendingAlerts != prefs.spendingAlerts) {
-        prefs = prefs.withSpendingAlertsToggled();
-      }
+      // spendingAlerts getter defaults to true on absent channels, so a simple
+      // diff-toggle never writes them. Force an explicit channel either way.
+      prefs = prefs.withSpendingAlertsToggled();
+      if (state.spendingAlerts) prefs = prefs.withSpendingAlertsToggled();
       if (state.reviewNeeded != prefs.reviewNeeded) {
         prefs = prefs.withReviewNeededToggled();
       }
