@@ -47,6 +47,9 @@ func MapProviderError(provErr *domain.ProviderError) (int, ErrorResponse) {
 	case domain.ErrUnavailable:
 		status = http.StatusServiceUnavailable
 		code = "SERVICE_UNAVAILABLE"
+	case domain.ErrPaymentRequired:
+		status = http.StatusPaymentRequired
+		code = "PLUS_REQUIRED"
 	default:
 		status = http.StatusInternalServerError
 		code = "INTERNAL_ERROR"

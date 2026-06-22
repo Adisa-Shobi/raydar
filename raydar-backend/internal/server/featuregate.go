@@ -1,10 +1,13 @@
 package server
 
 import (
+	"log/slog"
+
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/entitlement"
 )
 
 // featureGate returns 404 (not 403) when the flag is off, so a disabled feature
@@ -20,5 +23,17 @@ func featureGate(ff featureflags.FeatureFlags, flag featureflags.Flag, userIDSec
 			return fiber.NewError(fiber.StatusNotFound)
 		}
 		return c.Next()
+	}
+}
+
+// plusFeatureGates returns the availability + entitlement gate chain for a Plus endpoint.
+// Mount after RequireAuth:
+//
+//	gates := plusFeatureGates(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger, entitlement.PlusInsights)
+//	api.Get("/insights", append([]fiber.Handler{authH.RequireAuth()}, gates...)...)
+func plusFeatureGates(ff featureflags.FeatureFlags, userIDSecret string, resolver entitlement.Resolver, logger *slog.Logger, feature entitlement.PlusFeature) []fiber.Handler {
+	return []fiber.Handler{
+		featureGate(ff, feature.Flag, userIDSecret),
+		entitlement.RequirePlus(resolver, feature, logger),
 	}
 }

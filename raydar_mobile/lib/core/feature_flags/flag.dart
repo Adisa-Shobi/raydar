@@ -11,40 +11,39 @@ class Flag {
     defaultValue: false,
   );
 
-  /// Per-row kill-switches for the paywall "What's included" list. Default on
-  /// (the aspirational value prop); turn a row off until its feature ships. The
-  /// whole list only renders when [plusPaywall] is on.
+  /// Per-feature Plus flags. Default false (fail-closed); dark until enabled in GrowthBook.
+  /// Dual-duty: gates the backend endpoint AND drives the paywall feature list.
   static const plusFeatureAi = Flag(
     key: 'enable_plus_feature_ai',
-    defaultValue: true,
+    defaultValue: false,
   );
   static const plusFeatureRecurring = Flag(
     key: 'enable_plus_feature_recurring',
-    defaultValue: true,
+    defaultValue: false,
   );
   static const plusFeatureInsights = Flag(
     key: 'enable_plus_feature_insights',
-    defaultValue: true,
+    defaultValue: false,
   );
   static const plusFeatureCustomCategories = Flag(
     key: 'enable_plus_feature_custom_categories',
-    defaultValue: true,
+    defaultValue: false,
   );
   static const plusFeatureBudgetAlerts = Flag(
     key: 'enable_plus_feature_budget_alerts',
-    defaultValue: true,
+    defaultValue: false,
   );
   static const plusFeatureHousehold = Flag(
     key: 'enable_plus_feature_household',
-    defaultValue: true,
+    defaultValue: false,
   );
   static const plusFeatureNetWorth = Flag(
     key: 'enable_plus_feature_net_worth',
-    defaultValue: true,
+    defaultValue: false,
   );
   static const plusFeatureTaxExport = Flag(
     key: 'enable_plus_feature_tax_export',
-    defaultValue: true,
+    defaultValue: false,
   );
 
   /// Gates the "submit a new bank" contributor flow + My Submissions entry.
