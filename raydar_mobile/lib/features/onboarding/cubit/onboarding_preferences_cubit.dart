@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_preferences_state.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 
@@ -67,15 +68,22 @@ class OnboardingPreferencesCubit extends Cubit<OnboardingPreferencesState> {
     emit(state.copyWith(status: OnboardingPreferencesStatus.submitting));
 
     try {
+      var prefs = const NotificationPreferences()
+          .withLargeTransactionThreshold(state.largeTransactionThreshold)
+          .withMonthlySpendingLimit(state.monthlySpendingLimit);
+      if (state.weeklyBrief != prefs.weeklyBrief) {
+        prefs = prefs.withWeeklyBriefToggled();
+      }
+      // spendingAlerts getter defaults to true on absent channels, so a simple
+      // diff-toggle never writes them. Force an explicit channel either way.
+      prefs = prefs.withSpendingAlertsToggled();
+      if (state.spendingAlerts) prefs = prefs.withSpendingAlertsToggled();
+      if (state.reviewNeeded != prefs.reviewNeeded) {
+        prefs = prefs.withReviewNeededToggled();
+      }
       await _settingsRepo.updateSettings({
         'base_currency': state.baseCurrency,
-        'notification_preferences': {
-          'weekly_brief': state.weeklyBrief,
-          'spending_alerts': state.spendingAlerts,
-          'large_transaction_threshold': state.largeTransactionThreshold,
-          'monthly_spending_limit': state.monthlySpendingLimit,
-          'review_needed': state.reviewNeeded,
-        },
+        'notification_preferences': prefs.toJson(),
       });
     } on ApiException catch (e) {
       if (isClosed) return;

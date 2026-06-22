@@ -43,9 +43,11 @@ func (s *UserSettingsService) Update(ctx context.Context, userID string, params 
 		params.CountriesOfBanking = &deduped
 	}
 
-	// When base currency changes, reset spending limits — thresholds set in
-	// the old currency are meaningless in the new one.
-	if params.BaseCurrency != nil {
+	// When base currency changes without explicit prefs, reset spending limits —
+	// thresholds set in the old currency are meaningless in the new one.
+	// When the caller supplies NotificationPreferences in the same request
+	// (e.g. onboarding), honour them and skip the reset.
+	if params.BaseCurrency != nil && params.NotificationPreferences == nil {
 		current, err := s.repo.GetSettings(ctx, userID)
 		if err != nil {
 			return nil, domain.NewInternalError("user_settings", "Update", err)

@@ -286,6 +286,39 @@ func TestUpdateSettings_BaseCurrency(t *testing.T) {
 	}
 }
 
+func TestUpdateSettings_BaseCurrencyWithPrefsPreserved(t *testing.T) {
+	repo := newMockRepo()
+	seeded := defaultSettings()
+	seeded.NotificationPreferences.Thresholds.MonthlySpendingLimit = 500
+	repo.seed("user-1", seeded)
+	app := setupApp(repo)
+
+	// Sending base_currency + notification_preferences in one request: the
+	// currency change must not wipe the supplied thresholds.
+	resp := doPatch(app, "/api/v1/user/settings", map[string]any{
+		"base_currency": "KES",
+		"notification_preferences": map[string]any{
+			"channels": map[string]any{},
+			"thresholds": map[string]any{
+				"monthly_spending_limit": 500,
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	if body["base_currency"] != "KES" {
+		t.Errorf("base_currency = %v, want %q", body["base_currency"], "KES")
+	}
+	notif := body["notification_preferences"].(map[string]any)
+	thresholds := notif["thresholds"].(map[string]any)
+	if thresholds["monthly_spending_limit"] != float64(500) {
+		t.Errorf("monthly_spending_limit = %v, want 500", thresholds["monthly_spending_limit"])
+	}
+}
+
 func TestUpdateSettings_NotificationPreferences(t *testing.T) {
 	repo := newMockRepo()
 	repo.seed("user-1", defaultSettings())
