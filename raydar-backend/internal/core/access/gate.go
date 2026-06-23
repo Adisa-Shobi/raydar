@@ -83,7 +83,7 @@ func (e *Evaluator) CanAccess(feature Feature) bool {
 	// Lazy load and cache entitlement state to fix N+1 issue
 	if e.state == nil {
 		res, err, _ := e.gate.sf.Do(e.userID, func() (interface{}, error) {
-			return e.gate.resolver.ResolveEntitlement(e.ctx, e.userID)
+			return e.gate.resolver.ResolveEntitlement(context.WithoutCancel(e.ctx), e.userID)
 		})
 		if err != nil {
 			e.gate.logger.WarnContext(e.ctx, "AccessGate: failed to resolve entitlement", "error", err, "user_id", e.userID, "feature", feature.Name)
