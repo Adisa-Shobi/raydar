@@ -23,7 +23,13 @@ class FeatureGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isEnabled = sl<FeatureFlagsService>().isEnabled(flag);
-    return isEnabled ? child : fallback;
+    final service = sl<FeatureFlagsService>();
+    return ListenableBuilder(
+      listenable: service,
+      builder: (context, _) {
+        final isEnabled = service.isEnabled(flag);
+        return isEnabled ? child : fallback;
+      },
+    );
   }
 }

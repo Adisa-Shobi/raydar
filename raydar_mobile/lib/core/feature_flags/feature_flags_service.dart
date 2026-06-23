@@ -6,7 +6,7 @@ import 'package:raydar_mobile/core/feature_flags/flag.dart';
 import 'package:raydar_mobile/core/feature_flags/override.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 
-class FeatureFlagsService {
+class FeatureFlagsService extends ChangeNotifier {
   FeatureFlagsService({GrowthBookSDK? sdk, Map<String, bool>? overrides})
     : _sdk = sdk,
       _overrides = overrides ?? parseOverride(AppConfig.featureFlagsOverride);
@@ -30,6 +30,7 @@ class FeatureFlagsService {
         hostURL: AppConfig.growthbookApiHost,
         growthBookTrackingCallBack: _trackingCallback,
         backgroundSync: true,
+        refreshHandler: (_) => notifyListeners(),
       ).initialize();
       adoptSdk(sdk);
       AppLogger.info('Feature flags: connected');
@@ -47,6 +48,7 @@ class FeatureFlagsService {
     if (_context != null) {
       sdk.setAttributes(_context!.toAttributes());
     }
+    notifyListeners();
   }
 
   Future<void> updateContext(EvalContext context) async {
