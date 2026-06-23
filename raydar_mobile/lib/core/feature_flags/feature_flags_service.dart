@@ -54,11 +54,13 @@ class FeatureFlagsService extends ChangeNotifier {
   Future<void> updateContext(EvalContext context) async {
     _context = context;
     _sdk?.setAttributes(context.toAttributes());
+    notifyListeners();
   }
 
   Future<void> clearContext() async {
     _context = null;
     _sdk?.setAttributes(const <String, dynamic>{});
+    notifyListeners();
   }
 
   bool isEnabled(Flag flag) {
