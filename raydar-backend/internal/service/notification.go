@@ -29,8 +29,8 @@ const (
 // push/email. The notifications row IS the in-app delivery (no in_app row).
 type NotificationService struct {
 	push     notification.NotificationProvider
-	mailer   mailer.MailerProvider  // may be nil when email is unconfigured
-	renderer *rendererPkg.Renderer  // may be nil; used for category-specific templates
+	mailer   mailer.MailerProvider // may be nil when email is unconfigured
+	renderer *rendererPkg.Renderer // may be nil; used for category-specific templates
 	repo     notifrepo.Repository
 	settings *UserSettingsService
 	pool     *pgxpool.Pool // nil in unit tests → writes run on the provided ctx

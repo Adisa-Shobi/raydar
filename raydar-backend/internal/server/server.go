@@ -27,6 +27,7 @@ import (
 	userHandler "github.com/shobi/raydar-backend/internal/handler/user"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
+	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/otp"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
@@ -163,6 +164,7 @@ func New(deps Deps) (*Server, error) {
 	var notificationSvc *service.NotificationService
 	var submRepo templatesubmissionRepo.Repository
 	var submissionCleanupWorker *submissioncleanup.Worker
+	var txnSvc *service.TransactionService
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
 		if err != nil {
@@ -268,7 +270,7 @@ func New(deps Deps) (*Server, error) {
 		txnRepo := transactionRepo.NewPgRepository(deps.Pool)
 		mRepo := merchantRepo.NewPgRepository(deps.Pool)
 		txnCurRepo := currencyRepo.NewPgRepository(deps.Pool)
-		txnSvc := service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Pool, deps.Logger)
+		txnSvc = service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Pool, deps.Logger)
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		dashboardHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
@@ -319,6 +321,10 @@ func New(deps Deps) (*Server, error) {
 		rcClient := revenuecat.NewHTTPClient(deps.Config.RevenueCat.APIBaseURL, deps.Config.RevenueCat.SecretAPIKey)
 
 		billingSvc = service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Pool, notificationSvc, deps.Logger)
+		if txnSvc != nil {
+			accessGate := access.NewAccessGate(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger)
+			txnSvc.WithAccessGate(accessGate)
+		}
 		plusGate := featureGate(
 			deps.FeatureFlags,
 			featureflags.FlagPlusPaywall,

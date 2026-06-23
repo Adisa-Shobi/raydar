@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/middleware/rls"
@@ -31,6 +32,7 @@ func normalizeMerchantName(name string) string {
 
 type TransactionService struct {
 	repo            transaction.Repository
+	accessGate      *access.AccessGate
 	merchantRepo    merchant.Repository
 	currencyRepo    currency.Repository
 	exchangeRateSvc *ExchangeRateService
@@ -57,6 +59,10 @@ func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Re
 		pool:            pool,
 		logger:          logger,
 	}
+}
+
+func (s *TransactionService) WithAccessGate(gate *access.AccessGate) {
+	s.accessGate = gate
 }
 
 // runAsUserIfPool reopens a user-scoped RLS tx when pool is configured and
@@ -275,6 +281,10 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 	}
 	log := s.logger.With("user_id", userID, "txn_id", txn.ID)
 
+	if s.accessGate != nil && !s.accessGate.CanAccess(ctx, userID, access.PlusBudgetAlerts) {
+		return
+	}
+
 	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
 	if provErr != nil {
 		log.WarnContext(ctx, "failed to get user settings for large txn check", "error", provErr)
@@ -326,6 +336,10 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 	log := s.logger.With("user_id", userID)
 	if txn != nil {
 		log = log.With("txn_id", txn.ID)
+	}
+
+	if s.accessGate != nil && !s.accessGate.CanAccess(ctx, userID, access.PlusBudgetAlerts) {
+		return
 	}
 
 	settings, provErr := s.userSettingsSvc.Get(ctx, userID)

@@ -8,9 +8,9 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
-	"github.com/shobi/raydar-backend/internal/middleware/entitlement"
 )
 
 type fakeFlags struct{ on bool }
@@ -51,7 +51,7 @@ func TestPlusFeatureGatesChain(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			resolver := &fakeResolver{hasPlus: tc.hasPlus}
-			feature := entitlement.PlusInsights
+			feature := access.PlusInsights
 
 			app := fiber.New()
 			// Inject auth user (RequireAuth would do this in prod).
