@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Connection Successful</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --surface: #f7f9fc;
+            --surface-container-lowest: #ffffff;
+            --primary: #0a1628;
+            --on-primary: #ffffff;
+            --muted-text: #6b7e99;
+            --positive: #2e7d58;
+            --positive-tint: rgba(46, 125, 88, 0.10);
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+        }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--surface);
+            color: var(--primary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            padding: 24px;
+            box-sizing: border-box;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+        }
+        .container {
+            max-width: 400px;
+            width: 100%;
+            padding: 48px 24px;
+            box-sizing: border-box;
+            background-color: var(--surface-container-lowest);
+            border-radius: 12px;
+        }
+        .icon {
+            width: 48px;
+            height: 48px;
+            background-color: var(--positive-tint);
+            color: var(--positive);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 32px;
+        }
+        .icon svg {
+            width: 24px;
+            height: 24px;
+            stroke-width: 1.5px;
+        }
+        h1 {
+            font-size: 24px;
+            font-weight: 400;
+            color: var(--primary);
+            margin: 0 0 12px;
+            letter-spacing: -0.02em;
+        }
+        p {
+            font-size: 16px;
+            color: var(--muted-text);
+            margin: 0 0 48px;
+            line-height: 1.5;
+            font-weight: 400;
+        }
+        .button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background-color: var(--primary);
+            color: var(--on-primary);
+            text-decoration: none;
+            padding: 16px 24px;
+            border-radius: 8px;
+            font-weight: 400;
+            font-size: 16px;
+            transition: background-color 0.2s cubic-bezier(0.2,0,0,1);
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .button:hover {
+            background-color: var(--accent);
+        }
+        .button:active {
+            background-color: var(--accent-hover);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="icon">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"></path>
+            </svg>
+        </div>
+        <h1>Account connected</h1>
+        <p>Your account was successfully linked. You can securely return to the app.</p>
+        <a href="https://{{.DeepLinkDomain}}/oauth/success" class="button">Return to Raydar</a>
+    </div>
+    <script>
+        setTimeout(function() {
+            window.location.href = "https://{{.DeepLinkDomain}}/oauth/success";
+        }, 300);
+    </script>
+</body>
+</html>
