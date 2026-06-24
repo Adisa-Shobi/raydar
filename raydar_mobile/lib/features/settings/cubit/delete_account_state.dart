@@ -1,3 +1,9 @@
+class _Unset {
+  const _Unset();
+}
+
+const _unset = _Unset();
+
 enum DeleteAccountStatus {
   initial,
   sendingCode,
@@ -31,7 +37,7 @@ class DeleteAccountState {
     String? password,
     String? otp,
     bool? obscurePassword,
-    String? errorMessage,
+    Object? errorMessage = _unset,
     DateTime? purgeAt,
     int? resendCooldownSeconds,
   }) {
@@ -40,7 +46,9 @@ class DeleteAccountState {
       password: password ?? this.password,
       otp: otp ?? this.otp,
       obscurePassword: obscurePassword ?? this.obscurePassword,
-      errorMessage: errorMessage,
+      errorMessage: identical(errorMessage, _unset)
+          ? this.errorMessage
+          : errorMessage as String?,
       purgeAt: purgeAt ?? this.purgeAt,
       resendCooldownSeconds:
           resendCooldownSeconds ?? this.resendCooldownSeconds,
