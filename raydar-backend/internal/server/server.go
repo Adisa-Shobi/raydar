@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -26,6 +27,7 @@ import (
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
 	userHandler "github.com/shobi/raydar-backend/internal/handler/user"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
+	wellknownHandler "github.com/shobi/raydar-backend/internal/handler/wellknown"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
@@ -76,6 +78,8 @@ func New(deps Deps) (*Server, error) {
 	app := newFiberApp(deps.Config.Server.Environment, deps.Config.Server.AllowedOrigins)
 	app.Use(logging.Middleware(deps.Logger))
 	app.Get("/health", healthHandler(deps.Pool, deps.RDB))
+
+	wellknownHandler.NewHandler(deps.Config.Server).RegisterRoutes(app)
 
 	api := app.Group("/api/v1")
 
@@ -183,7 +187,7 @@ func New(deps Deps) (*Server, error) {
 		}
 
 		epRepo := emailproviderRepo.NewPgRepository(deps.Pool)
-		oauthHandler.NewHandler(oauthSvc, emailSvc, epRepo, deps.EmailProviders, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		oauthHandler.NewHandler(deps.Config.Server, oauthSvc, emailSvc, epRepo, deps.EmailProviders, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Template (read-only, user-facing) ---
 		tplRepo := templateRepo.NewPgRepository(deps.Pool)
@@ -345,6 +349,11 @@ func New(deps Deps) (*Server, error) {
 		//   insightsHandler.NewHandler(...).RegisterRoutes(api, append([]fiber.Handler{authH.RequireAuth()}, gates...)...)
 		_ = billingSvc
 	}
+
+	// Catch-all for unresolved routes (fallback for deep links)
+	app.Use(func(c *fiber.Ctx) error {
+		return c.Redirect(deps.Config.Server.FrontendURL, http.StatusFound)
+	})
 
 	return &Server{
 		app:                     app,

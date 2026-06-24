@@ -33,4 +33,5 @@ class Routes {
   static const String transactions = '/transactions';
   static const String transactionDetail = '/transactions/:id';
   static const String transactionReview = '/transaction-review';
+  static const String oauthSuccess = '/oauth/success';
 }

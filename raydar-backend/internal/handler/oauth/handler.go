@@ -1,20 +1,25 @@
 package oauth
 
 import (
+	"bytes"
+	_ "embed"
+	"html/template"
 	"log/slog"
 	"net/http"
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/shobi/raydar-backend/internal/core/config"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
-	"github.com/shobi/raydar-backend/internal/repository/emailprovider"
+	emailprovider "github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	"github.com/shobi/raydar-backend/internal/service"
 )
 
 type Handler struct {
+	config            config.ServerConfig
 	service           *service.OAuthService
 	emailSvc          *service.EmailService
 	emailProviderRepo emailprovider.Repository
@@ -22,8 +27,8 @@ type Handler struct {
 	logger            *slog.Logger
 }
 
-func NewHandler(svc *service.OAuthService, emailSvc *service.EmailService, epRepo emailprovider.Repository, emailRegistry *provider.Registry[email.EmailProvider], logger *slog.Logger) *Handler {
-	return &Handler{service: svc, emailSvc: emailSvc, emailProviderRepo: epRepo, emailRegistry: emailRegistry, logger: logger}
+func NewHandler(cfg config.ServerConfig, svc *service.OAuthService, emailSvc *service.EmailService, epRepo emailprovider.Repository, emailRegistry *provider.Registry[email.EmailProvider], logger *slog.Logger) *Handler {
+	return &Handler{config: cfg, service: svc, emailSvc: emailSvc, emailProviderRepo: epRepo, emailRegistry: emailRegistry, logger: logger}
 }
 
 // RegisterRoutes mounts OAuth endpoints. requireAuth is the auth middleware
@@ -53,6 +58,9 @@ func (h *Handler) Connect(c *fiber.Ctx) error {
 	return httputil.NoCacheJSON(c, http.StatusOK, connectResponse{URL: url})
 }
 
+//go:embed templates/success.html
+var successHTML string
+
 func (h *Handler) Callback(c *fiber.Ctx) error {
 	provider := c.Params("provider")
 	code := c.Query("code")
@@ -80,9 +88,22 @@ func (h *Handler) Callback(c *fiber.Ctx) error {
 		}
 	}
 
-	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
-		Message: "connected successfully",
-	})
+	c.Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	c.Type("html")
+
+	t, err := template.New("success").Parse(successHTML)
+	if err != nil {
+		h.logger.ErrorContext(c.Context(), "failed to parse success HTML template", "error", err)
+		return c.SendStatus(http.StatusInternalServerError)
+	}
+
+	var buf bytes.Buffer
+	if err := t.Execute(&buf, h.config); err != nil {
+		h.logger.ErrorContext(c.Context(), "failed to execute success HTML template", "error", err)
+		return c.SendStatus(http.StatusInternalServerError)
+	}
+
+	return c.Send(buf.Bytes())
 }
 
 func (h *Handler) Disconnect(c *fiber.Ctx) error {

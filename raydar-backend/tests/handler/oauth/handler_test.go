@@ -12,6 +12,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/shobi/raydar-backend/internal/core/config"
 	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/domain"
 	oauthhandler "github.com/shobi/raydar-backend/internal/handler/oauth"
@@ -189,7 +190,8 @@ func setup(t *testing.T) testHarness {
 	epRepo := &mockEmailProviderRepo{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", &emailprov.Fake{})
-	handler := oauthhandler.NewHandler(svc, nil, epRepo, emailReg, discardLogger())
+	cfg := config.ServerConfig{DeepLinkDomain: "test.com"}
+	handler := oauthhandler.NewHandler(cfg, svc, nil, epRepo, emailReg, discardLogger())
 
 	app := fiber.New()
 	handler.RegisterRoutes(app.Group("/api/v1"), fakeAuth("user-1"))
@@ -403,7 +405,8 @@ func TestEmailProvidersReturnsAvailableFlag(t *testing.T) {
 
 	emailReg := provider.NewRegistry[email.EmailProvider]()
 	_ = emailReg.Register("gmail", &emailprov.Fake{})
-	handler := oauthhandler.NewHandler(svc, nil, epRepo, emailReg, discardLogger())
+	cfg := config.ServerConfig{DeepLinkDomain: "test.com"}
+	handler := oauthhandler.NewHandler(cfg, svc, nil, epRepo, emailReg, discardLogger())
 	app := fiber.New()
 	handler.RegisterRoutes(app.Group("/api/v1"), fakeAuth("user-1"))
 

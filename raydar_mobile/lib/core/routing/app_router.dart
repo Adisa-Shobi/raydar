@@ -154,6 +154,25 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
         builder: (context, state) => const TransactionReviewScreen(),
       ),
       GoRoute(
+        path: Routes.oauthSuccess,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          // The deep link wakes the app, triggering AppLifecycleState.resumed
+          // which causes EmailConnectCubit to check the status.
+          // We just need to pop this route to return to the underlying screen.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(Routes.home);
+            }
+          });
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        },
+      ),
+      GoRoute(
         path: Routes.notificationSettings,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const NotificationSettingsScreen(),
