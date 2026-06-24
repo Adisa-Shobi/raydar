@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
@@ -122,20 +123,28 @@ class _SplashViewState extends State<_SplashView>
       ],
       child: PopScope(
         canPop: false,
-        child: Scaffold(
-          backgroundColor: context.colorScheme.surfaceContainerLowest,
-          body: Stack(
-            children: [
-              Center(child: _buildLogo()),
-              // Bottom offset matches the native splash storyboard (56pt fixed,
-              // not ScreenUtil-scaled) so the brand lockup doesn't shift at handoff.
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 56,
-                child: _buildBrandLockup(context),
-              ),
-            ],
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            systemNavigationBarColor:
+                context.colorScheme.surfaceContainerLowest,
+            systemNavigationBarIconBrightness: Brightness.dark,
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.dark,
+          ),
+          child: Scaffold(
+            backgroundColor: context.colorScheme.surfaceContainerLowest,
+            body: Stack(
+              children: [
+                Center(child: _buildLogo()),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom:
+                      52, // Tweaked from 56 to perfectly match Android 12 OS margin
+                  child: _buildBrandLockup(context),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -169,29 +178,12 @@ class _SplashViewState extends State<_SplashView>
           opacity: _brandOpacity.value,
           child: Transform.translate(
             offset: Offset(0, _brandTranslate.value),
-            child: Column(
-              children: [
-                Text(
-                  'Raydar',
-                  style: context.textTheme.titleLarge?.copyWith(
-                    fontSize: 22.sp,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.44,
-                    height: 1.0,
-                    color: context.colorScheme.primary,
-                  ),
-                ),
-                SizedBox(height: 6.h),
-                Text(
-                  'Reclaim Your Finances'.toUpperCase(),
-                  style: context.textTheme.labelSmall?.copyWith(
-                    fontSize: 11.sp,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: 2.0,
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+            child: Center(
+              child: Image.asset(
+                'assets/images/splash_brand.png',
+                width: 189.0,
+                fit: BoxFit.contain,
+              ),
             ),
           ),
         );
