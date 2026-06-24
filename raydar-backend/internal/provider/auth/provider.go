@@ -14,7 +14,7 @@ type AuthProvider interface {
 
 	Signup(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
 	Login(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
-	SocialLogin(ctx context.Context, provider domain.SocialProvider, code string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
+	SocialLogin(ctx context.Context, provider domain.SocialProvider, code string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
 
 	// --- Token Management ---
 
@@ -34,7 +34,7 @@ type AuthProvider interface {
 	// do not surface as an error. Called at hard-purge time.
 	RevokeSocialGrants(ctx context.Context, userID string) *domain.ProviderError
 	// Reactivate restores a pending-deletion account within the grace window.
-	// Requires a valid password; social-only accounts reactivate via SocialLogin.
+	// Requires a valid password. Social-only accounts reactivate via SocialLogin with reactivate=true.
 	// Idempotent: already-active accounts receive a fresh session after credential check.
 	Reactivate(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
 

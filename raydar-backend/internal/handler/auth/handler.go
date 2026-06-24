@@ -43,6 +43,7 @@ func (h *Handler) toUserResponse(u *domain.AuthUser) userResponse {
 		Provider:           u.Provider,
 		EmailVerified:      u.EmailVerified,
 		OnboardingComplete: u.OnboardingComplete,
+		HasPassword:        u.HasPassword,
 		NotificationTopic:  u.AlertTopic(),
 		UserHash:           featureflags.HashUserID(u.ID, h.userIDSecret),
 		CreatedAt: func() string {
@@ -91,8 +92,9 @@ type loginRequest struct {
 }
 
 type socialLoginRequest struct {
-	Provider string `json:"provider" validate:"required"`
-	Code     string `json:"code" validate:"required"`
+	Provider   string `json:"provider" validate:"required"`
+	Code       string `json:"code" validate:"required"`
+	Reactivate bool   `json:"reactivate"`
 }
 
 type refreshRequest struct {
@@ -139,6 +141,7 @@ type userResponse struct {
 	Provider           string `json:"provider"`
 	EmailVerified      bool   `json:"email_verified"`
 	OnboardingComplete bool   `json:"onboarding_complete"`
+	HasPassword        bool   `json:"has_password"`
 	NotificationTopic  string `json:"notification_topic"`
 	UserHash           string `json:"user_hash,omitempty"`
 	CreatedAt          string `json:"created_at,omitempty"`
@@ -215,7 +218,7 @@ func (h *Handler) SocialLogin(c *fiber.Ctx) error {
 
 	provider := domain.SocialProvider(req.Provider)
 
-	user, token, provErr := h.service.SocialLogin(c.Context(), provider, req.Code)
+	user, token, provErr := h.service.SocialLogin(c.Context(), provider, req.Code, req.Reactivate)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

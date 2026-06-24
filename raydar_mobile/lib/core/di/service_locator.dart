@@ -23,6 +23,7 @@ import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/lock/lock.dart';
+import 'package:raydar_mobile/features/settings/data/account_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
@@ -115,6 +116,10 @@ Future<void> setupDependencies() async {
 
   sl.registerLazySingleton<SettingsRepository>(
     () => SettingsRepository(dio: sl<DioClient>().dio),
+  );
+
+  sl.registerLazySingleton<AccountRepository>(
+    () => AccountRepository(dio: sl<DioClient>().dio),
   );
 
   sl.registerLazySingleton<DashboardRepository>(

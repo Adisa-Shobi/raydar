@@ -6,6 +6,7 @@ class User {
     required this.emailVerified,
     required this.onboardingComplete,
     required this.notificationTopic,
+    this.hasPassword = false,
     this.userHash = '',
     this.countryOfResidence = '',
     this.countriesOfBanking = const [],
@@ -17,6 +18,7 @@ class User {
   final String provider;
   final bool emailVerified;
   final bool onboardingComplete;
+  final bool hasPassword;
   final String notificationTopic;
   final String userHash;
   final String countryOfResidence;
@@ -31,6 +33,7 @@ class User {
       provider: json['provider'] as String,
       emailVerified: json['email_verified'] as bool,
       onboardingComplete: json['onboarding_complete'] as bool,
+      hasPassword: json['has_password'] as bool? ?? false,
       notificationTopic: json['notification_topic'] as String,
       userHash: json['user_hash'] as String? ?? '',
       countryOfResidence: json['country_of_residence'] as String? ?? '',
@@ -47,6 +50,7 @@ class User {
     String? provider,
     bool? emailVerified,
     bool? onboardingComplete,
+    bool? hasPassword,
     String? notificationTopic,
     String? userHash,
     String? countryOfResidence,
@@ -59,6 +63,7 @@ class User {
       provider: provider ?? this.provider,
       emailVerified: emailVerified ?? this.emailVerified,
       onboardingComplete: onboardingComplete ?? this.onboardingComplete,
+      hasPassword: hasPassword ?? this.hasPassword,
       notificationTopic: notificationTopic ?? this.notificationTopic,
       userHash: userHash ?? this.userHash,
       countryOfResidence: countryOfResidence ?? this.countryOfResidence,

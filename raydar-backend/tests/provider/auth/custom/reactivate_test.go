@@ -132,14 +132,13 @@ func TestReactivate_UnknownEmail_ReturnsAccountGone(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// SocialLogin — reactivate-on-login tests (§4)
+// SocialLogin — pending-deletion behaviour (§4)
 // ---------------------------------------------------------------------------
 
-// TestSocialLogin_PendingDeletion_Reactivates verifies that re-authenticating
-// via a social provider cancels a pending deletion, mirroring the dominant
-// industry pattern. The verified social identity is the credential.
-func TestSocialLogin_PendingDeletion_Reactivates(t *testing.T) {
-	subject := "apple-sub-reactivate"
+// TestSocialLogin_PendingDeletion_Blocked verifies that a social login with
+// reactivate=false returns ACCOUNT_PENDING_DELETION when the account is soft-deleted.
+func TestSocialLogin_PendingDeletion_Blocked(t *testing.T) {
+	subject := "apple-sub-blocked"
 	email := "frank@example.com"
 	verifier := &memSocialVerifier{
 		identity: &social.Identity{
@@ -154,7 +153,7 @@ func TestSocialLogin_PendingDeletion_Reactivates(t *testing.T) {
 	ctx := context.Background()
 
 	// First social login — creates the account.
-	_, _, err := env.provider.SocialLogin(ctx, domain.SocialApple, "code-1")
+	_, _, err := env.provider.SocialLogin(ctx, domain.SocialApple, "code-1", false)
 	if err != nil {
 		t.Fatalf("initial SocialLogin: %v", err)
 	}
@@ -163,13 +162,51 @@ func TestSocialLogin_PendingDeletion_Reactivates(t *testing.T) {
 	userID := env.users.byEmail[email]
 	env.users.softDelete(userID)
 
-	// Second social login — must reactivate, not return ACCOUNT_PENDING_DELETION.
-	u, tok, provErr := env.provider.SocialLogin(ctx, domain.SocialApple, "code-2")
+	// Social login without reactivate flag must return ACCOUNT_PENDING_DELETION.
+	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialApple, "code-2", false)
+	if provErr == nil {
+		t.Fatal("expected ACCOUNT_PENDING_DELETION error, got nil")
+		return
+	}
+	if provErr.Code != "ACCOUNT_PENDING_DELETION" {
+		t.Errorf("Code = %q, want ACCOUNT_PENDING_DELETION", provErr.Code)
+	}
+}
+
+// TestSocialLogin_PendingDeletion_Reactivates verifies that reactivate=true
+// cancels a pending deletion and returns a valid session.
+func TestSocialLogin_PendingDeletion_Reactivates(t *testing.T) {
+	subject := "apple-sub-reactivate"
+	email := "george@example.com"
+	verifier := &memSocialVerifier{
+		identity: &social.Identity{
+			Subject:       subject,
+			Email:         email,
+			EmailVerified: true,
+		},
+	}
+	env := newSocialTestEnv(t, map[domain.SocialProvider]social.Verifier{
+		domain.SocialApple: verifier,
+	})
+	ctx := context.Background()
+
+	// First social login — creates the account.
+	_, _, err := env.provider.SocialLogin(ctx, domain.SocialApple, "code-1", false)
+	if err != nil {
+		t.Fatalf("initial SocialLogin: %v", err)
+	}
+
+	// Soft-delete the account.
+	userID := env.users.byEmail[email]
+	env.users.softDelete(userID)
+
+	// Social login with reactivate=true must restore the account.
+	u, tok, provErr := env.provider.SocialLogin(ctx, domain.SocialApple, "code-2", true)
 	if provErr != nil {
-		t.Fatalf("SocialLogin on pending-deletion account returned error: %v", provErr)
+		t.Fatalf("SocialLogin(reactivate=true) returned error: %v", provErr)
 	}
 	if u == nil || tok == nil {
-		t.Fatal("expected AuthUser and AuthToken after reactivate-on-login")
+		t.Fatal("expected AuthUser and AuthToken after reactivation")
 	}
 
 	fresh, _ := env.users.FindByID(ctx, userID)

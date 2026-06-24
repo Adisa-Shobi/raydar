@@ -47,6 +47,20 @@ class _LoginView extends StatelessWidget {
           if (state.status == LoginStatus.emailUnverified) {
             context.go(Routes.emailVerification, extra: state.email.trim());
           }
+          final purgeAt = state.pendingDeletionPurgeAt;
+          final provider = state.pendingDeletionProvider;
+          if (state.status == LoginStatus.pendingDeletion &&
+              purgeAt != null &&
+              provider != null) {
+            context.go(
+              Routes.pendingDeletion,
+              extra: (
+                purgeAt: purgeAt,
+                provider: provider,
+                email: state.email.trim(),
+              ),
+            );
+          }
           // LoginStatus.success is handled by the router redirect via
           // AuthCubit state change — no explicit navigation needed.
         },

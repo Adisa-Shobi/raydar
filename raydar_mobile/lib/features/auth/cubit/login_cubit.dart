@@ -51,6 +51,14 @@ class LoginCubit extends Cubit<LoginState> {
       emit(state.copyWith(status: LoginStatus.success));
     } on ForbiddenException {
       emit(state.copyWith(status: LoginStatus.emailUnverified));
+    } on AccountPendingDeletionException catch (e) {
+      emit(
+        state.copyWith(
+          status: LoginStatus.pendingDeletion,
+          pendingDeletionPurgeAt: e.purgeAt,
+          pendingDeletionProvider: 'custom',
+        ),
+      );
     } on ApiException catch (e) {
       emit(
         state.copyWith(status: LoginStatus.failure, errorMessage: e.message),
@@ -90,6 +98,14 @@ class LoginCubit extends Cubit<LoginState> {
       );
       _authCubit.onAuthenticated(user);
       emit(state.copyWith(status: LoginStatus.success));
+    } on AccountPendingDeletionException catch (e) {
+      emit(
+        state.copyWith(
+          status: LoginStatus.pendingDeletion,
+          pendingDeletionPurgeAt: e.purgeAt,
+          pendingDeletionProvider: 'google',
+        ),
+      );
     } on ApiException catch (e) {
       emit(
         state.copyWith(status: LoginStatus.failure, errorMessage: e.message),

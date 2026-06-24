@@ -16,6 +16,7 @@ class ApiEndpoints {
   static const String forgotPassword = '/auth/forgot-password';
   static const String verifyResetPin = '/auth/verify-reset-pin';
   static const String resetPassword = '/auth/reset-password';
+  static const String reactivate = '/auth/reactivate';
 
   // OAuth
   static String oauthConnect(String code) => '/oauth/connect/$code';
@@ -63,4 +64,8 @@ class ApiEndpoints {
 
   // Billing
   static const String billingEntitlements = '/billing/entitlements';
+
+  // Account
+  static const String requestDeletionCode = '/user/deletion/request-code';
+  static const String deleteAccount = '/user';
 }

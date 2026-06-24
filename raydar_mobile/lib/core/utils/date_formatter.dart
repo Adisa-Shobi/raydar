@@ -25,3 +25,10 @@ String formatEmailDate(DateTime when) =>
 
 /// Short calendar date, e.g. "Jun 18, 2026". Used for renewal / trial-end copy.
 String formatShortDate(DateTime when) => DateFormat('MMM d, yyyy').format(when);
+
+/// Day-first date for deletion/purge deadlines, e.g. "18 Jun 2026".
+String formatPurgeDate(DateTime when) => DateFormat('d MMM yyyy').format(when);
+
+/// Days from now until [when], clamped to [0, 30].
+int daysUntil(DateTime when) =>
+    when.difference(DateTime.now()).inDays.clamp(0, 30);

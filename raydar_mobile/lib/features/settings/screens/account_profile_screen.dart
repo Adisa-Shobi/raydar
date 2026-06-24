@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/utils/initials.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -128,6 +130,18 @@ class AccountProfileScreen extends StatelessWidget {
                   const SectionLabel('Personal Details'),
                   AppSpacing.verticalSm,
                   buildDetails(),
+                  AppSpacing.verticalXl,
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => context.push(Routes.deleteAccount),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: context.colorScheme.errorContainer,
+                        foregroundColor: context.colorScheme.onErrorContainer,
+                      ),
+                      child: const Text('Delete account'),
+                    ),
+                  ),
                   AppSpacing.verticalXl,
                 ],
               ),

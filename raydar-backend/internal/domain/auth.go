@@ -8,6 +8,7 @@ type AuthUser struct {
 	Provider           string
 	EmailVerified      bool
 	OnboardingComplete bool
+	HasPassword        bool
 	CreatedAt          time.Time
 }
 

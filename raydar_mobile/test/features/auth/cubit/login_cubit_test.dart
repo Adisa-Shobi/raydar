@@ -4,6 +4,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/auth/cubit/login_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/login_state.dart';
+import 'package:raydar_mobile/core/network/api_exceptions.dart';
 
 import '../../../helpers/mocks.dart';
 
@@ -191,6 +192,43 @@ void main() {
               ),
         ],
       );
+
+      blocTest<LoginCubit, LoginState>(
+        'emits [loading, pendingDeletion] when login throws AccountPendingDeletionException',
+        setUp: () {
+          final purgeAt = DateTime(2026, 7, 24);
+          when(
+            () => repository.login(
+              email: any(named: 'email'),
+              password: any(named: 'password'),
+            ),
+          ).thenThrow(
+            AccountPendingDeletionException(
+              purgeAt: purgeAt,
+              message: 'Account pending deletion',
+            ),
+          );
+        },
+        build: buildCubit,
+        seed: () =>
+            const LoginState(email: 'test@example.com', password: 'secret123'),
+        act: (cubit) => cubit.login(),
+        expect: () => [
+          isA<LoginState>().having(
+            (s) => s.status,
+            'status',
+            LoginStatus.loading,
+          ),
+          isA<LoginState>()
+              .having((s) => s.status, 'status', LoginStatus.pendingDeletion)
+              .having(
+                (s) => s.pendingDeletionPurgeAt,
+                'purgeAt',
+                DateTime(2026, 7, 24),
+              )
+              .having((s) => s.pendingDeletionProvider, 'provider', 'custom'),
+        ],
+      );
     });
 
     group('loginWithGoogle', () {
@@ -270,6 +308,44 @@ void main() {
         verify: (_) {
           verify(() => authCubit.onAuthenticated(testUser)).called(1);
         },
+      );
+
+      blocTest<LoginCubit, LoginState>(
+        'emits [loading, pendingDeletion] with provider=google when Google login throws AccountPendingDeletionException',
+        setUp: () {
+          final purgeAt = DateTime(2026, 7, 24);
+          final account = MockGoogleSignInAccount();
+          when(() => account.serverAuthCode).thenReturn('auth-code-123');
+          when(() => googleSignIn.signIn()).thenAnswer((_) async => account);
+          when(
+            () => repository.socialLogin(
+              provider: any(named: 'provider'),
+              code: any(named: 'code'),
+            ),
+          ).thenThrow(
+            AccountPendingDeletionException(
+              purgeAt: purgeAt,
+              message: 'Account pending deletion',
+            ),
+          );
+        },
+        build: buildCubit,
+        act: (cubit) => cubit.loginWithGoogle(),
+        expect: () => [
+          isA<LoginState>().having(
+            (s) => s.status,
+            'status',
+            LoginStatus.loading,
+          ),
+          isA<LoginState>()
+              .having((s) => s.status, 'status', LoginStatus.pendingDeletion)
+              .having(
+                (s) => s.pendingDeletionPurgeAt,
+                'purgeAt',
+                DateTime(2026, 7, 24),
+              )
+              .having((s) => s.pendingDeletionProvider, 'provider', 'google'),
+        ],
       );
     });
   });

@@ -25,6 +25,8 @@ import 'package:raydar_mobile/features/lock/lock.dart';
 import 'package:raydar_mobile/features/splash/splash.dart';
 import 'package:raydar_mobile/features/settings/screens/account_profile_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/connected_accounts_screen.dart';
+import 'package:raydar_mobile/features/settings/screens/delete_account_screen.dart';
+import 'package:raydar_mobile/features/settings/screens/pending_deletion_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/currency_display_screen.dart';
 import 'package:raydar_mobile/features/settings/screens/notification_settings_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
@@ -58,7 +60,8 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
           location == Routes.signup ||
           location == Routes.emailVerification ||
           location == Routes.forgotPassword ||
-          location == Routes.resetPassword;
+          location == Routes.resetPassword ||
+          location == Routes.pendingDeletion;
 
       const onboardingRoutes = [
         Routes.onboarding,
@@ -172,6 +175,26 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
         path: Routes.connectedAccounts,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const ConnectedAccountsScreen(),
+      ),
+      GoRoute(
+        path: Routes.deleteAccount,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const DeleteAccountScreen(),
+      ),
+      GoRoute(
+        path: Routes.pendingDeletion,
+        parentNavigatorKey: _rootNavigatorKey,
+        redirect: (_, state) => state.extra == null ? Routes.login : null,
+        builder: (context, state) {
+          final extra =
+              state.extra!
+                  as ({DateTime purgeAt, String provider, String email});
+          return PendingDeletionScreen(
+            purgeAt: extra.purgeAt,
+            provider: extra.provider,
+            email: extra.email,
+          );
+        },
       ),
       GoRoute(
         path: Routes.onboarding,
