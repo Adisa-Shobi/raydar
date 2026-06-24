@@ -91,15 +91,17 @@ class _PendingDeletionScreenState extends State<PendingDeletionScreen> {
 
       final googleUser = await googleSignIn.signIn();
       if (googleUser == null) {
-        setState(() => _isLoading = false);
+        if (mounted) setState(() => _isLoading = false);
         return;
       }
       final authCode = googleUser.serverAuthCode;
       if (authCode == null) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = 'Could not authenticate with Google.';
-        });
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _errorMessage = 'Could not authenticate with Google.';
+          });
+        }
         return;
       }
       final user = await repo.socialLogin(
