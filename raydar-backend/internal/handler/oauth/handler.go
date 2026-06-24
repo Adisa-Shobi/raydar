@@ -61,6 +61,8 @@ func (h *Handler) Connect(c *fiber.Ctx) error {
 //go:embed templates/success.html
 var successHTML string
 
+var successTmpl = template.Must(template.New("success").Parse(successHTML))
+
 func (h *Handler) Callback(c *fiber.Ctx) error {
 	provider := c.Params("provider")
 	code := c.Query("code")
@@ -91,14 +93,8 @@ func (h *Handler) Callback(c *fiber.Ctx) error {
 	c.Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	c.Type("html")
 
-	t, err := template.New("success").Parse(successHTML)
-	if err != nil {
-		h.logger.ErrorContext(c.Context(), "failed to parse success HTML template", "error", err)
-		return c.SendStatus(http.StatusInternalServerError)
-	}
-
 	var buf bytes.Buffer
-	if err := t.Execute(&buf, h.config); err != nil {
+	if err := successTmpl.Execute(&buf, struct{ DeepLinkDomain string }{h.config.DeepLinkDomain}); err != nil {
 		h.logger.ErrorContext(c.Context(), "failed to execute success HTML template", "error", err)
 		return c.SendStatus(http.StatusInternalServerError)
 	}
@@ -143,8 +139,8 @@ func (h *Handler) Status(c *fiber.Ctx) error {
 	}
 
 	providers := make([]providerStatus, 0, len(conns))
-	for _, c := range conns {
-		providers = append(providers, providerStatus{Provider: c.Provider, Email: c.Email})
+	for _, conn := range conns {
+		providers = append(providers, providerStatus{Provider: conn.Provider, Email: conn.Email})
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, statusResponse{Providers: providers})

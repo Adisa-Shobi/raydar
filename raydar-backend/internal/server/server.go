@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"html"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -350,9 +352,17 @@ func New(deps Deps) (*Server, error) {
 		_ = billingSvc
 	}
 
-	// Catch-all for unresolved routes (fallback for deep links)
+	// Catch-all: unknown paths return 404. Browser requests (Accept: text/html) get a
+	// minimal page so users who follow a broken deep link understand what happened.
+	frontendURL := deps.Config.Server.FrontendURL
 	app.Use(func(c *fiber.Ctx) error {
-		return c.Redirect(deps.Config.Server.FrontendURL, http.StatusFound)
+		if strings.Contains(c.Get("Accept"), "text/html") {
+			c.Set("Content-Type", "text/html; charset=utf-8")
+			return c.Status(http.StatusNotFound).SendString(notFoundPage(frontendURL))
+		}
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{
+			"error": fiber.Map{"code": "NOT_FOUND", "message": "endpoint not found"},
+		})
 	})
 
 	return &Server{
@@ -421,6 +431,34 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 	if s.accountPurgeWorker != nil {
 		go s.accountPurgeWorker.Run(ctx)
 	}
+}
+
+// notFoundPage returns a minimal HTML 404 page for broken deep links opened in a browser.
+func notFoundPage(frontendURL string) string {
+	return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Page not found · Raydar</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fafaf9;color:#1c1c1e;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px}
+    .card{background:#fff;border-radius:16px;padding:40px 32px;max-width:400px;width:100%;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.08),0 8px 24px rgba(0,0,0,.04)}
+    h1{font-size:18px;font-weight:600;margin-bottom:8px}
+    p{font-size:15px;color:#6b6b6b;line-height:1.5;margin-bottom:28px}
+    a{display:inline-block;background:#1c1c1e;color:#fff;text-decoration:none;font-size:15px;font-weight:500;padding:12px 24px;border-radius:10px}
+    a:hover{opacity:.85}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>This link isn't available</h1>
+    <p>The link you followed may have expired or doesn't exist. Open the Raydar app to continue.</p>
+    <a href="` + html.EscapeString(frontendURL) + `">Visit Raydar</a>
+  </div>
+</body>
+</html>`
 }
 
 // Run starts the HTTP server on the given address (e.g. ":8080").

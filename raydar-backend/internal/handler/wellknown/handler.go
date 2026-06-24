@@ -28,14 +28,15 @@ func (h *Handler) AppleAppSiteAssociation(c *fiber.Ctx) error {
 			"apps": []string{},
 			"details": []fiber.Map{
 				{
-					"appID": appID,
-					"paths": []string{"*"},
+					"appID":      appID,
+					"paths":      []string{"/oauth/success"},
+					"components": []fiber.Map{{"/": "/oauth/success"}},
 				},
 			},
 		},
 	}
 
-	c.Type("json")
+	c.Set("Cache-Control", "public, max-age=3600")
 	return c.JSON(data)
 }
 
@@ -53,6 +54,6 @@ func (h *Handler) AssetLinks(c *fiber.Ctx) error {
 		},
 	}
 
-	c.Type("json")
+	c.Set("Cache-Control", "public, max-age=3600")
 	return c.JSON(data)
 }

@@ -65,6 +65,7 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
         Routes.onboardingSenders,
         Routes.onboardingPreferences,
         Routes.onboardingSync,
+        Routes.oauthSuccess,
       ];
 
       final isOnOnboarding = onboardingRoutes.contains(location);
@@ -161,6 +162,7 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
           // which causes EmailConnectCubit to check the status.
           // We just need to pop this route to return to the underlying screen.
           WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!context.mounted) return;
             if (context.canPop()) {
               context.pop();
             } else {
