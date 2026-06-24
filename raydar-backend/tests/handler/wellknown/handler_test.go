@@ -46,8 +46,8 @@ func parseJSON(t *testing.T, resp *http.Response) map[string]any {
 
 func TestAppleAppSiteAssociation_StatusAndContentType(t *testing.T) {
 	app := newApp(config.ServerConfig{
-		AppleTeamID:   "TEAMABC",
-		AppBundleID:   "com.example.app",
+		AppleTeamID:    "TEAMABC",
+		IOSAppBundleID: "com.example.app",
 	})
 	resp := doGet(t, app, "/.well-known/apple-app-site-association")
 	if resp.StatusCode != http.StatusOK {
@@ -61,8 +61,8 @@ func TestAppleAppSiteAssociation_StatusAndContentType(t *testing.T) {
 
 func TestAppleAppSiteAssociation_AppIDFormat(t *testing.T) {
 	app := newApp(config.ServerConfig{
-		AppleTeamID: "TEAMABC",
-		AppBundleID: "com.example.app",
+		AppleTeamID:    "TEAMABC",
+		IOSAppBundleID: "com.example.app",
 	})
 	resp := doGet(t, app, "/.well-known/apple-app-site-association")
 	body := parseJSON(t, resp)
@@ -86,7 +86,7 @@ func TestAppleAppSiteAssociation_AppIDFormat(t *testing.T) {
 }
 
 func TestAppleAppSiteAssociation_CacheControl(t *testing.T) {
-	app := newApp(config.ServerConfig{AppleTeamID: "T", AppBundleID: "b"})
+	app := newApp(config.ServerConfig{AppleTeamID: "T", IOSAppBundleID: "b"})
 	resp := doGet(t, app, "/.well-known/apple-app-site-association")
 	cc := resp.Header.Get("Cache-Control")
 	if cc == "" {
@@ -96,7 +96,7 @@ func TestAppleAppSiteAssociation_CacheControl(t *testing.T) {
 
 func TestAssetLinks_StatusAndContentType(t *testing.T) {
 	app := newApp(config.ServerConfig{
-		AppBundleID:            "com.example.app",
+		AndroidPackageName:     "com.example.app",
 		AndroidCertFingerprint: "AA:BB:CC",
 	})
 	resp := doGet(t, app, "/.well-known/assetlinks.json")
@@ -111,7 +111,7 @@ func TestAssetLinks_StatusAndContentType(t *testing.T) {
 
 func TestAssetLinks_PackageAndFingerprint(t *testing.T) {
 	app := newApp(config.ServerConfig{
-		AppBundleID:            "com.example.app",
+		AndroidPackageName:     "com.example.app",
 		AndroidCertFingerprint: "AA:BB:CC",
 	})
 	resp := doGet(t, app, "/.well-known/assetlinks.json")
@@ -144,7 +144,7 @@ func TestAssetLinks_PackageAndFingerprint(t *testing.T) {
 }
 
 func TestAssetLinks_CacheControl(t *testing.T) {
-	app := newApp(config.ServerConfig{AppBundleID: "b", AndroidCertFingerprint: "fp"})
+	app := newApp(config.ServerConfig{AndroidPackageName: "b", AndroidCertFingerprint: "fp"})
 	resp := doGet(t, app, "/.well-known/assetlinks.json")
 	cc := resp.Header.Get("Cache-Control")
 	if cc == "" {

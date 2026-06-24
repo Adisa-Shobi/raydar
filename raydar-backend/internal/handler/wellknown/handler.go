@@ -21,7 +21,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 }
 
 func (h *Handler) AppleAppSiteAssociation(c *fiber.Ctx) error {
-	appID := h.config.AppleTeamID + "." + h.config.AppBundleID
+	appID := h.config.AppleTeamID + "." + h.config.IOSAppBundleID
 
 	data := fiber.Map{
 		"applinks": fiber.Map{
@@ -46,7 +46,7 @@ func (h *Handler) AssetLinks(c *fiber.Ctx) error {
 			"relation": []string{"delegate_permission/common.handle_all_urls"},
 			"target": fiber.Map{
 				"namespace":    "android_app",
-				"package_name": h.config.AppBundleID,
+				"package_name": h.config.AndroidPackageName,
 				"sha256_cert_fingerprints": []string{
 					h.config.AndroidCertFingerprint,
 				},
