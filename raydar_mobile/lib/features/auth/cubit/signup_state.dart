@@ -1,6 +1,6 @@
 import 'package:raydar_mobile/features/auth/models/password_strength.dart';
 
-enum SignupStatus { initial, loading, success, failure }
+enum SignupStatus { initial, loading, success, failure, pendingDeletion }
 
 class SignupState {
   const SignupState({
@@ -13,6 +13,8 @@ class SignupState {
     this.obscureConfirmPassword = true,
     this.passwordStrength = PasswordStrength.none,
     this.errorMessage,
+    this.pendingDeletionPurgeAt,
+    this.pendingDeletionProvider,
   });
 
   final SignupStatus status;
@@ -24,6 +26,8 @@ class SignupState {
   final bool obscureConfirmPassword;
   final PasswordStrength passwordStrength;
   final String? errorMessage;
+  final DateTime? pendingDeletionPurgeAt;
+  final String? pendingDeletionProvider;
 
   bool get isFormValid =>
       email.isNotEmpty &&
@@ -41,6 +45,8 @@ class SignupState {
     bool? obscureConfirmPassword,
     PasswordStrength? passwordStrength,
     String? errorMessage,
+    DateTime? pendingDeletionPurgeAt,
+    String? pendingDeletionProvider,
   }) {
     return SignupState(
       status: status ?? this.status,
@@ -53,6 +59,10 @@ class SignupState {
           obscureConfirmPassword ?? this.obscureConfirmPassword,
       passwordStrength: passwordStrength ?? this.passwordStrength,
       errorMessage: errorMessage,
+      pendingDeletionPurgeAt:
+          pendingDeletionPurgeAt ?? this.pendingDeletionPurgeAt,
+      pendingDeletionProvider:
+          pendingDeletionProvider ?? this.pendingDeletionProvider,
     );
   }
 }
