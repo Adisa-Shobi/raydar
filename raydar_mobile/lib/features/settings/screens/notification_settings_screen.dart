@@ -5,11 +5,14 @@ import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
+import 'package:raydar_mobile/core/billing/billing.dart';
+import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/features/settings/cubit/notification_settings_cubit.dart';
 import 'package:raydar_mobile/features/settings/cubit/notification_settings_state.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/settings/widgets/notification_toggle_tile.dart';
 import 'package:raydar_mobile/features/settings/widgets/threshold_input.dart';
+import 'package:raydar_mobile/core/widgets/feature_gate.dart';
 
 class NotificationSettingsScreen extends StatelessWidget {
   const NotificationSettingsScreen({super.key});
@@ -167,6 +170,8 @@ class _NotificationToggles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasPlus = context.watch<EntitlementCubit>().state.hasPlus;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -185,28 +190,34 @@ class _NotificationToggles extends StatelessWidget {
           onChanged: (_) => cubit.toggleWeeklyBrief(),
         ),
         SizedBox(height: AppSpacing.sm.h),
-        NotificationToggleTile(
-          title: 'Spending limits',
-          subtitle:
-              'Track your budget progress and get notified for high-value transactions.',
-          value: prefs.spendingAlerts,
-          onChanged: (_) => cubit.toggleSpendingAlerts(),
-          child: Column(
-            children: [
-              ThresholdInput(
-                label: 'Alert for transactions over',
-                value: prefs.largeTransactionThreshold,
-                onChanged: cubit.updateThreshold,
-                prefix: currencyPrefix,
-              ),
-              SizedBox(height: AppSpacing.md.h),
-              ThresholdInput(
-                label: 'Set monthly limit',
-                value: prefs.monthlySpendingLimit,
-                onChanged: cubit.updateMonthlySpendingLimit,
-                prefix: currencyPrefix,
-              ),
-            ],
+        FeatureGate(
+          flag: Flag.plusFeatureBudgetAlerts,
+          child: NotificationToggleTile(
+            title: 'Spending limits',
+            subtitle:
+                'Track your budget progress and get notified for high-value transactions.',
+            value: prefs.spendingAlerts,
+            onChanged: (_) => cubit.toggleSpendingAlerts(),
+            isLocked: !hasPlus,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(height: AppSpacing.md.h),
+                ThresholdInput(
+                  label: 'Large transaction alert',
+                  value: prefs.largeTransactionThreshold,
+                  onChanged: cubit.updateThreshold,
+                  prefix: currencyPrefix,
+                ),
+                SizedBox(height: AppSpacing.sm.h),
+                ThresholdInput(
+                  label: 'Monthly spending alert',
+                  value: prefs.monthlySpendingLimit,
+                  onChanged: cubit.updateMonthlySpendingLimit,
+                  prefix: currencyPrefix,
+                ),
+              ],
+            ),
           ),
         ),
         SizedBox(height: AppSpacing.sm.h),

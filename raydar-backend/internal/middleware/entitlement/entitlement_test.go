@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/middleware/entitlement"
 )
@@ -45,7 +46,7 @@ func TestRequirePlus_FreeUser_Returns402(t *testing.T) {
 	app := fiber.New()
 	app.Use(seedUser)
 	app.Get("/x",
-		entitlement.RequirePlus(r, entitlement.PlusInsights, nil),
+		entitlement.RequirePlus(r, access.PlusInsights, nil),
 		handlerCalled(&reached),
 	)
 
@@ -91,7 +92,7 @@ func TestRequirePlus_PlusUser_Passes(t *testing.T) {
 	app := fiber.New()
 	app.Use(seedUser)
 	app.Get("/x",
-		entitlement.RequirePlus(r, entitlement.PlusInsights, nil),
+		entitlement.RequirePlus(r, access.PlusInsights, nil),
 		func(c *fiber.Ctx) error {
 			reached = true
 			gotState, gotStateBool = entitlement.State(c)
@@ -132,7 +133,7 @@ func TestRequirePlus_ResolverError_Returns500(t *testing.T) {
 	app := fiber.New()
 	app.Use(seedUser)
 	app.Get("/x",
-		entitlement.RequirePlus(r, entitlement.PlusInsights, nil),
+		entitlement.RequirePlus(r, access.PlusInsights, nil),
 		handlerCalled(&reached),
 	)
 
