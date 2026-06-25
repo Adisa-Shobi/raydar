@@ -7,9 +7,13 @@
 	<key>aps-environment</key>
 	<string>$(APS_ENVIRONMENT)</string>
 	-->
+	<!-- TODO: Uncomment this when you purchase a paid Apple Developer Program membership.
+	     "Personal Teams" (free accounts) do not support the associated-domains capability,
+	     and leaving this uncommented will break local compilation.
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:link.raydarhq.com</string>
 	</array>
+	-->
 </dict>
 </plist>

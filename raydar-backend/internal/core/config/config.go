@@ -156,9 +156,9 @@ type ServerConfig struct {
 	FrontendURL            string `env:"FRONTEND_URL"        envDefault:"https://raydarhq.com"`
 	DeepLinkDomain         string `env:"DEEP_LINK_DOMAIN"    envDefault:"link.raydarhq.com"`
 	AppleTeamID            string `env:"APPLE_TEAM_ID"       envDefault:"TEAMID_NOT_SET"`
-	AndroidCertFingerprint string `env:"ANDROID_CERT_FINGERPRINT" envDefault:"SHA256_CERT_FINGERPRINT_NOT_SET"`
-	IOSAppBundleID         string `env:"IOS_APP_BUNDLE_ID"   envDefault:"com.raydar.raydarMobile"`
-	AndroidPackageName     string `env:"ANDROID_PACKAGE_NAME" envDefault:"com.raydar.raydar_mobile"`
+	AndroidCertFingerprint string   `env:"ANDROID_CERT_FINGERPRINT"  envDefault:"SHA256_CERT_FINGERPRINT_NOT_SET"`
+	IOSAppBundleIDs        []string `env:"IOS_APP_BUNDLE_IDS"        envDefault:"com.raydar.raydarMobile" envSeparator:","`
+	AndroidPackageNames    []string `env:"ANDROID_PACKAGE_NAMES"     envDefault:"com.raydar.raydar_mobile" envSeparator:","`
 }
 
 type DatabaseConfig struct {

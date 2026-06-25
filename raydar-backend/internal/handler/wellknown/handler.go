@@ -21,18 +21,18 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 }
 
 func (h *Handler) AppleAppSiteAssociation(c *fiber.Ctx) error {
-	appID := h.config.AppleTeamID + "." + h.config.IOSAppBundleID
+	details := make([]fiber.Map, 0, len(h.config.IOSAppBundleIDs))
+	for _, bundleID := range h.config.IOSAppBundleIDs {
+		details = append(details, fiber.Map{
+			"appID":      h.config.AppleTeamID + "." + bundleID,
+			"components": []fiber.Map{{"/": "/*"}},
+		})
+	}
 
 	data := fiber.Map{
 		"applinks": fiber.Map{
-			"apps": []string{},
-			"details": []fiber.Map{
-				{
-					"appID":      appID,
-					"paths":      []string{"/oauth/success"},
-					"components": []fiber.Map{{"/": "/oauth/success"}},
-				},
-			},
+			"apps":    []string{},
+			"details": details,
 		},
 	}
 
@@ -41,17 +41,16 @@ func (h *Handler) AppleAppSiteAssociation(c *fiber.Ctx) error {
 }
 
 func (h *Handler) AssetLinks(c *fiber.Ctx) error {
-	data := []fiber.Map{
-		{
+	data := make([]fiber.Map, 0, len(h.config.AndroidPackageNames))
+	for _, pkg := range h.config.AndroidPackageNames {
+		data = append(data, fiber.Map{
 			"relation": []string{"delegate_permission/common.handle_all_urls"},
 			"target": fiber.Map{
-				"namespace":    "android_app",
-				"package_name": h.config.AndroidPackageName,
-				"sha256_cert_fingerprints": []string{
-					h.config.AndroidCertFingerprint,
-				},
+				"namespace":                "android_app",
+				"package_name":             pkg,
+				"sha256_cert_fingerprints": []string{h.config.AndroidCertFingerprint},
 			},
-		},
+		})
 	}
 
 	c.Set("Cache-Control", "public, max-age=3600")
