@@ -79,8 +79,6 @@ class DeleteAccountCubit extends Cubit<DeleteAccountState> {
           purgeAt: result.purgeAt,
         ),
       );
-      // Clear session after emitting success so the screen can react before redirect.
-      await _authCubit.logout();
     } on ApiException catch (e) {
       emit(
         state.copyWith(
@@ -88,7 +86,9 @@ class DeleteAccountCubit extends Cubit<DeleteAccountState> {
           errorMessage: _errorMessage(e),
         ),
       );
+      return;
     }
+    _authCubit.logout();
   }
 
   void _startCooldown() {
