@@ -52,3 +52,10 @@ app.*.map.json
 env.json
 env.*.json
 !env.example.json
+
+# Generated Firebase config
+ios/Runner/GoogleService-Info.plist
+
+# Environment-specific Firebase configs
+ios/Runner/Firebase/
+android/app/src/*/google-services.json

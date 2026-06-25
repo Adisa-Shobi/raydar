@@ -39,6 +39,10 @@ import 'routes.dart';
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 
 GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
+  // Paths that should resume the app at the current screen rather than
+  // navigate anywhere. Add new callback routes here — no other changes needed.
+  const resumePaths = {Routes.oauthSuccess};
+
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: Routes.splash,
@@ -46,6 +50,15 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
       authCubit.stream,
       lockCubit.stream,
     ]),
+    onEnter: (context, current, next, router) async {
+      // Block resume-only paths only when there is already a screen to return
+      // to. On cold start current.uri.path is empty — allow through so the
+      // oauthSuccess builder can redirect to the right screen.
+      if (resumePaths.contains(next.uri.path) && current.uri.path.isNotEmpty) {
+        return const Block.stop();
+      }
+      return const Allow();
+    },
     redirect: (context, state) {
       final authState = authCubit.state;
       final authStatus = authState.status;
@@ -68,6 +81,7 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
         Routes.onboardingSenders,
         Routes.onboardingPreferences,
         Routes.onboardingSync,
+        Routes.oauthSuccess,
       ];
 
       final isOnOnboarding = onboardingRoutes.contains(location);
@@ -155,6 +169,26 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
         path: Routes.transactionReview,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const TransactionReviewScreen(),
+      ),
+      GoRoute(
+        path: Routes.oauthSuccess,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          // Active-session deep links are blocked by onEnter, so this route
+          // only fires on cold start (app launched directly from the link).
+          // Navigate to connected accounts so the user sees the result.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!context.mounted) return;
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(Routes.connectedAccounts);
+            }
+          });
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        },
       ),
       GoRoute(
         path: Routes.notificationSettings,

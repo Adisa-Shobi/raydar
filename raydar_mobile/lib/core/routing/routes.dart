@@ -35,4 +35,5 @@ class Routes {
   static const String transactionReview = '/transaction-review';
   static const String deleteAccount = '/settings/account/delete';
   static const String pendingDeletion = '/pending-deletion';
+  static const String oauthSuccess = '/oauth/success';
 }

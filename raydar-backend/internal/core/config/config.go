@@ -148,11 +148,17 @@ type ResendConfig struct {
 }
 
 type ServerConfig struct {
-	Port           int    `env:"PORT"                envDefault:"8000"`
-	BaseURL        string `env:"BASE_URL"            envDefault:"http://localhost:8000"`
-	Environment    string `env:"ENVIRONMENT"         envDefault:"development"`
-	LogLevel       string `env:"LOG_LEVEL"           envDefault:"info"`
-	AllowedOrigins string `env:"CORS_ALLOWED_ORIGINS" envDefault:"https://admin.raydarhq.com"`
+	Port                   int    `env:"PORT"                envDefault:"8000"`
+	BaseURL                string `env:"BASE_URL"            envDefault:"http://localhost:8000"`
+	Environment            string `env:"ENVIRONMENT"         envDefault:"development"`
+	LogLevel               string `env:"LOG_LEVEL"           envDefault:"info"`
+	AllowedOrigins         string `env:"CORS_ALLOWED_ORIGINS" envDefault:"https://admin.raydarhq.com"`
+	FrontendURL            string `env:"FRONTEND_URL"        envDefault:"https://raydarhq.com"`
+	DeepLinkDomain         string `env:"DEEP_LINK_DOMAIN"    envDefault:"link.raydarhq.com"`
+	AppleTeamID            string `env:"APPLE_TEAM_ID"       envDefault:"TEAMID_NOT_SET"`
+	AndroidCertFingerprint string   `env:"ANDROID_CERT_FINGERPRINT"  envDefault:"SHA256_CERT_FINGERPRINT_NOT_SET"`
+	IOSAppBundleIDs        []string `env:"IOS_APP_BUNDLE_IDS"        envDefault:"com.raydar.raydarMobile" envSeparator:","`
+	AndroidPackageNames    []string `env:"ANDROID_PACKAGE_NAMES"     envDefault:"com.raydar.raydar_mobile" envSeparator:","`
 }
 
 type DatabaseConfig struct {
