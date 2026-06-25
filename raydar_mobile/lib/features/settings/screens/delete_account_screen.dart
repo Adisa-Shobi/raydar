@@ -329,7 +329,13 @@ class _OtpSection extends StatelessWidget {
             ),
           ),
           AppSpacing.verticalMd,
-          OtpInputField(controller: controller, onCompleted: cubit.otpChanged),
+          OtpInputField(
+            controller: controller,
+            onCompleted: cubit.otpChanged,
+            onChanged: (value) {
+              if (value.length < 6) cubit.otpChanged('');
+            },
+          ),
           AppSpacing.verticalSm,
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
