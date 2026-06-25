@@ -37,6 +37,7 @@ void _stubSaveUserInfo(_MockStorage storage) {
       provider: any(named: 'provider'),
       emailVerified: any(named: 'emailVerified'),
       onboardingComplete: any(named: 'onboardingComplete'),
+      hasPassword: any(named: 'hasPassword'),
       notificationTopic: any(named: 'notificationTopic'),
       createdAt: any(named: 'createdAt'),
     ),
@@ -73,6 +74,7 @@ void main() {
       ).thenAnswer((_) async => 'test@example.com');
       when(() => storage.getUserProvider()).thenAnswer((_) async => 'email');
       when(() => storage.getEmailVerified()).thenAnswer((_) async => true);
+      when(() => storage.getHasPassword()).thenAnswer((_) async => false);
       when(
         () => storage.getOnboardingComplete(),
       ).thenAnswer((_) async => false);
@@ -109,6 +111,7 @@ void main() {
       when(
         () => storage.getOnboardingComplete(),
       ).thenAnswer((_) async => false);
+      when(() => storage.getHasPassword()).thenAnswer((_) async => false);
       when(() => storage.getNotificationTopic()).thenAnswer((_) async => null);
       when(() => storage.getUserCreatedAt()).thenAnswer((_) async => null);
 
@@ -136,6 +139,7 @@ void main() {
           provider: user.provider,
           emailVerified: user.emailVerified,
           onboardingComplete: user.onboardingComplete,
+          hasPassword: user.hasPassword,
           notificationTopic: user.notificationTopic,
           createdAt: user.createdAt?.toIso8601String(),
         );
@@ -147,6 +151,7 @@ void main() {
             provider: any(named: 'provider'),
             emailVerified: any(named: 'emailVerified'),
             onboardingComplete: any(named: 'onboardingComplete'),
+            hasPassword: any(named: 'hasPassword'),
             notificationTopic: any(named: 'notificationTopic'),
             createdAt: captureAny(named: 'createdAt'),
           ),
@@ -172,6 +177,7 @@ void main() {
           provider: user.provider,
           emailVerified: user.emailVerified,
           onboardingComplete: user.onboardingComplete,
+          hasPassword: user.hasPassword,
           notificationTopic: user.notificationTopic,
           createdAt: user.createdAt?.toIso8601String(),
         );
@@ -183,6 +189,7 @@ void main() {
             provider: any(named: 'provider'),
             emailVerified: any(named: 'emailVerified'),
             onboardingComplete: any(named: 'onboardingComplete'),
+            hasPassword: any(named: 'hasPassword'),
             notificationTopic: any(named: 'notificationTopic'),
             createdAt: captureAny(named: 'createdAt'),
           ),

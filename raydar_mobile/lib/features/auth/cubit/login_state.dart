@@ -1,4 +1,11 @@
-enum LoginStatus { initial, loading, success, failure, emailUnverified }
+enum LoginStatus {
+  initial,
+  loading,
+  success,
+  failure,
+  emailUnverified,
+  pendingDeletion,
+}
 
 class LoginState {
   const LoginState({
@@ -7,6 +14,8 @@ class LoginState {
     this.password = '',
     this.obscurePassword = true,
     this.errorMessage,
+    this.pendingDeletionPurgeAt,
+    this.pendingDeletionProvider,
   });
 
   final LoginStatus status;
@@ -14,6 +23,8 @@ class LoginState {
   final String password;
   final bool obscurePassword;
   final String? errorMessage;
+  final DateTime? pendingDeletionPurgeAt;
+  final String? pendingDeletionProvider;
 
   bool get isFormValid => email.isNotEmpty && password.isNotEmpty;
 
@@ -23,6 +34,8 @@ class LoginState {
     String? password,
     bool? obscurePassword,
     String? errorMessage,
+    DateTime? pendingDeletionPurgeAt,
+    String? pendingDeletionProvider,
   }) {
     return LoginState(
       status: status ?? this.status,
@@ -30,6 +43,10 @@ class LoginState {
       password: password ?? this.password,
       obscurePassword: obscurePassword ?? this.obscurePassword,
       errorMessage: errorMessage,
+      pendingDeletionPurgeAt:
+          pendingDeletionPurgeAt ?? this.pendingDeletionPurgeAt,
+      pendingDeletionProvider:
+          pendingDeletionProvider ?? this.pendingDeletionProvider,
     );
   }
 }

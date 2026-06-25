@@ -82,6 +82,7 @@ class SecureStorageService {
     required String provider,
     required bool emailVerified,
     required bool onboardingComplete,
+    required bool hasPassword,
     required String notificationTopic,
     String? createdAt,
   }) async {
@@ -98,12 +99,21 @@ class SecureStorageService {
         value: onboardingComplete.toString(),
       ),
       _storage.write(
+        key: StorageKeys.hasPassword,
+        value: hasPassword.toString(),
+      ),
+      _storage.write(
         key: StorageKeys.notificationTopic,
         value: notificationTopic,
       ),
       if (createdAt != null)
         _storage.write(key: StorageKeys.userCreatedAt, value: createdAt),
     ]);
+  }
+
+  Future<bool> getHasPassword() async {
+    final value = await _storage.read(key: StorageKeys.hasPassword);
+    return value == 'true';
   }
 
   Future<String?> getUserCreatedAt() =>

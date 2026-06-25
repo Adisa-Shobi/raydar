@@ -689,7 +689,7 @@ func TestSocialLoginUnconfiguredProvider(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "some-code")
+	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "some-code", false)
 	if provErr == nil {
 		t.Fatal("SocialLogin with unconfigured provider should return error")
 		return

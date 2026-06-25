@@ -25,6 +25,7 @@ class AuthInterceptor extends Interceptor {
     ApiEndpoints.signup,
     ApiEndpoints.refreshToken,
     ApiEndpoints.socialLogin,
+    ApiEndpoints.reactivate,
   ];
 
   @override

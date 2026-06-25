@@ -106,11 +106,27 @@ class AuthRepository {
   Future<User> socialLogin({
     required String provider,
     required String code,
+    bool reactivate = false,
   }) async {
     try {
       final response = await _dio.post(
         ApiEndpoints.socialLogin,
-        data: {'provider': provider, 'code': code},
+        data: {'provider': provider, 'code': code, 'reactivate': reactivate},
+      );
+      return await _saveAuthResponse(response.data);
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  Future<User> reactivate({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.reactivate,
+        data: {'email': email, 'password': password},
       );
       return await _saveAuthResponse(response.data);
     } on DioException catch (e) {
@@ -159,6 +175,7 @@ class AuthRepository {
     final provider = await _storage.getUserProvider();
     final emailVerified = await _storage.getEmailVerified();
     final onboardingComplete = await _storage.getOnboardingComplete();
+    final hasPassword = await _storage.getHasPassword();
     final notificationTopic = await _storage.getNotificationTopic();
     final createdAtRaw = await _storage.getUserCreatedAt();
 
@@ -175,6 +192,7 @@ class AuthRepository {
       provider: provider,
       emailVerified: emailVerified,
       onboardingComplete: onboardingComplete,
+      hasPassword: hasPassword,
       notificationTopic: notificationTopic,
       createdAt: DateTime.tryParse(createdAtRaw ?? ''),
     );
@@ -200,6 +218,7 @@ class AuthRepository {
       provider: user.provider,
       emailVerified: user.emailVerified,
       onboardingComplete: user.onboardingComplete,
+      hasPassword: user.hasPassword,
       notificationTopic: user.notificationTopic,
       createdAt: user.createdAt?.toIso8601String(),
     );

@@ -238,7 +238,7 @@ func (p *CustomAuthProvider) Login(ctx context.Context, email, pw string) (*doma
 	return p.toAuthUser(u), authToken, nil
 }
 
-func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.SocialProvider, code string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.SocialProvider, code string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	verifier, ok := p.socialVerifiers[provider]
 	if !ok {
 		return nil, nil, domain.NewValidationError(ProviderName, "SocialLogin", fmt.Sprintf("social provider %q is not configured", provider), nil)
@@ -303,8 +303,10 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 		return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", fmt.Errorf("user not found"))
 	}
 
-	// Social re-auth reactivates a pending-deletion account.
 	if u.DeletedAt != nil {
+		if !reactivate {
+			return nil, nil, pendingDeletionError(u)
+		}
 		if err := p.users.Reactivate(ctx, u.ID); err != nil {
 			return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
 		}
@@ -420,6 +422,7 @@ func (p *CustomAuthProvider) toAuthUser(u *user.User) *domain.AuthUser {
 		Provider:           ProviderName,
 		EmailVerified:      u.EmailVerified,
 		OnboardingComplete: u.OnboardingComplete,
+		HasPassword:        u.PasswordHash != nil,
 		CreatedAt:          u.CreatedAt,
 	}
 }

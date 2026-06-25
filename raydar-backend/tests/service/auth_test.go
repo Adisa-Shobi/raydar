@@ -62,7 +62,7 @@ func (m *mockAuthProvider) Login(_ context.Context, _, _ string) (*domain.AuthUs
 	return m.loginUser, m.loginToken, m.loginErr
 }
 
-func (m *mockAuthProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (m *mockAuthProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string, _ bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	return m.socialLoginUser, m.socialLoginToken, m.socialLoginErr
 }
 

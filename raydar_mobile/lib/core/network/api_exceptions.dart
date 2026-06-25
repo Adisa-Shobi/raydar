@@ -33,6 +33,8 @@ class ApiException implements Exception {
     List<String> details = [];
     String? plusFeature;
 
+    DateTime? purgeAt;
+
     if (data is Map<String, dynamic>) {
       final errorBody = data['error'];
       if (errorBody is Map<String, dynamic>) {
@@ -43,12 +45,18 @@ class ApiException implements Exception {
           details = rawDetails.map((e) => e.toString()).toList();
         } else if (rawDetails is Map<String, dynamic>) {
           plusFeature = rawDetails['feature'] as String?;
+          purgeAt = DateTime.tryParse(rawDetails['purge_at'] as String? ?? '');
         }
       }
     }
 
     final statusCode = response.statusCode ?? 0;
     return switch (statusCode) {
+      401 when code == 'ACCOUNT_PENDING_DELETION' =>
+        AccountPendingDeletionException(
+          message: message,
+          purgeAt: purgeAt ?? DateTime.now().add(const Duration(days: 30)),
+        ),
       401 => UnauthorizedException(message: message, details: details),
       402 => PlusRequiredException(message: message, feature: plusFeature),
       403 => ForbiddenException(message: message, details: details),
@@ -106,4 +114,14 @@ class PlusRequiredException extends ApiException {
     : super(code: 'PLUS_REQUIRED');
 
   final String? feature;
+}
+
+/// Thrown on 401 ACCOUNT_PENDING_DELETION. [purgeAt] is when the hard-delete fires.
+class AccountPendingDeletionException extends ApiException {
+  const AccountPendingDeletionException({
+    required super.message,
+    required this.purgeAt,
+  }) : super(code: 'ACCOUNT_PENDING_DELETION');
+
+  final DateTime purgeAt;
 }

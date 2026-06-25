@@ -59,6 +59,20 @@ class _SignupView extends StatelessWidget {
             // Authenticated case (social login) is handled by the router
             // redirect via AuthCubit state change.
           }
+          final purgeAt = state.pendingDeletionPurgeAt;
+          final provider = state.pendingDeletionProvider;
+          if (state.status == SignupStatus.pendingDeletion &&
+              purgeAt != null &&
+              provider != null) {
+            context.go(
+              Routes.pendingDeletion,
+              extra: (
+                purgeAt: purgeAt,
+                provider: provider,
+                email: state.email.trim(),
+              ),
+            );
+          }
         },
         builder: (context, state) {
           final cubit = context.read<SignupCubit>();

@@ -22,7 +22,7 @@ func (m *mockProvider) Login(_ context.Context, _, _ string) (*domain.AuthUser, 
 	return nil, nil, nil
 }
 
-func (m *mockProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (m *mockProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string, _ bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	return nil, nil, nil
 }
 
@@ -109,7 +109,7 @@ func TestAuthProviderInterfaceContract(t *testing.T) {
 	})
 
 	t.Run("SocialLogin accepts SocialProvider enum", func(t *testing.T) {
-		user, token, provErr := p.SocialLogin(context.Background(), domain.SocialGoogle, "auth-code")
+		user, token, provErr := p.SocialLogin(context.Background(), domain.SocialGoogle, "auth-code", false)
 		if user != nil || token != nil || provErr != nil {
 			t.Error("mock SocialLogin should return nils")
 		}

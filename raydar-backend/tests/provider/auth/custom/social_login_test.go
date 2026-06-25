@@ -100,7 +100,7 @@ func TestSocialLogin_NewUser(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	user, tok, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
+	user, tok, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code", false)
 	if provErr != nil {
 		t.Fatalf("SocialLogin: %v", provErr)
 	}
@@ -147,7 +147,7 @@ func TestSocialLogin_AccountLinking(t *testing.T) {
 	}
 
 	// Social login with same email should link to existing user and set email verified.
-	socialUser, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
+	socialUser, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code", false)
 	if provErr != nil {
 		t.Fatalf("SocialLogin: %v", provErr)
 	}
@@ -176,12 +176,12 @@ func TestSocialLogin_ReturningUser(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	first, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code-1")
+	first, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code-1", false)
 	if provErr != nil {
 		t.Fatalf("first SocialLogin: %v", provErr)
 	}
 
-	second, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code-2")
+	second, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code-2", false)
 	if provErr != nil {
 		t.Fatalf("second SocialLogin: %v", provErr)
 	}
@@ -204,7 +204,7 @@ func TestSocialLogin_EmailNotVerified(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
+	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code", false)
 	if provErr == nil {
 		t.Fatal("unverified email should fail")
 		return
@@ -218,7 +218,7 @@ func TestSocialLogin_ProviderNotConfigured(t *testing.T) {
 	env := newSocialTestEnv(t, map[domain.SocialProvider]social.Verifier{})
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
+	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code", false)
 	if provErr == nil {
 		t.Fatal("unconfigured provider should fail")
 		return
@@ -237,7 +237,7 @@ func TestSocialLogin_VerifierError(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "bad-code")
+	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "bad-code", false)
 	if provErr == nil {
 		t.Fatal("verifier error should propagate")
 		return
@@ -267,12 +267,12 @@ func TestSocialLogin_MultipleProviders(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	googleUser, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "google-code")
+	googleUser, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "google-code", false)
 	if provErr != nil {
 		t.Fatalf("Google SocialLogin: %v", provErr)
 	}
 
-	appleUser, _, provErr := env.provider.SocialLogin(ctx, domain.SocialApple, "apple-code")
+	appleUser, _, provErr := env.provider.SocialLogin(ctx, domain.SocialApple, "apple-code", false)
 	if provErr != nil {
 		t.Fatalf("Apple SocialLogin: %v", provErr)
 	}
@@ -301,7 +301,7 @@ func TestSocialLogin_DifferentEmails(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	user1, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "code-a")
+	user1, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "code-a", false)
 	if provErr != nil {
 		t.Fatalf("first SocialLogin: %v", provErr)
 	}
@@ -312,7 +312,7 @@ func TestSocialLogin_DifferentEmails(t *testing.T) {
 		EmailVerified: true,
 	}
 
-	user2, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "code-b")
+	user2, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "code-b", false)
 	if provErr != nil {
 		t.Fatalf("second SocialLogin: %v", provErr)
 	}
@@ -335,7 +335,7 @@ func TestSocialLogin_TokensAreValid(t *testing.T) {
 	env := newSocialTestEnv(t, verifiers)
 	ctx := context.Background()
 
-	user, tok, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code")
+	user, tok, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "auth-code", false)
 	if provErr != nil {
 		t.Fatalf("SocialLogin: %v", provErr)
 	}

@@ -116,6 +116,14 @@ class SignupCubit extends Cubit<SignupState> {
       );
       _authCubit.onAuthenticated(user);
       emit(state.copyWith(status: SignupStatus.success));
+    } on AccountPendingDeletionException catch (e) {
+      emit(
+        state.copyWith(
+          status: SignupStatus.pendingDeletion,
+          pendingDeletionPurgeAt: e.purgeAt,
+          pendingDeletionProvider: 'google',
+        ),
+      );
     } on ApiException catch (e) {
       emit(
         state.copyWith(status: SignupStatus.failure, errorMessage: e.message),
