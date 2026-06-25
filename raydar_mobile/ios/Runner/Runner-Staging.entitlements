@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- TODO: Uncomment this when you purchase a paid Apple Developer Program membership.
+	     "Personal Teams" (free accounts) do not support the associated-domains capability,
+	     and leaving this uncommented will break local compilation.
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:link.staging.raydarhq.com</string>
+	</array>
+	-->
+</dict>
+</plist>
