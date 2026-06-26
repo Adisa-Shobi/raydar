@@ -11,6 +11,7 @@ export 'copyable.dart';
 export 'currency_selector.dart';
 export 'error_banner.dart';
 export 'info_banner.dart';
+export 'tinted_callout.dart';
 export 'pill.dart';
 export 'selection_sheet.dart';
 export 'selector_chip.dart';

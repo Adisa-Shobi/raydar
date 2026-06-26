@@ -6,7 +6,6 @@ import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/utils/date_formatter.dart';
 import 'package:raydar_mobile/core/network/network.dart';
-import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -165,14 +164,17 @@ class _PendingDeletionScreenState extends State<PendingDeletionScreen> {
               AppSpacing.verticalSm,
               Text(
                 'Your account is scheduled for permanent deletion on $_formattedDate.',
-                style: context.textTheme.bodyLarge?.copyWith(
-                  color: colors.onSurfaceVariant,
+                style: context.textTheme.labelLarge?.copyWith(
+                  color: context.colorScheme.onSurfaceVariant,
                 ),
               ),
               AppSpacing.verticalXl,
               _DaysRemainingCard(daysRemaining: _daysRemaining),
               AppSpacing.verticalXl,
-              _RestoreCallout(),
+              const TintedCallout(
+                message:
+                    'You can restore your account any time before the deletion date by signing back in and confirming.',
+              ),
               if (_errorMessage != null) ...[
                 AppSpacing.verticalLg,
                 ErrorBanner(message: _errorMessage!),
@@ -289,40 +291,6 @@ class _DaysRemainingCard extends StatelessWidget {
             daysRemaining == 1 ? 'day remaining' : 'days remaining',
             style: context.textTheme.bodySmall?.copyWith(
               color: colors.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RestoreCallout extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(AppSpacing.md.w),
-      decoration: BoxDecoration(
-        color: AppColors.confidenceMedium.withAlpha(26),
-        border: Border.all(color: AppColors.confidenceMedium.withAlpha(80)),
-        borderRadius: BorderRadius.circular(AppSpacing.sm.r),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            Icons.info_outline,
-            size: 18.r,
-            color: AppColors.confidenceMedium,
-          ),
-          SizedBox(width: AppSpacing.sm.w),
-          Expanded(
-            child: Text(
-              'You can restore your account any time before the deletion date by signing back in and confirming.',
-              style: context.textTheme.bodySmall?.copyWith(
-                color: context.colorScheme.onSurface,
-              ),
             ),
           ),
         ],

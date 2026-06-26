@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
-import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
@@ -79,12 +78,13 @@ class _DeleteAccountViewState extends State<_DeleteAccountView> {
       listener: (context, state) {
         if (state.status == DeleteAccountStatus.failure) {
           _otpController.clear();
-          context.read<DeleteAccountCubit>().otpChanged('');
+          context.read<DeleteAccountCubit>().clearOtpInput();
         }
         // Success: AuthCubit.logout() triggers unauthenticated → router redirects.
       },
       child: AppScaffold(
         title: 'Delete Account',
+        showBackButton: true,
         body: BlocBuilder<DeleteAccountCubit, DeleteAccountState>(
           builder: (context, state) {
             final cubit = context.read<DeleteAccountCubit>();
@@ -102,7 +102,11 @@ class _DeleteAccountViewState extends State<_DeleteAccountView> {
                 children: [
                   const _WhatHappensSection(),
                   AppSpacing.verticalXl,
-                  const _SubscriptionCallout(),
+                  const TintedCallout(
+                    icon: Icons.warning_amber_outlined,
+                    message:
+                        'Deleting your Raydar account does not cancel any active App Store or Google Play subscription. Please cancel those separately.',
+                  ),
                   AppSpacing.verticalXl,
                   if (state.errorMessage != null) ...[
                     ErrorBanner(message: state.errorMessage!),
@@ -207,42 +211,6 @@ class _BulletItem extends StatelessWidget {
   }
 }
 
-class _SubscriptionCallout extends StatelessWidget {
-  const _SubscriptionCallout();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(AppSpacing.md.w),
-      decoration: BoxDecoration(
-        color: AppColors.confidenceMedium.withAlpha(26),
-        border: Border.all(color: AppColors.confidenceMedium.withAlpha(80)),
-        borderRadius: BorderRadius.circular(AppSpacing.sm.r),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            Icons.warning_amber_outlined,
-            size: 18.r,
-            color: AppColors.confidenceMedium,
-          ),
-          SizedBox(width: AppSpacing.sm.w),
-          Expanded(
-            child: Text(
-              'Deleting your Raydar account does not cancel any active App Store or Google Play subscription. Please cancel those separately.',
-              style: context.textTheme.bodySmall?.copyWith(
-                color: context.colorScheme.onSurface,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _PasswordSection extends StatelessWidget {
   const _PasswordSection({
     required this.controller,
@@ -333,7 +301,7 @@ class _OtpSection extends StatelessWidget {
             controller: controller,
             onCompleted: cubit.otpChanged,
             onChanged: (value) {
-              if (value.length < 6) cubit.otpChanged('');
+              if (value.length < 6) cubit.clearOtpInput();
             },
           ),
           AppSpacing.verticalSm,

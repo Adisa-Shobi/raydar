@@ -118,34 +118,48 @@ class AccountProfileScreen extends StatelessWidget {
             );
           }
 
-          return SingleChildScrollView(
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppSpacing.verticalXxl,
-                  buildAvatar(),
-                  AppSpacing.verticalXxxl,
-                  const SectionLabel('Personal Details'),
-                  AppSpacing.verticalSm,
-                  buildDetails(),
-                  AppSpacing.verticalXl,
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () => context.push(Routes.deleteAccount),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: context.colorScheme.errorContainer,
-                        foregroundColor: context.colorScheme.onErrorContainer,
-                      ),
-                      child: const Text('Delete account'),
+          return Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AppSpacing.verticalXxl,
+                        buildAvatar(),
+                        AppSpacing.verticalXxxl,
+                        const SectionLabel('Personal Details'),
+                        AppSpacing.verticalSm,
+                        buildDetails(),
+                      ],
                     ),
                   ),
-                  AppSpacing.verticalXl,
-                ],
+                ),
               ),
-            ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.xl.w,
+                  AppSpacing.md.h,
+                  AppSpacing.xl.w,
+                  AppSpacing.xl.h,
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => context.push(Routes.deleteAccount),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: context.colorScheme.error.withValues(
+                        alpha: 0.1,
+                      ),
+                      foregroundColor: context.colorScheme.error,
+                    ),
+                    child: const Text('Delete account'),
+                  ),
+                ),
+              ),
+            ],
           );
         },
       ),

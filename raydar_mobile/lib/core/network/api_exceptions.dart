@@ -1,5 +1,13 @@
 import 'package:dio/dio.dart';
 
+/// Backend error codes returned in `{"error": {"code": "..."}}`.
+abstract final class BackendErrorCode {
+  static const authenticationError = 'AUTHENTICATION_ERROR';
+  static const accountPendingDeletion = 'ACCOUNT_PENDING_DELETION';
+  static const otpInvalid = 'OTP_INVALID';
+  static const rateLimited = 'RATE_LIMITED';
+}
+
 class ApiException implements Exception {
   const ApiException({
     required this.code,
@@ -52,12 +60,16 @@ class ApiException implements Exception {
 
     final statusCode = response.statusCode ?? 0;
     return switch (statusCode) {
-      401 when code == 'ACCOUNT_PENDING_DELETION' =>
+      401 when code == BackendErrorCode.accountPendingDeletion =>
         AccountPendingDeletionException(
           message: message,
           purgeAt: purgeAt ?? DateTime.now().add(const Duration(days: 30)),
         ),
-      401 => UnauthorizedException(message: message, details: details),
+      401 => UnauthorizedException(
+        message: message,
+        code: code,
+        details: details,
+      ),
       402 => PlusRequiredException(message: message, feature: plusFeature),
       403 => ForbiddenException(message: message, details: details),
       404 => NotFoundException(message: message, details: details),
@@ -81,8 +93,11 @@ class NetworkException extends ApiException {
 }
 
 class UnauthorizedException extends ApiException {
-  const UnauthorizedException({required super.message, super.details})
-    : super(code: 'unauthorized');
+  const UnauthorizedException({
+    required super.message,
+    super.code = BackendErrorCode.authenticationError,
+    super.details,
+  });
 }
 
 class ValidationException extends ApiException {
