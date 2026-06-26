@@ -90,7 +90,10 @@ func (a *appleVerifier) Verify(ctx context.Context, code string) (*Identity, err
 		"client_secret": {clientSecret},
 		"code":          {code},
 		"grant_type":    {"authorization_code"},
-		"redirect_uri":  {a.redirectURL},
+	}
+	
+	if a.redirectURL != "" {
+		data.Set("redirect_uri", a.redirectURL)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.tokenURL, strings.NewReader(data.Encode()))

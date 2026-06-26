@@ -2,25 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- TEMP: Removed for personal-team device signing.
-	     Restore before shipping to App Store / TestFlight.
 	<key>aps-environment</key>
 	<string>$(APS_ENVIRONMENT)</string>
-	-->
-	<!-- TODO: Uncomment this when you purchase a paid Apple Developer Program membership.
-	     "Personal Teams" (free accounts) do not support the associated-domains capability,
-	     and leaving this uncommented will break local compilation.
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:link.raydarhq.com</string>
 	</array>
-	-->
-	<!-- TEMP: Removed for personal-team device signing.
-	     Restore before shipping to App Store / TestFlight.
 	<key>com.apple.developer.applesignin</key>
 	<array>
 		<string>Default</string>
 	</array>
-	-->
 </dict>
 </plist>

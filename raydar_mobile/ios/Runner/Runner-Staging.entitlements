@@ -2,20 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- TODO: Uncomment this when you purchase a paid Apple Developer Program membership.
-	     "Personal Teams" (free accounts) do not support the associated-domains capability,
-	     and leaving this uncommented will break local compilation.
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:link.staging.raydarhq.com</string>
 	</array>
-	-->
-	<!-- TODO: Uncomment this when you purchase a paid Apple Developer Program membership.
-	     "Personal Teams" (free accounts) do not support the Sign in with Apple capability.
 	<key>com.apple.developer.applesignin</key>
 	<array>
 		<string>Default</string>
 	</array>
-	-->
 </dict>
 </plist>
