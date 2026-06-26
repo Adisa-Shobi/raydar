@@ -14,9 +14,9 @@ import (
 	wellknownhandler "github.com/shobi/raydar-backend/internal/handler/wellknown"
 )
 
-func newApp(cfg config.ServerConfig) *fiber.App {
+func newApp(cfg config.ServerConfig, appleTeamID string) *fiber.App {
 	app := fiber.New()
-	wellknownhandler.NewHandler(cfg).RegisterRoutes(app)
+	wellknownhandler.NewHandler(cfg, appleTeamID).RegisterRoutes(app)
 	return app
 }
 
@@ -46,9 +46,8 @@ func parseJSON(t *testing.T, resp *http.Response) map[string]any {
 
 func TestAppleAppSiteAssociation_StatusAndContentType(t *testing.T) {
 	app := newApp(config.ServerConfig{
-		AppleTeamID:     "TEAMABC",
 		IOSAppBundleIDs: []string{"com.example.app"},
-	})
+	}, "TEAMABC")
 	resp := doGet(t, app, "/.well-known/apple-app-site-association")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
@@ -61,9 +60,8 @@ func TestAppleAppSiteAssociation_StatusAndContentType(t *testing.T) {
 
 func TestAppleAppSiteAssociation_AppIDs(t *testing.T) {
 	app := newApp(config.ServerConfig{
-		AppleTeamID:     "TEAMABC",
 		IOSAppBundleIDs: []string{"com.example.app", "com.example.app.staging"},
-	})
+	}, "TEAMABC")
 	resp := doGet(t, app, "/.well-known/apple-app-site-association")
 	body := parseJSON(t, resp)
 
@@ -91,7 +89,7 @@ func TestAppleAppSiteAssociation_AppIDs(t *testing.T) {
 }
 
 func TestAppleAppSiteAssociation_CacheControl(t *testing.T) {
-	app := newApp(config.ServerConfig{AppleTeamID: "T", IOSAppBundleIDs: []string{"b"}})
+	app := newApp(config.ServerConfig{IOSAppBundleIDs: []string{"b"}}, "T")
 	resp := doGet(t, app, "/.well-known/apple-app-site-association")
 	cc := resp.Header.Get("Cache-Control")
 	if cc == "" {
@@ -103,7 +101,7 @@ func TestAssetLinks_StatusAndContentType(t *testing.T) {
 	app := newApp(config.ServerConfig{
 		AndroidPackageNames:    []string{"com.example.app"},
 		AndroidCertFingerprint: "AA:BB:CC",
-	})
+	}, "")
 	resp := doGet(t, app, "/.well-known/assetlinks.json")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
@@ -118,7 +116,7 @@ func TestAssetLinks_PackageAndFingerprint(t *testing.T) {
 	app := newApp(config.ServerConfig{
 		AndroidPackageNames:    []string{"com.example.app", "com.example.app.dev"},
 		AndroidCertFingerprint: "AA:BB:CC",
-	})
+	}, "")
 	resp := doGet(t, app, "/.well-known/assetlinks.json")
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(resp.Body)
@@ -151,7 +149,7 @@ func TestAssetLinks_PackageAndFingerprint(t *testing.T) {
 }
 
 func TestAssetLinks_CacheControl(t *testing.T) {
-	app := newApp(config.ServerConfig{AndroidPackageNames: []string{"b"}, AndroidCertFingerprint: "fp"})
+	app := newApp(config.ServerConfig{AndroidPackageNames: []string{"b"}, AndroidCertFingerprint: "fp"}, "")
 	resp := doGet(t, app, "/.well-known/assetlinks.json")
 	cc := resp.Header.Get("Cache-Control")
 	if cc == "" {

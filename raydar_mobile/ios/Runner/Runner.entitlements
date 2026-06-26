@@ -15,5 +15,12 @@
 		<string>applinks:link.raydarhq.com</string>
 	</array>
 	-->
+	<!-- TEMP: Removed for personal-team device signing.
+	     Restore before shipping to App Store / TestFlight.
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
+	-->
 </dict>
 </plist>

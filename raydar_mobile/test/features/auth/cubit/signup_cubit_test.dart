@@ -4,6 +4,9 @@ import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/auth/cubit/signup_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/signup_state.dart';
+import 'package:raydar_mobile/core/network/api_exceptions.dart';
+import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/features/auth/models/password_strength.dart';
 
 import '../../../helpers/mocks.dart';
@@ -11,19 +14,18 @@ import '../../../helpers/mocks.dart';
 void main() {
   late MockAuthRepository repository;
   late MockAuthCubit authCubit;
-  late MockGoogleSignIn googleSignIn;
+  late MockSocialAuthService socialAuthService;
 
   setUp(() {
     repository = MockAuthRepository();
     authCubit = MockAuthCubit();
-    googleSignIn = MockGoogleSignIn();
-    when(() => googleSignIn.signOut()).thenAnswer((_) async => null);
+    socialAuthService = MockSocialAuthService();
   });
 
   SignupCubit buildCubit() => SignupCubit(
     repository: repository,
     authCubit: authCubit,
-    googleSignIn: googleSignIn,
+    socialAuthService: socialAuthService,
   );
 
   group('SignupCubit', () {
@@ -323,11 +325,11 @@ void main() {
       );
     });
 
-    group('signupWithGoogle', () {
+    group('signupWithSocial', () {
       blocTest<SignupCubit, SignupState>(
         'emits failure when terms not agreed',
         build: buildCubit,
-        act: (cubit) => cubit.signupWithGoogle(),
+        act: (cubit) => cubit.signupWithSocial(SocialProvider.google),
         expect: () => [
           isA<SignupState>()
               .having((s) => s.status, 'status', SignupStatus.failure)
@@ -342,11 +344,13 @@ void main() {
       blocTest<SignupCubit, SignupState>(
         'emits [loading, initial] when user cancels',
         setUp: () {
-          when(() => googleSignIn.signIn()).thenAnswer((_) async => null);
+          when(
+            () => socialAuthService.getAuthCode(SocialProvider.google),
+          ).thenThrow(SocialAuthCanceledException());
         },
         build: buildCubit,
         seed: () => const SignupState(agreedToTerms: true),
-        act: (cubit) => cubit.signupWithGoogle(),
+        act: (cubit) => cubit.signupWithSocial(SocialProvider.google),
         expect: () => [
           isA<SignupState>().having(
             (s) => s.status,
@@ -362,15 +366,15 @@ void main() {
       );
 
       blocTest<SignupCubit, SignupState>(
-        'emits [loading, failure] when no auth code',
+        'emits [loading, failure] on other errors',
         setUp: () {
-          final account = MockGoogleSignInAccount();
-          when(() => account.serverAuthCode).thenReturn(null);
-          when(() => googleSignIn.signIn()).thenAnswer((_) async => account);
+          when(
+            () => socialAuthService.getAuthCode(SocialProvider.google),
+          ).thenThrow(Exception('Some error'));
         },
         build: buildCubit,
         seed: () => const SignupState(agreedToTerms: true),
-        act: (cubit) => cubit.signupWithGoogle(),
+        act: (cubit) => cubit.signupWithSocial(SocialProvider.google),
         expect: () => [
           isA<SignupState>().having(
             (s) => s.status,
@@ -382,17 +386,17 @@ void main() {
               .having(
                 (s) => s.errorMessage,
                 'errorMessage',
-                'Could not authenticate with Google.',
+                'Sign-up failed. Please try again.',
               ),
         ],
       );
 
       blocTest<SignupCubit, SignupState>(
-        'emits [loading, success] on valid Google flow',
+        'emits [loading, success] on valid flow',
         setUp: () {
-          final account = MockGoogleSignInAccount();
-          when(() => account.serverAuthCode).thenReturn('auth-code-123');
-          when(() => googleSignIn.signIn()).thenAnswer((_) async => account);
+          when(
+            () => socialAuthService.getAuthCode(SocialProvider.google),
+          ).thenAnswer((_) async => 'auth-code-123');
           when(
             () => repository.socialLogin(
               provider: any(named: 'provider'),
@@ -402,7 +406,7 @@ void main() {
         },
         build: buildCubit,
         seed: () => const SignupState(agreedToTerms: true),
-        act: (cubit) => cubit.signupWithGoogle(),
+        act: (cubit) => cubit.signupWithSocial(SocialProvider.google),
         expect: () => [
           isA<SignupState>().having(
             (s) => s.status,

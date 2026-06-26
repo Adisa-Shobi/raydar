@@ -164,7 +164,7 @@ class _PendingDeletionScreenState extends State<PendingDeletionScreen> {
               AppSpacing.verticalSm,
               Text(
                 'Your account is scheduled for permanent deletion on $_formattedDate.',
-                style: context.textTheme.labelLarge?.copyWith(
+                style: context.textTheme.bodyMedium?.copyWith(
                   color: context.colorScheme.onSurfaceVariant,
                 ),
               ),

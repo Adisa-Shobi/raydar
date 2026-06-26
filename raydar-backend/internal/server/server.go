@@ -81,7 +81,7 @@ func New(deps Deps) (*Server, error) {
 	app.Use(logging.Middleware(deps.Logger))
 	app.Get("/health", healthHandler(deps.Pool, deps.RDB))
 
-	wellknownHandler.NewHandler(deps.Config.Server).RegisterRoutes(app)
+	wellknownHandler.NewHandler(deps.Config.Server, deps.Config.Auth.AppleTeamID).RegisterRoutes(app)
 
 	api := app.Group("/api/v1")
 

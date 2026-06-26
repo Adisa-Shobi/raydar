@@ -10,5 +10,12 @@
 		<string>applinks:link.staging.raydarhq.com</string>
 	</array>
 	-->
+	<!-- TODO: Uncomment this when you purchase a paid Apple Developer Program membership.
+	     "Personal Teams" (free accounts) do not support the Sign in with Apple capability.
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
+	-->
 </dict>
 </plist>
