@@ -106,13 +106,19 @@ class AuthRepository {
   Future<User> socialLogin({
     required String provider,
     required String code,
+    String? idToken,
     bool reactivate = false,
   }) async {
     try {
-      final response = await _dio.post(
-        ApiEndpoints.socialLogin,
-        data: {'provider': provider, 'code': code, 'reactivate': reactivate},
-      );
+      final data = {
+        'provider': provider,
+        'code': code,
+        'reactivate': reactivate,
+      };
+      if (idToken != null) {
+        data['id_token'] = idToken;
+      }
+      final response = await _dio.post(ApiEndpoints.socialLogin, data: data);
       return await _saveAuthResponse(response.data);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);

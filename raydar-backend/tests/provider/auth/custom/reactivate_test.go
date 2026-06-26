@@ -153,7 +153,7 @@ func TestSocialLogin_PendingDeletion_Blocked(t *testing.T) {
 	ctx := context.Background()
 
 	// First social login — creates the account.
-	_, _, err := env.provider.SocialLogin(ctx, domain.SocialApple, "code-1", false)
+	_, _, err := env.provider.SocialLogin(ctx, domain.SocialApple, "code-1", "", false)
 	if err != nil {
 		t.Fatalf("initial SocialLogin: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestSocialLogin_PendingDeletion_Blocked(t *testing.T) {
 	env.users.softDelete(userID)
 
 	// Social login without reactivate flag must return ACCOUNT_PENDING_DELETION.
-	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialApple, "code-2", false)
+	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialApple, "code-2", "", false)
 	if provErr == nil {
 		t.Fatal("expected ACCOUNT_PENDING_DELETION error, got nil")
 		return
@@ -191,7 +191,7 @@ func TestSocialLogin_PendingDeletion_Reactivates(t *testing.T) {
 	ctx := context.Background()
 
 	// First social login — creates the account.
-	_, _, err := env.provider.SocialLogin(ctx, domain.SocialApple, "code-1", false)
+	_, _, err := env.provider.SocialLogin(ctx, domain.SocialApple, "code-1", "", false)
 	if err != nil {
 		t.Fatalf("initial SocialLogin: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestSocialLogin_PendingDeletion_Reactivates(t *testing.T) {
 	env.users.softDelete(userID)
 
 	// Social login with reactivate=true must restore the account.
-	u, tok, provErr := env.provider.SocialLogin(ctx, domain.SocialApple, "code-2", true)
+	u, tok, provErr := env.provider.SocialLogin(ctx, domain.SocialApple, "code-2", "", true)
 	if provErr != nil {
 		t.Fatalf("SocialLogin(reactivate=true) returned error: %v", provErr)
 	}

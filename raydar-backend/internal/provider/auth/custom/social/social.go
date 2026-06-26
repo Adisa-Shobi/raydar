@@ -14,7 +14,7 @@ type Identity struct {
 
 // Verifier exchanges an authorization code for a verified OIDC identity.
 type Verifier interface {
-	Verify(ctx context.Context, code string) (*Identity, error)
+	Verify(ctx context.Context, code, idToken string) (*Identity, error)
 }
 
 // IDTokenVerifier verifies a raw OIDC ID token without a code exchange.

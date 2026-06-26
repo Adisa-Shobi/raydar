@@ -535,7 +535,7 @@ type memSocialVerifier struct {
 	err      error
 }
 
-func (v *memSocialVerifier) Verify(_ context.Context, _ string) (*social.Identity, error) {
+func (v *memSocialVerifier) Verify(_ context.Context, _ string, _ string) (*social.Identity, error) {
 	return v.identity, v.err
 }
 

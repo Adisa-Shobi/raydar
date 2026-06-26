@@ -124,8 +124,8 @@ func New(ctx context.Context, cfg config.AuthConfig, db *pgxpool.Pool, rdb *redi
 		verifiers[domain.SocialGoogle] = gv
 	}
 
-	if cfg.AppleClientID != "" && cfg.AppleTeamID != "" && cfg.AppleKeyID != "" && cfg.ApplePrivateKey != "" {
-		av, err := social.NewAppleVerifier(ctx, cfg.AppleClientID, cfg.AppleTeamID, cfg.AppleKeyID, cfg.ApplePrivateKey, cfg.AppleRedirectURL)
+	if len(cfg.AppleClientIDs) > 0 && cfg.AppleTeamID != "" && cfg.AppleKeyID != "" && cfg.ApplePrivateKey != "" {
+		av, err := social.NewAppleVerifier(ctx, cfg.AppleClientIDs, cfg.AppleTeamID, cfg.AppleKeyID, cfg.ApplePrivateKey, cfg.AppleRedirectURL)
 		if err != nil {
 			return nil, fmt.Errorf("creating apple verifier: %w", err)
 		}
@@ -246,13 +246,13 @@ func (p *CustomAuthProvider) Login(ctx context.Context, email, pw string) (*doma
 	return p.toAuthUser(u), authToken, nil
 }
 
-func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.SocialProvider, code string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.SocialProvider, code, idToken string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	verifier, ok := p.socialVerifiers[provider]
 	if !ok {
 		return nil, nil, domain.NewValidationError(ProviderName, "SocialLogin", fmt.Sprintf("social provider %q is not configured", provider), nil)
 	}
 
-	identity, err := verifier.Verify(ctx, code)
+	identity, err := verifier.Verify(ctx, code, idToken)
 	if err != nil {
 		return nil, nil, domain.NewAuthenticationError(ProviderName, "SocialLogin", err)
 	}

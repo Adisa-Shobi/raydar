@@ -14,7 +14,7 @@ type AuthProvider interface {
 
 	Signup(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
 	Login(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
-	SocialLogin(ctx context.Context, provider domain.SocialProvider, code string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
+	SocialLogin(ctx context.Context, provider domain.SocialProvider, code, idToken string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
 
 	// --- Token Management ---
 
