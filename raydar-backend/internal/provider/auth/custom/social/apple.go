@@ -114,7 +114,7 @@ func (a *appleVerifier) Verify(ctx context.Context, code string) (*Identity, err
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("apple token endpoint returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("apple token endpoint returned status %d: %s", resp.StatusCode, string(body))
 	}
 
 	var tokenResp struct {
