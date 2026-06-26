@@ -32,6 +32,7 @@ class AccountRepository {
       final response = await _dio.delete(
         ApiEndpoints.deleteAccount,
         data: {'password': ?password, 'code': ?code},
+        options: AuthInterceptor.skipRetry(),
       );
       final data = response.data as Map<String, dynamic>;
       return AccountDeleteResult(

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/network/api_exceptions.dart';
+import 'package:raydar_mobile/core/network/api_interceptors.dart';
 import 'package:raydar_mobile/features/settings/data/account_repository.dart';
 
 class _MockDio extends Mock implements Dio {}
@@ -15,6 +16,7 @@ void main() {
   setUp(() {
     dio = _MockDio();
     repository = AccountRepository(dio: dio);
+    registerFallbackValue(AuthInterceptor.skipRetry());
   });
 
   group('AccountRepository.requestDeletionCode', () {
@@ -49,7 +51,13 @@ void main() {
 
   group('AccountRepository.deleteAccount', () {
     test('parses purge_at and message from 200 response', () async {
-      when(() => dio.delete(any(), data: any(named: 'data'))).thenAnswer(
+      when(
+        () => dio.delete(
+          any(),
+          data: any(named: 'data'),
+          options: any(named: 'options'),
+        ),
+      ).thenAnswer(
         (_) async => Response(
           requestOptions: requestOptions,
           statusCode: 200,
@@ -67,7 +75,13 @@ void main() {
     });
 
     test('password path: body contains only password key', () async {
-      when(() => dio.delete(any(), data: any(named: 'data'))).thenAnswer(
+      when(
+        () => dio.delete(
+          any(),
+          data: any(named: 'data'),
+          options: any(named: 'options'),
+        ),
+      ).thenAnswer(
         (_) async => Response(
           requestOptions: requestOptions,
           statusCode: 200,
@@ -78,13 +92,23 @@ void main() {
       await repository.deleteAccount(password: 'my-password');
 
       final captured = verify(
-        () => dio.delete(any(), data: captureAny(named: 'data')),
+        () => dio.delete(
+          any(),
+          data: captureAny(named: 'data'),
+          options: any(named: 'options'),
+        ),
       ).captured;
       expect(captured.single, {'password': 'my-password'});
     });
 
     test('OTP path: body contains only code key', () async {
-      when(() => dio.delete(any(), data: any(named: 'data'))).thenAnswer(
+      when(
+        () => dio.delete(
+          any(),
+          data: any(named: 'data'),
+          options: any(named: 'options'),
+        ),
+      ).thenAnswer(
         (_) async => Response(
           requestOptions: requestOptions,
           statusCode: 200,
@@ -95,13 +119,23 @@ void main() {
       await repository.deleteAccount(code: '123456');
 
       final captured = verify(
-        () => dio.delete(any(), data: captureAny(named: 'data')),
+        () => dio.delete(
+          any(),
+          data: captureAny(named: 'data'),
+          options: any(named: 'options'),
+        ),
       ).captured;
       expect(captured.single, {'code': '123456'});
     });
 
     test('wraps DioException as ApiException', () async {
-      when(() => dio.delete(any(), data: any(named: 'data'))).thenThrow(
+      when(
+        () => dio.delete(
+          any(),
+          data: any(named: 'data'),
+          options: any(named: 'options'),
+        ),
+      ).thenThrow(
         DioException(
           requestOptions: requestOptions,
           response: Response(

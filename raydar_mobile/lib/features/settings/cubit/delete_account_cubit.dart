@@ -33,6 +33,11 @@ class DeleteAccountCubit extends Cubit<DeleteAccountState> {
     emit(state.copyWith(otp: value, errorMessage: null));
   }
 
+  /// Resets the OTP field after a failed attempt without clearing the error message.
+  void clearOtpInput() {
+    emit(state.copyWith(otp: ''));
+  }
+
   void togglePasswordVisibility() {
     emit(state.copyWith(obscurePassword: !state.obscurePassword));
   }

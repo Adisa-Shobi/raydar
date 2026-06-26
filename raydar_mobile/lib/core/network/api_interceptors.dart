@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:raydar_mobile/core/network/api_endpoints.dart';
+import 'package:raydar_mobile/core/network/api_exceptions.dart';
 import 'package:raydar_mobile/core/storage/storage.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 
@@ -19,6 +20,14 @@ class AuthInterceptor extends Interceptor {
   final VoidCallback _onForceLogout;
 
   Completer<bool>? _refreshCompleter;
+
+  static const _skipRetryKey = 'skipAuthRetry';
+
+  /// Marks a request so the interceptor won't refresh-and-retry on 401.
+  /// Use for endpoints where 401 means "wrong credentials", not "expired token".
+  static Options skipRetry([Options? base]) => (base ?? Options()).copyWith(
+    extra: {...?base?.extra, _skipRetryKey: true},
+  );
 
   static const _publicPaths = [
     ApiEndpoints.login,
@@ -50,6 +59,20 @@ class AuthInterceptor extends Interceptor {
   void onError(DioException err, ErrorInterceptorHandler handler) async {
     if (err.response?.statusCode != 401) {
       return handler.next(err);
+    }
+
+    // Callers can opt out of the refresh-and-retry loop (e.g. password
+    // verification endpoints where 401 means "wrong credentials").
+    if (err.requestOptions.extra[_skipRetryKey] == true) {
+      return handler.reject(err);
+    }
+
+    // Only refresh + retry for real token failures. Application-level 401s
+    // (OTP_INVALID, etc.) must pass through so callers surface the right error.
+    final parsed = ApiException.fromDioError(err);
+    if (parsed is! UnauthorizedException ||
+        parsed.code != BackendErrorCode.authenticationError) {
+      return handler.reject(err);
     }
 
     final path = err.requestOptions.path;
