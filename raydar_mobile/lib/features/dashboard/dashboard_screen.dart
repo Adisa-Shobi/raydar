@@ -7,6 +7,7 @@ import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_cubit.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_state.dart';
@@ -14,6 +15,7 @@ import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart'
 import 'package:raydar_mobile/features/dashboard/widgets/allocation_bar.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/dashboard_skeleton.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/empty_dashboard.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/review_banner.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/spending_hero.dart';
 import 'package:raydar_mobile/features/plus/widgets/trial_banner.dart';
@@ -24,9 +26,10 @@ class DashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) =>
-          DashboardCubit(repository: context.read<DashboardRepository>())
-            ..loadDashboard(),
+      create: (context) => DashboardCubit(
+        repository: context.read<DashboardRepository>(),
+        appEventBus: sl<AppEventBus>(),
+      )..loadDashboard(),
       child: const _DashboardView(),
     );
   }

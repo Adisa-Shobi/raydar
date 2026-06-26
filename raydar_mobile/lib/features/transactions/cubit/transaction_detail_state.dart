@@ -28,7 +28,7 @@ class TransactionDetailState {
   final Transaction? transaction;
   final bool isEditing;
   final String? editedMerchant;
-  final double? editedAmount;
+  final String? editedAmount;
   final String? editedCategory;
   final List<TransactionCategory> categories;
   final String? errorMessage;
@@ -57,7 +57,7 @@ class TransactionDetailState {
           : editedMerchant as String?,
       editedAmount: editedAmount == _sentinel
           ? this.editedAmount
-          : editedAmount as double?,
+          : editedAmount as String?,
       editedCategory: editedCategory == _sentinel
           ? this.editedCategory
           : editedCategory as String?,

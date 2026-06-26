@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/events/app_event.dart';
 import 'package:raydar_mobile/features/transactions/cubit/transaction_list_cubit.dart';
 import 'package:raydar_mobile/features/transactions/cubit/transaction_list_state.dart';
 
@@ -12,6 +13,7 @@ void main() {
   late MockTransactionRepository transactionRepo;
   late MockSenderRepository senderRepo;
   late MockConversionEventBus conversionBus;
+  late MockAppEventBus appEventBus;
 
   setUpAll(() {
     registerFallbackValue(const TransactionsLoaded(recurringCount: 0));
@@ -21,13 +23,18 @@ void main() {
     transactionRepo = MockTransactionRepository();
     senderRepo = MockSenderRepository();
     conversionBus = MockConversionEventBus();
+    appEventBus = MockAppEventBus();
     when(() => conversionBus.emit(any())).thenReturn(null);
+    when(
+      () => appEventBus.on<TransactionUpdatedEvent>(),
+    ).thenAnswer((_) => const Stream.empty());
   });
 
   TransactionListCubit buildCubit() => TransactionListCubit(
     repository: transactionRepo,
     senderRepository: senderRepo,
     conversionBus: conversionBus,
+    appEventBus: appEventBus,
   );
 
   group('TransactionListCubit', () {

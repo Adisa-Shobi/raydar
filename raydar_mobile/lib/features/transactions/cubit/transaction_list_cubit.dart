@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
+import 'package:raydar_mobile/core/events/app_event.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
@@ -14,14 +16,32 @@ class TransactionListCubit extends Cubit<TransactionListState> {
     required TransactionRepository repository,
     required SenderRepository senderRepository,
     required ConversionEventBus conversionBus,
+    required AppEventBus appEventBus,
   }) : _repo = repository,
        _senderRepo = senderRepository,
        _conversionBus = conversionBus,
-       super(const TransactionListState());
+       super(const TransactionListState()) {
+    _appEventSub = appEventBus.on<TransactionUpdatedEvent>().listen((event) {
+      _onTransactionUpdated(event.transaction);
+    });
+  }
+
+  void _onTransactionUpdated(Transaction updatedTxn) {
+    if (state.transactions.isEmpty) return;
+
+    final index = state.transactions.indexWhere((t) => t.id == updatedTxn.id);
+    if (index != -1) {
+      final updatedList = List<Transaction>.from(state.transactions);
+      updatedList[index] = updatedTxn;
+
+      emit(state.copyWith(transactions: updatedList));
+    }
+  }
 
   final TransactionRepository _repo;
   final SenderRepository _senderRepo;
   final ConversionEventBus _conversionBus;
+  StreamSubscription<AppEvent>? _appEventSub;
   Timer? _debounce;
 
   /// Incremented on every new search/filter load to discard stale responses.
@@ -29,6 +49,7 @@ class TransactionListCubit extends Cubit<TransactionListState> {
 
   @override
   Future<void> close() {
+    _appEventSub?.cancel();
     _debounce?.cancel();
     return super.close();
   }
@@ -181,6 +202,7 @@ class TransactionListCubit extends Cubit<TransactionListState> {
     }
 
     _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (isClosed) return;
       emit(state.copyWith(searchQuery: query));
       // Use refresh-style load: keeps current results visible, no spinner.
       // Generation counter discards stale responses from prior searches.

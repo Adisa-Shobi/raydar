@@ -14,6 +14,7 @@ import 'package:raydar_mobile/features/transactions/data/transaction_repository.
 import 'package:raydar_mobile/features/transactions/widgets/active_filter_bar.dart';
 import 'package:raydar_mobile/features/transactions/widgets/filter_icon_button.dart';
 import 'package:raydar_mobile/features/transactions/widgets/transaction_filter_sheet.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
 
 class TransactionListScreen extends StatelessWidget {
   const TransactionListScreen({super.key});
@@ -26,6 +27,7 @@ class TransactionListScreen extends StatelessWidget {
               repository: context.read<TransactionRepository>(),
               senderRepository: context.read<SenderRepository>(),
               conversionBus: sl<ConversionEventBus>(),
+              appEventBus: sl<AppEventBus>(),
             )
             ..loadTransactions()
             ..loadFilterData(),
