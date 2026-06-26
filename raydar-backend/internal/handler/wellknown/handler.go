@@ -25,8 +25,11 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 func (h *Handler) AppleAppSiteAssociation(c *fiber.Ctx) error {
 	details := make([]fiber.Map, 0, len(h.config.IOSAppBundleIDs))
 	for _, bundleID := range h.config.IOSAppBundleIDs {
+		appIDStr := h.appleTeamID + "." + bundleID
 		details = append(details, fiber.Map{
-			"appID":      h.appleTeamID + "." + bundleID,
+			"appID":      appIDStr,
+			"paths":      []string{"*"},
+			"appIDs":     []string{appIDStr},
 			"components": []fiber.Map{{"/": "/*"}},
 		})
 	}
