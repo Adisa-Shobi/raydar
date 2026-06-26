@@ -89,10 +89,11 @@ class SignupCubit extends Cubit<SignupState> {
     emit(state.copyWith(status: SignupStatus.loading));
 
     try {
-      final authCode = await _socialAuthService.getAuthCode(provider);
+      final result = await _socialAuthService.getAuthCode(provider);
       final user = await _repository.socialLogin(
         provider: provider.name,
-        code: authCode,
+        code: result.authCode,
+        idToken: result.idToken,
       );
       _authCubit.onAuthenticated(user);
       emit(state.copyWith(status: SignupStatus.success));

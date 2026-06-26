@@ -4,6 +4,13 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 class SocialAuthCanceledException implements Exception {}
 
+class SocialAuthResult {
+  const SocialAuthResult({required this.authCode, this.idToken});
+
+  final String authCode;
+  final String? idToken;
+}
+
 class SocialAuthService {
   SocialAuthService({
     required GoogleSignIn googleSignIn,
@@ -27,14 +34,14 @@ class SocialAuthService {
   })
   _getAppleIDCredential;
 
-  Future<String> getAuthCode(SocialProvider provider) async {
+  Future<SocialAuthResult> getAuthCode(SocialProvider provider) async {
     return switch (provider) {
       SocialProvider.google => _getGoogleAuthCode(),
       SocialProvider.apple => _getAppleAuthCode(),
     };
   }
 
-  Future<String> _getGoogleAuthCode() async {
+  Future<SocialAuthResult> _getGoogleAuthCode() async {
     // Best-effort cache clear so the picker is shown and a fresh
     // server auth code is generated instead of silently returning an old one.
     try {
@@ -53,10 +60,10 @@ class SocialAuthService {
       );
     }
 
-    return authCode;
+    return SocialAuthResult(authCode: authCode);
   }
 
-  Future<String> _getAppleAuthCode() async {
+  Future<SocialAuthResult> _getAppleAuthCode() async {
     try {
       final credential = await _getAppleIDCredential(
         scopes: [
@@ -64,7 +71,10 @@ class SocialAuthService {
           AppleIDAuthorizationScopes.fullName,
         ],
       );
-      return credential.authorizationCode;
+      return SocialAuthResult(
+        authCode: credential.authorizationCode,
+        idToken: credential.identityToken,
+      );
     } on SignInWithAppleAuthorizationException catch (e) {
       if (e.code == AuthorizationErrorCode.canceled) {
         throw SocialAuthCanceledException();

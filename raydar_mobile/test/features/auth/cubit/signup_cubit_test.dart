@@ -396,7 +396,9 @@ void main() {
         setUp: () {
           when(
             () => socialAuthService.getAuthCode(SocialProvider.google),
-          ).thenAnswer((_) async => 'auth-code-123');
+          ).thenAnswer(
+            (_) async => const SocialAuthResult(authCode: 'auth-code-123'),
+          );
           when(
             () => repository.socialLogin(
               provider: any(named: 'provider'),

@@ -114,7 +114,7 @@ type AuthConfig struct {
 	Audience                 string        `env:"AUTH_JWT_AUDIENCE"                 envDefault:"raydar-api"`
 	GoogleClientID           string        `env:"AUTH_GOOGLE_CLIENT_ID"`
 	GoogleClientSecret       string        `env:"AUTH_GOOGLE_CLIENT_SECRET"`
-	AppleClientID            string        `env:"AUTH_APPLE_CLIENT_ID"`
+	AppleClientIDs           []string      `env:"AUTH_APPLE_CLIENT_IDS"             envSeparator:","`
 	AppleTeamID              string        `env:"AUTH_APPLE_TEAM_ID"`
 	AppleKeyID               string        `env:"AUTH_APPLE_KEY_ID"`
 	ApplePrivateKey          string        `env:"AUTH_APPLE_PRIVATE_KEY"`

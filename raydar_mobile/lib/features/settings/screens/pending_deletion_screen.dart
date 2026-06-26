@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:google_sign_in/google_sign_in.dart';
-import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/utils/date_formatter.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
+import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
 
 class PendingDeletionScreen extends StatefulWidget {
   const PendingDeletionScreen({
@@ -74,43 +74,30 @@ class _PendingDeletionScreenState extends State<PendingDeletionScreen> {
     }
   }
 
-  Future<void> _restoreWithGoogle() async {
+  Future<void> _restoreWithSocial() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
     final repo = context.read<AuthRepository>();
     try {
-      final googleSignIn = sl<GoogleSignIn>();
-      try {
-        await googleSignIn.signOut();
-      } catch (e) {
-        AppLogger.warning('Google sign-out before reactivation failed: $e');
-      }
+      final provider = SocialProvider.values.byName(widget.provider);
+      final result = await context.read<SocialAuthService>().getAuthCode(
+        provider,
+      );
 
-      final googleUser = await googleSignIn.signIn();
-      if (googleUser == null) {
-        if (mounted) setState(() => _isLoading = false);
-        return;
-      }
-      final authCode = googleUser.serverAuthCode;
-      if (authCode == null) {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _errorMessage = 'Could not authenticate with Google.';
-          });
-        }
-        return;
-      }
       final user = await repo.socialLogin(
-        provider: 'google',
-        code: authCode,
+        provider: widget.provider,
+        code: result.authCode,
+        idToken: result.idToken,
         reactivate: true,
       );
       if (mounted) {
         context.read<AuthCubit>().onAuthenticated(user);
       }
+    } on SocialAuthCanceledException {
+      if (mounted) setState(() => _isLoading = false);
+      return;
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
@@ -229,7 +216,7 @@ class _PendingDeletionScreenState extends State<PendingDeletionScreen> {
                               child: const Text('Restore account'),
                             ))
                     : FilledButton(
-                        onPressed: _isLoading ? null : _restoreWithGoogle,
+                        onPressed: _isLoading ? null : _restoreWithSocial,
                         child: _isLoading
                             ? SizedBox(
                                 width: 20.r,

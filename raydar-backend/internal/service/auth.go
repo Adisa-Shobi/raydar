@@ -58,8 +58,8 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (*domai
 	return user, token, nil
 }
 
-func (s *AuthService) SocialLogin(ctx context.Context, provider domain.SocialProvider, code string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
-	user, token, provErr := s.provider.SocialLogin(ctx, provider, code, reactivate)
+func (s *AuthService) SocialLogin(ctx context.Context, provider domain.SocialProvider, code, idToken string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	user, token, provErr := s.provider.SocialLogin(ctx, provider, code, idToken, reactivate)
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "social login failed", "error", provErr)
 		return nil, nil, provErr

@@ -35,7 +35,8 @@ void main() {
 
         final result = await service.getAuthCode(SocialProvider.google);
 
-        expect(result, 'google-auth-code');
+        expect(result.authCode, 'google-auth-code');
+        expect(result.idToken, isNull);
         verify(() => mockGoogleSignIn.signOut()).called(1);
         verify(() => mockGoogleSignIn.signIn()).called(1);
       });
@@ -82,6 +83,9 @@ void main() {
         when(
           () => mockAppleCredential.authorizationCode,
         ).thenReturn('apple-auth-code');
+        when(
+          () => mockAppleCredential.identityToken,
+        ).thenReturn('apple-id-token');
 
         final service = SocialAuthService(
           googleSignIn: mockGoogleSignIn,
@@ -98,7 +102,8 @@ void main() {
 
         final result = await service.getAuthCode(SocialProvider.apple);
 
-        expect(result, 'apple-auth-code');
+        expect(result.authCode, 'apple-auth-code');
+        expect(result.idToken, 'apple-id-token');
       });
 
       test(

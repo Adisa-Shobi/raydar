@@ -94,6 +94,7 @@ type loginRequest struct {
 type socialLoginRequest struct {
 	Provider   string `json:"provider" validate:"required"`
 	Code       string `json:"code" validate:"required"`
+	IDToken    string `json:"id_token"`
 	Reactivate bool   `json:"reactivate"`
 }
 
@@ -218,7 +219,7 @@ func (h *Handler) SocialLogin(c *fiber.Ctx) error {
 
 	provider := domain.SocialProvider(req.Provider)
 
-	user, token, provErr := h.service.SocialLogin(c.Context(), provider, req.Code, req.Reactivate)
+	user, token, provErr := h.service.SocialLogin(c.Context(), provider, req.Code, req.IDToken, req.Reactivate)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
