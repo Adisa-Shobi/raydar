@@ -5,25 +5,26 @@ import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/auth/cubit/login_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/login_state.dart';
 import 'package:raydar_mobile/core/network/api_exceptions.dart';
+import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 
 import '../../../helpers/mocks.dart';
 
 void main() {
   late MockAuthRepository repository;
   late MockAuthCubit authCubit;
-  late MockGoogleSignIn googleSignIn;
+  late MockSocialAuthService socialAuthService;
 
   setUp(() {
     repository = MockAuthRepository();
     authCubit = MockAuthCubit();
-    googleSignIn = MockGoogleSignIn();
-    when(() => googleSignIn.signOut()).thenAnswer((_) async => null);
+    socialAuthService = MockSocialAuthService();
   });
 
   LoginCubit buildCubit() => LoginCubit(
     repository: repository,
     authCubit: authCubit,
-    googleSignIn: googleSignIn,
+    socialAuthService: socialAuthService,
   );
 
   group('LoginCubit', () {
@@ -231,14 +232,16 @@ void main() {
       );
     });
 
-    group('loginWithGoogle', () {
+    group('loginWithSocial', () {
       blocTest<LoginCubit, LoginState>(
         'emits [loading, initial] when user cancels',
         setUp: () {
-          when(() => googleSignIn.signIn()).thenAnswer((_) async => null);
+          when(
+            () => socialAuthService.getAuthCode(SocialProvider.google),
+          ).thenThrow(SocialAuthCanceledException());
         },
         build: buildCubit,
-        act: (cubit) => cubit.loginWithGoogle(),
+        act: (cubit) => cubit.loginWithSocial(SocialProvider.google),
         expect: () => [
           isA<LoginState>().having(
             (s) => s.status,
@@ -254,14 +257,14 @@ void main() {
       );
 
       blocTest<LoginCubit, LoginState>(
-        'emits [loading, failure] when no auth code',
+        'emits [loading, failure] on other errors',
         setUp: () {
-          final account = MockGoogleSignInAccount();
-          when(() => account.serverAuthCode).thenReturn(null);
-          when(() => googleSignIn.signIn()).thenAnswer((_) async => account);
+          when(
+            () => socialAuthService.getAuthCode(SocialProvider.google),
+          ).thenThrow(Exception('Some error'));
         },
         build: buildCubit,
-        act: (cubit) => cubit.loginWithGoogle(),
+        act: (cubit) => cubit.loginWithSocial(SocialProvider.google),
         expect: () => [
           isA<LoginState>().having(
             (s) => s.status,
@@ -273,17 +276,17 @@ void main() {
               .having(
                 (s) => s.errorMessage,
                 'errorMessage',
-                'Could not authenticate with Google.',
+                'Sign-in failed. Please try again.',
               ),
         ],
       );
 
       blocTest<LoginCubit, LoginState>(
-        'emits [loading, success] on valid Google flow',
+        'emits [loading, success] on valid flow',
         setUp: () {
-          final account = MockGoogleSignInAccount();
-          when(() => account.serverAuthCode).thenReturn('auth-code-123');
-          when(() => googleSignIn.signIn()).thenAnswer((_) async => account);
+          when(
+            () => socialAuthService.getAuthCode(SocialProvider.google),
+          ).thenAnswer((_) async => 'auth-code-123');
           when(
             () => repository.socialLogin(
               provider: any(named: 'provider'),
@@ -292,7 +295,7 @@ void main() {
           ).thenAnswer((_) async => testUser);
         },
         build: buildCubit,
-        act: (cubit) => cubit.loginWithGoogle(),
+        act: (cubit) => cubit.loginWithSocial(SocialProvider.google),
         expect: () => [
           isA<LoginState>().having(
             (s) => s.status,
@@ -311,12 +314,12 @@ void main() {
       );
 
       blocTest<LoginCubit, LoginState>(
-        'emits [loading, pendingDeletion] with provider=google when Google login throws AccountPendingDeletionException',
+        'emits [loading, pendingDeletion] when login throws AccountPendingDeletionException',
         setUp: () {
           final purgeAt = DateTime(2026, 7, 24);
-          final account = MockGoogleSignInAccount();
-          when(() => account.serverAuthCode).thenReturn('auth-code-123');
-          when(() => googleSignIn.signIn()).thenAnswer((_) async => account);
+          when(
+            () => socialAuthService.getAuthCode(SocialProvider.google),
+          ).thenAnswer((_) async => 'auth-code-123');
           when(
             () => repository.socialLogin(
               provider: any(named: 'provider'),
@@ -330,7 +333,7 @@ void main() {
           );
         },
         build: buildCubit,
-        act: (cubit) => cubit.loginWithGoogle(),
+        act: (cubit) => cubit.loginWithSocial(SocialProvider.google),
         expect: () => [
           isA<LoginState>().having(
             (s) => s.status,

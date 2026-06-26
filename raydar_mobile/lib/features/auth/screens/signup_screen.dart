@@ -8,7 +8,7 @@ import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
-import 'package:google_sign_in/google_sign_in.dart';
+import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
 import 'package:raydar_mobile/core/config/app_config.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
@@ -33,7 +33,7 @@ class SignupScreen extends StatelessWidget {
       create: (context) => SignupCubit(
         repository: context.read<AuthRepository>(),
         authCubit: context.read<AuthCubit>(),
-        googleSignIn: sl<GoogleSignIn>(),
+        socialAuthService: sl<SocialAuthService>(),
       ),
       child: const _SignupView(),
     );
@@ -139,7 +139,7 @@ class _SignupView extends StatelessWidget {
 
           Widget buildSocialLogin() {
             return SocialLoginButtons(
-              onGooglePressed: cubit.signupWithGoogle,
+              onSocialPressed: cubit.signupWithSocial,
               isLoading: isLoading,
             );
           }

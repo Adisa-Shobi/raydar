@@ -18,6 +18,7 @@ import 'package:raydar_mobile/features/senders/data/template_submission_reposito
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/account_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
+import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
 import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 
@@ -26,6 +27,8 @@ class MockAuthRepository extends Mock implements AuthRepository {}
 class MockAuthCubit extends Mock implements AuthCubit {}
 
 class MockNotificationService extends Mock implements NotificationService {}
+
+class MockSocialAuthService extends Mock implements SocialAuthService {}
 
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 

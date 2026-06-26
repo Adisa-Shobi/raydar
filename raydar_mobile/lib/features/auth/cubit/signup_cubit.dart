@@ -1,26 +1,27 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_sign_in/google_sign_in.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/core/utils/validators.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/signup_state.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
+import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
 import 'package:raydar_mobile/features/auth/models/password_strength.dart';
 
 class SignupCubit extends Cubit<SignupState> {
   SignupCubit({
     required AuthRepository repository,
     required AuthCubit authCubit,
-    required GoogleSignIn googleSignIn,
+    required SocialAuthService socialAuthService,
   }) : _repository = repository,
        _authCubit = authCubit,
-       _googleSignIn = googleSignIn,
+       _socialAuthService = socialAuthService,
        super(const SignupState());
 
   final AuthRepository _repository;
   final AuthCubit _authCubit;
-  final GoogleSignIn _googleSignIn;
+  final SocialAuthService _socialAuthService;
 
   void emailChanged(String value) {
     emit(state.copyWith(email: value, status: SignupStatus.initial));
@@ -74,7 +75,7 @@ class SignupCubit extends Cubit<SignupState> {
     }
   }
 
-  Future<void> signupWithGoogle() async {
+  Future<void> signupWithSocial(SocialProvider provider) async {
     if (!state.agreedToTerms) {
       emit(
         state.copyWith(
@@ -88,40 +89,21 @@ class SignupCubit extends Cubit<SignupState> {
     emit(state.copyWith(status: SignupStatus.loading));
 
     try {
-      // Best-effort cache clear so the picker is shown and a fresh
-      try {
-        await _googleSignIn.signOut();
-      } catch (_) {}
-
-      final googleUser = await _googleSignIn.signIn();
-      if (googleUser == null) {
-        emit(state.copyWith(status: SignupStatus.initial));
-        return;
-      }
-
-      final authCode = googleUser.serverAuthCode;
-      if (authCode == null) {
-        emit(
-          state.copyWith(
-            status: SignupStatus.failure,
-            errorMessage: 'Could not authenticate with Google.',
-          ),
-        );
-        return;
-      }
-
+      final authCode = await _socialAuthService.getAuthCode(provider);
       final user = await _repository.socialLogin(
-        provider: 'google',
+        provider: provider.name,
         code: authCode,
       );
       _authCubit.onAuthenticated(user);
       emit(state.copyWith(status: SignupStatus.success));
+    } on SocialAuthCanceledException {
+      emit(state.copyWith(status: SignupStatus.initial));
     } on AccountPendingDeletionException catch (e) {
       emit(
         state.copyWith(
           status: SignupStatus.pendingDeletion,
           pendingDeletionPurgeAt: e.purgeAt,
-          pendingDeletionProvider: 'google',
+          pendingDeletionProvider: provider.name,
         ),
       );
     } on ApiException catch (e) {
@@ -129,11 +111,11 @@ class SignupCubit extends Cubit<SignupState> {
         state.copyWith(status: SignupStatus.failure, errorMessage: e.message),
       );
     } catch (e, stackTrace) {
-      AppLogger.error('Google sign-in failed', e, stackTrace);
+      AppLogger.error('${provider.name} sign-up failed', e, stackTrace);
       emit(
         state.copyWith(
           status: SignupStatus.failure,
-          errorMessage: 'Google sign-in failed. Please try again.',
+          errorMessage: 'Sign-up failed. Please try again.',
         ),
       );
     }

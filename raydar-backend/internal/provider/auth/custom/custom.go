@@ -164,6 +164,14 @@ func (p *CustomAuthProvider) GoogleIDTokenVerifier() social.IDTokenVerifier {
 	return idv
 }
 
+// AppleEnabled reports whether Apple Sign In is configured. When true, an Apple
+// refresh-token encryptor must be wired via WithAppleEncryptor for token storage
+// and revocation at account deletion to work.
+func (p *CustomAuthProvider) AppleEnabled() bool {
+	_, ok := p.socialVerifiers[domain.SocialApple]
+	return ok
+}
+
 func (p *CustomAuthProvider) Signup(ctx context.Context, email, pw string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	if err := password.Validate(pw); err != nil {
 		return nil, nil, domain.NewValidationError(ProviderName, "Signup", err.Error(), err)

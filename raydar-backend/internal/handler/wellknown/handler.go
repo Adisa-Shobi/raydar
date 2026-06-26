@@ -6,12 +6,14 @@ import (
 )
 
 type Handler struct {
-	config config.ServerConfig
+	config      config.ServerConfig
+	appleTeamID string
 }
 
-func NewHandler(cfg config.ServerConfig) *Handler {
+func NewHandler(cfg config.ServerConfig, appleTeamID string) *Handler {
 	return &Handler{
-		config: cfg,
+		config:      cfg,
+		appleTeamID: appleTeamID,
 	}
 }
 
@@ -24,7 +26,7 @@ func (h *Handler) AppleAppSiteAssociation(c *fiber.Ctx) error {
 	details := make([]fiber.Map, 0, len(h.config.IOSAppBundleIDs))
 	for _, bundleID := range h.config.IOSAppBundleIDs {
 		details = append(details, fiber.Map{
-			"appID":      h.config.AppleTeamID + "." + bundleID,
+			"appID":      h.appleTeamID + "." + bundleID,
 			"components": []fiber.Map{{"/": "/*"}},
 		})
 	}
