@@ -1,15 +1,32 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/events/app_event.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_state.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 
 class DashboardCubit extends Cubit<DashboardState> {
-  DashboardCubit({required DashboardRepository repository})
-    : _repo = repository,
-      super(const DashboardState());
+  DashboardCubit({
+    required DashboardRepository repository,
+    required AppEventBus appEventBus,
+  }) : _repo = repository,
+       super(const DashboardState()) {
+    _appEventSub = appEventBus.on<TransactionUpdatedEvent>().listen((_) {
+      refresh();
+    });
+  }
 
   final DashboardRepository _repo;
+  StreamSubscription<AppEvent>? _appEventSub;
+
+  @override
+  Future<void> close() {
+    _appEventSub?.cancel();
+    return super.close();
+  }
 
   Future<void> loadDashboard() async {
     emit(state.copyWith(status: DashboardStatus.loading));

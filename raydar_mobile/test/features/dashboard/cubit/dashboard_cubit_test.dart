@@ -2,6 +2,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/events/app_event.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_cubit.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_state.dart';
 
@@ -9,12 +10,18 @@ import '../../../helpers/mocks.dart';
 
 void main() {
   late MockDashboardRepository repository;
+  late MockAppEventBus appEventBus;
 
   setUp(() {
     repository = MockDashboardRepository();
+    appEventBus = MockAppEventBus();
+    when(
+      () => appEventBus.on<TransactionUpdatedEvent>(),
+    ).thenAnswer((_) => const Stream.empty());
   });
 
-  DashboardCubit buildCubit() => DashboardCubit(repository: repository);
+  DashboardCubit buildCubit() =>
+      DashboardCubit(repository: repository, appEventBus: appEventBus);
 
   group('DashboardCubit', () {
     test('initial state is correct', () {

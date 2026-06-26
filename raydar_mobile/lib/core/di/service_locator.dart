@@ -9,6 +9,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raydar_mobile/core/config/config.dart';
 import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
@@ -60,6 +61,9 @@ Future<void> setupDependencies() async {
       billing: sl<BillingService>(),
     ),
   );
+
+  // App Event Bus
+  sl.registerLazySingleton<AppEventBus>(() => AppEventBus());
 
   // Conversion event bus
   final prefs = await SharedPreferences.getInstance();

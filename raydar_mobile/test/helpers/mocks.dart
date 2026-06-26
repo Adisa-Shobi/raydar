@@ -21,6 +21,9 @@ import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
 import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
+
+class MockAppEventBus extends Mock implements AppEventBus {}
 
 class MockAuthRepository extends Mock implements AuthRepository {}
 
