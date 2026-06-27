@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/utils/date_formatter.dart';
-import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
-import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
-import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
+import 'package:raydar_mobile/features/auth/widgets/password_text_field.dart';
+import 'package:raydar_mobile/features/settings/cubit/pending_deletion_cubit.dart';
+import 'package:raydar_mobile/features/settings/cubit/pending_deletion_state.dart';
 
-class PendingDeletionScreen extends StatefulWidget {
+class PendingDeletionScreen extends StatelessWidget {
   const PendingDeletionScreen({
     required this.purgeAt,
     required this.provider,
@@ -25,226 +26,211 @@ class PendingDeletionScreen extends StatefulWidget {
   final String email;
 
   @override
-  State<PendingDeletionScreen> createState() => _PendingDeletionScreenState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) => PendingDeletionCubit(
+        repository: context.read<AuthRepository>(),
+        authCubit: context.read<AuthCubit>(),
+        socialAuthService: sl<SocialAuthService>(),
+      ),
+      child: _PendingDeletionView(
+        purgeAt: purgeAt,
+        provider: provider,
+        email: email,
+      ),
+    );
+  }
 }
 
-class _PendingDeletionScreenState extends State<PendingDeletionScreen> {
-  final _passwordController = TextEditingController();
-  bool _obscurePassword = true;
-  bool _isLoading = false;
-  bool _showPasswordField = false;
-  String? _errorMessage;
+class _PendingDeletionView extends StatelessWidget {
+  const _PendingDeletionView({
+    required this.purgeAt,
+    required this.provider,
+    required this.email,
+  });
+
+  final DateTime purgeAt;
+  final String provider;
+  final String email;
+
+  bool get _isPasswordAccount => provider == 'custom';
 
   @override
-  void dispose() {
-    _passwordController.dispose();
-    super.dispose();
+  Widget build(BuildContext context) {
+    return AppScaffold(
+      body: BlocConsumer<PendingDeletionCubit, PendingDeletionState>(
+        listenWhen: (prev, curr) => prev.status != curr.status,
+        listener: (context, state) {
+          // Success navigation is handled by AuthCubit state change propagating to Router
+        },
+        builder: (context, state) {
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.symmetric(
+                horizontal: AppSpacing.xl.w,
+                vertical: AppSpacing.xxxl.h,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _PendingDeletionHeader(purgeAt: purgeAt),
+                  AppSpacing.verticalXl,
+                  _DaysRemainingCard(daysRemaining: daysUntil(purgeAt)),
+                  AppSpacing.verticalXl,
+                  const TintedCallout(
+                    message:
+                        'You can restore your account any time before the deletion date by signing back in and confirming.',
+                  ),
+                  if (state.errorMessage != null)
+                    _PendingDeletionErrorBanner(message: state.errorMessage!),
+                  if (_isPasswordAccount && state.showPasswordField)
+                    const _PasswordRestoreSection(),
+                  AppSpacing.verticalXxl,
+                  _ActionButtons(
+                    isPasswordAccount: _isPasswordAccount,
+                    email: email,
+                    provider: provider,
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
+}
 
-  bool get _isPasswordAccount => widget.provider == 'custom';
+class _PendingDeletionHeader extends StatelessWidget {
+  const _PendingDeletionHeader({required this.purgeAt});
 
-  String get _formattedDate => formatPurgeDate(widget.purgeAt);
-
-  int get _daysRemaining => daysUntil(widget.purgeAt);
-
-  Future<void> _restoreWithPassword() async {
-    if (_passwordController.text.isEmpty) return;
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-    try {
-      final repo = context.read<AuthRepository>();
-      final user = await repo.reactivate(
-        email: widget.email,
-        password: _passwordController.text,
-      );
-      if (mounted) {
-        context.read<AuthCubit>().onAuthenticated(user);
-      }
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = e.message;
-          _passwordController.clear();
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _restoreWithSocial() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-    final repo = context.read<AuthRepository>();
-    try {
-      final provider = SocialProvider.values.byName(widget.provider);
-      final result = await context.read<SocialAuthService>().getAuthCode(
-        provider,
-      );
-
-      final user = await repo.socialLogin(
-        provider: widget.provider,
-        code: result.authCode,
-        idToken: result.idToken,
-        reactivate: true,
-      );
-      if (mounted) {
-        context.read<AuthCubit>().onAuthenticated(user);
-      }
-    } on SocialAuthCanceledException {
-      if (mounted) setState(() => _isLoading = false);
-      return;
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = e.message;
-        });
-      }
-    } catch (e, stackTrace) {
-      AppLogger.error('Social reactivation failed', e, stackTrace);
-      if (mounted) {
-        setState(() {
-          _errorMessage = 'Sign-in failed. Please try again.';
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _keepDeleting() async {
-    await context.read<AuthCubit>().logout();
-  }
+  final DateTime purgeAt;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colorScheme;
-
-    return AppScaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            AppSpacing.xl.w,
-            AppSpacing.xxxl.h,
-            AppSpacing.xl.w,
-            AppSpacing.xxxl.h,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                Icons.schedule_outlined,
-                size: 40.r,
-                color: colors.onSurfaceVariant,
-              ),
-              AppSpacing.verticalLg,
-              Text(
-                'Deletion scheduled',
-                style: context.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              AppSpacing.verticalSm,
-              Text(
-                'Your account is scheduled for permanent deletion on $_formattedDate.',
-                style: context.textTheme.bodyMedium?.copyWith(
-                  color: context.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              AppSpacing.verticalXl,
-              _DaysRemainingCard(daysRemaining: _daysRemaining),
-              AppSpacing.verticalXl,
-              const TintedCallout(
-                message:
-                    'You can restore your account any time before the deletion date by signing back in and confirming.',
-              ),
-              if (_errorMessage != null) ...[
-                AppSpacing.verticalLg,
-                ErrorBanner(message: _errorMessage!),
-              ],
-              if (_isPasswordAccount && _showPasswordField) ...[
-                AppSpacing.verticalXl,
-                const SectionLabel('Restore with your password'),
-                AppSpacing.verticalMd,
-                AppTextField(
-                  controller: _passwordController,
-                  hint: 'Password',
-                  obscureText: _obscurePassword,
-                  onChanged: (_) => setState(() {}),
-                  suffixIcon: GestureDetector(
-                    onTap: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                    child: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 20.r,
-                    ),
-                  ),
-                ),
-              ],
-              AppSpacing.verticalXxl,
-              SizedBox(
-                width: double.infinity,
-                child: _isPasswordAccount
-                    ? (_showPasswordField
-                          ? FilledButton(
-                              onPressed:
-                                  _isLoading || _passwordController.text.isEmpty
-                                  ? null
-                                  : _restoreWithPassword,
-                              child: _isLoading
-                                  ? SizedBox(
-                                      width: 20.r,
-                                      height: 20.r,
-                                      child: const CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Text('Restore account'),
-                            )
-                          : FilledButton(
-                              onPressed: _isLoading
-                                  ? null
-                                  : () => setState(
-                                      () => _showPasswordField = true,
-                                    ),
-                              child: const Text('Restore account'),
-                            ))
-                    : FilledButton(
-                        onPressed: _isLoading ? null : _restoreWithSocial,
-                        child: _isLoading
-                            ? SizedBox(
-                                width: 20.r,
-                                height: 20.r,
-                                child: const CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text('Restore account'),
-                      ),
-              ),
-              AppSpacing.verticalMd,
-              SizedBox(
-                width: double.infinity,
-                child: TextButton(
-                  onPressed: _isLoading ? null : _keepDeleting,
-                  child: Text(
-                    'Keep deleting',
-                    style: context.textTheme.labelLarge?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          Icons.schedule_outlined,
+          size: 40.r,
+          color: colors.onSurfaceVariant,
+        ),
+        AppSpacing.verticalLg,
+        Text(
+          'Deletion scheduled',
+          style: context.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w700,
           ),
         ),
-      ),
+        AppSpacing.verticalSm,
+        Text(
+          'Your account is scheduled for permanent deletion on ${formatPurgeDate(purgeAt)}.',
+          style: context.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PendingDeletionErrorBanner extends StatelessWidget {
+  const _PendingDeletionErrorBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        AppSpacing.verticalLg,
+        ErrorBanner(message: message),
+      ],
+    );
+  }
+}
+
+class _PasswordRestoreSection extends StatelessWidget {
+  const _PasswordRestoreSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<PendingDeletionCubit>();
+    final state = context.watch<PendingDeletionCubit>().state;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AppSpacing.verticalXl,
+        const SectionLabel('Restore with your password'),
+        AppSpacing.verticalMd,
+        PasswordTextField(
+          label: 'Password',
+          hint: 'Enter password',
+          obscureText: state.obscurePassword,
+          onChanged: cubit.passwordChanged,
+          onToggleVisibility: cubit.togglePasswordVisibility,
+        ),
+      ],
+    );
+  }
+}
+
+class _ActionButtons extends StatelessWidget {
+  const _ActionButtons({
+    required this.isPasswordAccount,
+    required this.email,
+    required this.provider,
+  });
+
+  final bool isPasswordAccount;
+  final String email;
+  final String provider;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<PendingDeletionCubit>();
+    final state = context.watch<PendingDeletionCubit>().state;
+    final isLoading = state.status == PendingDeletionStatus.loading;
+
+    void Function()? onPressed;
+
+    if (isLoading) {
+      onPressed = null;
+    } else if (isPasswordAccount) {
+      if (state.showPasswordField) {
+        onPressed = state.password.isEmpty
+            ? null
+            : () => cubit.restoreWithPassword(email);
+      } else {
+        onPressed = cubit.showPasswordField;
+      }
+    } else {
+      onPressed = () => cubit.restoreWithSocial(provider);
+    }
+
+    return Column(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: AppButton(
+            label: 'Restore account',
+            isLoading: isLoading,
+            onPressed: onPressed,
+          ),
+        ),
+        AppSpacing.verticalMd,
+        SizedBox(
+          width: double.infinity,
+          child: AppButton(
+            variant: AppButtonVariant.text,
+            label: 'Keep deleting',
+            onPressed: isLoading ? null : cubit.keepDeleting,
+          ),
+        ),
+      ],
     );
   }
 }
