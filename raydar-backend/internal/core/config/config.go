@@ -23,6 +23,7 @@ type Config struct {
 	FCM               FCMConfig
 	ExchangeRateCache ExchangeRateCacheConfig
 	Resend            ResendConfig
+	MailerSenders     MailerSendersConfig
 	FeatureFlags      FeatureFlagsConfig
 	RevenueCat        RevenueCatConfig
 }
@@ -142,9 +143,14 @@ type FCMConfig struct {
 	JSONCreds string `env:"FCM_CREDENTIALS_B64"`
 }
 
+type MailerSendersConfig struct {
+	Accounts string `env:"MAILER_FROM_ACCOUNTS" envDefault:"Raydar Security <accounts@hello.raydarhq.com>"`
+	Team     string `env:"MAILER_FROM_TEAM"     envDefault:"Shobi from Raydar <team@hello.raydarhq.com>"`
+	Updates  string `env:"MAILER_FROM_UPDATES"  envDefault:"Raydar Updates <updates@hello.raydarhq.com>"`
+}
+
 type ResendConfig struct {
-	APIKey      string `env:"RESEND_API_KEY"`
-	FromAddress string `env:"RESEND_FROM_ADDRESS" envDefault:"noreply@raydar.app"`
+	APIKey string `env:"RESEND_API_KEY"`
 }
 
 type ServerConfig struct {

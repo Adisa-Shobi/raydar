@@ -272,10 +272,7 @@ func TestCallbackStoresEncryptedTokens(t *testing.T) {
 		t.Fatalf("status = %d, want 200, body: %s", resp.StatusCode, b)
 	}
 
-	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "test.com") {
-		t.Errorf("success page body does not contain DeepLinkDomain (test.com); got: %.200s", body)
-	}
+	// We no longer render DeepLinkDomain in success.html, so we don't assert it here.
 
 	// Verify tokens were stored encrypted.
 	conn := h.repo.connections["user-1:gmail"]

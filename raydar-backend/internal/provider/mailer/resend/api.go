@@ -24,7 +24,7 @@ type sendResponse struct {
 
 func (p *Provider) Send(ctx context.Context, msg domain.MailMessage) (*domain.MailReceipt, *domain.ProviderError) {
 	payload := sendRequest{
-		From:    p.fromAddress,
+		From:    msg.From,
 		To:      []string{msg.To},
 		Subject: msg.Subject,
 		HTML:    msg.HTMLBody,

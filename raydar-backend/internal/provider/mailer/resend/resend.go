@@ -10,9 +10,8 @@ const ProviderName = "resend"
 var _ mailer.MailerProvider = (*Provider)(nil)
 
 type Provider struct {
-	apiKey      string
-	fromAddress string
-	baseURL     string
+	apiKey  string
+	baseURL string
 }
 
 func New(cfg config.ResendConfig) *Provider {
@@ -26,9 +25,8 @@ func NewWithBaseURL(cfg config.ResendConfig, baseURL string) *Provider {
 
 func newProvider(cfg config.ResendConfig, baseURL string) *Provider {
 	return &Provider{
-		apiKey:      cfg.APIKey,
-		fromAddress: cfg.FromAddress,
-		baseURL:     baseURL,
+		apiKey:  cfg.APIKey,
+		baseURL: baseURL,
 	}
 }
 

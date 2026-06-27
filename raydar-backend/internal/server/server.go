@@ -102,7 +102,11 @@ func New(deps Deps) (*Server, error) {
 				mailerProv = mp
 			}
 		}
-		mailSvc := mailerPkg.NewService(mailerProv, sharedRenderer, deps.Logger)
+		mailSvc := mailerPkg.NewService(mailerProv, sharedRenderer, deps.Logger, mailerPkg.Senders{
+			Accounts: deps.Config.MailerSenders.Accounts,
+			Team:     deps.Config.MailerSenders.Team,
+			Updates:  deps.Config.MailerSenders.Updates,
+		})
 
 		authSvc := service.NewAuthService(deps.AuthProvider, mailSvc, deps.Logger)
 
