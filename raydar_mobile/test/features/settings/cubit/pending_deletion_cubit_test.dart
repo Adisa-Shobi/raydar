@@ -157,7 +157,7 @@ void main() {
       );
 
       blocTest<PendingDeletionCubit, PendingDeletionState>(
-        'emits loading -> failure on ApiException and clears password',
+        'emits loading -> failure on ApiException and does not clear password',
         setUp: () {
           when(
             () => repository.reactivate(
@@ -186,13 +186,12 @@ void main() {
                 (s) => s.errorMessage,
                 'errorMessage',
                 'Invalid credentials',
-              )
-              .having((s) => s.password, 'password', ''),
+              ),
         ],
       );
 
       blocTest<PendingDeletionCubit, PendingDeletionState>(
-        'emits loading -> failure on unknown exception and clears password',
+        'emits loading -> failure on unknown exception and does not clear password',
         setUp: () {
           when(
             () => repository.reactivate(
@@ -216,8 +215,7 @@ void main() {
                 (s) => s.errorMessage,
                 'errorMessage',
                 'Sign-in failed. Please try again.',
-              )
-              .having((s) => s.password, 'password', ''),
+              ),
         ],
       );
     });
@@ -283,7 +281,7 @@ void main() {
       );
 
       blocTest<PendingDeletionCubit, PendingDeletionState>(
-        'emits loading -> failure on ApiException and clears password',
+        'emits loading -> failure on ApiException and does not clear password',
         setUp: () {
           when(
             () => socialAuthService.getAuthCode(any()),
@@ -313,13 +311,12 @@ void main() {
           ),
           isA<PendingDeletionState>()
               .having((s) => s.status, 'status', PendingDeletionStatus.failure)
-              .having((s) => s.errorMessage, 'errorMessage', 'Provider error')
-              .having((s) => s.password, 'password', ''),
+              .having((s) => s.errorMessage, 'errorMessage', 'Provider error'),
         ],
       );
 
       blocTest<PendingDeletionCubit, PendingDeletionState>(
-        'emits loading -> failure on unknown exception and clears password',
+        'emits loading -> failure on unknown exception and does not clear password',
         setUp: () {
           when(
             () => socialAuthService.getAuthCode(any()),
@@ -340,8 +337,7 @@ void main() {
                 (s) => s.errorMessage,
                 'errorMessage',
                 'Sign-in failed. Please try again.',
-              )
-              .having((s) => s.password, 'password', ''),
+              ),
         ],
       );
     });

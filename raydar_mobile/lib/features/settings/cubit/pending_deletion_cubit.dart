@@ -50,7 +50,6 @@ class PendingDeletionCubit extends Cubit<PendingDeletionState> {
         state.copyWith(
           status: PendingDeletionStatus.failure,
           errorMessage: e.message,
-          password: '',
         ),
       );
     } catch (e, stackTrace) {
@@ -82,7 +81,6 @@ class PendingDeletionCubit extends Cubit<PendingDeletionState> {
         state.copyWith(
           status: PendingDeletionStatus.failure,
           errorMessage: e.message,
-          password: '',
         ),
       );
     } catch (e, stackTrace) {
@@ -96,7 +94,6 @@ class PendingDeletionCubit extends Cubit<PendingDeletionState> {
       state.copyWith(
         status: PendingDeletionStatus.failure,
         errorMessage: 'Sign-in failed. Please try again.',
-        password: '',
       ),
     );
   }
