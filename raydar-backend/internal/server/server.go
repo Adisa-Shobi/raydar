@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"log/slog"
 	"net/http"
@@ -59,6 +60,8 @@ import (
 	emailIngestion "github.com/shobi/raydar-backend/internal/worker/ingestion"
 	notificationWorkerPkg "github.com/shobi/raydar-backend/internal/worker/notification"
 	submissioncleanup "github.com/shobi/raydar-backend/internal/worker/submissioncleanup"
+
+	"github.com/shobi/raydar-backend/internal/middleware/pubsubauth"
 )
 
 // Server owns the Fiber app lifecycle and all domain wiring.
@@ -320,7 +323,20 @@ func New(deps Deps) (*Server, error) {
 				fallbackSweepWorker = emailIngestion.NewFallbackSweepWorker(repo, ingestionSvc, fallbackInterval, deps.Logger)
 			}
 
-			webhookHandler.NewHandler(ingestionSvc, deps.Logger).RegisterRoutes(api)
+			var authMw fiber.Handler
+			if deps.Config.Ingestion.WebhookAudience != "" {
+				var err error
+				authMw, err = pubsubauth.New(deps.Config.Ingestion.WebhookAudience, deps.Logger)
+				if err != nil {
+					return nil, fmt.Errorf("failed to initialize pubsubauth middleware: %w", err)
+				}
+			}
+
+			wh := webhookHandler.NewHandler(ingestionSvc, deps.Logger)
+			wh.RegisterRoutes(api, webhookHandler.ProviderRoute{
+				Name:       "gmail",
+				Middleware: authMw,
+			})
 			onboardingHandler.NewHandler(ingestionSvc, uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		}
 	}

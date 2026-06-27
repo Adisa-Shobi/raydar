@@ -57,6 +57,7 @@ type IngestionConfig struct {
 	Mode                         string `env:"EMAIL_INGESTION_MODE"            envDefault:"immediate"`
 	SweepIntervalSeconds         int    `env:"SWEEP_INTERVAL_SECONDS"          envDefault:"120"`
 	FallbackSweepIntervalSeconds int    `env:"FALLBACK_SWEEP_INTERVAL_SECONDS" envDefault:"1800"`
+	WebhookAudience              string `env:"WEBHOOK_AUDIENCE"                envDefault:""`
 }
 
 const (
