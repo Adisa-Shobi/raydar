@@ -33,7 +33,10 @@ func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 func setupWebhook(nh *mockNotificationHandler) *fiber.App {
 	app := fiber.New()
 	wh := webhookhandler.NewHandler(nh, discardLogger())
-	wh.RegisterRoutes(app)
+	wh.RegisterRoutes(app,
+		webhookhandler.ProviderRoute{Name: "gmail"},
+		webhookhandler.ProviderRoute{Name: "outlook"},
+	)
 	return app
 }
 
