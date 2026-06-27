@@ -17,13 +17,13 @@ func newTestServer(handler http.HandlerFunc) (*httptest.Server, *resend.Provider
 	srv := httptest.NewServer(handler)
 	p := resend.NewWithBaseURL(config.ResendConfig{
 		APIKey:      "test-api-key",
-		FromAddress: "noreply@test.com",
 	}, srv.URL)
 	return srv, p
 }
 
 func testMsg() domain.MailMessage {
 	return domain.MailMessage{
+		From:     "noreply@test.com",
 		To:       "user@example.com",
 		Subject:  "Test Subject",
 		HTMLBody: "<p>Hello</p>",
@@ -168,7 +168,6 @@ func TestSendNetworkError(t *testing.T) {
 
 	p := resend.NewWithBaseURL(config.ResendConfig{
 		APIKey:      "test-api-key",
-		FromAddress: "noreply@test.com",
 	}, url)
 
 	_, provErr := p.Send(t.Context(), testMsg())

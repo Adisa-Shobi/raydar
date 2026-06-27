@@ -167,12 +167,20 @@ func discardLogger() *slog.Logger {
 
 // nilMail returns a no-op mail service for tests that don't exercise email dispatch.
 func nilMail() *mailer.Service {
-	return mailer.NewService(nil, nil, discardLogger())
+	return mailer.NewService(nil, nil, discardLogger(), mailer.Senders{
+		Accounts: "test@raydarhq.com",
+		Team:     "test@raydarhq.com",
+		Updates:  "test@raydarhq.com",
+	})
 }
 
 // mockMail wraps a mock MailerProvider in a mailer.Service for email-dispatch tests.
 func mockMail(p *mockMailerProvider) *mailer.Service {
-	return mailer.NewService(p, mailer.NewRenderer(), discardLogger())
+	return mailer.NewService(p, mailer.NewRenderer(), discardLogger(), mailer.Senders{
+		Accounts: "test@raydarhq.com",
+		Team:     "test@raydarhq.com",
+		Updates:  "test@raydarhq.com",
+	})
 }
 
 func TestSignupDelegates(t *testing.T) {

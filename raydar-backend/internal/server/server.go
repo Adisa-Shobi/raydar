@@ -102,7 +102,11 @@ func New(deps Deps) (*Server, error) {
 				mailerProv = mp
 			}
 		}
-		mailSvc := mailerPkg.NewService(mailerProv, sharedRenderer, deps.Logger)
+		mailSvc := mailerPkg.NewService(mailerProv, sharedRenderer, deps.Logger, mailerPkg.Senders{
+			Accounts: deps.Config.MailerSenders.Accounts,
+			Team:     deps.Config.MailerSenders.Team,
+			Updates:  deps.Config.MailerSenders.Updates,
+		})
 
 		authSvc := service.NewAuthService(deps.AuthProvider, mailSvc, deps.Logger)
 
@@ -258,7 +262,11 @@ func New(deps Deps) (*Server, error) {
 					notifRenderer = sharedRenderer
 				}
 				notificationSvc = service.NewNotificationService(
-					notifProv, notifMailer, notifRepo, uSettingsSvc, deps.Pool, notifRenderer, deps.Logger,
+					notifProv, notifMailer, mailerPkg.Senders{
+						Accounts: deps.Config.MailerSenders.Accounts,
+						Team:     deps.Config.MailerSenders.Team,
+						Updates:  deps.Config.MailerSenders.Updates,
+					}, notifRepo, uSettingsSvc, deps.Pool, notifRenderer, deps.Logger,
 				)
 				notificationHandler.NewHandler(notificationSvc).RegisterRoutes(api, authH.RequireAuth())
 				// Wire notification capability into the submission service now that

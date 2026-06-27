@@ -30,6 +30,7 @@ const (
 type NotificationService struct {
 	push     notification.NotificationProvider
 	mailer   mailer.MailerProvider // may be nil when email is unconfigured
+	senders  rendererPkg.Senders
 	renderer *rendererPkg.Renderer // may be nil; used for category-specific templates
 	repo     notifrepo.Repository
 	settings *UserSettingsService
@@ -40,6 +41,7 @@ type NotificationService struct {
 func NewNotificationService(
 	push notification.NotificationProvider,
 	emailer mailer.MailerProvider,
+	senders rendererPkg.Senders,
 	repo notifrepo.Repository,
 	settings *UserSettingsService,
 	pool *pgxpool.Pool,
@@ -49,6 +51,7 @@ func NewNotificationService(
 	return &NotificationService{
 		push:     push,
 		mailer:   emailer,
+		senders:  senders,
 		renderer: renderer,
 		repo:     repo,
 		settings: settings,
@@ -187,6 +190,7 @@ func (s *NotificationService) SendDelivery(ctx context.Context, d notifrepo.DueD
 		}
 		htmlBody, textBody := s.renderEmailBody(ctx, d)
 		_, provErr := s.mailer.Send(ctx, domain.MailMessage{
+			From:     s.getSenderForCategory(d.Category),
 			To:       d.Email,
 			Subject:  d.Title,
 			HTMLBody: htmlBody,
@@ -237,6 +241,15 @@ func (s *NotificationService) renderEmailBody(ctx context.Context, d notifrepo.D
 			"error", err)
 	}
 	return "<p>" + html.EscapeString(d.Body) + "</p>", d.Body
+}
+
+func (s *NotificationService) getSenderForCategory(category string) string {
+	switch category {
+	case domain.CategorySecurity, domain.CategoryAccount, domain.CategoryTrial:
+		return s.senders.Accounts
+	default:
+		return s.senders.Updates
+	}
 }
 
 func (s *NotificationService) markSent(ctx context.Context, deliveryID, provider, receiptID string) error {

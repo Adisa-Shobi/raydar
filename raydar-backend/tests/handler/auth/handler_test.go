@@ -141,7 +141,11 @@ func discardLogger() *slog.Logger {
 
 // nilMail returns a no-op mail service for tests that don't exercise email dispatch.
 func nilMail() *mailerPkg.Service {
-	return mailerPkg.NewService(nil, nil, discardLogger())
+	return mailerPkg.NewService(nil, nil, discardLogger(), mailerPkg.Senders{
+		Accounts: "test@raydarhq.com",
+		Team:     "test@raydarhq.com",
+		Updates:  "test@raydarhq.com",
+	})
 }
 
 func passthroughRL() fiber.Handler { return func(c *fiber.Ctx) error { return c.Next() } }
