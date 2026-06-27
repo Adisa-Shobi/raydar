@@ -101,12 +101,13 @@
         </div>
         <h1>Account connected</h1>
         <p>Your account was successfully linked. You can securely return to the app.</p>
-        <a href="https://{{.DeepLinkDomain}}/oauth/success" class="button">Return to Raydar</a>
+        <a href="raydar://oauth/success" class="button">Return to Raydar</a>
     </div>
     <script>
+        // Use custom scheme to automatically close OAuth webviews safely.
         setTimeout(function() {
-            window.location.href = "https://{{.DeepLinkDomain}}/oauth/success";
-        }, 300);
+            window.location.href = "raydar://oauth/success";
+        }, 100);
     </script>
 </body>
 </html>
