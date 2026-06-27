@@ -262,7 +262,11 @@ func New(deps Deps) (*Server, error) {
 					notifRenderer = sharedRenderer
 				}
 				notificationSvc = service.NewNotificationService(
-					notifProv, notifMailer, notifRepo, uSettingsSvc, deps.Pool, notifRenderer, deps.Logger,
+					notifProv, notifMailer, mailerPkg.Senders{
+						Accounts: deps.Config.MailerSenders.Accounts,
+						Team:     deps.Config.MailerSenders.Team,
+						Updates:  deps.Config.MailerSenders.Updates,
+					}, notifRepo, uSettingsSvc, deps.Pool, notifRenderer, deps.Logger,
 				)
 				notificationHandler.NewHandler(notificationSvc).RegisterRoutes(api, authH.RequireAuth())
 				// Wire notification capability into the submission service now that

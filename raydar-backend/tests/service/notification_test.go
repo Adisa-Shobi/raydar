@@ -310,7 +310,7 @@ func newTestTransactionService(
 	// prov doubles as the push provider and the notification repo (pool=nil →
 	// Dispatch writes run on the provided ctx).
 	notifSvc := service.NewNotificationService(
-		prov, nil, prov, uSettingsSvc, nil, nil, slog.New(slog.DiscardHandler),
+		prov, nil, mailerPkg.Senders{Updates: "updates@test.com", Accounts: "accounts@test.com"}, prov, uSettingsSvc, nil, nil, slog.New(slog.DiscardHandler),
 	)
 
 	return service.NewTransactionService(txnRepo, nil, nil, erSvc, uSettingsSvc, notifSvc, tracker, nil, slog.New(slog.DiscardHandler))
@@ -892,7 +892,7 @@ func newNotifSvcWithRenderer(prov *mockNotificationProvider, fm *fakeMailer) *se
 	uSettingsSvc := service.NewUserSettingsService(uRepo, slog.New(slog.DiscardHandler))
 	renderer := mailerPkg.NewRenderer()
 	return service.NewNotificationService(
-		prov, fm, prov, uSettingsSvc, nil, renderer, slog.New(slog.DiscardHandler),
+		prov, fm, mailerPkg.Senders{Updates: "updates@test.com", Accounts: "accounts@test.com"}, prov, uSettingsSvc, nil, renderer, slog.New(slog.DiscardHandler),
 	)
 }
 
