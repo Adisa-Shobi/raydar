@@ -1,5 +1,6 @@
 // Barrel export for shared widgets.
 export 'app_button.dart';
+export 'app_network_image.dart';
 export 'drag_handle.dart';
 export 'app_scaffold.dart';
 export 'bottom_nav_bar.dart';
