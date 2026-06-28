@@ -5,6 +5,7 @@ import 'package:raydar_mobile/core/models/connected_provider.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/app_button.dart';
+import 'package:raydar_mobile/core/widgets/app_network_image.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 class ConnectedAccountsList extends StatelessWidget {
@@ -120,8 +121,8 @@ class _ProviderIcon extends StatelessWidget {
       child: ClipOval(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.sm.r),
-          child: Image.network(
-            url,
+          child: AppNetworkImage(
+            imageUrl: url,
             fit: BoxFit.contain,
             errorBuilder: (_, _, _) => Icon(
               Icons.mail_outline,
