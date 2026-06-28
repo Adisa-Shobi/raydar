@@ -109,11 +109,16 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 }
 
 func (r *pgRepository) Insert(ctx context.Context, name, email, passwordHash string) (string, error) {
+	var nameArg *string
+	if name != "" {
+		nameArg = &name
+	}
+
 	var id string
 	err := database.From(ctx, r.db).QueryRow(ctx, `
 		INSERT INTO users (name, email, auth_provider, auth_provider_id, password_hash)
 		VALUES ($1, $2, 'custom', $2, $3)
-		RETURNING id`, name, email, passwordHash).Scan(&id)
+		RETURNING id`, nameArg, email, passwordHash).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("inserting user: %w", err)
 	}
@@ -121,11 +126,16 @@ func (r *pgRepository) Insert(ctx context.Context, name, email, passwordHash str
 }
 
 func (r *pgRepository) InsertSocialUser(ctx context.Context, name, email, provider, providerID string) (string, error) {
+	var nameArg *string
+	if name != "" {
+		nameArg = &name
+	}
+
 	var id string
 	err := database.From(ctx, r.db).QueryRow(ctx, `
 		INSERT INTO users (name, email, auth_provider, auth_provider_id, email_verified)
 		VALUES ($1, $2, $3, $4, true)
-		RETURNING id`, name, email, provider, providerID).Scan(&id)
+		RETURNING id`, nameArg, email, provider, providerID).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("inserting social user: %w", err)
 	}
@@ -231,7 +241,7 @@ func (r *pgRepository) UpdateSettings(ctx context.Context, userID string, params
 		SET timezone                 = COALESCE($2, timezone),
 		    date_format              = COALESCE($3, date_format),
 		    base_currency            = COALESCE($4, base_currency),
-		    country_of_residence     = COALESCE($5, country_of_residence),
+		    country_of_residence     = NULLIF(COALESCE($5, country_of_residence), ''),
 		    countries_of_banking     = COALESCE($6::text[], countries_of_banking),
 		    notification_preferences = COALESCE($7, notification_preferences)
 		WHERE id = $1
