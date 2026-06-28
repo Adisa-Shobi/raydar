@@ -89,7 +89,10 @@ class SecureStorageService {
   }) async {
     await Future.wait([
       _storage.write(key: StorageKeys.userId, value: userId),
-      if (name != null) _storage.write(key: StorageKeys.userName, value: name),
+      if (name != null && name.isNotEmpty)
+        _storage.write(key: StorageKeys.userName, value: name)
+      else
+        _storage.delete(key: StorageKeys.userName),
       _storage.write(key: StorageKeys.userEmail, value: email),
       _storage.write(key: StorageKeys.userProvider, value: provider),
       _storage.write(
