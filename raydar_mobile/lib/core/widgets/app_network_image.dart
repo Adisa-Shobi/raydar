@@ -20,6 +20,7 @@ class AppNetworkImage extends StatelessWidget {
         imageUrl,
         fit: fit,
         placeholderBuilder: (context) => const SizedBox(),
+        errorBuilder: errorBuilder,
       );
     } else {
       return Image.network(imageUrl, fit: fit, errorBuilder: errorBuilder);
