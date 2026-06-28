@@ -427,8 +427,14 @@ func (p *CustomAuthProvider) RefreshToken(ctx context.Context, refreshToken stri
 }
 
 func (p *CustomAuthProvider) toAuthUser(u *user.User) *domain.AuthUser {
+	name := ""
+	if u.Name != nil {
+		name = *u.Name
+	}
+
 	return &domain.AuthUser{
 		ID:                 u.ID,
+		Name:               name,
 		Email:              u.Email,
 		Provider:           ProviderName,
 		EmailVerified:      u.EmailVerified,
