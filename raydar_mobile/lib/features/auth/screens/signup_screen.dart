@@ -121,6 +121,7 @@ class _CredentialsStep extends StatelessWidget {
           AppSpacing.verticalLg,
         ],
         AppTextField(
+          initialValue: state.email,
           label: 'Email',
           hint: 'name@company.com',
           keyboardType: TextInputType.emailAddress,
@@ -130,6 +131,7 @@ class _CredentialsStep extends StatelessWidget {
         _PasswordSection(state: state),
         AppSpacing.verticalLg,
         PasswordTextField(
+          initialValue: state.confirmPassword,
           label: 'Confirm Password',
           hint: 'Repeat password',
           obscureText: state.obscureConfirmPassword,
@@ -185,6 +187,7 @@ class _ProfileStep extends StatelessWidget {
           AppSpacing.verticalLg,
         ],
         AppTextField(
+          initialValue: state.name,
           label: 'Full Name',
           hint: 'Your name',
           keyboardType: TextInputType.name,
@@ -232,6 +235,7 @@ class _PasswordSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PasswordTextField(
+          initialValue: state.password,
           label: 'Password',
           hint: 'Enter password',
           obscureText: state.obscurePassword,
