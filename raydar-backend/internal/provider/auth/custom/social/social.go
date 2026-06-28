@@ -5,6 +5,7 @@ import "context"
 // Identity holds the claims extracted from a verified OIDC ID token.
 type Identity struct {
 	Subject       string
+	Name          string
 	Email         string
 	EmailVerified bool
 	// RefreshToken is set only by Apple's auth-code exchange; nil for all other

@@ -162,6 +162,7 @@ void main() {
         'emits failure when email is empty',
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           password: 'password123',
           confirmPassword: 'password123',
           agreedToTerms: true,
@@ -182,6 +183,7 @@ void main() {
         'emits failure when email is invalid',
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'bad-email',
           password: 'password123',
           confirmPassword: 'password123',
@@ -201,6 +203,7 @@ void main() {
         'emits failure when password is too short',
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'test@example.com',
           password: 'short',
           confirmPassword: 'short',
@@ -220,6 +223,7 @@ void main() {
         'emits failure when passwords do not match',
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'test@example.com',
           password: 'password123',
           confirmPassword: 'different123',
@@ -239,6 +243,7 @@ void main() {
         'emits failure when terms not agreed',
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'test@example.com',
           password: 'password123',
           confirmPassword: 'password123',
@@ -258,6 +263,7 @@ void main() {
         setUp: () {
           when(
             () => repository.signup(
+              name: any(named: 'name'),
               email: any(named: 'email'),
               password: any(named: 'password'),
             ),
@@ -265,6 +271,7 @@ void main() {
         },
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'test@example.com',
           password: 'password123',
           confirmPassword: 'password123',
@@ -290,6 +297,7 @@ void main() {
         setUp: () {
           when(
             () => repository.signup(
+              name: any(named: 'name'),
               email: any(named: 'email'),
               password: any(named: 'password'),
             ),
@@ -302,6 +310,7 @@ void main() {
         },
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'test@example.com',
           password: 'password123',
           confirmPassword: 'password123',

@@ -137,6 +137,7 @@ class _PinUnlockViewState extends State<_PinUnlockView> {
           final cubit = context.read<PinUnlockCubit>();
           final lockState = context.watch<LockCubit>().state;
           final email = context.watch<AuthCubit>().state.userEmail ?? '';
+          final name = context.watch<AuthCubit>().state.userName ?? 'User';
 
           final isError = state.status == PinUnlockStatus.error;
           final isSuccess = state.status == PinUnlockStatus.success;
@@ -162,7 +163,7 @@ class _PinUnlockViewState extends State<_PinUnlockView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       AppSpacing.verticalXxl,
-                      _UnlockHeader(email: email),
+                      _UnlockHeader(email: email, name: name),
                       AppSpacing.verticalXxl,
                       PinDots(
                         length: cubit.pinLength,
@@ -228,9 +229,10 @@ class _PinUnlockViewState extends State<_PinUnlockView> {
 
 /// Identity header: avatar initials + greeting + the account email.
 class _UnlockHeader extends StatelessWidget {
-  const _UnlockHeader({required this.email});
+  const _UnlockHeader({required this.email, required this.name});
 
   final String email;
+  final String name;
 
   @override
   Widget build(BuildContext context) {
@@ -246,7 +248,7 @@ class _UnlockHeader extends StatelessWidget {
           ),
           alignment: Alignment.center,
           child: Text(
-            extractInitials(email),
+            extractInitials(name),
             style: context.textTheme.titleMedium?.copyWith(
               color: context.colorScheme.onSurfaceVariant,
               fontSize: 18.sp,
@@ -255,7 +257,7 @@ class _UnlockHeader extends StatelessWidget {
         ),
         SizedBox(height: AppSpacing.xl.h),
         PinScreenHeader(
-          title: 'Welcome back',
+          title: 'Welcome $name',
           subtitle: email.isEmpty ? null : email,
         ),
       ],

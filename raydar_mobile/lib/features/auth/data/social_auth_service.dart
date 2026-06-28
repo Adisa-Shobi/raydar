@@ -5,10 +5,11 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 class SocialAuthCanceledException implements Exception {}
 
 class SocialAuthResult {
-  const SocialAuthResult({required this.authCode, this.idToken});
+  const SocialAuthResult({required this.authCode, this.idToken, this.name});
 
   final String authCode;
   final String? idToken;
+  final String? name;
 }
 
 class SocialAuthService {
@@ -71,9 +72,19 @@ class SocialAuthService {
           AppleIDAuthorizationScopes.fullName,
         ],
       );
+      String? name;
+      if (credential.givenName != null || credential.familyName != null) {
+        name = [
+          credential.givenName,
+          credential.familyName,
+        ].where((part) => part != null && part.isNotEmpty).join(' ').trim();
+        if (name.isEmpty) name = null;
+      }
+
       return SocialAuthResult(
         authCode: credential.authorizationCode,
         idToken: credential.identityToken,
+        name: name,
       );
     } on SignInWithAppleAuthorizationException catch (e) {
       if (e.code == AuthorizationErrorCode.canceled) {

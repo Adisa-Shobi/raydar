@@ -32,8 +32,8 @@ class SettingsScreen extends StatelessWidget {
             ),
             children: [
               _ProfileCard(
+                name: state.userName ?? 'User',
                 email: state.userEmail ?? '',
-                provider: state.user?.provider ?? '',
               ),
               AppSpacing.verticalXl,
               if (sl<FeatureFlagsService>().isEnabled(Flag.plusPaywall)) ...[
@@ -177,10 +177,10 @@ Future<void> _showLogoutSheet(BuildContext context) async {
 }
 
 class _ProfileCard extends StatelessWidget {
-  const _ProfileCard({required this.email, required this.provider});
+  const _ProfileCard({required this.name, required this.email});
 
+  final String name;
   final String email;
-  final String provider;
 
   @override
   Widget build(BuildContext context) {
@@ -206,7 +206,7 @@ class _ProfileCard extends StatelessWidget {
             ),
             child: Center(
               child: Text(
-                extractInitials(email),
+                extractInitials(name),
                 style: context.textTheme.titleMedium?.copyWith(
                   color: colors.primary,
                 ),
@@ -219,14 +219,14 @@ class _ProfileCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  email,
+                  name,
                   style: context.textTheme.bodyLarge?.copyWith(
                     color: colors.primary,
                   ),
                 ),
                 AppSpacing.verticalXs,
                 Text(
-                  'Signed in with ${_formatProvider(provider)}',
+                  email,
                   style: context.textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),
@@ -237,11 +237,6 @@ class _ProfileCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  String _formatProvider(String provider) {
-    if (provider.isEmpty) return 'email';
-    return provider[0].toUpperCase() + provider.substring(1);
   }
 }
 

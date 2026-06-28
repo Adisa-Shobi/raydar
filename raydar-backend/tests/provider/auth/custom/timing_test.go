@@ -27,7 +27,7 @@ func TestVerifyEmailPadsToTimingFloor(t *testing.T) {
 	env := newTestEnvWithTimingFloor(t, testFloor)
 	ctx := context.Background()
 
-	user, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	user, _, provErr := env.provider.Signup(ctx, "Test User", "alice@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Signup: %v", provErr)
 	}
@@ -67,7 +67,7 @@ func TestResendEmailVerificationPadsToTimingFloor(t *testing.T) {
 	env := newTestEnvWithTimingFloor(t, testFloor)
 	ctx := context.Background()
 
-	user, _, provErr := env.provider.Signup(ctx, "carol@example.com", "strongpass123")
+	user, _, provErr := env.provider.Signup(ctx, "Test User", "carol@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Signup: %v", provErr)
 	}
@@ -84,7 +84,7 @@ func TestTimingFloorDisabledWhenZero(t *testing.T) {
 	env := newTestEnv(t) // floor = 0 (disabled)
 	ctx := context.Background()
 
-	user, _, provErr := env.provider.Signup(ctx, "dave@example.com", "strongpass123")
+	user, _, provErr := env.provider.Signup(ctx, "Test User", "dave@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Signup: %v", provErr)
 	}

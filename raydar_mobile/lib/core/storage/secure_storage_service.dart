@@ -78,6 +78,7 @@ class SecureStorageService {
 
   Future<void> saveUserInfo({
     required String userId,
+    String? name,
     required String email,
     required String provider,
     required bool emailVerified,
@@ -88,6 +89,10 @@ class SecureStorageService {
   }) async {
     await Future.wait([
       _storage.write(key: StorageKeys.userId, value: userId),
+      if (name != null && name.isNotEmpty)
+        _storage.write(key: StorageKeys.userName, value: name)
+      else
+        _storage.delete(key: StorageKeys.userName),
       _storage.write(key: StorageKeys.userEmail, value: email),
       _storage.write(key: StorageKeys.userProvider, value: provider),
       _storage.write(
@@ -122,6 +127,8 @@ class SecureStorageService {
   Future<String?> getUserId() => _storage.read(key: StorageKeys.userId);
 
   Future<String?> getUserEmail() => _storage.read(key: StorageKeys.userEmail);
+
+  Future<String?> getUserName() => _storage.read(key: StorageKeys.userName);
 
   Future<String?> getUserProvider() =>
       _storage.read(key: StorageKeys.userProvider);

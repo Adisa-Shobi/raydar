@@ -56,8 +56,6 @@ class _SignupView extends StatelessWidget {
             if (!isAuthenticated) {
               context.go(Routes.emailVerification, extra: state.email.trim());
             }
-            // Authenticated case (social login) is handled by the router
-            // redirect via AuthCubit state change.
           }
           final purgeAt = state.pendingDeletionPurgeAt;
           final provider = state.pendingDeletionProvider;
@@ -75,119 +73,177 @@ class _SignupView extends StatelessWidget {
           }
         },
         builder: (context, state) {
-          final cubit = context.read<SignupCubit>();
-          final isLoading = state.status == SignupStatus.loading;
-
-          Widget buildErrorBanner() {
-            return ErrorBanner(message: state.errorMessage!);
-          }
-
-          Widget buildEmailField() {
-            return AppTextField(
-              label: 'Email',
-              hint: 'name@company.com',
-              keyboardType: TextInputType.emailAddress,
-              onChanged: cubit.emailChanged,
-            );
-          }
-
-          Widget buildPasswordSection() {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PasswordTextField(
-                  label: 'Password',
-                  hint: 'Enter password',
-                  obscureText: state.obscurePassword,
-                  onChanged: cubit.passwordChanged,
-                  onToggleVisibility: cubit.togglePasswordVisibility,
-                ),
-                PasswordStrengthIndicator(strength: state.passwordStrength),
-              ],
-            );
-          }
-
-          Widget buildConfirmPasswordField() {
-            return PasswordTextField(
-              label: 'Confirm Password',
-              hint: 'Repeat password',
-              obscureText: state.obscureConfirmPassword,
-              onChanged: cubit.confirmPasswordChanged,
-              onToggleVisibility: cubit.toggleConfirmPasswordVisibility,
-            );
-          }
-
-          Widget buildTermsCheckbox() {
-            return _TermsCheckbox(
-              agreed: state.agreedToTerms,
-              onToggle: cubit.toggleTerms,
-            );
-          }
-
-          Widget buildSubmitButton() {
-            return SizedBox(
-              width: double.infinity,
-              child: AppButton(
-                onPressed: isLoading || !state.isFormValid
-                    ? null
-                    : cubit.signup,
-                label: 'Create Account',
-                isLoading: isLoading,
-              ),
-            );
-          }
-
-          Widget buildSocialLogin() {
-            return SocialLoginButtons(
-              onSocialPressed: cubit.signupWithSocial,
-              isLoading: isLoading,
-            );
-          }
-
-          Widget buildLoginLink() {
-            return AuthNavLink(
-              promptText: 'Already have an account? ',
-              actionText: 'Log In',
-              onTap: () => context.go(Routes.login),
-            );
-          }
-
           return SingleChildScrollView(
             child: SafeArea(
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const AuthHeader(
-                      title: 'Create Account',
-                      subtitle: 'Join Raydar to start tracking your finances',
-                    ),
-                    if (state.status == SignupStatus.failure &&
-                        state.errorMessage != null) ...[
-                      buildErrorBanner(),
-                      AppSpacing.verticalLg,
-                    ],
-                    buildEmailField(),
-                    AppSpacing.verticalLg,
-                    buildPasswordSection(),
-                    AppSpacing.verticalLg,
-                    buildConfirmPasswordField(),
-                    AppSpacing.verticalLg,
-                    buildTermsCheckbox(),
-                    AppSpacing.verticalXl,
-                    buildSubmitButton(),
-                    buildSocialLogin(),
-                    AppSpacing.verticalXxl,
-                    buildLoginLink(),
-                    const AuthFooter(),
-                  ],
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: state.currentStep == SignupStep.credentials
+                      ? KeyedSubtree(
+                          key: const ValueKey('credentials'),
+                          child: _CredentialsStep(state: state),
+                        )
+                      : KeyedSubtree(
+                          key: const ValueKey('profile'),
+                          child: _ProfileStep(state: state),
+                        ),
                 ),
               ),
             ),
           );
         },
       ),
+    );
+  }
+}
+
+class _CredentialsStep extends StatelessWidget {
+  const _CredentialsStep({required this.state});
+
+  final SignupState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<SignupCubit>();
+    final isLoading = state.status == SignupStatus.loading;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const AuthHeader(
+          title: 'Create Account',
+          subtitle: 'Enter your email and password to secure your account',
+        ),
+        if (state.status == SignupStatus.failure &&
+            state.errorMessage != null) ...[
+          ErrorBanner(message: state.errorMessage!),
+          AppSpacing.verticalLg,
+        ],
+        AppTextField(
+          initialValue: state.email,
+          label: 'Email',
+          hint: 'name@company.com',
+          keyboardType: TextInputType.emailAddress,
+          onChanged: cubit.emailChanged,
+        ),
+        AppSpacing.verticalLg,
+        _PasswordSection(state: state),
+        AppSpacing.verticalLg,
+        PasswordTextField(
+          initialValue: state.confirmPassword,
+          label: 'Confirm Password',
+          hint: 'Repeat password',
+          obscureText: state.obscureConfirmPassword,
+          onChanged: cubit.confirmPasswordChanged,
+          onToggleVisibility: cubit.toggleConfirmPasswordVisibility,
+        ),
+        AppSpacing.verticalXl,
+        SizedBox(
+          width: double.infinity,
+          child: AppButton(
+            onPressed: isLoading || !state.isCredentialsValid
+                ? null
+                : cubit.signup,
+            label: 'Create Account',
+            isLoading: isLoading,
+          ),
+        ),
+        AppSpacing.verticalMd,
+        SizedBox(
+          width: double.infinity,
+          child: TextButton(
+            onPressed: isLoading ? null : cubit.previousStep,
+            child: const Text('Back'),
+          ),
+        ),
+        AppSpacing.verticalXxl,
+        const AuthFooter(),
+      ],
+    );
+  }
+}
+
+class _ProfileStep extends StatelessWidget {
+  const _ProfileStep({required this.state});
+
+  final SignupState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<SignupCubit>();
+    final isLoading = state.status == SignupStatus.loading;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const AuthHeader(
+          title: 'About You',
+          subtitle: 'What should we call you?',
+        ),
+        if (state.status == SignupStatus.failure &&
+            state.errorMessage != null) ...[
+          ErrorBanner(message: state.errorMessage!),
+          AppSpacing.verticalLg,
+        ],
+        AppTextField(
+          initialValue: state.name,
+          label: 'Full Name',
+          hint: 'Your name',
+          keyboardType: TextInputType.name,
+          onChanged: cubit.nameChanged,
+        ),
+        AppSpacing.verticalLg,
+        _TermsCheckbox(
+          agreed: state.agreedToTerms,
+          onToggle: cubit.toggleTerms,
+        ),
+        AppSpacing.verticalXl,
+        SizedBox(
+          width: double.infinity,
+          child: AppButton(
+            onPressed: !state.isProfileValid ? null : cubit.nextStep,
+            label: 'Continue',
+          ),
+        ),
+        SocialLoginButtons(
+          onSocialPressed: cubit.signupWithSocial,
+          isLoading: isLoading,
+        ),
+        AppSpacing.verticalXxl,
+        AuthNavLink(
+          promptText: 'Already have an account? ',
+          actionText: 'Log In',
+          onTap: () => context.go(Routes.login),
+        ),
+        const AuthFooter(),
+      ],
+    );
+  }
+}
+
+class _PasswordSection extends StatelessWidget {
+  const _PasswordSection({required this.state});
+
+  final SignupState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<SignupCubit>();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PasswordTextField(
+          initialValue: state.password,
+          label: 'Password',
+          hint: 'Enter password',
+          obscureText: state.obscurePassword,
+          onChanged: cubit.passwordChanged,
+          onToggleVisibility: cubit.togglePasswordVisibility,
+        ),
+        PasswordStrengthIndicator(strength: state.passwordStrength),
+      ],
     );
   }
 }

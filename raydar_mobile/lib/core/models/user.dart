@@ -1,6 +1,7 @@
 class User {
   const User({
     required this.id,
+    this.name,
     required this.email,
     required this.provider,
     required this.emailVerified,
@@ -14,6 +15,7 @@ class User {
   });
 
   final String id;
+  final String? name;
   final String email;
   final String provider;
   final bool emailVerified;
@@ -29,6 +31,7 @@ class User {
     final banking = json['countries_of_banking'];
     return User(
       id: json['id'] as String,
+      name: json['name'] as String?,
       email: json['email'] as String,
       provider: json['provider'] as String,
       emailVerified: json['email_verified'] as bool,
@@ -46,6 +49,7 @@ class User {
 
   User copyWith({
     String? id,
+    String? name,
     String? email,
     String? provider,
     bool? emailVerified,
@@ -59,6 +63,7 @@ class User {
   }) {
     return User(
       id: id ?? this.id,
+      name: name ?? this.name,
       email: email ?? this.email,
       provider: provider ?? this.provider,
       emailVerified: emailVerified ?? this.emailVerified,

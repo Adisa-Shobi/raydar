@@ -23,8 +23,8 @@ func NewAuthService(provider auth.AuthProvider, mail *mailerPkg.Service, logger 
 	}
 }
 
-func (s *AuthService) Signup(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
-	user, _, provErr := s.provider.Signup(ctx, email, password)
+func (s *AuthService) Signup(ctx context.Context, name, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	user, _, provErr := s.provider.Signup(ctx, name, email, password)
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "signup failed", "error", provErr)
 		return nil, nil, provErr
@@ -58,8 +58,8 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (*domai
 	return user, token, nil
 }
 
-func (s *AuthService) SocialLogin(ctx context.Context, provider domain.SocialProvider, code, idToken string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
-	user, token, provErr := s.provider.SocialLogin(ctx, provider, code, idToken, reactivate)
+func (s *AuthService) SocialLogin(ctx context.Context, provider domain.SocialProvider, code, idToken, name string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	user, token, provErr := s.provider.SocialLogin(ctx, provider, code, idToken, name, reactivate)
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "social login failed", "error", provErr)
 		return nil, nil, provErr

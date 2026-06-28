@@ -21,6 +21,7 @@ class AccountProfileScreen extends StatelessWidget {
       body: BlocBuilder<AuthCubit, AuthState>(
         builder: (context, state) {
           final email = state.userEmail ?? '';
+          final name = state.userName ?? 'User';
           final provider = state.user?.provider ?? '';
 
           Widget buildAvatar() {
@@ -40,7 +41,7 @@ class AccountProfileScreen extends StatelessWidget {
                   ),
                   child: Center(
                     child: Text(
-                      extractInitials(email),
+                      extractInitials(name),
                       style: context.textTheme.headlineMedium?.copyWith(
                         color: colors.primary,
                       ),
@@ -49,7 +50,7 @@ class AccountProfileScreen extends StatelessWidget {
                 ),
                 AppSpacing.verticalLg,
                 Text(
-                  email,
+                  name,
                   style: context.textTheme.titleMedium?.copyWith(
                     color: colors.primary,
                   ),

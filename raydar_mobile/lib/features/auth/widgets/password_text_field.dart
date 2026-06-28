@@ -9,12 +9,14 @@ class PasswordTextField extends StatefulWidget {
     required this.hint,
     required this.obscureText,
     required this.onToggleVisibility,
+    this.initialValue,
     this.onChanged,
     super.key,
   });
 
   final String label;
   final String hint;
+  final String? initialValue;
   final bool obscureText;
   final VoidCallback onToggleVisibility;
   final ValueChanged<String>? onChanged;
@@ -29,7 +31,7 @@ class _PasswordTextFieldState extends State<PasswordTextField> {
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController();
+    _controller = TextEditingController(text: widget.initialValue);
   }
 
   @override

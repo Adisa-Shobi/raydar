@@ -187,9 +187,9 @@ func (r *pgRepository) UpdateReview(ctx context.Context, id, reviewStatus string
 	row := database.From(ctx, r.db).QueryRow(ctx, `
 		UPDATE transactions
 		SET review_status = $2,
-		    corrected_category = COALESCE($3, corrected_category),
+		    corrected_category = NULLIF(COALESCE($3, corrected_category), ''),
 		    corrected_amount = COALESCE($4, corrected_amount),
-		    corrected_merchant = COALESCE($5, corrected_merchant),
+		    corrected_merchant = NULLIF(COALESCE($5, corrected_merchant), ''),
 		    reviewed_at = NOW()
 		WHERE id = $1
 		RETURNING `+txnColumns,

@@ -12,11 +12,15 @@ class AuthRepository {
   final Dio _dio;
   final SecureStorageService _storage;
 
-  Future<void> signup({required String email, required String password}) async {
+  Future<void> signup({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
     try {
       await _dio.post(
         ApiEndpoints.signup,
-        data: {'email': email, 'password': password},
+        data: {'name': name, 'email': email, 'password': password},
       );
       // No tokens — email verification required first
     } on DioException catch (e) {
@@ -107,6 +111,7 @@ class AuthRepository {
     required String provider,
     required String code,
     String? idToken,
+    String? name,
     bool reactivate = false,
   }) async {
     try {
@@ -115,6 +120,9 @@ class AuthRepository {
         'code': code,
         'reactivate': reactivate,
       };
+      if (name != null) {
+        data['name'] = name;
+      }
       if (idToken != null) {
         data['id_token'] = idToken;
       }
@@ -177,6 +185,7 @@ class AuthRepository {
 
   Future<User?> getStoredUser() async {
     final id = await _storage.getUserId();
+    final name = await _storage.getUserName();
     final email = await _storage.getUserEmail();
     final provider = await _storage.getUserProvider();
     final emailVerified = await _storage.getEmailVerified();
@@ -194,6 +203,7 @@ class AuthRepository {
 
     return User(
       id: id,
+      name: name,
       email: email,
       provider: provider,
       emailVerified: emailVerified,
@@ -220,6 +230,7 @@ class AuthRepository {
 
     await _storage.saveUserInfo(
       userId: user.id,
+      name: user.name,
       email: user.email,
       provider: user.provider,
       emailVerified: user.emailVerified,

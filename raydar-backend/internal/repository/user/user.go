@@ -16,6 +16,7 @@ import (
 
 type User struct {
 	ID                      string
+	Name                    *string
 	Email                   string
 	AuthProvider            string
 	AuthProviderID          string
@@ -34,8 +35,8 @@ type User struct {
 type Repository interface {
 	FindByEmail(ctx context.Context, email string) (*User, error)
 	FindByID(ctx context.Context, id string) (*User, error)
-	Insert(ctx context.Context, email, passwordHash string) (string, error)
-	InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error)
+	Insert(ctx context.Context, name, email, passwordHash string) (string, error)
+	InsertSocialUser(ctx context.Context, name, email, provider, providerID string) (string, error)
 	UpdatePasswordHash(ctx context.Context, userID, hash string) error
 	SetEmailVerified(ctx context.Context, userID string, verified bool) error
 	SetOnboardingComplete(ctx context.Context, userID string, complete bool) error
@@ -61,7 +62,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 
 func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, error) {
 	row := database.From(ctx, r.db).QueryRow(ctx, `
-		SELECT id, email, auth_provider, auth_provider_id,
+		SELECT id, name, email, auth_provider, auth_provider_id,
 		       base_currency, timezone, date_format, password_hash,
 		       email_verified, onboarding_complete, created_at, updated_at, notification_preferences,
 		       deleted_at
@@ -69,7 +70,7 @@ func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, er
 
 	var u User
 	err := row.Scan(
-		&u.ID, &u.Email, &u.AuthProvider, &u.AuthProviderID,
+		&u.ID, &u.Name, &u.Email, &u.AuthProvider, &u.AuthProviderID,
 		&u.BaseCurrency, &u.Timezone, &u.DateFormat, &u.PasswordHash,
 		&u.EmailVerified, &u.OnboardingComplete, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
 		&u.DeletedAt,
@@ -85,7 +86,7 @@ func (r *pgRepository) FindByEmail(ctx context.Context, email string) (*User, er
 
 func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 	row := database.From(ctx, r.db).QueryRow(ctx, `
-		SELECT id, email, auth_provider, auth_provider_id,
+		SELECT id, name, email, auth_provider, auth_provider_id,
 		       base_currency, timezone, date_format, password_hash,
 		       email_verified, onboarding_complete, created_at, updated_at, notification_preferences,
 		       deleted_at
@@ -93,7 +94,7 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 
 	var u User
 	err := row.Scan(
-		&u.ID, &u.Email, &u.AuthProvider, &u.AuthProviderID,
+		&u.ID, &u.Name, &u.Email, &u.AuthProvider, &u.AuthProviderID,
 		&u.BaseCurrency, &u.Timezone, &u.DateFormat, &u.PasswordHash,
 		&u.EmailVerified, &u.OnboardingComplete, &u.CreatedAt, &u.UpdatedAt, &u.NotificationPreferences,
 		&u.DeletedAt,
@@ -107,24 +108,34 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*User, error) {
 	return &u, nil
 }
 
-func (r *pgRepository) Insert(ctx context.Context, email, passwordHash string) (string, error) {
+func (r *pgRepository) Insert(ctx context.Context, name, email, passwordHash string) (string, error) {
+	var nameArg *string
+	if name != "" {
+		nameArg = &name
+	}
+
 	var id string
 	err := database.From(ctx, r.db).QueryRow(ctx, `
-		INSERT INTO users (email, auth_provider, auth_provider_id, password_hash)
-		VALUES ($1, 'custom', $1, $2)
-		RETURNING id`, email, passwordHash).Scan(&id)
+		INSERT INTO users (name, email, auth_provider, auth_provider_id, password_hash)
+		VALUES ($1, $2, 'custom', $2, $3)
+		RETURNING id`, nameArg, email, passwordHash).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("inserting user: %w", err)
 	}
 	return id, nil
 }
 
-func (r *pgRepository) InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error) {
+func (r *pgRepository) InsertSocialUser(ctx context.Context, name, email, provider, providerID string) (string, error) {
+	var nameArg *string
+	if name != "" {
+		nameArg = &name
+	}
+
 	var id string
 	err := database.From(ctx, r.db).QueryRow(ctx, `
-		INSERT INTO users (email, auth_provider, auth_provider_id, email_verified)
-		VALUES ($1, $2, $3, true)
-		RETURNING id`, email, provider, providerID).Scan(&id)
+		INSERT INTO users (name, email, auth_provider, auth_provider_id, email_verified)
+		VALUES ($1, $2, $3, $4, true)
+		RETURNING id`, nameArg, email, provider, providerID).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("inserting social user: %w", err)
 	}
@@ -230,7 +241,7 @@ func (r *pgRepository) UpdateSettings(ctx context.Context, userID string, params
 		SET timezone                 = COALESCE($2, timezone),
 		    date_format              = COALESCE($3, date_format),
 		    base_currency            = COALESCE($4, base_currency),
-		    country_of_residence     = COALESCE($5, country_of_residence),
+		    country_of_residence     = NULLIF(COALESCE($5, country_of_residence), ''),
 		    countries_of_banking     = COALESCE($6::text[], countries_of_banking),
 		    notification_preferences = COALESCE($7, notification_preferences)
 		WHERE id = $1

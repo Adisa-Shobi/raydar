@@ -45,8 +45,8 @@ func (m *mockUserRepo) FindByEmail(_ context.Context, _ string) (*userRepo.User,
 func (m *mockUserRepo) FindByID(_ context.Context, _ string) (*userRepo.User, error) {
 	return nil, nil
 }
-func (m *mockUserRepo) Insert(_ context.Context, _, _ string) (string, error) { return "", nil }
-func (m *mockUserRepo) InsertSocialUser(_ context.Context, _, _, _ string) (string, error) {
+func (m *mockUserRepo) Insert(_ context.Context, _, _, _ string) (string, error) { return "", nil }
+func (m *mockUserRepo) InsertSocialUser(_ context.Context, _, _, _, _ string) (string, error) {
 	return "", nil
 }
 func (m *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error { return nil }

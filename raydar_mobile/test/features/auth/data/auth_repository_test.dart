@@ -33,6 +33,7 @@ void _stubSaveUserInfo(_MockStorage storage) {
   when(
     () => storage.saveUserInfo(
       userId: any(named: 'userId'),
+      name: any(named: 'name'),
       email: any(named: 'email'),
       provider: any(named: 'provider'),
       emailVerified: any(named: 'emailVerified'),
@@ -69,6 +70,7 @@ void main() {
   group('AuthRepository.getStoredUser', () {
     void stubStoredFields({String? createdAt}) {
       when(() => storage.getUserId()).thenAnswer((_) async => 'u-1');
+      when(() => storage.getUserName()).thenAnswer((_) async => 'John Doe');
       when(
         () => storage.getUserEmail(),
       ).thenAnswer((_) async => 'test@example.com');
@@ -105,6 +107,7 @@ void main() {
 
     test('returns null when required fields are missing', () async {
       when(() => storage.getUserId()).thenAnswer((_) async => null);
+      when(() => storage.getUserName()).thenAnswer((_) async => null);
       when(() => storage.getUserEmail()).thenAnswer((_) async => null);
       when(() => storage.getUserProvider()).thenAnswer((_) async => null);
       when(() => storage.getEmailVerified()).thenAnswer((_) async => false);
@@ -135,6 +138,7 @@ void main() {
 
         await storage.saveUserInfo(
           userId: user.id,
+          name: user.name,
           email: user.email,
           provider: user.provider,
           emailVerified: user.emailVerified,
@@ -147,6 +151,7 @@ void main() {
         final captured = verify(
           () => storage.saveUserInfo(
             userId: any(named: 'userId'),
+            name: any(named: 'name'),
             email: any(named: 'email'),
             provider: any(named: 'provider'),
             emailVerified: any(named: 'emailVerified'),
@@ -173,6 +178,7 @@ void main() {
 
         await storage.saveUserInfo(
           userId: user.id,
+          name: user.name,
           email: user.email,
           provider: user.provider,
           emailVerified: user.emailVerified,
@@ -185,6 +191,7 @@ void main() {
         final captured = verify(
           () => storage.saveUserInfo(
             userId: any(named: 'userId'),
+            name: any(named: 'name'),
             email: any(named: 'email'),
             provider: any(named: 'provider'),
             emailVerified: any(named: 'emailVerified'),

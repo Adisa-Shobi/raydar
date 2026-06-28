@@ -203,10 +203,10 @@ func (r *notifMockUserRepo) FindByEmail(_ context.Context, _ string) (*userRepo.
 func (r *notifMockUserRepo) FindByID(_ context.Context, _ string) (*userRepo.User, error) {
 	return nil, nil
 }
-func (r *notifMockUserRepo) Insert(_ context.Context, _, _ string) (string, error) {
+func (r *notifMockUserRepo) Insert(_ context.Context, _, _, _ string) (string, error) {
 	return "", nil
 }
-func (r *notifMockUserRepo) InsertSocialUser(_ context.Context, _, _, _ string) (string, error) {
+func (r *notifMockUserRepo) InsertSocialUser(_ context.Context, _, _, _, _ string) (string, error) {
 	return "", nil
 }
 func (r *notifMockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error {
