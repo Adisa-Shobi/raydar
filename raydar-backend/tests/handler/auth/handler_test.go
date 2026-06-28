@@ -62,7 +62,7 @@ type mockAuthProvider struct {
 
 func (m *mockAuthProvider) Name() string { return "mock" }
 
-func (m *mockAuthProvider) Signup(_ context.Context, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (m *mockAuthProvider) Signup(_ context.Context, _, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	return m.signupUser, m.signupToken, m.signupErr
 }
 
@@ -70,7 +70,7 @@ func (m *mockAuthProvider) Login(_ context.Context, _, _ string) (*domain.AuthUs
 	return m.loginUser, m.loginToken, m.loginErr
 }
 
-func (m *mockAuthProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string, _ string, _ bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (m *mockAuthProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string, _ string, _ string, _ bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	return m.socialLoginUser, m.socialLoginToken, m.socialLoginErr
 }
 
@@ -194,7 +194,7 @@ func TestSignupSuccess(t *testing.T) {
 	app := setupApp(mock)
 
 	resp := doRequest(app, http.MethodPost, "/api/v1/auth/signup", jsonBody(map[string]string{
-		"email": "a@b.com", "password": "strongpass123",
+		"name": "Test User", "email": "a@b.com", "password": "strongpass123",
 	}))
 
 	if resp.StatusCode != http.StatusCreated {
@@ -224,7 +224,7 @@ func TestSignupDuplicateEmailReturns201(t *testing.T) {
 	app := setupApp(mock)
 
 	resp := doRequest(app, http.MethodPost, "/api/v1/auth/signup", jsonBody(map[string]string{
-		"email": "a@b.com", "password": "strongpass123",
+		"name": "Test User", "email": "a@b.com", "password": "strongpass123",
 	}))
 
 	if resp.StatusCode != http.StatusCreated {
@@ -246,7 +246,7 @@ func TestSignupVerificationFailReturns201(t *testing.T) {
 	app := setupApp(mock)
 
 	resp := doRequest(app, http.MethodPost, "/api/v1/auth/signup", jsonBody(map[string]string{
-		"email": "a@b.com", "password": "strongpass123",
+		"name": "Test User", "email": "a@b.com", "password": "strongpass123",
 	}))
 
 	if resp.StatusCode != http.StatusCreated {

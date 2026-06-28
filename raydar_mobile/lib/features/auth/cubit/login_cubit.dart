@@ -76,6 +76,7 @@ class LoginCubit extends Cubit<LoginState> {
         provider: provider.name,
         code: result.authCode,
         idToken: result.idToken,
+        name: result.name,
       );
       _authCubit.onAuthenticated(user);
       emit(state.copyWith(status: LoginStatus.success));

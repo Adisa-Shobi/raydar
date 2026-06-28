@@ -185,6 +185,7 @@ func (a *appleVerifier) Verify(ctx context.Context, code, idToken string) (*Iden
 
 	id := &Identity{
 		Subject:       verifiedToken.Subject,
+		Name:          "",
 		Email:         email,
 		EmailVerified: emailVerified,
 	}

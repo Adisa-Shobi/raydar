@@ -23,8 +23,34 @@ class SignupCubit extends Cubit<SignupState> {
   final AuthCubit _authCubit;
   final SocialAuthService _socialAuthService;
 
+  void nameChanged(String value) {
+    emit(
+      state.copyWith(
+        name: value,
+        status: SignupStatus.initial,
+        errorMessage: null,
+      ),
+    );
+  }
+
+  void nextStep() {
+    if (state.isProfileValid) {
+      emit(state.copyWith(currentStep: SignupStep.credentials));
+    }
+  }
+
+  void previousStep() {
+    emit(state.copyWith(currentStep: SignupStep.profile));
+  }
+
   void emailChanged(String value) {
-    emit(state.copyWith(email: value, status: SignupStatus.initial));
+    emit(
+      state.copyWith(
+        email: value,
+        status: SignupStatus.initial,
+        errorMessage: null,
+      ),
+    );
   }
 
   void passwordChanged(String value) {
@@ -33,12 +59,19 @@ class SignupCubit extends Cubit<SignupState> {
         password: value,
         passwordStrength: PasswordStrength.calculate(value),
         status: SignupStatus.initial,
+        errorMessage: null,
       ),
     );
   }
 
   void confirmPasswordChanged(String value) {
-    emit(state.copyWith(confirmPassword: value, status: SignupStatus.initial));
+    emit(
+      state.copyWith(
+        confirmPassword: value,
+        status: SignupStatus.initial,
+        errorMessage: null,
+      ),
+    );
   }
 
   void toggleTerms(bool value) {
@@ -64,6 +97,7 @@ class SignupCubit extends Cubit<SignupState> {
 
     try {
       await _repository.signup(
+        name: state.name.trim(),
         email: state.email.trim(),
         password: state.password,
       );
@@ -94,6 +128,7 @@ class SignupCubit extends Cubit<SignupState> {
         provider: provider.name,
         code: result.authCode,
         idToken: result.idToken,
+        name: result.name,
       );
       _authCubit.onAuthenticated(user);
       emit(state.copyWith(status: SignupStatus.success));
@@ -112,17 +147,26 @@ class SignupCubit extends Cubit<SignupState> {
         state.copyWith(status: SignupStatus.failure, errorMessage: e.message),
       );
     } catch (e, stackTrace) {
-      AppLogger.error('${provider.name} sign-up failed', e, stackTrace);
-      emit(
-        state.copyWith(
-          status: SignupStatus.failure,
-          errorMessage: 'Sign-up failed. Please try again.',
-        ),
-      );
+      _handleUnknownError(e, stackTrace, provider.name);
     }
   }
 
+  void _handleUnknownError(
+    Object error,
+    StackTrace stackTrace,
+    String context,
+  ) {
+    AppLogger.error('$context sign-up failed', error, stackTrace);
+    emit(
+      state.copyWith(
+        status: SignupStatus.failure,
+        errorMessage: 'Sign-up failed. Please try again.',
+      ),
+    );
+  }
+
   String? _validate() {
+    if (state.name.trim().isEmpty) return 'Name is required.';
     if (state.email.trim().isEmpty) return 'Email is required.';
     if (!Validators.isValidEmail(state.email.trim())) {
       return 'Enter a valid email address.';

@@ -39,6 +39,7 @@ func (g *googleVerifier) VerifyIDToken(ctx context.Context, rawIDToken string) (
 	}
 
 	var claims struct {
+		Name          string `json:"name"`
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
 	}
@@ -48,6 +49,7 @@ func (g *googleVerifier) VerifyIDToken(ctx context.Context, rawIDToken string) (
 
 	return &Identity{
 		Subject:       idToken.Subject,
+		Name:          claims.Name,
 		Email:         claims.Email,
 		EmailVerified: claims.EmailVerified,
 	}, nil
@@ -70,6 +72,7 @@ func (g *googleVerifier) Verify(ctx context.Context, code, idToken string) (*Ide
 	}
 
 	var claims struct {
+		Name          string `json:"name"`
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
 	}
@@ -79,6 +82,7 @@ func (g *googleVerifier) Verify(ctx context.Context, code, idToken string) (*Ide
 
 	return &Identity{
 		Subject:       verifiedToken.Subject,
+		Name:          claims.Name,
 		Email:         claims.Email,
 		EmailVerified: claims.EmailVerified,
 	}, nil

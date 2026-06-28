@@ -54,7 +54,7 @@ type mockAuthProvider struct {
 
 func (m *mockAuthProvider) Name() string { return m.name }
 
-func (m *mockAuthProvider) Signup(_ context.Context, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (m *mockAuthProvider) Signup(_ context.Context, _, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	return m.signupUser, m.signupToken, m.signupErr
 }
 
@@ -62,7 +62,7 @@ func (m *mockAuthProvider) Login(_ context.Context, _, _ string) (*domain.AuthUs
 	return m.loginUser, m.loginToken, m.loginErr
 }
 
-func (m *mockAuthProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string, _ string, _ bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (m *mockAuthProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string, _ string, _ string, _ bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	return m.socialLoginUser, m.socialLoginToken, m.socialLoginErr
 }
 
@@ -192,7 +192,7 @@ func TestSignupDelegates(t *testing.T) {
 	}
 	svc := service.NewAuthService(mock, nilMail(), discardLogger())
 
-	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	user, tok, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "password123")
 	if provErr != nil {
 		t.Fatalf("unexpected error: %v", provErr)
 	}
@@ -209,7 +209,7 @@ func TestSignupPropagatesError(t *testing.T) {
 	mock := &mockAuthProvider{signupErr: wantErr}
 	svc := service.NewAuthService(mock, nilMail(), discardLogger())
 
-	_, _, provErr := svc.Signup(context.Background(), "a@b.com", "short")
+	_, _, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "short")
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
 		return
@@ -280,7 +280,7 @@ func TestSignupSendsVerificationEmail(t *testing.T) {
 	)
 	svc := service.NewAuthService(authMock, mockMail(mailerMock), discardLogger())
 
-	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	user, tok, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "password123")
 	if provErr != nil {
 		t.Fatalf("unexpected error: %v", provErr)
 	}
@@ -312,7 +312,7 @@ func TestSignupSucceedsWhenMailerNil(t *testing.T) {
 	}
 	svc := service.NewAuthService(authMock, nilMail(), discardLogger())
 
-	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	user, tok, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "password123")
 	if provErr != nil {
 		t.Fatalf("unexpected error: %v", provErr)
 	}
@@ -336,7 +336,7 @@ func TestSignupSucceedsWhenMailerFails(t *testing.T) {
 	)
 	svc := service.NewAuthService(authMock, mockMail(mailerMock), discardLogger())
 
-	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	user, tok, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "password123")
 	if provErr != nil {
 		t.Fatalf("signup should succeed even when mailer fails: %v", provErr)
 	}
@@ -359,7 +359,7 @@ func TestSignupReturnsUserWhenVerificationFails(t *testing.T) {
 	}
 	svc := service.NewAuthService(mock, nilMail(), discardLogger())
 
-	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	user, tok, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "password123")
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
 		return

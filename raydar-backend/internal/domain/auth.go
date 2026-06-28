@@ -4,6 +4,7 @@ import "time"
 
 type AuthUser struct {
 	ID                 string
+	Name               string
 	Email              string
 	Provider           string
 	EmailVerified      bool

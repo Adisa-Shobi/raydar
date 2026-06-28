@@ -29,8 +29,8 @@ var _ auth.AuthProvider = (*CustomAuthProvider)(nil)
 type UserStore interface {
 	FindByEmail(ctx context.Context, email string) (*user.User, error)
 	FindByID(ctx context.Context, id string) (*user.User, error)
-	Insert(ctx context.Context, email, passwordHash string) (string, error)
-	InsertSocialUser(ctx context.Context, email, provider, providerID string) (string, error)
+	Insert(ctx context.Context, name, email, passwordHash string) (string, error)
+	InsertSocialUser(ctx context.Context, name, email, provider, providerID string) (string, error)
 	UpdatePasswordHash(ctx context.Context, userID, hash string) error
 	SetEmailVerified(ctx context.Context, userID string, verified bool) error
 	Reactivate(ctx context.Context, userID string) error
@@ -172,7 +172,7 @@ func (p *CustomAuthProvider) AppleEnabled() bool {
 	return ok
 }
 
-func (p *CustomAuthProvider) Signup(ctx context.Context, email, pw string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (p *CustomAuthProvider) Signup(ctx context.Context, name, email, pw string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	if err := password.Validate(pw); err != nil {
 		return nil, nil, domain.NewValidationError(ProviderName, "Signup", err.Error(), err)
 	}
@@ -190,7 +190,7 @@ func (p *CustomAuthProvider) Signup(ctx context.Context, email, pw string) (*dom
 		return nil, nil, domain.NewInternalError(ProviderName, "Signup", err)
 	}
 
-	userID, err := p.users.Insert(ctx, email, hash)
+	userID, err := p.users.Insert(ctx, name, email, hash)
 	if err != nil {
 		// TOCTOU: a concurrent signup may have inserted the same email.
 		if dup, lookupErr := p.users.FindByEmail(ctx, email); lookupErr == nil && dup != nil {
@@ -246,7 +246,7 @@ func (p *CustomAuthProvider) Login(ctx context.Context, email, pw string) (*doma
 	return p.toAuthUser(u), authToken, nil
 }
 
-func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.SocialProvider, code, idToken string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.SocialProvider, code, idToken, name string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	verifier, ok := p.socialVerifiers[provider]
 	if !ok {
 		return nil, nil, domain.NewValidationError(ProviderName, "SocialLogin", fmt.Sprintf("social provider %q is not configured", provider), nil)
@@ -279,23 +279,26 @@ func (p *CustomAuthProvider) SocialLogin(ctx context.Context, provider domain.So
 
 		if u != nil {
 			userID = u.ID
-			if err := p.users.SetEmailVerified(ctx, userID, true); err != nil {
-				return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
-			}
 		} else {
-			id, err := p.users.InsertSocialUser(ctx, identity.Email, providerStr, identity.Subject)
+			userName := identity.Name
+			if userName == "" && name != "" {
+				userName = name
+			}
+			id, err := p.users.InsertSocialUser(ctx, userName, identity.Email, providerStr, identity.Subject)
 			if err != nil {
-				if dup, lookupErr := p.users.FindByEmail(ctx, identity.Email); lookupErr == nil && dup != nil {
+				dup, lookupErr := p.users.FindByEmail(ctx, identity.Email)
+				if lookupErr == nil && dup != nil {
 					userID = dup.ID
-					if err := p.users.SetEmailVerified(ctx, userID, true); err != nil {
-						return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
-					}
 				} else {
 					return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
 				}
 			} else {
 				userID = id
 			}
+		}
+
+		if err := p.users.SetEmailVerified(ctx, userID, true); err != nil {
+			return nil, nil, domain.NewInternalError(ProviderName, "SocialLogin", err)
 		}
 
 		if err := p.socialIDs.Insert(ctx, userID, providerStr, identity.Subject); err != nil {

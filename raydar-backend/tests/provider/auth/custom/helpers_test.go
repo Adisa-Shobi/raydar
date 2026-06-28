@@ -237,7 +237,7 @@ func (r *memUserRepo) FindByID(_ context.Context, id string) (*user.User, error)
 	return &cp, nil
 }
 
-func (r *memUserRepo) Insert(_ context.Context, email, passwordHash string) (string, error) {
+func (r *memUserRepo) Insert(_ context.Context, name, email, passwordHash string) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, exists := r.byEmail[email]; exists {
@@ -289,7 +289,7 @@ func (r *memUserRepo) SetOnboardingComplete(_ context.Context, userID string, co
 	return nil
 }
 
-func (r *memUserRepo) InsertSocialUser(_ context.Context, email, provider, providerID string) (string, error) {
+func (r *memUserRepo) InsertSocialUser(_ context.Context, name, email, provider, providerID string) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, exists := r.byEmail[email]; exists {
