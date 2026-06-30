@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:raydar_mobile/core/analytics/analytics_service.dart';
+import 'package:raydar_mobile/core/analytics/analytics_events.dart';
 import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
@@ -29,6 +32,11 @@ Future<bool> showPlusPaywall(
     AppLogger.warning('showPlusPaywall called while Flag.plusPaywall is off');
     return false;
   }
+  unawaited(
+    sl<AnalyticsService>().track(AnalyticsEvents.paywallViewed, {
+      AnalyticsParams.context: ?contextLine,
+    }),
+  );
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,

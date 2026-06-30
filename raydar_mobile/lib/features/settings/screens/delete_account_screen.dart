@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -67,7 +68,7 @@ class _DeleteAccountViewState extends State<_DeleteAccountView> {
       isDestructive: true,
     );
     if (confirmed == true && context.mounted) {
-      cubit.deleteAccount();
+      unawaited(cubit.deleteAccount());
     }
   }
 

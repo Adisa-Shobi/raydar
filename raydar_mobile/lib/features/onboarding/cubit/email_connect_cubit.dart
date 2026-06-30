@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/analytics/analytics_service.dart';
+import 'package:raydar_mobile/core/analytics/analytics_events.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_state.dart';
@@ -75,7 +79,15 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
 
       // Regardless of how the browser closed, check the real source of truth (the backend).
       emit(state.copyWith(status: EmailConnectStatus.launched));
+      final previousCount = state.connectedProviders.length;
       await _checkConnectionStatus();
+      if (state.connectedProviders.length > previousCount) {
+        unawaited(
+          sl<AnalyticsService>().track(AnalyticsEvents.emailProviderConnected, {
+            AnalyticsParams.provider: oauthCode,
+          }),
+        );
+      }
     } on ApiException catch (e) {
       emit(
         state.copyWith(
@@ -94,8 +106,25 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
     }
   }
 
+  Future<void>? _activeCheckFuture;
+
   Future<void> _checkConnectionStatus() async {
     if (isClosed) return;
+
+    if (_activeCheckFuture != null) {
+      await _activeCheckFuture;
+      return;
+    }
+
+    _activeCheckFuture = _doCheckConnectionStatus();
+    try {
+      await _activeCheckFuture;
+    } finally {
+      _activeCheckFuture = null;
+    }
+  }
+
+  Future<void> _doCheckConnectionStatus() async {
     emit(state.copyWith(status: EmailConnectStatus.checking));
 
     try {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -37,7 +38,7 @@ class _MySubmissionsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
-      title: 'My Submissions',
+      title: 'Requested Banks',
       showBackButton: true,
       body: BlocBuilder<MySubmissionsCubit, MySubmissionsState>(
         builder: (context, state) {
@@ -83,15 +84,18 @@ class _MySubmissionsView extends StatelessWidget {
               separatorBuilder: (_, _) => AppSpacing.verticalXs,
               itemBuilder: (context, index) {
                 final submission = state.submissions[index];
+                final canOpen =
+                    submission.isResumable ||
+                    submission.status == SubmissionStatus.pending;
                 return _SubmissionTile(
                   submission: submission,
-                  onTap: submission.isResumable
+                  onTap: canOpen
                       ? () async {
                           await context.push(
                             Routes.submitBank,
                             extra: submission,
                           );
-                          if (context.mounted) cubit.refresh();
+                          if (context.mounted) unawaited(cubit.refresh());
                         }
                       : null,
                 );

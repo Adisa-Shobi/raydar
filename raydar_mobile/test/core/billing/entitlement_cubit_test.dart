@@ -126,7 +126,7 @@ void main() {
     ).thenAnswer((_) => answers.removeAt(0).future);
     final cubit = build();
 
-    cubit.refresh(); // user A fetch in flight
+    unawaited(cubit.refresh()); // user A fetch in flight
     cubit.clear(); // logout
     final bRefresh = cubit.refresh(); // user B logs in → must fetch fresh
 

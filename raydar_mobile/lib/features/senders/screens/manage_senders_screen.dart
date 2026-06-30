@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -31,11 +32,8 @@ class _ManageSendersView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-    final text = context.textTheme;
-
     return AppScaffold(
-      title: 'Manage Senders',
+      title: 'Manage Banks',
       showBackButton: true,
       body: BlocConsumer<ManageSendersCubit, ManageSendersState>(
         listenWhen: (prev, curr) =>
@@ -63,11 +61,13 @@ class _ManageSendersView extends StatelessWidget {
 
           if (state.senders.isEmpty) {
             return StatusMessage(
-              icon: Icons.mail_outline,
-              title: 'No senders configured',
-              subtitle: 'Add senders to start tracking your financial emails.',
-              actionLabel: 'Add Sender',
-              onAction: () => _showAddSheet(context),
+              icon: Icons.account_balance_outlined,
+              title: 'No banks configured',
+              subtitle: 'Add banks to start tracking your financial emails.',
+              actionLabel: 'Add Bank',
+              onAction: () {
+                unawaited(_routeToTemplates(context));
+              },
             );
           }
 
@@ -77,50 +77,21 @@ class _ManageSendersView extends StatelessWidget {
               vertical: AppSpacing.lg.h,
             ),
             children: [
+              ActionBanner(
+                message:
+                    "Make sure the email account receiving these receipts is connected.",
+                actionLabel: "Email",
+                icon: Icons.mail_outline,
+                onAction: () => context.push(Routes.connectedAccounts),
+              ),
+              SizedBox(height: AppSpacing.xl.h),
+
               // Section header
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'CONFIGURED SENDERS',
-                          style: text.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w400,
-                            letterSpacing: 1.2,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                        SizedBox(height: AppSpacing.xs.h),
-                        Text(
-                          'Managing ${state.senders.length} tracking rules',
-                          style: text.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _showAddSheet(context),
-                    icon: Icon(Icons.add, size: 16.r),
-                    label: const Text('Add Sender'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.accentBlue,
-                      side: BorderSide(
-                        color: AppColors.accentBlue.withValues(alpha: 0.3),
-                      ),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md.w,
-                        vertical: AppSpacing.sm.h,
-                      ),
-                      textStyle: text.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
+              _SectionHeader(
+                count: state.senders.length,
+                onAddBank: () {
+                  unawaited(_routeToTemplates(context));
+                },
               ),
               SizedBox(height: AppSpacing.lg.h),
 
@@ -146,102 +117,64 @@ class _ManageSendersView extends StatelessWidget {
     );
   }
 
-  void _showAddSheet(BuildContext context) {
+  Future<void> _routeToTemplates(BuildContext context) async {
+    final imported = await context.push<bool>(Routes.templateLibrary);
+    if (imported == true && context.mounted) {
+      unawaited(context.read<ManageSendersCubit>().loadSenders());
+    }
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.count, required this.onAddBank});
+
+  final int count;
+  final VoidCallback onAddBank;
+
+  @override
+  Widget build(BuildContext context) {
     final colors = context.colorScheme;
     final text = context.textTheme;
 
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: colors.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: AppSpacing.xl.w,
-              vertical: AppSpacing.xl.h,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      Navigator.pop(sheetContext);
-                      final added = await context.push<bool>(Routes.addSender);
-                      if (added == true && context.mounted) {
-                        context.read<ManageSendersCubit>().loadSenders();
-                      }
-                    },
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Add Manually'),
-                    style: OutlinedButton.styleFrom(
-                      padding: EdgeInsets.symmetric(vertical: AppSpacing.lg.h),
-                      side: BorderSide(
-                        color: colors.outlineVariant.withValues(alpha: 0.3),
-                      ),
-                    ),
-                  ),
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'CONFIGURED BANKS',
+                style: text.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w400,
+                  letterSpacing: 1.2,
+                  color: colors.onSurfaceVariant,
                 ),
-                AppSpacing.verticalLg,
-                Row(
-                  children: [
-                    Expanded(
-                      child: Divider(
-                        color: colors.primary.withValues(alpha: 0.1),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                      ),
-                      child: Text(
-                        'OR',
-                        style: text.bodySmall?.copyWith(
-                          color: colors.primary.withValues(alpha: 0.3),
-                          letterSpacing: 1.2,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Divider(
-                        color: colors.primary.withValues(alpha: 0.1),
-                      ),
-                    ),
-                  ],
-                ),
-                AppSpacing.verticalLg,
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      Navigator.pop(sheetContext);
-                      final imported = await context.push<bool>(
-                        Routes.templateLibrary,
-                      );
-                      if (imported == true && context.mounted) {
-                        context.read<ManageSendersCubit>().loadSenders();
-                      }
-                    },
-                    icon: const Icon(Icons.download_outlined),
-                    label: const Text('Import from Templates'),
-                    style: OutlinedButton.styleFrom(
-                      padding: EdgeInsets.symmetric(vertical: AppSpacing.lg.h),
-                      side: BorderSide(
-                        color: colors.outlineVariant.withValues(alpha: 0.3),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              SizedBox(height: AppSpacing.xs.h),
+              Text(
+                'Managing $count banks',
+                style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+              ),
+            ],
           ),
-        );
-      },
+        ),
+        OutlinedButton.icon(
+          onPressed: onAddBank,
+          icon: Icon(Icons.add, size: 16.r),
+          label: const Text('Add Bank'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.accentBlue,
+            side: BorderSide(
+              color: AppColors.accentBlue.withValues(alpha: 0.3),
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: AppSpacing.md.w,
+              vertical: AppSpacing.sm.h,
+            ),
+            textStyle: text.labelSmall?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
     );
   }
 }

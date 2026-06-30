@@ -1,5 +1,6 @@
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/analytics/analytics_service.dart';
 import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
@@ -66,6 +67,8 @@ class MockBillingRepository extends Mock implements BillingRepository {}
 class MockBillingService extends Mock implements BillingService {}
 
 class MockConversionEventBus extends Mock implements ConversionEventBus {}
+
+class MockAnalyticsService extends Mock implements AnalyticsService {}
 
 /// Reusable Plus entitlement fixture (active paid subscription).
 final testPlusEntitlement = PlusEntitlement(

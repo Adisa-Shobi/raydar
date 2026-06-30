@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -10,8 +12,8 @@ import 'package:raydar_mobile/features/onboarding/cubit/email_connect_cubit.dart
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_state.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
+import 'package:raydar_mobile/features/onboarding/widgets/onboarding_step_header.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/privacy_card.dart';
-import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 
 class EmailConnectScreen extends StatelessWidget {
   const EmailConnectScreen({super.key});
@@ -37,72 +39,13 @@ class _EmailConnectView extends StatelessWidget {
         listenWhen: (prev, curr) => prev.status != curr.status,
         listener: (context, state) {
           if (state.status == EmailConnectStatus.done) {
-            context.go(Routes.onboardingSenders);
+            context.go(Routes.onboardingPreferences);
           }
         },
         builder: (context, state) {
           final cubit = context.read<EmailConnectCubit>();
           final isLoading = state.status == EmailConnectStatus.loading;
           final isChecking = state.status == EmailConnectStatus.checking;
-
-          Widget buildStepIndicator() {
-            return const Center(child: StepIndicator(current: 1, total: 4));
-          }
-
-          Widget buildTitle() {
-            return Text(
-              'Connect your email',
-              style: context.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: context.colorScheme.primary,
-              ),
-              textAlign: TextAlign.center,
-            );
-          }
-
-          Widget buildCheckingIndicator() {
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: 16.r,
-                  height: 16.r,
-                  child: const CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: AppSpacing.sm.w),
-                Text(
-                  'Checking connection status...',
-                  style: context.textTheme.bodySmall?.copyWith(
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            );
-          }
-
-          Widget buildAccounts() {
-            return ConnectedAccountsList(
-              providers: state.providers,
-              connectedProviders: state.connectedProviders,
-              onConnect: isLoading || isChecking
-                  ? (_) {}
-                  : cubit.connectProvider,
-              connectingProvider: state.connectingProvider,
-              isLoading: isLoading,
-              isLoadingProviders: state.isLoadingProviders,
-            );
-          }
-
-          Widget buildFooter() {
-            return Text(
-              'Your credentials are never stored.\n'
-              'We use secure OAuth2 for all connections.',
-              style: context.textTheme.labelSmall?.copyWith(
-                color: context.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            );
-          }
 
           return SingleChildScrollView(
             child: SafeArea(
@@ -112,9 +55,12 @@ class _EmailConnectView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     AppSpacing.verticalXxxl,
-                    buildStepIndicator(),
+                    OnboardingStepHeader(
+                      step: 2,
+                      onBack: () => context.go(Routes.onboarding),
+                    ),
                     AppSpacing.verticalXl,
-                    buildTitle(),
+                    const _Title(),
                     AppSpacing.verticalXxl,
                     if (state.status == EmailConnectStatus.failure &&
                         state.errorMessage != null) ...[
@@ -122,14 +68,33 @@ class _EmailConnectView extends StatelessWidget {
                       AppSpacing.verticalLg,
                     ],
                     if (isChecking) ...[
-                      buildCheckingIndicator(),
+                      const ConnectionCheckingIndicator(),
                       AppSpacing.verticalLg,
                     ],
                     const PrivacyCard(),
                     AppSpacing.verticalXxl,
-                    buildAccounts(),
+                    ConnectedAccountsList(
+                      providers: state.providers,
+                      connectedProviders: state.connectedProviders,
+                      onConnect: isLoading || isChecking
+                          ? (_) {}
+                          : cubit.connectProvider,
+                      onDisconnect: (code) {
+                        final provider = state.providers
+                            .where((p) => p.code == code)
+                            .firstOrNull;
+                        if (provider == null) return;
+                        unawaited(
+                          _confirmAndDisconnect(context, cubit, provider),
+                        );
+                      },
+                      connectingProvider: state.connectingProvider,
+                      disconnectingProvider: state.disconnectingProvider,
+                      isLoading: isLoading,
+                      isLoadingProviders: state.isLoadingProviders,
+                    ),
                     AppSpacing.verticalXxl,
-                    buildFooter(),
+                    const OAuthSecureFooter(),
                     SizedBox(height: 100.h),
                   ],
                 ),
@@ -138,6 +103,69 @@ class _EmailConnectView extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+Future<void> _confirmAndDisconnect(
+  BuildContext context,
+  EmailConnectCubit cubit,
+  EmailProvider provider,
+) async {
+  final confirmed = await _showDisconnectSheet(context, provider);
+  if (confirmed && context.mounted) {
+    unawaited(cubit.disconnectProvider(provider.code));
+  }
+}
+
+Future<bool> _showDisconnectSheet(
+  BuildContext context,
+  EmailProvider provider,
+) {
+  final colors = context.colorScheme;
+  return showConfirmationSheet(
+    context: context,
+    icon: Icons.link_off_rounded,
+    title: 'Disconnect ${provider.name}?',
+    messageSpans: [
+      const TextSpan(
+        text: 'Raydar will no longer be able to scan emails from ',
+      ),
+      TextSpan(
+        text: provider.name,
+        style: TextStyle(fontWeight: FontWeight.w600, color: colors.primary),
+      ),
+      const TextSpan(text: '. You can reconnect at any time.'),
+    ],
+    confirmLabel: 'Disconnect ${provider.name}',
+    cancelLabel: 'Keep Connected',
+  );
+}
+
+class _Title extends StatelessWidget {
+  const _Title();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          'Connect email to find receipts',
+          style: context.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: context.colorScheme.primary,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        SizedBox(height: AppSpacing.sm.h),
+        Text(
+          'Link your email so Raydar can locate transactions from the services you selected.',
+          style: context.textTheme.bodyMedium?.copyWith(
+            color: context.colorScheme.onSurfaceVariant,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
   }
 }

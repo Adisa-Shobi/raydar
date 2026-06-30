@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -9,12 +10,12 @@ import 'package:raydar_mobile/core/feature_flags/feature_flags_service.dart';
 import 'package:raydar_mobile/core/feature_flags/flag.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
-import 'package:raydar_mobile/core/utils/initials.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
 import 'package:raydar_mobile/features/lock/cubit/lock_cubit.dart';
 import 'package:raydar_mobile/features/plus/plus.dart';
+import 'package:raydar_mobile/features/settings/widgets/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -31,7 +32,7 @@ class SettingsScreen extends StatelessWidget {
               vertical: AppSpacing.xl.h,
             ),
             children: [
-              _ProfileCard(
+              ProfileCard(
                 name: state.userName ?? 'User',
                 email: state.userEmail ?? '',
               ),
@@ -42,28 +43,48 @@ class SettingsScreen extends StatelessWidget {
               ],
               const SectionLabel('Account'),
               AppSpacing.verticalSm,
-              _MoreMenuGroup(
+              MoreMenuGroup(
                 children: [
-                  _MoreMenuItem(
+                  MoreMenuItem(
                     title: 'Account & Profile',
                     onTap: () => context.push(Routes.accountProfile),
                   ),
-                  _MoreMenuItem(
-                    title: 'Connected Accounts',
+                ],
+              ),
+              AppSpacing.verticalXl,
+              const SectionLabel('Email & Banks'),
+              AppSpacing.verticalSm,
+              MoreMenuGroup(
+                children: [
+                  MoreMenuItem(
+                    title: 'Email',
                     onTap: () => context.push(Routes.connectedAccounts),
                   ),
+                  MoreMenuItem(
+                    title: 'Manage Banks',
+                    onTap: () => context.push(Routes.manageSenders),
+                  ),
+                  MoreMenuItem(
+                    title: 'Add a Bank',
+                    onTap: () => context.push(Routes.templateLibrary),
+                  ),
+                  if (sl<FeatureFlagsService>().isEnabled(Flag.submitNewBank))
+                    MoreMenuItem(
+                      title: 'Requested Banks',
+                      onTap: () => context.push(Routes.mySubmissions),
+                    ),
                 ],
               ),
               AppSpacing.verticalXl,
               const SectionLabel('Preferences'),
               AppSpacing.verticalSm,
-              _MoreMenuGroup(
+              MoreMenuGroup(
                 children: [
-                  _MoreMenuItem(
+                  MoreMenuItem(
                     title: 'Currency & Display',
                     onTap: () => context.push(Routes.currencyDisplaySettings),
                   ),
-                  _MoreMenuItem(
+                  MoreMenuItem(
                     title: 'Notifications',
                     onTap: () => context.push(Routes.notificationSettings),
                   ),
@@ -73,9 +94,9 @@ class SettingsScreen extends StatelessWidget {
               if (context.watch<LockCubit>().state.hasPin) ...[
                 const SectionLabel('Security'),
                 AppSpacing.verticalSm,
-                _MoreMenuGroup(
+                MoreMenuGroup(
                   children: [
-                    _MoreMenuItem(
+                    MoreMenuItem(
                       title: 'Change PIN',
                       onTap: () => context.push(Routes.changePin),
                     ),
@@ -83,39 +104,19 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 AppSpacing.verticalXl,
               ],
-              const SectionLabel('Senders'),
-              AppSpacing.verticalSm,
-              _MoreMenuGroup(
-                children: [
-                  _MoreMenuItem(
-                    title: 'Manage Senders',
-                    onTap: () => context.push(Routes.manageSenders),
-                  ),
-                  _MoreMenuItem(
-                    title: 'Template Library',
-                    onTap: () => context.push(Routes.templateLibrary),
-                  ),
-                  if (sl<FeatureFlagsService>().isEnabled(Flag.submitNewBank))
-                    _MoreMenuItem(
-                      title: 'My Submissions',
-                      onTap: () => context.push(Routes.mySubmissions),
-                    ),
-                ],
-              ),
-              AppSpacing.verticalXl,
               const SectionLabel('About'),
               AppSpacing.verticalSm,
-              _MoreMenuGroup(
+              MoreMenuGroup(
                 children: [
-                  _MoreMenuItem(
+                  MoreMenuItem(
                     title: 'Privacy Policy',
                     onTap: () => _launchUrl(AppConfig.privacyUrl),
                   ),
-                  _MoreMenuItem(
+                  MoreMenuItem(
                     title: 'Terms of Service',
                     onTap: () => _launchUrl(AppConfig.termsUrl),
                   ),
-                  const _MoreMenuItem(
+                  const MoreMenuItem(
                     title: 'App Version',
                     trailing: Text('0.1.0'),
                   ),
@@ -172,153 +173,6 @@ Future<void> _showLogoutSheet(BuildContext context) async {
   );
 
   if (confirmed && context.mounted) {
-    context.read<AuthCubit>().logout();
-  }
-}
-
-class _ProfileCard extends StatelessWidget {
-  const _ProfileCard({required this.name, required this.email});
-
-  final String name;
-  final String email;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-
-    return Container(
-      padding: EdgeInsets.all(AppSpacing.lg.w),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.15),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 56.r,
-            height: 56.r,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.primary.withValues(alpha: 0.05),
-            ),
-            child: Center(
-              child: Text(
-                extractInitials(name),
-                style: context.textTheme.titleMedium?.copyWith(
-                  color: colors.primary,
-                ),
-              ),
-            ),
-          ),
-          AppSpacing.horizontalLg,
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: context.textTheme.bodyLarge?.copyWith(
-                    color: colors.primary,
-                  ),
-                ),
-                AppSpacing.verticalXs,
-                Text(
-                  email,
-                  style: context.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MoreMenuGroup extends StatelessWidget {
-  const _MoreMenuGroup({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.15),
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (int i = 0; i < children.length; i++) ...[
-            children[i],
-            if (i < children.length - 1)
-              Container(
-                height: 0.5,
-                margin: EdgeInsets.only(left: AppSpacing.xl.w),
-                color: colors.outlineVariant.withValues(alpha: 0.15),
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MoreMenuItem extends StatelessWidget {
-  const _MoreMenuItem({required this.title, this.onTap, this.trailing});
-
-  final String title;
-  final VoidCallback? onTap;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: AppSpacing.xl.w,
-          vertical: AppSpacing.lg.h,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              title,
-              style: context.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurface,
-              ),
-            ),
-            if (trailing != null)
-              DefaultTextStyle(
-                style: context.textTheme.bodyMedium!.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-                child: trailing!,
-              )
-            else if (onTap != null)
-              Icon(
-                Icons.chevron_right,
-                size: 20.r,
-                color: colors.onSurfaceVariant,
-              ),
-          ],
-        ),
-      ),
-    );
+    unawaited(context.read<AuthCubit>().logout());
   }
 }

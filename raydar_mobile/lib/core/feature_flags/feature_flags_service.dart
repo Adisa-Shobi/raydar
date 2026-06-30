@@ -6,14 +6,20 @@ import 'package:raydar_mobile/core/feature_flags/flag.dart';
 import 'package:raydar_mobile/core/feature_flags/override.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 
+typedef ExperimentExposureCallback = void Function(GBTrackData data);
+
 class FeatureFlagsService extends ChangeNotifier {
-  FeatureFlagsService({GrowthBookSDK? sdk, Map<String, bool>? overrides})
-    : _sdk = sdk,
-      _overrides = overrides ?? parseOverride(AppConfig.featureFlagsOverride);
+  FeatureFlagsService({
+    GrowthBookSDK? sdk,
+    Map<String, bool>? overrides,
+    this.onExperimentExposure,
+  }) : _sdk = sdk,
+       _overrides = overrides ?? parseOverride(AppConfig.featureFlagsOverride);
 
   GrowthBookSDK? _sdk;
   EvalContext? _context;
   final Map<String, bool> _overrides;
+  final ExperimentExposureCallback? onExperimentExposure;
   final Map<String, DateTime> _lastLogged = <String, DateTime>{};
 
   static const Duration _dedupeWindow = Duration(minutes: 5);
@@ -109,5 +115,6 @@ class FeatureFlagsService extends ChangeNotifier {
       'variation=${data.experimentResult.variationID} '
       'in_experiment=${data.experimentResult.inExperiment}]',
     );
+    onExperimentExposure?.call(data);
   }
 }

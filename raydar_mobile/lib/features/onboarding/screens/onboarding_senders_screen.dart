@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -8,7 +9,6 @@ import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_state.dart';
-import 'package:raydar_mobile/features/onboarding/widgets/custom_sender_section.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
@@ -40,7 +40,7 @@ class _OnboardingSendersView extends StatelessWidget {
             prev.errorMessage != curr.errorMessage,
         listener: (context, state) {
           if (state.status == OnboardingSendersStatus.done) {
-            context.go(Routes.onboardingPreferences);
+            context.go(Routes.onboardingEmail);
           }
           if (state.errorMessage != null) {
             ScaffoldMessenger.of(
@@ -56,8 +56,8 @@ class _OnboardingSendersView extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SizedBox(height: AppSpacing.lg.h),
-                    _Header(onBack: () => context.go(Routes.onboarding)),
+                    SizedBox(height: AppSpacing.xxl.h),
+                    const Center(child: StepIndicator(current: 1, total: 4)),
                     AppSpacing.verticalXl,
                     _Title(),
                     AppSpacing.verticalXl,
@@ -73,12 +73,11 @@ class _OnboardingSendersView extends StatelessWidget {
                           .toggleTemplate,
                       isLoading: state.isLoadingTemplates,
                     ),
-                    AppSpacing.verticalXl,
-                    const CustomSenderSection(),
-                    if (state.customSenders.isNotEmpty) ...[
-                      AppSpacing.verticalLg,
-                      _CustomSenderChips(senders: state.customSenders),
-                    ],
+                    AppSpacing.verticalXxl,
+                    const InfoBanner(
+                      message:
+                          "Don't see your bank? Don't worry, you can request it or add it later in settings.",
+                    ),
                     // Extra bottom padding for scroll clearance above bottom bar
                     SizedBox(height: 100.h),
                   ],
@@ -88,28 +87,6 @@ class _OnboardingSendersView extends StatelessWidget {
           );
         },
       ),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header({required this.onBack});
-
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        GestureDetector(
-          onTap: onBack,
-          child: Icon(Icons.arrow_back, color: context.colorScheme.onSurface),
-        ),
-        const Spacer(),
-        const StepIndicator(current: 2, total: 4),
-        const Spacer(),
-        SizedBox(width: AppSpacing.xl.w), // Balance the back arrow
-      ],
     );
   }
 }
@@ -157,45 +134,13 @@ class _RegionChip extends StatelessWidget {
         final cubit = context.read<OnboardingSendersCubit>();
         switch (result) {
           case Selected(:final value):
-            cubit.selectRegion(value);
+            unawaited(cubit.selectRegion(value));
           case Cleared():
-            cubit.clearRegion();
+            unawaited(cubit.clearRegion());
           case null:
             break;
         }
       },
-    );
-  }
-}
-
-class _CustomSenderChips extends StatelessWidget {
-  const _CustomSenderChips({required this.senders});
-
-  final List<CustomSenderEntry> senders;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-
-    return Wrap(
-      spacing: AppSpacing.sm.w,
-      runSpacing: AppSpacing.sm.h,
-      children: [
-        for (var i = 0; i < senders.length; i++)
-          Chip(
-            label: Text(
-              senders[i].providerName,
-              style: context.textTheme.labelMedium?.copyWith(
-                color: colors.onSurface,
-              ),
-            ),
-            deleteIcon: Icon(Icons.close, size: 16.r),
-            onDeleted: () =>
-                context.read<OnboardingSendersCubit>().removeCustomSender(i),
-            backgroundColor: colors.surfaceContainerLow,
-            side: BorderSide.none,
-          ),
-      ],
     );
   }
 }

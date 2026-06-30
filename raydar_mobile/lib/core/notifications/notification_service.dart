@@ -8,7 +8,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:raydar_mobile/core/notifications/notification_route_resolver.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
-import 'package:raydar_mobile/firebase_options.dart';
 
 class NotificationService {
   NotificationService({
@@ -215,6 +214,6 @@ class NotificationService {
 // don't re-show via flutter_local_notifications here.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await Firebase.initializeApp();
   debugPrint('Background FCM received: ${message.messageId}');
 }

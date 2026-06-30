@@ -10,7 +10,6 @@ dart pub global activate flutterfire_cli   # one-time install
 flutterfire configure                       # select the shared Firebase project
 ```
 
-Until this is run, `flutter analyze` and the build will fail — `lib/firebase_options.dart` is imported from `core/di/service_locator.dart`.
 
 iOS push notifications additionally require an APNs `.p8` auth key uploaded to Firebase Console → Cloud Messaging → iOS app, and the Push Notifications capability enabled in Xcode.
 

@@ -1,5 +1,4 @@
 import 'dart:async';
-
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
@@ -93,7 +92,7 @@ class DeleteAccountCubit extends Cubit<DeleteAccountState> {
       );
       return;
     }
-    _authCubit.logout();
+    unawaited(_authCubit.logout());
   }
 
   void _startCooldown() {

@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:raydar_mobile/core/analytics/analytics_service.dart';
+import 'package:raydar_mobile/core/routing/analytics_route_observer.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
@@ -38,7 +41,11 @@ import 'routes.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 
-GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
+GoRouter buildRouter(
+  AuthCubit authCubit,
+  LockCubit lockCubit,
+  AnalyticsService analytics,
+) {
   // Paths that should resume the app at the current screen rather than
   // navigate anywhere. Add new callback routes here — no other changes needed.
   const resumePaths = {Routes.oauthSuccess};
@@ -46,6 +53,7 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: Routes.splash,
+    observers: [AnalyticsRouteObserver(analytics: analytics)],
     refreshListenable: _RouterRefreshListenable([
       authCubit.stream,
       lockCubit.stream,
@@ -78,7 +86,7 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
 
       const onboardingRoutes = [
         Routes.onboarding,
-        Routes.onboardingSenders,
+        Routes.onboardingEmail,
         Routes.onboardingPreferences,
         Routes.onboardingSync,
         Routes.oauthSuccess,
@@ -117,16 +125,19 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
     routes: [
       GoRoute(
         path: Routes.splash,
+        name: Routes.splash,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const SplashScreen(),
       ),
       GoRoute(
         path: Routes.pinSetup,
+        name: Routes.pinSetup,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const PinSetupScreen(),
       ),
       GoRoute(
         path: Routes.changePin,
+        name: Routes.changePin,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const ChangePinScreen(),
       ),
@@ -135,17 +146,21 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
             BottomNavBar(navigationShell: navigationShell),
         branches: [
           StatefulShellBranch(
+            observers: [AnalyticsRouteObserver(analytics: analytics)],
             routes: [
               GoRoute(
                 path: Routes.home,
+                name: Routes.home,
                 builder: (context, state) => const DashboardScreen(),
               ),
             ],
           ),
           StatefulShellBranch(
+            observers: [AnalyticsRouteObserver(analytics: analytics)],
             routes: [
               GoRoute(
                 path: Routes.settings,
+                name: Routes.settings,
                 builder: (context, state) => const SettingsScreen(),
               ),
             ],
@@ -154,11 +169,13 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
       ),
       GoRoute(
         path: Routes.transactions,
+        name: Routes.transactions,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const TransactionListScreen(),
       ),
       GoRoute(
         path: Routes.transactionDetail,
+        name: Routes.transactionDetail,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) {
           final id = state.pathParameters['id']!;
@@ -167,11 +184,13 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
       ),
       GoRoute(
         path: Routes.transactionReview,
+        name: Routes.transactionReview,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const TransactionReviewScreen(),
       ),
       GoRoute(
         path: Routes.oauthSuccess,
+        name: Routes.oauthSuccess,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) {
           // Active-session deep links are blocked by onEnter, so this route
@@ -192,31 +211,37 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
       ),
       GoRoute(
         path: Routes.notificationSettings,
+        name: Routes.notificationSettings,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const NotificationSettingsScreen(),
       ),
       GoRoute(
         path: Routes.currencyDisplaySettings,
+        name: Routes.currencyDisplaySettings,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const CurrencyDisplayScreen(),
       ),
       GoRoute(
         path: Routes.accountProfile,
+        name: Routes.accountProfile,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const AccountProfileScreen(),
       ),
       GoRoute(
         path: Routes.connectedAccounts,
+        name: Routes.connectedAccounts,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const ConnectedAccountsScreen(),
       ),
       GoRoute(
         path: Routes.deleteAccount,
+        name: Routes.deleteAccount,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const DeleteAccountScreen(),
       ),
       GoRoute(
         path: Routes.pendingDeletion,
+        name: Routes.pendingDeletion,
         parentNavigatorKey: _rootNavigatorKey,
         redirect: (_, state) => state.extra == null ? Routes.login : null,
         builder: (context, state) {
@@ -232,62 +257,74 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
       ),
       GoRoute(
         path: Routes.onboarding,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const EmailConnectScreen(),
-      ),
-      GoRoute(
-        path: Routes.onboardingSenders,
+        name: Routes.onboarding,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const OnboardingSendersScreen(),
       ),
       GoRoute(
+        path: Routes.onboardingEmail,
+        name: Routes.onboardingEmail,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const EmailConnectScreen(),
+      ),
+      GoRoute(
         path: Routes.onboardingPreferences,
+        name: Routes.onboardingPreferences,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const OnboardingPreferencesScreen(),
       ),
       GoRoute(
         path: Routes.onboardingSync,
+        name: Routes.onboardingSync,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const WelcomeSyncScreen(),
       ),
       GoRoute(
         path: Routes.manageSenders,
+        name: Routes.manageSenders,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const ManageSendersScreen(),
       ),
       GoRoute(
         path: Routes.addSender,
+        name: Routes.addSender,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const AddSenderScreen(),
       ),
       GoRoute(
         path: Routes.templateLibrary,
+        name: Routes.templateLibrary,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const TemplateLibraryScreen(),
       ),
       GoRoute(
         path: Routes.submitBank,
+        name: Routes.submitBank,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) =>
             SubmitBankScreen(resume: state.extra as TemplateSubmission?),
       ),
       GoRoute(
         path: Routes.mySubmissions,
+        name: Routes.mySubmissions,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const MySubmissionsScreen(),
       ),
       GoRoute(
         path: Routes.signup,
+        name: Routes.signup,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const SignupScreen(),
       ),
       GoRoute(
         path: Routes.login,
+        name: Routes.login,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const LoginScreen(),
       ),
       GoRoute(
         path: Routes.emailVerification,
+        name: Routes.emailVerification,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) {
           final email = state.extra as String?;
@@ -299,11 +336,13 @@ GoRouter buildRouter(AuthCubit authCubit, LockCubit lockCubit) {
       ),
       GoRoute(
         path: Routes.forgotPassword,
+        name: Routes.forgotPassword,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const ForgotPasswordScreen(),
       ),
       GoRoute(
         path: Routes.resetPassword,
+        name: Routes.resetPassword,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) {
           final token = state.extra as String?;
