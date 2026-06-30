@@ -19,6 +19,7 @@ enum SubmitBankStatus {
   awaitingForward,
   waiting,
   reviewingPreview,
+  inReview,
   confirming,
   confirmed,
   expired,
