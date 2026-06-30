@@ -12,8 +12,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - run: cp lib/firebase_options.sample.dart lib/firebase_options.dart
-        working-directory: raydar_mobile
+
       - run: flutter pub get
         working-directory: raydar_mobile
       - run: dart format --set-exit-if-changed --line-length 80 .
@@ -28,8 +27,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - run: cp lib/firebase_options.sample.dart lib/firebase_options.dart
-        working-directory: raydar_mobile
+
       - run: flutter pub get
         working-directory: raydar_mobile
       - run: flutter test

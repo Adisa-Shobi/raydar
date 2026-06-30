@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -91,7 +92,7 @@ class _MySubmissionsView extends StatelessWidget {
                             Routes.submitBank,
                             extra: submission,
                           );
-                          if (context.mounted) cubit.refresh();
+                          if (context.mounted) unawaited(cubit.refresh());
                         }
                       : null,
                 );

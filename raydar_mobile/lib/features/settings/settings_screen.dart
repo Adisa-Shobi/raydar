@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -172,7 +173,7 @@ Future<void> _showLogoutSheet(BuildContext context) async {
   );
 
   if (confirmed && context.mounted) {
-    context.read<AuthCubit>().logout();
+    unawaited(context.read<AuthCubit>().logout());
   }
 }
 

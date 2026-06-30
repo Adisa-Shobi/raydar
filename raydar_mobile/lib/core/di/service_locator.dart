@@ -7,6 +7,9 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raydar_mobile/core/config/config.dart';
+import 'package:raydar_mobile/core/analytics/analytics_service.dart';
+import 'package:raydar_mobile/core/analytics/firebase_analytics_service.dart';
+import 'package:raydar_mobile/core/analytics/analytics_events.dart';
 import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/events/app_event_bus.dart';
@@ -29,13 +32,13 @@ import 'package:raydar_mobile/features/settings/data/account_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
-import 'package:raydar_mobile/firebase_options.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 final sl = GetIt.instance;
 
 Future<void> setupDependencies() async {
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await Firebase.initializeApp();
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
   // Storage
@@ -47,8 +50,21 @@ Future<void> setupDependencies() async {
   // Notifications
   sl.registerLazySingleton<NotificationService>(() => NotificationService());
 
+  // Analytics
+  sl.registerLazySingleton<AnalyticsService>(() => FirebaseAnalyticsService());
+
   // Feature flags
-  sl.registerLazySingleton<FeatureFlagsService>(() => FeatureFlagsService());
+  sl.registerLazySingleton<FeatureFlagsService>(
+    () => FeatureFlagsService(
+      onExperimentExposure: (data) =>
+          sl<AnalyticsService>().track(AnalyticsEvents.experimentViewed, {
+            AnalyticsParams.experiment: data.experiment.key,
+            // ignore: use_null_aware_elements
+            if (data.experimentResult.variationID != null)
+              AnalyticsParams.variation: data.experimentResult.variationID!,
+          }),
+    ),
+  );
 
   // Billing
   sl.registerLazySingleton<BillingService>(() => BillingService());
@@ -182,6 +198,7 @@ Future<void> setupDependencies() async {
           platform: Platform.isIOS ? 'ios' : 'android',
         ),
       );
+      unawaited(sl<AnalyticsService>().identify(user.id));
       // Billing failure must not break auth handling.
       try {
         await billing.logIn(user.id);
@@ -198,6 +215,7 @@ Future<void> setupDependencies() async {
       return;
     }
     if (authState.status != AuthStatus.unauthenticated) return;
+    unawaited(sl<AnalyticsService>().reset());
     await ff.clearContext();
     sl<EntitlementCubit>().clear();
     try {
@@ -234,7 +252,7 @@ Future<void> setupDependencies() async {
   );
 
   sl.registerLazySingleton<GoRouter>(
-    () => buildRouter(sl<AuthCubit>(), sl<LockCubit>()),
+    () => buildRouter(sl<AuthCubit>(), sl<LockCubit>(), sl<AnalyticsService>()),
   );
 
   // Awaited before the checkAuthStatus kick-off below so the auth listener's

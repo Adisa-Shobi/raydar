@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -157,9 +158,9 @@ class _RegionChip extends StatelessWidget {
         final cubit = context.read<OnboardingSendersCubit>();
         switch (result) {
           case Selected(:final value):
-            cubit.selectRegion(value);
+            unawaited(cubit.selectRegion(value));
           case Cleared():
-            cubit.clearRegion();
+            unawaited(cubit.clearRegion());
           case null:
             break;
         }

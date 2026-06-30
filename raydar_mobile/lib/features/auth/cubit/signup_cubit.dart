@@ -1,4 +1,8 @@
+import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/analytics/analytics_service.dart';
+import 'package:raydar_mobile/core/analytics/analytics_events.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
@@ -101,6 +105,11 @@ class SignupCubit extends Cubit<SignupState> {
         email: state.email.trim(),
         password: state.password,
       );
+      unawaited(
+        sl<AnalyticsService>().track(AnalyticsEvents.signupCompleted, {
+          AnalyticsParams.method: 'Email',
+        }),
+      );
       emit(state.copyWith(status: SignupStatus.success));
     } on ApiException catch (e) {
       emit(
@@ -131,6 +140,11 @@ class SignupCubit extends Cubit<SignupState> {
         name: result.name,
       );
       _authCubit.onAuthenticated(user);
+      unawaited(
+        sl<AnalyticsService>().track(AnalyticsEvents.signupCompleted, {
+          AnalyticsParams.method: provider.name,
+        }),
+      );
       emit(state.copyWith(status: SignupStatus.success));
     } on SocialAuthCanceledException {
       emit(state.copyWith(status: SignupStatus.initial));

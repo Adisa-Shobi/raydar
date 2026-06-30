@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -80,7 +81,7 @@ class _ConnectedAccountsView extends StatelessWidget {
 
                 final confirmed = await _showDisconnectSheet(context, provider);
                 if (confirmed && context.mounted) {
-                  cubit.disconnectProvider(code);
+                  unawaited(cubit.disconnectProvider(code));
                 }
               },
               connectingProvider: state.connectingProvider,

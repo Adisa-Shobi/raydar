@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -120,7 +121,7 @@ void main() {
         build: buildCubit,
         act: (cubit) async {
           await waitForInit(cubit);
-          cubit.disconnectProvider('google');
+          unawaited(cubit.disconnectProvider('google'));
         },
         wait: const Duration(milliseconds: 50),
         skip: 1,
@@ -158,7 +159,7 @@ void main() {
         build: buildCubit,
         act: (cubit) async {
           await waitForInit(cubit);
-          cubit.disconnectProvider('outlook');
+          unawaited(cubit.disconnectProvider('outlook'));
         },
         wait: const Duration(milliseconds: 50),
         skip: 1,
@@ -196,7 +197,7 @@ void main() {
         build: buildCubit,
         act: (cubit) async {
           await waitForInit(cubit);
-          cubit.disconnectProvider('google');
+          unawaited(cubit.disconnectProvider('google'));
         },
         wait: const Duration(milliseconds: 50),
         skip: 1,

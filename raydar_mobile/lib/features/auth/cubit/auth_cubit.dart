@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
@@ -20,7 +21,9 @@ class AuthCubit extends Cubit<AuthState> {
     if (hasSession) {
       final user = await _repository.getStoredUser();
       emit(AuthState(status: AuthStatus.authenticated, user: user));
-      if (user != null) _notifications.attachTo(user.notificationTopic);
+      if (user != null) {
+        unawaited(_notifications.attachTo(user.notificationTopic));
+      }
     } else {
       emit(const AuthState(status: AuthStatus.unauthenticated));
     }
@@ -48,6 +51,6 @@ class AuthCubit extends Cubit<AuthState> {
     emit(state.copyWith(status: AuthStatus.loggingOut));
     await _repository.logout();
     emit(const AuthState(status: AuthStatus.unauthenticated));
-    _notifications.detach();
+    unawaited(_notifications.detach());
   }
 }

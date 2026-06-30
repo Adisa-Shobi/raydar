@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -173,7 +174,9 @@ class _ManageSendersView extends StatelessWidget {
                       Navigator.pop(sheetContext);
                       final added = await context.push<bool>(Routes.addSender);
                       if (added == true && context.mounted) {
-                        context.read<ManageSendersCubit>().loadSenders();
+                        unawaited(
+                          context.read<ManageSendersCubit>().loadSenders(),
+                        );
                       }
                     },
                     icon: const Icon(Icons.edit_outlined),
@@ -224,7 +227,9 @@ class _ManageSendersView extends StatelessWidget {
                         Routes.templateLibrary,
                       );
                       if (imported == true && context.mounted) {
-                        context.read<ManageSendersCubit>().loadSenders();
+                        unawaited(
+                          context.read<ManageSendersCubit>().loadSenders(),
+                        );
                       }
                     },
                     icon: const Icon(Icons.download_outlined),
