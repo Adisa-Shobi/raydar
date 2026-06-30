@@ -83,6 +83,15 @@ type Server struct {
 func New(deps Deps) (*Server, error) {
 	app := newFiberApp(deps.Config.Server.Environment, deps.Config.Server.AllowedOrigins)
 	app.Use(logging.Middleware(deps.Logger))
+	// TODO: remove once DO App Platform trusted proxy range is confirmed (see feat/ci-cd-hardening).
+	app.Use(func(c *fiber.Ctx) error {
+		deps.Logger.Warn("proxy-verify",
+			"resolved_ip", c.IP(),
+			"remote_addr", c.Context().RemoteIP().String(),
+			"cf_connecting_ip", c.Get("CF-Connecting-IP"),
+		)
+		return c.Next()
+	})
 	app.Get("/health", healthHandler(deps.Pool, deps.RDB))
 
 	// Rejects requests that didn't pass through our Cloudflare zone.
