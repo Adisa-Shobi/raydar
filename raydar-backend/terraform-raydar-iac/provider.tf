@@ -17,6 +17,14 @@ terraform {
       source  = "cloudflare/cloudflare"
       version = "~> 4.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
+    doppler = {
+      source  = "DopplerHQ/doppler"
+      version = "~> 1.0"
+    }
   }
 }
 
@@ -26,4 +34,8 @@ provider "digitalocean" {
 
 provider "cloudflare" {
   api_token = var.cloudflare_api_token
+}
+
+provider "doppler" {
+  doppler_token = var.doppler_api_token
 }

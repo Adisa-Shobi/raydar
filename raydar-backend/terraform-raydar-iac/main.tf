@@ -1,61 +1,88 @@
-# --- REGISTRY & SSH KEY ---
+# --- REGISTRY ---
 resource "digitalocean_container_registry" "raydar" {
   name                   = "${var.app_name}-registry"
   subscription_tier_slug = var.registry_tier
 }
 
-resource "digitalocean_ssh_key" "default" {
-  name       = "${var.app_name}-ssh-key-${var.environment}"
-  public_key = var.ssh_public_key
+resource "random_password" "cf_origin_token" {
+  length  = 64
+  special = false
 }
 
-# --- RESERVED IP ---
-resource "digitalocean_reserved_ip" "raydar_ip" {
-  region = var.region
-}
+# --- DIGITALOCEAN APP PLATFORM ---
+resource "digitalocean_app" "raydar_api" {
+  depends_on = [digitalocean_container_registry.raydar]
 
-# --- THE DROPLET ---
-resource "digitalocean_droplet" "raydar_api" {
-  image      = "ubuntu-24-04-x64"
-  name       = "${var.app_name}-server-${var.environment}"
-  region     = var.region
-  size       = var.droplet_size
-  monitoring = var.enable_monitoring
-  ssh_keys   = [digitalocean_ssh_key.default.fingerprint]
+  spec {
+    name   = "${var.app_name}-api-${var.environment}"
+    region = var.region
 
-  user_data = templatefile("${path.module}/scripts/cloud-init.yaml", {
-    app_name              = var.app_name
-    app_port              = var.app_port
-    app_domain            = var.app_domain
-    app_subdomain            = var.app_subdomain
-    registry_endpoint     = "registry.digitalocean.com/${var.app_name}-registry"
-    doppler_token         = var.doppler_token
-    deploy_ssh_public_key = var.ssh_public_key
+    service {
+      name               = "api"
+      http_port          = var.app_port
+      instance_count     = 1
+      instance_size_slug = var.app_instance_size
 
-    docker_auth_config = jsonencode({
-      auths = {
-        "registry.digitalocean.com" = {
-          auth = base64encode("doctl:${var.do_registry_token}")
+      image {
+        registry_type = "DOCR"
+        repository    = var.app_name
+        tag           = "latest"
+
+        deploy_on_push {
+          enabled = true
         }
       }
-    })
-  })
 
-  depends_on = [digitalocean_container_registry.raydar]
+      health_check {
+        http_path = "/health"
+      }
+
+      env {
+        key   = "DOPPLER_TOKEN"
+        value = var.doppler_token
+        type  = "SECRET"
+      }
+
+    }
+  }
 }
 
-# --- ATTACH RESERVED IP ---
-resource "digitalocean_reserved_ip_assignment" "raydar_assignment" {
-  ip_address = digitalocean_reserved_ip.raydar_ip.ip_address
-  droplet_id = digitalocean_droplet.raydar_api.id
+resource "doppler_secret" "cf_origin_token" {
+  project = var.doppler_project
+  config  = var.doppler_config
+  name    = "CF_ORIGIN_TOKEN"
+  value   = random_password.cf_origin_token.result
 }
 
 # --- CLOUDFLARE DNS ---
 resource "cloudflare_record" "api" {
   zone_id = var.cloudflare_zone_id
   name    = var.app_subdomain
-  content = digitalocean_reserved_ip.raydar_ip.ip_address
-  type    = "A"
+  content = digitalocean_app.raydar_api.default_ingress
+  type    = "CNAME"
   proxied = true
   ttl     = 1
+}
+
+resource "cloudflare_ruleset" "origin_auth" {
+  zone_id     = var.cloudflare_zone_id
+  name        = "Origin Authentication"
+  description = "Inject origin token header on forwarded requests"
+  kind        = "zone"
+  phase       = "http_request_late_transform"
+
+  rules {
+    ref         = "inject_origin_token"
+    description = "Inject X-Raydar-Origin-Token"
+    expression  = "(http.host eq \"${var.app_subdomain}.${var.app_domain}\")"
+    enabled     = true
+    action      = "rewrite"
+    action_parameters {
+      headers {
+        name      = "X-Raydar-Origin-Token"
+        operation = "set"
+        value     = random_password.cf_origin_token.result
+      }
+    }
+  }
 }

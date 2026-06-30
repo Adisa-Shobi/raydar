@@ -16,6 +16,11 @@ func newFiberApp(env, allowedOrigins string) *fiber.App {
 		IdleTimeout:  120 * time.Second,
 		BodyLimit:    1 * 1024 * 1024, // 1 MB
 		DisableStartupMessage: env == "production",
+		
+		EnableTrustedProxyCheck: true,
+		TrustedProxies:          []string{"10.0.0.0/8", "127.0.0.1"},
+		ProxyHeader:             "CF-Connecting-IP",
+		
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
 			code := fiber.StatusInternalServerError
 			if e, ok := err.(*fiber.Error); ok {
