@@ -106,8 +106,25 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
     }
   }
 
+  Future<void>? _activeCheckFuture;
+
   Future<void> _checkConnectionStatus() async {
     if (isClosed) return;
+
+    if (_activeCheckFuture != null) {
+      await _activeCheckFuture;
+      return;
+    }
+
+    _activeCheckFuture = _doCheckConnectionStatus();
+    try {
+      await _activeCheckFuture;
+    } finally {
+      _activeCheckFuture = null;
+    }
+  }
+
+  Future<void> _doCheckConnectionStatus() async {
     emit(state.copyWith(status: EmailConnectStatus.checking));
 
     try {

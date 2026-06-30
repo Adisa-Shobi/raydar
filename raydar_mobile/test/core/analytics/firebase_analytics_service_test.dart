@@ -100,15 +100,22 @@ void main() {
       ).called(1);
     });
 
-    test('reset calls setUserId with null', () async {
-      when(
-        () => mockAnalytics.setUserId(id: any(named: 'id')),
-      ).thenAnswer((_) async {});
+    test(
+      'reset calls setUserId and setUserIdentifier with empty string',
+      () async {
+        when(
+          () => mockAnalytics.setUserId(id: any(named: 'id')),
+        ).thenAnswer((_) async {});
+        when(
+          () => mockCrashlytics.setUserIdentifier(any()),
+        ).thenAnswer((_) async {});
 
-      await service.reset();
+        await service.reset();
 
-      verify(() => mockAnalytics.setUserId(id: null)).called(1);
-    });
+        verify(() => mockAnalytics.setUserId(id: null)).called(1);
+        verify(() => mockCrashlytics.setUserIdentifier("")).called(1);
+      },
+    );
   });
 
   group('FirebaseAnalyticsService (debugMode = true)', () {
