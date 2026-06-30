@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/base64"
+	"fmt"
 	"strings"
 	"time"
 
@@ -61,6 +62,10 @@ type IngestionConfig struct {
 }
 
 const (
+	EnvProduction  = "production"
+	EnvStaging     = "staging"
+	EnvDevelopment = "development"
+
 	minSweepIntervalSeconds         = 10
 	minFallbackSweepIntervalSeconds = 60
 )
@@ -155,7 +160,7 @@ type ResendConfig struct {
 }
 
 type ServerConfig struct {
-	Port                   int    `env:"PORT"                envDefault:"8000"`
+	Port                   int    `env:"PORT"                envDefault:"8080"`
 	BaseURL                string `env:"BASE_URL"            envDefault:"http://localhost:8000"`
 	Environment            string `env:"ENVIRONMENT"         envDefault:"development"`
 	LogLevel               string `env:"LOG_LEVEL"           envDefault:"info"`
@@ -165,6 +170,7 @@ type ServerConfig struct {
 	AndroidCertFingerprint string   `env:"ANDROID_CERT_FINGERPRINT"  envDefault:"SHA256_CERT_FINGERPRINT_NOT_SET"`
 	IOSAppBundleIDs        []string `env:"IOS_APP_BUNDLE_IDS"        envDefault:"com.raydar.raydarMobile" envSeparator:","`
 	AndroidPackageNames    []string `env:"ANDROID_PACKAGE_NAMES"     envDefault:"com.raydar.raydar_mobile" envSeparator:","`
+	CFOriginToken          string   `env:"CF_ORIGIN_TOKEN"`
 }
 
 type DatabaseConfig struct {
@@ -203,5 +209,15 @@ func Load() (*Config, error) {
 	}
 	cfg.FCM.JSONCreds = string(creds)
 	cfg.Ingestion.Validate()
+	if err := ValidateProductionConfig(cfg); err != nil {
+		return nil, err
+	}
 	return cfg, nil
+}
+
+func ValidateProductionConfig(cfg *Config) error {
+	if cfg.Server.Environment == EnvProduction && cfg.Server.CFOriginToken == "" {
+		return fmt.Errorf("CF_ORIGIN_TOKEN is required in production")
+	}
+	return nil
 }

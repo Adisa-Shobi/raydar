@@ -33,6 +33,7 @@ import (
 	wellknownHandler "github.com/shobi/raydar-backend/internal/handler/wellknown"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	"github.com/shobi/raydar-backend/internal/core/access"
+	"github.com/shobi/raydar-backend/internal/middleware/originauth"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/otp"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
@@ -83,6 +84,14 @@ func New(deps Deps) (*Server, error) {
 	app := newFiberApp(deps.Config.Server.Environment, deps.Config.Server.AllowedOrigins)
 	app.Use(logging.Middleware(deps.Logger))
 	app.Get("/health", healthHandler(deps.Pool, deps.RDB))
+
+	// Rejects requests that didn't pass through our Cloudflare zone.
+	// Cloudflare Transform Rules inject CF_ORIGIN_TOKEN as X-Raydar-Origin-Token on every forwarded request.
+	app.Use(originauth.New(originauth.Config{
+		Secret:    deps.Config.Server.CFOriginToken,
+		SkipPaths: []string{"/health"},
+		Logger:    deps.Logger,
+	}))
 
 	wellknownHandler.NewHandler(deps.Config.Server, deps.Config.Auth.AppleTeamID).RegisterRoutes(app)
 

@@ -7,12 +7,6 @@ variable "do_token" {
   sensitive   = true
 }
 
-variable "do_registry_token" {
-  description = "DigitalOcean container registry token (read-only) for the droplet"
-  type        = string
-  sensitive   = true
-}
-
 variable "cloudflare_api_token" {
   description = "Cloudflare API token"
   type        = string
@@ -68,10 +62,10 @@ variable "region" {
   default     = "fra1"
 }
 
-variable "droplet_size" {
-  description = "Droplet size slug"
+variable "app_instance_size" {
+  description = "DigitalOcean App Platform instance size slug"
   type        = string
-  default     = "s-1vcpu-1gb"
+  default     = "apps-s-1vcpu-1gb"
 }
 
 variable "registry_tier" {
@@ -85,22 +79,8 @@ variable "registry_tier" {
   }
 }
 
-variable "enable_monitoring" {
-  description = "Enable DigitalOcean monitoring agent on the droplet"
-  type        = bool
-  default     = true
-}
-
 variable "app_port" {
   description = "The port your Go app listens on inside the container"
   type        = number
   default     = 8080
-}
-
-# ==========================================
-# INFRASTRUCTURE SECRETS
-# ==========================================
-variable "ssh_public_key" {
-  description = "SSH public key for droplet access"
-  type        = string
 }
