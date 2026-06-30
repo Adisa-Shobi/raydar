@@ -43,13 +43,15 @@ resource "digitalocean_app" "raydar_api" {
         type  = "SECRET"
       }
 
-      env {
-        key   = "CF_ORIGIN_TOKEN"
-        value = random_password.cf_origin_token.result
-        type  = "SECRET"
-      }
     }
   }
+}
+
+resource "doppler_secret" "cf_origin_token" {
+  project = var.doppler_project
+  config  = var.doppler_config
+  name    = "CF_ORIGIN_TOKEN"
+  value   = random_password.cf_origin_token.result
 }
 
 # --- CLOUDFLARE DNS ---

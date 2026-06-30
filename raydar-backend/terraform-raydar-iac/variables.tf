@@ -24,6 +24,24 @@ variable "doppler_token" {
   sensitive   = true
 }
 
+variable "doppler_api_token" {
+  description = "Doppler API token with write access — used by Terraform to manage secrets"
+  type        = string
+  sensitive   = true
+}
+
+variable "doppler_project" {
+  description = "Doppler project name"
+  type        = string
+  default = "raydar-backend"
+}
+
+variable "doppler_config" {
+  description = "Doppler config name (e.g. production)"
+  type        = string
+  default     = "prd_do"
+}
+
 # ==========================================
 # PROJECT CONFIGURATION
 # ==========================================
