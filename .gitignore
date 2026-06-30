@@ -3,3 +3,7 @@ issues_breakdown.md
 .DS_Store
 .idea
 .vscode
+.gstack
+.serena
+.claude/worktrees/
+.agents/

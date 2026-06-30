@@ -12,24 +12,38 @@ CREATE TABLE users (
     base_currency            TEXT NOT NULL DEFAULT 'USD',
     timezone                 TEXT NOT NULL DEFAULT 'UTC',
     date_format              TEXT NOT NULL DEFAULT 'yyyy-MM-dd',
+    country_of_residence     TEXT,
+    countries_of_banking     TEXT[] NOT NULL DEFAULT '{}',
     email_verified           BOOLEAN NOT NULL DEFAULT false,
     onboarding_complete      BOOLEAN NOT NULL DEFAULT false,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
 
+    -- Category x channel matrix (push/email/in_app) + thresholds. security/account
+    -- bypass this and always send. Resilient parser defaults unknown categories to in_app.
     notification_preferences JSONB NOT NULL DEFAULT '{
-        "weekly_brief": true,
-        "spending_alerts": true,
-        "large_transaction_threshold": 100,
-        "monthly_spending_limit": 0,
-        "review_needed": false
+        "channels": {
+            "large_transaction": {"push": true,  "email": false, "in_app": true},
+            "monthly_spending":  {"push": true,  "email": false, "in_app": true},
+            "trial":             {"push": true,  "email": true,  "in_app": true},
+            "weekly_brief":      {"push": false, "email": true,  "in_app": true},
+            "review_needed":         {"push": false, "email": false, "in_app": true}
+        },
+        "thresholds": {
+            "large_transaction_threshold": 100,
+            "monthly_spending_limit": 0
+        }
     }'::jsonb,
+
+    deleted_at               TIMESTAMPTZ,
 
     CONSTRAINT fk_users_base_currency
         FOREIGN KEY (base_currency) REFERENCES supported_currencies(code)
 );
 
 CREATE INDEX idx_users_auth_provider_id ON users (auth_provider, auth_provider_id);
+-- Partial index for the purge background job scan (only non-NULL rows need scanning).
+CREATE INDEX idx_users_deleted_at ON users (deleted_at) WHERE deleted_at IS NOT NULL;
 
 CREATE TRIGGER trg_users_updated_at
     BEFORE UPDATE ON users
@@ -71,19 +85,20 @@ CREATE TRIGGER trg_oauth_updated_at
 CREATE TABLE parsing_templates (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     provider_name    TEXT NOT NULL,
-    sender_email     TEXT NOT NULL,
+    bank_email       TEXT NOT NULL,
     version          INTEGER NOT NULL,
     is_current       BOOLEAN NOT NULL DEFAULT true,
+    is_published     BOOLEAN NOT NULL DEFAULT false,
     category_default TEXT,
     logo_url         TEXT,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     parsing_rules    JSONB NOT NULL,
 
-    CONSTRAINT uq_template_version UNIQUE (sender_email, version)
+    CONSTRAINT uq_template_version UNIQUE (bank_email, version)
 );
 
-CREATE INDEX idx_template_current ON parsing_templates (sender_email)
+CREATE INDEX idx_template_current ON parsing_templates (bank_email)
     WHERE is_current = true;
 
 -- ============================================================
@@ -98,20 +113,86 @@ CREATE TABLE parsing_template_regions (
 CREATE INDEX idx_ptr_region ON parsing_template_regions (region_code);
 
 -- ============================================================
+-- Template Submissions: forward-token based bank template intake.
+-- Lifecycle: awaiting_forward → redacted_preview → pending → approved|rejected
+-- ============================================================
+CREATE TABLE template_submissions (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id           UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    bank_name         TEXT NOT NULL,
+    country           TEXT NOT NULL,
+    status            TEXT NOT NULL DEFAULT 'awaiting_forward'
+                      CHECK (status IN (
+                          'awaiting_forward',
+                          'redacted_preview',
+                          'pending',
+                          'approved',
+                          'rejected'
+                      )),
+    submission_token  TEXT NOT NULL UNIQUE,
+    token_expires_at  TIMESTAMPTZ NOT NULL,
+    submitted_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- reviewed_by FK to admin_users added in #206 (deferred per scope).
+    reviewed_by       UUID,
+    reviewed_at       TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_template_submissions_user_recent
+    ON template_submissions (user_id, submitted_at DESC);
+
+CREATE INDEX idx_template_submissions_pending_queue
+    ON template_submissions (submitted_at DESC)
+    WHERE status = 'pending';
+
+-- Used by the ingestion worker to look up an active intent by its token.
+CREATE INDEX idx_template_submissions_active_token
+    ON template_submissions (submission_token)
+    WHERE status = 'awaiting_forward';
+
+-- At most one in-flight or approved submission per (user, bank, country).
+-- 'rejected' is excluded so the user can retry after rejection. Enforced at
+-- INSERT — repo maps the violation to ErrBankAlreadyApproved.
+CREATE UNIQUE INDEX template_submissions_one_approved_per_bank
+    ON template_submissions (user_id, lower(trim(bank_name)), country)
+    WHERE status IN ('awaiting_forward', 'redacted_preview', 'pending', 'approved');
+
+CREATE TRIGGER trg_template_submissions_updated_at
+    BEFORE UPDATE ON template_submissions
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- subject + bank_email default to '' so Go scanners can read into plain
+-- string fields ('' means "not provided").
+CREATE TABLE template_submission_emails (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    submission_id      UUID NOT NULL REFERENCES template_submissions(id) ON DELETE CASCADE,
+    subject            TEXT NOT NULL DEFAULT '',
+    body               TEXT NOT NULL,
+    bank_email         TEXT NOT NULL DEFAULT '',
+    received_at        TIMESTAMPTZ,
+    redaction_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_template_submission_emails_submission
+    ON template_submission_emails (submission_id);
+
+-- ============================================================
 -- Seed Parsing Templates (Phase 1: Africa-focused)
 -- ============================================================
 
 -- 1. M-Pesa (Safaricom)
-INSERT INTO parsing_templates (id, provider_name, sender_email, version, is_current, category_default, parsing_rules) VALUES
-    ('00000000-0000-0000-0000-000000000001', 'M-Pesa (Safaricom)', 'mpesa@safaricom.co.ke', 1, true, 'Transfers & Payments',
+INSERT INTO parsing_templates (id, provider_name, bank_email, version, is_current, is_published, category_default, parsing_rules) VALUES
+    ('00000000-0000-0000-0000-000000000001', 'M-Pesa (Safaricom)', 'mpesa@safaricom.co.ke', 1, true, true, 'Transfers & Payments',
      '{"amount_pattern": "Ksh([0-9,]+\\.?\\d*)", "merchant_extraction": {"type": "regex", "pattern": "(?:sent to|paid to|received from)\\s+(.+?)\\s+on"}, "date_formats": ["2/1/06", "2006-01-02"], "currency": "KES"}'::jsonb);
 
 INSERT INTO parsing_template_regions (template_id, region_code) VALUES
     ('00000000-0000-0000-0000-000000000001', 'east_africa');
 
 -- 2. UBA
-INSERT INTO parsing_templates (id, provider_name, sender_email, version, is_current, category_default, parsing_rules) VALUES
-    ('00000000-0000-0000-0000-000000000002', 'UBA', 'UBA.Alert@ubagroup.com', 1, true, 'Transfers & Payments',
+INSERT INTO parsing_templates (id, provider_name, bank_email, version, is_current, is_published, category_default, parsing_rules) VALUES
+    ('00000000-0000-0000-0000-000000000002', 'UBA', 'UBA.Alert@ubagroup.com', 1, true, true, 'Transfers & Payments',
      '{"amount_pattern": "Transaction Amount</td>\\s*<td[^>]*>([\\d,]+\\.\\d{2})</td>", "currency_pattern": "Transaction Currency</td>\\s*<td[^>]*>([A-Z]{3})</td>", "merchant_extraction": {"type": "regex", "pattern": "Transaction Narration</td>\\s*<td[^>]*>(.+?)</td>"}, "date_formats": ["02-Jan-2006 15:04"], "type_pattern": "(?i)(credit|debit|reversal)"}'::jsonb);
 
 INSERT INTO parsing_template_regions (template_id, region_code) VALUES
@@ -214,7 +295,7 @@ CREATE INDEX idx_txn_user_date     ON transactions (user_id, transaction_date DE
 CREATE INDEX idx_txn_user_category ON transactions (user_id, category);
 CREATE INDEX idx_txn_sender_config ON transactions (sender_configuration_id);
 
-CREATE INDEX idx_txn_review_queue  ON transactions (user_id, confidence_score)
+CREATE INDEX idx_txn_transaction_review  ON transactions (user_id, confidence_score)
     WHERE review_status = 'pending';
 
 CREATE TRIGGER trg_txn_updated_at

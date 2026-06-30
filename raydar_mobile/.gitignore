@@ -45,5 +45,17 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Environment config
+# Claude Code agent worktrees
+.claude/worktrees/
+
+# Environment config — env.json + env.dev.json / env.staging.json / env.prod.json
 env.json
+env.*.json
+!env.example.json
+
+# Generated Firebase config
+ios/Runner/GoogleService-Info.plist
+
+# Environment-specific Firebase configs
+ios/Runner/Firebase/
+android/app/src/*/google-services.json

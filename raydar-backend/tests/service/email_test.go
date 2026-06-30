@@ -57,6 +57,7 @@ func (m *mockEmailProvider) ParseNotification(data []byte) (*domain.PushNotifica
 	return m.parseNotif, m.parseErr
 }
 func (m *mockEmailProvider) BuildSenderQuery(_ []string) string { return "" }
+func (m *mockEmailProvider) BuildSubjectQuery(_ string) string  { return "" }
 
 var _ email.EmailProvider = (*mockEmailProvider)(nil)
 
@@ -154,7 +155,8 @@ func (r *mockEmailRepo) UpdateSubscription(_ context.Context, userID, prov, subs
 	return nil
 }
 
-func (r *mockEmailRepo) UpdateLastSync(_ context.Context, _, _ string) error {
+func (r *mockEmailRepo) UpdateLastSync(_ context.Context, _, _ string) error { return nil }
+func (r *mockEmailRepo) UpdateLastSyncTo(_ context.Context, _, _ string, _ time.Time) error {
 	return nil
 }
 

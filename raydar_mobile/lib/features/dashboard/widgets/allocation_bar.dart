@@ -100,9 +100,20 @@ class _AllocationBarState extends State<AllocationBar>
         ? <CategoryBreakdown>[]
         : AllocationBar.consolidate(widget.categories);
 
+    if (consolidated.length != _segmentAnimations.length) {
+      _buildSegmentAnimations(consolidated.length);
+      if (_hasAnimated) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _controller.reset();
+            _controller.forward();
+          }
+        });
+      }
+    }
+
     if (!_hasAnimated && consolidated.isNotEmpty) {
       _hasAnimated = true;
-      _buildSegmentAnimations(consolidated.length);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _controller.forward();
       });

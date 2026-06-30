@@ -1,10 +1,13 @@
 export 'auth_token.dart';
 export 'connected_provider.dart';
+export 'country.dart';
 export 'currency.dart';
 export 'dashboard_overview.dart';
 export 'region.dart';
 export 'sender.dart';
 export 'sender_template.dart';
+export 'social_provider.dart';
+export 'template_submission.dart';
 export 'transaction.dart';
 export 'transaction_category.dart';
 export 'transaction_enums.dart';

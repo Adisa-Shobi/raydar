@@ -12,11 +12,15 @@ class AuthRepository {
   final Dio _dio;
   final SecureStorageService _storage;
 
-  Future<void> signup({required String email, required String password}) async {
+  Future<void> signup({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
     try {
       await _dio.post(
         ApiEndpoints.signup,
-        data: {'email': email, 'password': password},
+        data: {'name': name, 'email': email, 'password': password},
       );
       // No tokens — email verification required first
     } on DioException catch (e) {
@@ -106,11 +110,37 @@ class AuthRepository {
   Future<User> socialLogin({
     required String provider,
     required String code,
+    String? idToken,
+    String? name,
+    bool reactivate = false,
+  }) async {
+    try {
+      final data = {
+        'provider': provider,
+        'code': code,
+        'reactivate': reactivate,
+      };
+      if (name != null) {
+        data['name'] = name;
+      }
+      if (idToken != null) {
+        data['id_token'] = idToken;
+      }
+      final response = await _dio.post(ApiEndpoints.socialLogin, data: data);
+      return await _saveAuthResponse(response.data);
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  Future<User> reactivate({
+    required String email,
+    required String password,
   }) async {
     try {
       final response = await _dio.post(
-        ApiEndpoints.socialLogin,
-        data: {'provider': provider, 'code': code},
+        ApiEndpoints.reactivate,
+        data: {'email': email, 'password': password},
       );
       return await _saveAuthResponse(response.data);
     } on DioException catch (e) {
@@ -155,11 +185,14 @@ class AuthRepository {
 
   Future<User?> getStoredUser() async {
     final id = await _storage.getUserId();
+    final name = await _storage.getUserName();
     final email = await _storage.getUserEmail();
     final provider = await _storage.getUserProvider();
     final emailVerified = await _storage.getEmailVerified();
     final onboardingComplete = await _storage.getOnboardingComplete();
+    final hasPassword = await _storage.getHasPassword();
     final notificationTopic = await _storage.getNotificationTopic();
+    final createdAtRaw = await _storage.getUserCreatedAt();
 
     if (id == null ||
         email == null ||
@@ -170,11 +203,14 @@ class AuthRepository {
 
     return User(
       id: id,
+      name: name,
       email: email,
       provider: provider,
       emailVerified: emailVerified,
       onboardingComplete: onboardingComplete,
+      hasPassword: hasPassword,
       notificationTopic: notificationTopic,
+      createdAt: DateTime.tryParse(createdAtRaw ?? ''),
     );
   }
 
@@ -194,11 +230,14 @@ class AuthRepository {
 
     await _storage.saveUserInfo(
       userId: user.id,
+      name: user.name,
       email: user.email,
       provider: user.provider,
       emailVerified: user.emailVerified,
       onboardingComplete: user.onboardingComplete,
+      hasPassword: user.hasPassword,
       notificationTopic: user.notificationTopic,
+      createdAt: user.createdAt?.toIso8601String(),
     );
 
     return user;

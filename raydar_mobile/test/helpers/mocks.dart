@@ -1,25 +1,49 @@
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/analytics/analytics_service.dart';
+import 'package:raydar_mobile/core/billing/billing.dart';
+import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/models/models.dart';
+import 'package:raydar_mobile/core/notifications/notifications.dart';
+import 'package:bloc_test/bloc_test.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
+import 'package:raydar_mobile/features/lock/cubit/lock_cubit.dart';
+import 'package:raydar_mobile/features/lock/cubit/lock_state.dart';
+import 'package:raydar_mobile/features/lock/data/lock_repository.dart';
+import 'package:raydar_mobile/features/lock/services/biometric_service.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
+import 'package:raydar_mobile/features/settings/data/account_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
-import 'package:raydar_mobile/features/review_queue/data/review_queue_repository.dart';
+import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
+import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
+
+class MockAppEventBus extends Mock implements AppEventBus {}
 
 class MockAuthRepository extends Mock implements AuthRepository {}
 
 class MockAuthCubit extends Mock implements AuthCubit {}
+
+class MockNotificationService extends Mock implements NotificationService {}
+
+class MockSocialAuthService extends Mock implements SocialAuthService {}
 
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 
 class MockGoogleSignInAccount extends Mock implements GoogleSignInAccount {}
 
 class MockSenderRepository extends Mock implements SenderRepository {}
+
+class MockAccountRepository extends Mock implements AccountRepository {}
+
+class MockTemplateSubmissionRepository extends Mock
+    implements TemplateSubmissionRepository {}
 
 class MockOnboardingRepository extends Mock implements OnboardingRepository {}
 
@@ -29,7 +53,32 @@ class MockDashboardRepository extends Mock implements DashboardRepository {}
 
 class MockTransactionRepository extends Mock implements TransactionRepository {}
 
-class MockReviewQueueRepository extends Mock implements ReviewQueueRepository {}
+class MockTransactionReviewRepository extends Mock
+    implements TransactionReviewRepository {}
+
+class MockLockRepository extends Mock implements LockRepository {}
+
+class MockBiometricService extends Mock implements BiometricService {}
+
+class MockLockCubit extends MockCubit<LockState> implements LockCubit {}
+
+class MockBillingRepository extends Mock implements BillingRepository {}
+
+class MockBillingService extends Mock implements BillingService {}
+
+class MockConversionEventBus extends Mock implements ConversionEventBus {}
+
+class MockAnalyticsService extends Mock implements AnalyticsService {}
+
+/// Reusable Plus entitlement fixture (active paid subscription).
+final testPlusEntitlement = PlusEntitlement(
+  hasPlus: true,
+  source: 'paid',
+  status: 'active',
+  expiresAt: DateTime(2026, 12, 31),
+  willRenew: true,
+  region: 'US',
+);
 
 /// A reusable fake [User] for tests.
 const testUser = User(
@@ -52,7 +101,7 @@ final testTemplates = [
   SenderTemplate(
     id: 'tmpl-1',
     providerName: 'Chase Bank',
-    senderEmail: 'alerts@chase.com',
+    bankEmail: 'alerts@chase.com',
     version: 1,
     isCurrent: true,
     regions: const ['us'],
@@ -61,7 +110,7 @@ final testTemplates = [
   SenderTemplate(
     id: 'tmpl-2',
     providerName: 'Barclays',
-    senderEmail: 'noreply@barclays.co.uk',
+    bankEmail: 'noreply@barclays.co.uk',
     version: 1,
     isCurrent: true,
     regions: const ['gb'],
@@ -70,7 +119,7 @@ final testTemplates = [
   SenderTemplate(
     id: 'tmpl-3',
     providerName: 'Access Bank',
-    senderEmail: 'alerts@accessbank.com',
+    bankEmail: 'alerts@accessbank.com',
     version: 1,
     isCurrent: true,
     regions: const ['ng'],
@@ -113,11 +162,15 @@ const testUpdatedSettings = UserSettings(
   dateFormat: 'MM/dd/yyyy',
   baseCurrency: 'EUR',
   notificationPreferences: NotificationPreferences(
-    weeklyBrief: false,
-    spendingAlerts: true,
-    largeTransactionThreshold: 200,
-    monthlySpendingLimit: 5000,
-    reviewNeeded: true,
+    channels: {
+      'large_transaction': ChannelPrefs(push: true, email: true),
+      'monthly_spending': ChannelPrefs(push: true, email: true),
+      'review_needed': ChannelPrefs(push: true, email: true),
+    },
+    thresholds: NotificationThresholds(
+      largeTransactionThreshold: 200,
+      monthlySpendingLimit: 5000,
+    ),
   ),
 );
 
@@ -275,6 +328,45 @@ const testEmailProviders = [
     available: false,
   ),
 ];
+
+/// Reusable fixtures for template-submission tests.
+const testConnectedProviders = [
+  ConnectedProvider(provider: 'google', email: 'test@example.com'),
+];
+
+/// Builds a [TemplateSubmission] with sensible defaults; override per test.
+TemplateSubmission buildSubmission({
+  String id = 'sub-1',
+  String bankName = 'Zenith Bank',
+  String transactionType = 'debit',
+  SubmissionStatus status = SubmissionStatus.awaitingForward,
+  DateTime? tokenExpiresAt,
+  List<TemplateSubmissionEmail> sampleEmails = const [],
+}) {
+  return TemplateSubmission(
+    id: id,
+    bankName: bankName,
+    transactionType: transactionType,
+    status: status,
+    rawStatus: status.apiValue,
+    token: 'RDR-AAAA-BBBB-CCCC',
+    tokenExpiresAt:
+        tokenExpiresAt ?? DateTime.now().add(const Duration(hours: 24)),
+    submittedAt: DateTime(2025, 1, 1),
+    sampleEmails: sampleEmails,
+  );
+}
+
+final testRedactedEmail = TemplateSubmissionEmail(
+  id: 'email-1',
+  subject: 'Account Alert',
+  body: 'Dear [REDACTED], your account [REDACTED] received NGN 1,200.00',
+  bankEmail: '[REDACTED]@zenithbank.com',
+  receivedAt: DateTime(2025, 1, 1, 9, 15),
+  redactionMetadata: const RedactionMetadata(
+    counts: {'email': 1, 'account_number': 1, 'name_pattern': 1},
+  ),
+);
 
 final testEmptyDashboardOverview = const DashboardOverview(
   currentMonthSpending: MonthSpending(

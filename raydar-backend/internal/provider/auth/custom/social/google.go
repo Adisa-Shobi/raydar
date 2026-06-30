@@ -39,6 +39,7 @@ func (g *googleVerifier) VerifyIDToken(ctx context.Context, rawIDToken string) (
 	}
 
 	var claims struct {
+		Name          string `json:"name"`
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
 	}
@@ -48,12 +49,13 @@ func (g *googleVerifier) VerifyIDToken(ctx context.Context, rawIDToken string) (
 
 	return &Identity{
 		Subject:       idToken.Subject,
+		Name:          claims.Name,
 		Email:         claims.Email,
 		EmailVerified: claims.EmailVerified,
 	}, nil
 }
 
-func (g *googleVerifier) Verify(ctx context.Context, code string) (*Identity, error) {
+func (g *googleVerifier) Verify(ctx context.Context, code, idToken string) (*Identity, error) {
 	oauthToken, err := g.oauth2Config.Exchange(ctx, code)
 	if err != nil {
 		return nil, fmt.Errorf("exchanging google auth code: %w", err)
@@ -64,21 +66,23 @@ func (g *googleVerifier) Verify(ctx context.Context, code string) (*Identity, er
 		return nil, fmt.Errorf("no id_token in google token response")
 	}
 
-	idToken, err := g.oidcVerifier.Verify(ctx, rawIDToken)
+	verifiedToken, err := g.oidcVerifier.Verify(ctx, rawIDToken)
 	if err != nil {
 		return nil, fmt.Errorf("verifying google id token: %w", err)
 	}
 
 	var claims struct {
+		Name          string `json:"name"`
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
 	}
-	if err := idToken.Claims(&claims); err != nil {
+	if err := verifiedToken.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("extracting google id token claims: %w", err)
 	}
 
 	return &Identity{
-		Subject:       idToken.Subject,
+		Subject:       verifiedToken.Subject,
+		Name:          claims.Name,
 		Email:         claims.Email,
 		EmailVerified: claims.EmailVerified,
 	}, nil

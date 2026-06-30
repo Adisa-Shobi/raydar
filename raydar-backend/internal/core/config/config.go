@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/base64"
+	"fmt"
 	"strings"
 	"time"
 
@@ -23,15 +24,48 @@ type Config struct {
 	FCM               FCMConfig
 	ExchangeRateCache ExchangeRateCacheConfig
 	Resend            ResendConfig
+	MailerSenders     MailerSendersConfig
+	FeatureFlags      FeatureFlagsConfig
+	RevenueCat        RevenueCatConfig
+}
+
+type FeatureFlagsConfig struct {
+	APIHost        string        `env:"GROWTHBOOK_API_HOST"        envDefault:"https://cdn.growthbook.io"`
+	ClientKey      string        `env:"GROWTHBOOK_CLIENT_KEY"`
+	EnableSSE      bool          `env:"GROWTHBOOK_ENABLE_SSE"      envDefault:"true"`
+	InitTimeout    time.Duration `env:"GROWTHBOOK_INIT_TIMEOUT"    envDefault:"10s"`
+	UserIDSecret   string        `env:"GROWTHBOOK_USER_ID_SECRET"`
+	OverrideString string        `env:"FEATURE_FLAGS_OVERRIDE"`
+}
+
+// RevenueCatConfig drives the Plus subscription plumbing (#198). WebhookAuthHeader
+// is RC's only webhook auth (no body HMAC); SecretAPIKey is the v1 REST key used
+// to re-sync entitlement state, which is the source of truth.
+type RevenueCatConfig struct {
+	WebhookAuthHeader   string        `env:"REVENUECAT_WEBHOOK_AUTH"`
+	SecretAPIKey        string        `env:"REVENUECAT_SECRET_API_KEY"`
+	APIBaseURL          string        `env:"REVENUECAT_API_BASE"          envDefault:"https://api.revenuecat.com/v1"`
+	PlusEntitlementID   string        `env:"REVENUECAT_PLUS_ENTITLEMENT"  envDefault:"plus"`
+	ExpectedEnvironment string        `env:"REVENUECAT_ENV"               envDefault:"PRODUCTION"`
+	WorkerInterval      time.Duration `env:"REVENUECAT_WORKER_INTERVAL"   envDefault:"15s"`
+	WorkerBatchSize     int           `env:"REVENUECAT_WORKER_BATCH_SIZE" envDefault:"20"`
+	WorkerMaxRetries    int           `env:"REVENUECAT_WORKER_MAX_RETRIES" envDefault:"8"`
+	PlusAnnualPrice     string        `env:"PLUS_ANNUAL_PRICE"             envDefault:"$29"`
+	PlusMonthlyPrice    string        `env:"PLUS_MONTHLY_PRICE"            envDefault:"$3.99/mo"`
 }
 
 type IngestionConfig struct {
 	Mode                         string `env:"EMAIL_INGESTION_MODE"            envDefault:"immediate"`
 	SweepIntervalSeconds         int    `env:"SWEEP_INTERVAL_SECONDS"          envDefault:"120"`
 	FallbackSweepIntervalSeconds int    `env:"FALLBACK_SWEEP_INTERVAL_SECONDS" envDefault:"1800"`
+	WebhookAudience              string `env:"WEBHOOK_AUDIENCE"                envDefault:""`
 }
 
 const (
+	EnvProduction  = "production"
+	EnvStaging     = "staging"
+	EnvDevelopment = "development"
+
 	minSweepIntervalSeconds         = 10
 	minFallbackSweepIntervalSeconds = 60
 )
@@ -75,24 +109,26 @@ type GmailConfig struct {
 }
 
 type AuthConfig struct {
-	JWTPrivateKey      string        `env:"AUTH_JWT_PRIVATE_KEY"`
-	JWTPublicKey       string        `env:"AUTH_JWT_PUBLIC_KEY"`
-	AccessTokenExpiry  time.Duration `env:"AUTH_ACCESS_TOKEN_EXPIRY"  envDefault:"15m"`
-	RefreshTokenExpiry time.Duration `env:"AUTH_REFRESH_TOKEN_EXPIRY" envDefault:"168h"`
-	PasswordPepper     string        `env:"AUTH_PASSWORD_PEPPER"`
-	Argon2Memory       uint32        `env:"AUTH_ARGON2_MEMORY"        envDefault:"19456"`
-	Argon2Iterations   uint32        `env:"AUTH_ARGON2_ITERATIONS"    envDefault:"2"`
-	Argon2Parallelism  uint8         `env:"AUTH_ARGON2_PARALLELISM"   envDefault:"1"`
-	Issuer             string        `env:"AUTH_JWT_ISSUER"           envDefault:"raydar"`
-	Audience           string        `env:"AUTH_JWT_AUDIENCE"         envDefault:"raydar-api"`
-	GoogleClientID     string        `env:"AUTH_GOOGLE_CLIENT_ID"`
-	GoogleClientSecret string        `env:"AUTH_GOOGLE_CLIENT_SECRET"`
-	AppleClientID      string        `env:"AUTH_APPLE_CLIENT_ID"`
-	AppleTeamID        string        `env:"AUTH_APPLE_TEAM_ID"`
-	AppleKeyID         string        `env:"AUTH_APPLE_KEY_ID"`
-	ApplePrivateKey    string        `env:"AUTH_APPLE_PRIVATE_KEY"`
-	GoogleRedirectURL  string        `env:"AUTH_GOOGLE_REDIRECT_URL"`
-	AppleRedirectURL   string        `env:"AUTH_APPLE_REDIRECT_URL"`
+	JWTPrivateKey            string        `env:"AUTH_JWT_PRIVATE_KEY"`
+	JWTPublicKey             string        `env:"AUTH_JWT_PUBLIC_KEY"`
+	AccessTokenExpiry        time.Duration `env:"AUTH_ACCESS_TOKEN_EXPIRY"          envDefault:"15m"`
+	RefreshTokenExpiry       time.Duration `env:"AUTH_REFRESH_TOKEN_EXPIRY"         envDefault:"168h"`
+	PasswordPepper           string        `env:"AUTH_PASSWORD_PEPPER"`
+	Argon2Memory             uint32        `env:"AUTH_ARGON2_MEMORY"                envDefault:"19456"`
+	Argon2Iterations         uint32        `env:"AUTH_ARGON2_ITERATIONS"            envDefault:"2"`
+	Argon2Parallelism        uint8         `env:"AUTH_ARGON2_PARALLELISM"           envDefault:"1"`
+	Issuer                   string        `env:"AUTH_JWT_ISSUER"                   envDefault:"raydar"`
+	Audience                 string        `env:"AUTH_JWT_AUDIENCE"                 envDefault:"raydar-api"`
+	GoogleClientID           string        `env:"AUTH_GOOGLE_CLIENT_ID"`
+	GoogleClientSecret       string        `env:"AUTH_GOOGLE_CLIENT_SECRET"`
+	AppleClientIDs           []string      `env:"AUTH_APPLE_CLIENT_IDS"             envSeparator:","`
+	AppleTeamID              string        `env:"AUTH_APPLE_TEAM_ID"`
+	AppleKeyID               string        `env:"AUTH_APPLE_KEY_ID"`
+	ApplePrivateKey          string        `env:"AUTH_APPLE_PRIVATE_KEY"`
+	GoogleRedirectURL        string        `env:"AUTH_GOOGLE_REDIRECT_URL"`
+	AppleRedirectURL         string        `env:"AUTH_APPLE_REDIRECT_URL"`
+	TimingFloor              time.Duration `env:"AUTH_TIMING_FLOOR"                 envDefault:"200ms"`
+	PasswordResetTokenExpiry time.Duration `env:"AUTH_PASSWORD_RESET_TOKEN_EXPIRY"  envDefault:"5m"`
 }
 
 type OpenAIConfig struct {
@@ -113,17 +149,28 @@ type FCMConfig struct {
 	JSONCreds string `env:"FCM_CREDENTIALS_B64"`
 }
 
+type MailerSendersConfig struct {
+	Accounts string `env:"MAILER_FROM_ACCOUNTS" envDefault:"Raydar Security <accounts@hello.raydarhq.com>"`
+	Team     string `env:"MAILER_FROM_TEAM"     envDefault:"Shobi from Raydar <team@hello.raydarhq.com>"`
+	Updates  string `env:"MAILER_FROM_UPDATES"  envDefault:"Raydar Updates <updates@hello.raydarhq.com>"`
+}
+
 type ResendConfig struct {
-	APIKey      string `env:"RESEND_API_KEY"`
-	FromAddress string `env:"RESEND_FROM_ADDRESS" envDefault:"noreply@raydar.app"`
+	APIKey string `env:"RESEND_API_KEY"`
 }
 
 type ServerConfig struct {
-	Port           int    `env:"PORT"                envDefault:"8000"`
-	BaseURL        string `env:"BASE_URL"            envDefault:"http://localhost:8000"`
-	Environment    string `env:"ENVIRONMENT"         envDefault:"development"`
-	LogLevel       string `env:"LOG_LEVEL"           envDefault:"info"`
-	AllowedOrigins string `env:"CORS_ALLOWED_ORIGINS" envDefault:"https://admin.raydarhq.com"`
+	Port                   int    `env:"PORT"                envDefault:"8080"`
+	BaseURL                string `env:"BASE_URL"            envDefault:"http://localhost:8080"`
+	Environment            string `env:"ENVIRONMENT"         envDefault:"development"`
+	LogLevel               string `env:"LOG_LEVEL"           envDefault:"info"`
+	AllowedOrigins         string `env:"CORS_ALLOWED_ORIGINS" envDefault:"https://admin.raydarhq.com"`
+	FrontendURL            string `env:"FRONTEND_URL"        envDefault:"https://raydarhq.com"`
+	DeepLinkDomain         string `env:"DEEP_LINK_DOMAIN"    envDefault:"link.raydarhq.com"`
+	AndroidCertFingerprint string   `env:"ANDROID_CERT_FINGERPRINT"  envDefault:"SHA256_CERT_FINGERPRINT_NOT_SET"`
+	IOSAppBundleIDs        []string `env:"IOS_APP_BUNDLE_IDS"        envDefault:"com.raydar.raydarMobile" envSeparator:","`
+	AndroidPackageNames    []string `env:"ANDROID_PACKAGE_NAMES"     envDefault:"com.raydar.raydar_mobile" envSeparator:","`
+	CFOriginToken          string   `env:"CF_ORIGIN_TOKEN"`
 }
 
 type DatabaseConfig struct {
@@ -136,8 +183,12 @@ type RedisConfig struct {
 }
 
 type RateLimitConfig struct {
-	AuthLimit  int64         `env:"RATE_LIMIT_AUTH_LIMIT"  envDefault:"10"`
-	AuthWindow time.Duration `env:"RATE_LIMIT_AUTH_WINDOW" envDefault:"1m"`
+	AuthLimit           int64         `env:"RATE_LIMIT_AUTH_LIMIT"           envDefault:"10"`
+	AuthWindow          time.Duration `env:"RATE_LIMIT_AUTH_WINDOW"          envDefault:"1m"`
+	DeletionLimit       int64         `env:"RATE_LIMIT_DELETION_LIMIT"       envDefault:"5"`
+	DeletionWindow      time.Duration `env:"RATE_LIMIT_DELETION_WINDOW"      envDefault:"1h"`
+	PasswordResetLimit  int64         `env:"RATE_LIMIT_PASSWORD_RESET_LIMIT" envDefault:"3"`
+	PasswordResetWindow time.Duration `env:"RATE_LIMIT_PASSWORD_RESET_WINDOW" envDefault:"15m"`
 }
 
 type OAuthConfig struct {
@@ -158,5 +209,15 @@ func Load() (*Config, error) {
 	}
 	cfg.FCM.JSONCreds = string(creds)
 	cfg.Ingestion.Validate()
+	if err := ValidateProductionConfig(cfg); err != nil {
+		return nil, err
+	}
 	return cfg, nil
+}
+
+func ValidateProductionConfig(cfg *Config) error {
+	if cfg.Server.Environment == EnvProduction && cfg.Server.CFOriginToken == "" {
+		return fmt.Errorf("CF_ORIGIN_TOKEN is required in production")
+	}
+	return nil
 }

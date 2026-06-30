@@ -3,7 +3,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { Category, CreateTemplateInput, Region, Template, UpdateTemplateInput } from "@/types";
+import {
+  ALL_TX_TYPES,
+  type Category,
+  type CreateTemplateInput,
+  type Region,
+  type Template,
+  type UpdateTemplateInput,
+} from "@/types";
 
 type Props = { mode: "create"; initial?: never } | { mode: "edit"; initial: Template };
 
@@ -29,14 +36,14 @@ export function TemplateForm({ mode, initial }: Props) {
   const router = useRouter();
 
   const [providerName, setProviderName] = useState(initial?.provider_name ?? "");
-  const [senderEmail, setSenderEmail] = useState(initial?.sender_email ?? "");
+  const [bankEmail, setBankEmail] = useState(initial?.bank_email ?? "");
   const [logoUrl, setLogoUrl] = useState(initial?.logo_url ?? "");
   const [categoryDefault, setCategoryDefault] = useState(initial?.category_default ?? "");
   const [selectedRegions, setSelectedRegions] = useState<string[]>(initial?.regions ?? []);
 
   const rules = initial?.rules;
   const [amountPattern, setAmountPattern] = useState(rules?.amount_pattern ?? "");
-  const [merchantType, setMerchantType] = useState(rules?.merchant_extraction?.type ?? "");
+  const [merchantType] = useState("regex");
   const [merchantPattern, setMerchantPattern] = useState(rules?.merchant_extraction?.pattern ?? "");
   const [dateFormats, setDateFormats] = useState(rules?.date_formats?.join("\n") ?? "");
   const [currency, setCurrency] = useState(rules?.currency ?? "");
@@ -87,7 +94,7 @@ export function TemplateForm({ mode, initial }: Props) {
     if (mode === "create") {
       return {
         provider_name: providerName,
-        sender_email: senderEmail,
+        bank_email: bankEmail,
         ...(logoUrl ? { logo_url: logoUrl } : {}),
         ...(categoryDefault ? { category_default: categoryDefault } : {}),
         regions: selectedRegions,
@@ -130,11 +137,11 @@ export function TemplateForm({ mode, initial }: Props) {
           />
         </Field>
         {mode === "create" && (
-          <Field label="Sender email">
+          <Field label="Bank email">
             <TextInput
               type="email"
-              value={senderEmail}
-              onChange={setSenderEmail}
+              value={bankEmail}
+              onChange={setBankEmail}
               required
               placeholder="alerts@acmebank.com"
             />
@@ -199,19 +206,19 @@ export function TemplateForm({ mode, initial }: Props) {
           />
         </Field>
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Merchant type">
-            <TextInput
+          <Field label="Merchant extraction type">
+            <select
               value={merchantType}
-              onChange={setMerchantType}
-              required
-              placeholder="e.g. regex"
-            />
+              disabled
+              className="w-full bg-surface-high rounded-lg px-4 py-3 text-sm text-on-surface focus:outline-none appearance-none opacity-60 cursor-not-allowed"
+            >
+              <option value="regex">regex</option>
+            </select>
           </Field>
-          <Field label="Merchant pattern">
+          <Field label="Merchant pattern" optional>
             <MonoInput
               value={merchantPattern}
               onChange={setMerchantPattern}
-              required
               placeholder="e.g. at (.+)"
             />
           </Field>
@@ -246,7 +253,18 @@ export function TemplateForm({ mode, initial }: Props) {
             />
           </Field>
           <Field label="Type default" optional>
-            <TextInput value={typeDefault} onChange={setTypeDefault} placeholder="e.g. debit" />
+            <select
+              value={typeDefault}
+              onChange={(e) => setTypeDefault(e.target.value)}
+              className="w-full bg-surface-high rounded-lg px-4 py-3 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 appearance-none"
+            >
+              <option value="">None</option>
+              {ALL_TX_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
           </Field>
         </div>
       </section>

@@ -38,9 +38,16 @@ func (s *UserSettingsService) CompleteOnboarding(ctx context.Context, userID str
 }
 
 func (s *UserSettingsService) Update(ctx context.Context, userID string, params domain.UpdateSettingsParams) (*domain.UserSettings, *domain.ProviderError) {
-	// When base currency changes, reset spending limits — thresholds set in
-	// the old currency are meaningless in the new one.
-	if params.BaseCurrency != nil {
+	if params.CountriesOfBanking != nil {
+		deduped := dedupeStrings(*params.CountriesOfBanking)
+		params.CountriesOfBanking = &deduped
+	}
+
+	// When base currency changes without explicit prefs, reset spending limits —
+	// thresholds set in the old currency are meaningless in the new one.
+	// When the caller supplies NotificationPreferences in the same request
+	// (e.g. onboarding), honour them and skip the reset.
+	if params.BaseCurrency != nil && params.NotificationPreferences == nil {
 		current, err := s.repo.GetSettings(ctx, userID)
 		if err != nil {
 			return nil, domain.NewInternalError("user_settings", "Update", err)
@@ -51,14 +58,11 @@ func (s *UserSettingsService) Update(ctx context.Context, userID string, params 
 				"old", current.BaseCurrency,
 				"new", *params.BaseCurrency,
 			)
-			reset := &domain.NotificationPreferences{
-				WeeklyBrief:               current.NotificationPreferences.WeeklyBrief,
-				SpendingAlerts:            false,
-				LargeTransactionThreshold: 0,
-				MonthlySpendingLimit:      0,
-				ReviewNeeded:              current.NotificationPreferences.ReviewNeeded,
-			}
-			params.NotificationPreferences = reset
+			// Keep the channel matrix; zero the thresholds (meaningless in the
+			// new currency). Zeroed thresholds disable the spending checks.
+			reset := current.NotificationPreferences
+			reset.Thresholds = domain.NotificationThresholds{}
+			params.NotificationPreferences = &reset
 		}
 	}
 
@@ -71,4 +75,20 @@ func (s *UserSettingsService) Update(ctx context.Context, userID string, params 
 			fmt.Errorf("user %s not found", userID))
 	}
 	return settings, nil
+}
+
+func dedupeStrings(in []string) []string {
+	if len(in) == 0 {
+		return in
+	}
+	out := make([]string, 0, len(in))
+	seen := make(map[string]struct{}, len(in))
+	for _, s := range in {
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	return out
 }

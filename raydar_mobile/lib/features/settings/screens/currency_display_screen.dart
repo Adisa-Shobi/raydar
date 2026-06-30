@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -522,7 +523,7 @@ class _SaveBar extends StatelessWidget {
             );
             if (!confirmed || !context.mounted) return;
           }
-          cubit.save();
+          unawaited(cubit.save());
         }
 
         return Container(

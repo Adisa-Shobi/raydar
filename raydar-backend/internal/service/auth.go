@@ -7,27 +7,24 @@ import (
 	"github.com/shobi/raydar-backend/internal/domain"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	"github.com/shobi/raydar-backend/internal/provider/auth"
-	"github.com/shobi/raydar-backend/internal/provider/mailer"
 )
 
 type AuthService struct {
 	provider auth.AuthProvider
-	mailer   mailer.MailerProvider
-	renderer *mailerPkg.Renderer
+	mail     *mailerPkg.Service
 	logger   *slog.Logger
 }
 
-func NewAuthService(provider auth.AuthProvider, mailerProv mailer.MailerProvider, renderer *mailerPkg.Renderer, logger *slog.Logger) *AuthService {
+func NewAuthService(provider auth.AuthProvider, mail *mailerPkg.Service, logger *slog.Logger) *AuthService {
 	return &AuthService{
 		provider: provider,
-		mailer:   mailerProv,
-		renderer: renderer,
+		mail:     mail,
 		logger:   logger,
 	}
 }
 
-func (s *AuthService) Signup(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
-	user, _, provErr := s.provider.Signup(ctx, email, password)
+func (s *AuthService) Signup(ctx context.Context, name, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	user, _, provErr := s.provider.Signup(ctx, name, email, password)
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "signup failed", "error", provErr)
 		return nil, nil, provErr
@@ -38,7 +35,7 @@ func (s *AuthService) Signup(ctx context.Context, email, password string) (*doma
 		s.logger.ErrorContext(ctx, "request email verification failed", "error", verifyErr)
 		return user, nil, verifyErr
 	} else if code != "" {
-		go s.sendVerificationEmail(context.WithoutCancel(ctx), email, code)
+		go s.mail.SendEmailVerification(context.WithoutCancel(ctx), email, code)
 	}
 
 	return user, nil, nil
@@ -52,7 +49,7 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (*domai
 			if verifyErr != nil {
 				s.logger.ErrorContext(ctx, "verification dispatch failed during login", "error", verifyErr)
 			} else if code != "" {
-				go s.sendVerificationEmail(context.WithoutCancel(ctx), email, code)
+				go s.mail.SendEmailVerification(context.WithoutCancel(ctx), email, code)
 			}
 		}
 		s.logger.ErrorContext(ctx, "login failed", "error", provErr)
@@ -61,8 +58,8 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (*domai
 	return user, token, nil
 }
 
-func (s *AuthService) SocialLogin(ctx context.Context, provider domain.SocialProvider, code string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
-	user, token, provErr := s.provider.SocialLogin(ctx, provider, code)
+func (s *AuthService) SocialLogin(ctx context.Context, provider domain.SocialProvider, code, idToken, name string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	user, token, provErr := s.provider.SocialLogin(ctx, provider, code, idToken, name, reactivate)
 	if provErr != nil {
 		s.logger.ErrorContext(ctx, "social login failed", "error", provErr)
 		return nil, nil, provErr
@@ -114,32 +111,10 @@ func (s *AuthService) ForgotPassword(ctx context.Context, email string) *domain.
 	}
 
 	if token != "" {
-		go s.sendPasswordResetEmail(context.WithoutCancel(ctx), email, token)
+		go s.mail.SendPasswordReset(context.WithoutCancel(ctx), email, token)
 	}
 
 	return nil
-}
-
-func (s *AuthService) sendPasswordResetEmail(ctx context.Context, email, code string) {
-	if s.mailer == nil || s.renderer == nil {
-		return
-	}
-
-	html, text, err := s.renderer.RenderPasswordReset(mailerPkg.PasswordResetData{Code: code})
-	if err != nil {
-		s.logger.ErrorContext(ctx, "failed to render password reset email", "error", err)
-		return
-	}
-
-	_, provErr := s.mailer.Send(ctx, domain.MailMessage{
-		To:       email,
-		Subject:  "Reset your Raydar password",
-		HTMLBody: html,
-		TextBody: text,
-	})
-	if provErr != nil {
-		s.logger.ErrorContext(ctx, "failed to send password reset email", "error", provErr)
-	}
 }
 
 func (s *AuthService) VerifyResetPIN(ctx context.Context, email, code string) (string, *domain.ProviderError) {
@@ -159,7 +134,7 @@ func (s *AuthService) ResetPassword(ctx context.Context, userID, resetToken, new
 	}
 
 	if email != "" {
-		go s.sendPasswordResetConfirmationEmail(context.WithoutCancel(ctx), email)
+		go s.mail.SendPasswordResetConfirmation(context.WithoutCancel(ctx), email)
 	}
 
 	return nil
@@ -172,7 +147,7 @@ func (s *AuthService) VerifyEmail(ctx context.Context, email, code string) *doma
 		return provErr
 	}
 
-	go s.sendWelcomeEmail(context.WithoutCancel(ctx), email)
+	go s.mail.SendWelcome(context.WithoutCancel(ctx), email)
 
 	return nil
 }
@@ -185,74 +160,47 @@ func (s *AuthService) ResendEmailVerification(ctx context.Context, email string)
 	}
 
 	if code != "" {
-		go s.sendVerificationEmail(context.WithoutCancel(ctx), email, code)
+		go s.mail.SendEmailVerification(context.WithoutCancel(ctx), email, code)
 	}
 
 	return nil
 }
 
-func (s *AuthService) sendWelcomeEmail(ctx context.Context, email string) {
-	if s.mailer == nil || s.renderer == nil {
-		return
+// VerifyPasswordCredential checks that email + password are valid without
+// issuing tokens. Used for step-up re-auth before sensitive operations.
+// ErrAuthorization (email-not-verified) is treated as valid credentials;
+// any other error is mapped to AUTHENTICATION_ERROR.
+func (s *AuthService) VerifyPasswordCredential(ctx context.Context, email, password string) *domain.ProviderError {
+	_, _, provErr := s.provider.Login(ctx, email, password)
+	if provErr != nil && provErr.Kind != domain.ErrAuthorization {
+		return errStepUpInvalidCredentials(provErr)
 	}
-
-	html, text, err := s.renderer.RenderWelcome(mailerPkg.WelcomeData{Email: email})
-	if err != nil {
-		s.logger.ErrorContext(ctx, "failed to render welcome email", "error", err)
-		return
-	}
-
-	_, provErr := s.mailer.Send(ctx, domain.MailMessage{
-		To:       email,
-		Subject:  "Welcome to Raydar",
-		HTMLBody: html,
-		TextBody: text,
-	})
-	if provErr != nil {
-		s.logger.ErrorContext(ctx, "failed to send welcome email", "error", provErr)
-	}
+	return nil
 }
 
-func (s *AuthService) sendPasswordResetConfirmationEmail(ctx context.Context, email string) {
-	if s.mailer == nil || s.renderer == nil {
-		return
-	}
-
-	html, text, err := s.renderer.RenderPasswordResetConfirmation(mailerPkg.PasswordResetConfirmationData{Email: email})
-	if err != nil {
-		s.logger.ErrorContext(ctx, "failed to render password reset confirmation email", "error", err)
-		return
-	}
-
-	_, provErr := s.mailer.Send(ctx, domain.MailMessage{
-		To:       email,
-		Subject:  "Your Raydar password was changed",
-		HTMLBody: html,
-		TextBody: text,
-	})
+func (s *AuthService) RevokeAllUserSessions(ctx context.Context, userID string) *domain.ProviderError {
+	provErr := s.provider.RevokeAllUserSessions(ctx, userID)
 	if provErr != nil {
-		s.logger.ErrorContext(ctx, "failed to send password reset confirmation email", "error", provErr)
+		s.logger.ErrorContext(ctx, "revoke all user sessions failed", "user_id", userID, "error", provErr)
+		return provErr
 	}
+	return nil
 }
 
-func (s *AuthService) sendVerificationEmail(ctx context.Context, email, code string) {
-	if s.mailer == nil || s.renderer == nil {
-		return
-	}
-
-	html, text, err := s.renderer.RenderEmailVerification(mailerPkg.EmailVerificationData{Code: code})
-	if err != nil {
-		s.logger.ErrorContext(ctx, "failed to render verification email", "error", err)
-		return
-	}
-
-	_, provErr := s.mailer.Send(ctx, domain.MailMessage{
-		To:       email,
-		Subject:  "Verify your Raydar email",
-		HTMLBody: html,
-		TextBody: text,
-	})
+func (s *AuthService) RevokeSocialGrants(ctx context.Context, userID string) *domain.ProviderError {
+	provErr := s.provider.RevokeSocialGrants(ctx, userID)
 	if provErr != nil {
-		s.logger.ErrorContext(ctx, "failed to send verification email", "error", provErr)
+		s.logger.ErrorContext(ctx, "revoke social grants failed", "user_id", userID, "error", provErr)
+		return provErr
 	}
+	return nil
+}
+
+func (s *AuthService) Reactivate(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	user, token, provErr := s.provider.Reactivate(ctx, email, password)
+	if provErr != nil {
+		s.logger.ErrorContext(ctx, "reactivate failed", "error", provErr)
+		return nil, nil, provErr
+	}
+	return user, token, nil
 }

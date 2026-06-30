@@ -1,6 +1,42 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'storage_keys.dart';
+
+/// Immutable PIN verifier, persisted as a single JSON value (atomic write).
+class PinData {
+  const PinData({
+    required this.hash,
+    required this.salt,
+    required this.iterations,
+  });
+
+  /// base64 PBKDF2 output.
+  final String hash;
+
+  /// base64 salt.
+  final String salt;
+
+  /// PBKDF2 iteration count the [hash] was derived with.
+  final int iterations;
+
+  String _encode() =>
+      jsonEncode({'hash': hash, 'salt': salt, 'iterations': iterations});
+
+  static PinData? _tryDecode(String raw) {
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final hash = map['hash'] as String?;
+      final salt = map['salt'] as String?;
+      final iterations = map['iterations'] as int?;
+      if (hash == null || salt == null || iterations == null) return null;
+      return PinData(hash: hash, salt: salt, iterations: iterations);
+    } catch (_) {
+      return null;
+    }
+  }
+}
 
 class SecureStorageService {
   SecureStorageService()
@@ -36,17 +72,27 @@ class SecureStorageService {
   }
 
   // ── User info ──
+  // createdAt lives here with the rest of the user record by design: cold start
+  // rehydrates User from these keys (no /me fetch), and clearAll() on logout
+  // prevents cross-user tenure bleed that SharedPreferences would not avoid.
 
   Future<void> saveUserInfo({
     required String userId,
+    String? name,
     required String email,
     required String provider,
     required bool emailVerified,
     required bool onboardingComplete,
+    required bool hasPassword,
     required String notificationTopic,
+    String? createdAt,
   }) async {
     await Future.wait([
       _storage.write(key: StorageKeys.userId, value: userId),
+      if (name != null && name.isNotEmpty)
+        _storage.write(key: StorageKeys.userName, value: name)
+      else
+        _storage.delete(key: StorageKeys.userName),
       _storage.write(key: StorageKeys.userEmail, value: email),
       _storage.write(key: StorageKeys.userProvider, value: provider),
       _storage.write(
@@ -58,15 +104,31 @@ class SecureStorageService {
         value: onboardingComplete.toString(),
       ),
       _storage.write(
+        key: StorageKeys.hasPassword,
+        value: hasPassword.toString(),
+      ),
+      _storage.write(
         key: StorageKeys.notificationTopic,
         value: notificationTopic,
       ),
+      if (createdAt != null)
+        _storage.write(key: StorageKeys.userCreatedAt, value: createdAt),
     ]);
   }
+
+  Future<bool> getHasPassword() async {
+    final value = await _storage.read(key: StorageKeys.hasPassword);
+    return value == 'true';
+  }
+
+  Future<String?> getUserCreatedAt() =>
+      _storage.read(key: StorageKeys.userCreatedAt);
 
   Future<String?> getUserId() => _storage.read(key: StorageKeys.userId);
 
   Future<String?> getUserEmail() => _storage.read(key: StorageKeys.userEmail);
+
+  Future<String?> getUserName() => _storage.read(key: StorageKeys.userName);
 
   Future<String?> getUserProvider() =>
       _storage.read(key: StorageKeys.userProvider);
@@ -93,6 +155,79 @@ class SecureStorageService {
   Future<bool> hasValidSession() async {
     final token = await getRefreshToken();
     return token != null;
+  }
+
+  // ── PIN / biometric ──
+
+  /// Persist the PIN verifier as a single JSON value so the write is atomic
+  /// (no partial hash-without-salt state to roll back).
+  Future<void> savePinData(PinData data) async {
+    await _storage.write(key: StorageKeys.pinData, value: data._encode());
+  }
+
+  Future<PinData?> getPinData() async {
+    final raw = await _storage.read(key: StorageKeys.pinData);
+    return raw == null ? null : PinData._tryDecode(raw);
+  }
+
+  Future<bool> hasPin() async {
+    return await _storage.read(key: StorageKeys.pinData) != null;
+  }
+
+  Future<void> clearPin() async {
+    await Future.wait([
+      _storage.delete(key: StorageKeys.pinData),
+      _storage.delete(key: StorageKeys.biometricEnabled),
+    ]);
+    await clearPinAttemptState();
+  }
+
+  Future<int> getPinAttemptCount() async {
+    final value = await _storage.read(key: StorageKeys.pinAttemptCount);
+    return int.tryParse(value ?? '') ?? 0;
+  }
+
+  Future<void> setPinAttemptCount(int count) async {
+    await _storage.write(
+      key: StorageKeys.pinAttemptCount,
+      value: count.toString(),
+    );
+  }
+
+  Future<DateTime?> getPinLockoutUntil() async {
+    final value = await _storage.read(key: StorageKeys.pinLockoutUntil);
+    if (value == null) return null;
+    return DateTime.tryParse(value);
+  }
+
+  Future<void> setPinLockoutUntil(DateTime? until) async {
+    if (until == null) {
+      await _storage.delete(key: StorageKeys.pinLockoutUntil);
+    } else {
+      await _storage.write(
+        key: StorageKeys.pinLockoutUntil,
+        value: until.toUtc().toIso8601String(),
+      );
+    }
+  }
+
+  Future<void> clearPinAttemptState() async {
+    await Future.wait([
+      _storage.delete(key: StorageKeys.pinAttemptCount),
+      _storage.delete(key: StorageKeys.pinLockoutUntil),
+    ]);
+  }
+
+  Future<void> setBiometricEnabled(bool enabled) async {
+    await _storage.write(
+      key: StorageKeys.biometricEnabled,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+
+  Future<bool> getBiometricEnabled() async {
+    final value = await _storage.read(key: StorageKeys.biometricEnabled);
+    return value == 'true';
   }
 
   Future<void> clearAll() => _storage.deleteAll();

@@ -1,0 +1,31 @@
+{{define "title"}}Your template is now live on Raydar{{end}}
+{{define "preheader"}}Your {{.BankName}} template has been approved and is now live.{{end}}
+{{define "footer-extra"}}{{end}}
+{{define "body"}}
+  <!-- Eyebrow -->
+  <p style="margin:0 0 16px; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#6B7E99; font-weight:400;">Raydar &middot; Template contribution</p>
+
+  <!-- Headline -->
+  <h1 class="h1" style="margin:0 0 16px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:30px; line-height:1.15; letter-spacing:-0.02em; color:#0A1628; font-weight:400;">Your template is now live</h1>
+
+  <!-- Body -->
+  <p style="margin:0 0 28px; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; line-height:1.55; color:#29343A;">Your <strong style="font-weight:700; color:#0A1628;">{{.BankName}}</strong> template has been approved and is now live on Raydar. Transactions from this bank will be automatically tracked for all users in the supported regions.</p>
+
+  <!-- Thank you -->
+  <p style="margin:0 0 28px; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; line-height:1.55; color:#29343A;">Thank you for contributing to the Raydar community.</p>
+
+  <!-- Primary CTA -->
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 30px;">
+    <tr>
+      <td align="center" bgcolor="#3B82F6" style="border-radius:8px;">
+        <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="https://{{.DeepLinkDomain}}/settings/submissions" style="height:52px;v-text-anchor:middle;width:200px;" arcsize="16%" strokecolor="#3B82F6" fillcolor="#3B82F6"><w:anchorlock/><center style="color:#ffffff;font-family:Arial,sans-serif;font-size:16px;">View in Raydar</center></v:roundrect><![endif]-->
+        <!--[if !mso]><!-- -->
+        <a class="cta-a" href="https://{{.DeepLinkDomain}}/settings/submissions" style="display:inline-block; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; color:#FFFFFF; text-decoration:none; padding:16px 34px; border-radius:8px; background:#3B82F6; letter-spacing:-0.005em;">View in Raydar</a>
+        <!--<![endif]-->
+      </td>
+    </tr>
+  </table>
+
+  <!-- Sign-off -->
+  <p style="margin:24px 0 0; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:15px; line-height:1.55; color:#48555E;">The Raydar team</p>
+{{end}}

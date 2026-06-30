@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-enum AppButtonVariant { filled, outlined, text }
+enum AppButtonVariant { filled, tonal, outlined, text }
 
 /// Themed button with filled, outlined, and text variants plus a loading state.
 class AppButton extends StatelessWidget {
@@ -11,6 +11,8 @@ class AppButton extends StatelessWidget {
     this.variant = AppButtonVariant.filled,
     this.isLoading = false,
     this.icon,
+    this.iconAlignment = IconAlignment.start,
+    this.foregroundColor,
     super.key,
   });
 
@@ -19,6 +21,12 @@ class AppButton extends StatelessWidget {
   final AppButtonVariant variant;
   final bool isLoading;
   final IconData? icon;
+
+  /// Whether [icon] sits before (start) or after (end) the label.
+  final IconAlignment iconAlignment;
+
+  /// Overrides the foreground (text/icon) colour for any variant.
+  final Color? foregroundColor;
 
   @override
   Widget build(BuildContext context) {
@@ -33,30 +41,80 @@ class AppButton extends StatelessWidget {
         : Text(label);
 
     return switch (variant) {
-      AppButtonVariant.filled =>
-        icon != null
+      AppButtonVariant.filled => () {
+        final style = foregroundColor != null
+            ? FilledButton.styleFrom(foregroundColor: foregroundColor)
+            : null;
+        return icon != null
             ? FilledButton.icon(
                 onPressed: effectiveOnPressed,
+                style: style,
                 icon: Icon(icon),
                 label: child,
+                iconAlignment: iconAlignment,
               )
-            : FilledButton(onPressed: effectiveOnPressed, child: child),
-      AppButtonVariant.outlined =>
-        icon != null
+            : FilledButton(
+                onPressed: effectiveOnPressed,
+                style: style,
+                child: child,
+              );
+      }(),
+      AppButtonVariant.tonal => () {
+        final colors = Theme.of(context).colorScheme;
+        final style = FilledButton.styleFrom(
+          backgroundColor: colors.surfaceContainerHigh,
+          foregroundColor: foregroundColor ?? colors.primary,
+        );
+        return icon != null
+            ? FilledButton.icon(
+                onPressed: effectiveOnPressed,
+                style: style,
+                icon: Icon(icon),
+                label: child,
+                iconAlignment: iconAlignment,
+              )
+            : FilledButton(
+                onPressed: effectiveOnPressed,
+                style: style,
+                child: child,
+              );
+      }(),
+      AppButtonVariant.outlined => () {
+        final style = foregroundColor != null
+            ? OutlinedButton.styleFrom(foregroundColor: foregroundColor)
+            : null;
+        return icon != null
             ? OutlinedButton.icon(
                 onPressed: effectiveOnPressed,
+                style: style,
                 icon: Icon(icon),
                 label: child,
+                iconAlignment: iconAlignment,
               )
-            : OutlinedButton(onPressed: effectiveOnPressed, child: child),
-      AppButtonVariant.text =>
-        icon != null
+            : OutlinedButton(
+                onPressed: effectiveOnPressed,
+                style: style,
+                child: child,
+              );
+      }(),
+      AppButtonVariant.text => () {
+        final style = foregroundColor != null
+            ? TextButton.styleFrom(foregroundColor: foregroundColor)
+            : null;
+        return icon != null
             ? TextButton.icon(
                 onPressed: effectiveOnPressed,
+                style: style,
                 icon: Icon(icon),
                 label: child,
+                iconAlignment: iconAlignment,
               )
-            : TextButton(onPressed: effectiveOnPressed, child: child),
+            : TextButton(
+                onPressed: effectiveOnPressed,
+                style: style,
+                child: child,
+              );
+      }(),
     };
   }
 }

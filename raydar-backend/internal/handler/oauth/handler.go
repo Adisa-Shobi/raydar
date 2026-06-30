@@ -1,20 +1,25 @@
 package oauth
 
 import (
+	"bytes"
+	_ "embed"
+	"html/template"
 	"log/slog"
 	"net/http"
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/shobi/raydar-backend/internal/core/config"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
-	"github.com/shobi/raydar-backend/internal/repository/emailprovider"
+	emailprovider "github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	"github.com/shobi/raydar-backend/internal/service"
 )
 
 type Handler struct {
+	config            config.ServerConfig
 	service           *service.OAuthService
 	emailSvc          *service.EmailService
 	emailProviderRepo emailprovider.Repository
@@ -22,8 +27,8 @@ type Handler struct {
 	logger            *slog.Logger
 }
 
-func NewHandler(svc *service.OAuthService, emailSvc *service.EmailService, epRepo emailprovider.Repository, emailRegistry *provider.Registry[email.EmailProvider], logger *slog.Logger) *Handler {
-	return &Handler{service: svc, emailSvc: emailSvc, emailProviderRepo: epRepo, emailRegistry: emailRegistry, logger: logger}
+func NewHandler(cfg config.ServerConfig, svc *service.OAuthService, emailSvc *service.EmailService, epRepo emailprovider.Repository, emailRegistry *provider.Registry[email.EmailProvider], logger *slog.Logger) *Handler {
+	return &Handler{config: cfg, service: svc, emailSvc: emailSvc, emailProviderRepo: epRepo, emailRegistry: emailRegistry, logger: logger}
 }
 
 // RegisterRoutes mounts OAuth endpoints. requireAuth is the auth middleware
@@ -47,12 +52,16 @@ func (h *Handler) Connect(c *fiber.Ctx) error {
 
 	url, provErr := h.service.Connect(user.ID, provider)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, connectResponse{URL: url})
 }
+
+//go:embed templates/success.html
+var successHTML string
+
+var successTmpl = template.Must(template.New("success").Parse(successHTML))
 
 func (h *Handler) Callback(c *fiber.Ctx) error {
 	provider := c.Params("provider")
@@ -70,8 +79,7 @@ func (h *Handler) Callback(c *fiber.Ctx) error {
 
 	userID, provErr := h.service.Callback(c.Context(), provider, code, state)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	// Best-effort: subscribe to push notifications after successful OAuth connect.
@@ -82,9 +90,16 @@ func (h *Handler) Callback(c *fiber.Ctx) error {
 		}
 	}
 
-	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
-		Message: "connected successfully",
-	})
+	c.Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	c.Type("html")
+
+	var buf bytes.Buffer
+	if err := successTmpl.Execute(&buf, struct{ DeepLinkDomain string }{h.config.DeepLinkDomain}); err != nil {
+		h.logger.ErrorContext(c.Context(), "failed to execute success HTML template", "error", err)
+		return c.SendStatus(http.StatusInternalServerError)
+	}
+
+	return c.Send(buf.Bytes())
 }
 
 func (h *Handler) Disconnect(c *fiber.Ctx) error {
@@ -98,8 +113,7 @@ func (h *Handler) Disconnect(c *fiber.Ctx) error {
 
 	provErr := h.service.Disconnect(c.Context(), user.ID, provider)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
@@ -121,13 +135,12 @@ func (h *Handler) Status(c *fiber.Ctx) error {
 
 	conns, provErr := h.service.Status(c.Context(), user.ID)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	providers := make([]providerStatus, 0, len(conns))
-	for _, c := range conns {
-		providers = append(providers, providerStatus{Provider: c.Provider, Email: c.Email})
+	for _, conn := range conns {
+		providers = append(providers, providerStatus{Provider: conn.Provider, Email: conn.Email})
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, statusResponse{Providers: providers})

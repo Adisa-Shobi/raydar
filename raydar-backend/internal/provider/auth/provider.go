@@ -12,9 +12,9 @@ type AuthProvider interface {
 
 	// --- User Management ---
 
-	Signup(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
+	Signup(ctx context.Context, name, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
 	Login(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
-	SocialLogin(ctx context.Context, provider domain.SocialProvider, code string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
+	SocialLogin(ctx context.Context, provider domain.SocialProvider, code, idToken, name string, reactivate bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
 
 	// --- Token Management ---
 
@@ -26,6 +26,17 @@ type AuthProvider interface {
 	// --- Session Management ---
 
 	Logout(ctx context.Context, token string) *domain.ProviderError
+	// RevokeAllUserSessions invalidates every access + refresh token for the
+	// user immediately. Called during account deletion.
+	RevokeAllUserSessions(ctx context.Context, userID string) *domain.ProviderError
+	// RevokeSocialGrants revokes any third-party OAuth grants held by the user
+	// (currently Apple Sign In). Best-effort: provider failures are logged but
+	// do not surface as an error. Called at hard-purge time.
+	RevokeSocialGrants(ctx context.Context, userID string) *domain.ProviderError
+	// Reactivate restores a pending-deletion account within the grace window.
+	// Requires a valid password. Social-only accounts reactivate via SocialLogin with reactivate=true.
+	// Idempotent: already-active accounts receive a fresh session after credential check.
+	Reactivate(ctx context.Context, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError)
 
 	// --- Password Management ---
 

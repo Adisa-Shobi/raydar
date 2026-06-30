@@ -11,29 +11,33 @@ import (
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
+	notifrepo "github.com/shobi/raydar-backend/internal/repository/notification"
 	userRepo "github.com/shobi/raydar-backend/internal/repository/user"
 	"github.com/shobi/raydar-backend/internal/service"
 )
 
-// --- Mock NotificationProvider ---
-
+// --- Mock notification provider + repository ---
+//
+// Dispatch no longer calls the push provider synchronously — it writes a queued
+// delivery row that the worker later sends. This fake implements BOTH the push
+// provider and the notification repository so the existing assertions keep working:
+// sentCount() counts queued push deliveries, lastSent() reflects the last inserted
+// notification, and dedup is enforced on dedup_key (seed() pre-marks one as sent).
 type mockNotificationProvider struct {
-	mu      sync.Mutex
-	sent    []domain.Notification
-	sendErr *domain.ProviderError
+	mu           sync.Mutex
+	seen         map[string]bool // dedup keys already inserted
+	lastInserted *notifrepo.InsertParams
+	queuedPush   int
+	nextID       int
 }
 
-func (m *mockNotificationProvider) Name() string { return "mock" }
+// --- notification.NotificationProvider (Send is unused: the worker isn't run) ---
 
+func (m *mockNotificationProvider) Name() string                              { return "mock" }
 func (m *mockNotificationProvider) SupportsType(_ domain.NotificationType) bool { return true }
 
-func (m *mockNotificationProvider) Send(_ context.Context, n domain.Notification) (*domain.DeliveryReceipt, *domain.ProviderError) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.sendErr != nil {
-		return nil, m.sendErr
-	}
-	m.sent = append(m.sent, n)
+func (m *mockNotificationProvider) Send(_ context.Context, _ domain.Notification) (*domain.DeliveryReceipt, *domain.ProviderError) {
 	return &domain.DeliveryReceipt{ReceiptID: "msg-1", Provider: "mock", SentAt: time.Now()}, nil
 }
 
@@ -41,16 +45,81 @@ func (m *mockNotificationProvider) CheckStatus(_ context.Context, _ string) (*do
 	return nil, nil
 }
 
+// --- notifrepo.Repository ---
+
+func (m *mockNotificationProvider) InsertNotification(_ context.Context, p notifrepo.InsertParams) (bool, string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.seen == nil {
+		m.seen = make(map[string]bool)
+	}
+	if p.DedupKey != "" && m.seen[p.DedupKey] {
+		return false, "", nil // dedup: no re-insert, no re-send
+	}
+	if p.DedupKey != "" {
+		m.seen[p.DedupKey] = true
+	}
+	m.nextID++
+	cp := p
+	m.lastInserted = &cp
+	return true, fmt.Sprintf("n%d", m.nextID), nil
+}
+
+func (m *mockNotificationProvider) InsertDelivery(_ context.Context, _, channel, status string, _ *time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if channel == domain.ChannelPush && status == notifrepo.StatusQueued {
+		m.queuedPush++
+	}
+	return nil
+}
+
+func (m *mockNotificationProvider) ClaimDueDeliveries(_ context.Context, _ int, _ time.Duration) ([]notifrepo.DueDelivery, error) {
+	return nil, nil
+}
+func (m *mockNotificationProvider) CancelDeliveries(_ context.Context, _, _ string) (int, error) {
+	return 0, nil
+}
+func (m *mockNotificationProvider) MarkSent(_ context.Context, _, _, _ string) error { return nil }
+func (m *mockNotificationProvider) MarkFailed(_ context.Context, _ string, _ int, _ *time.Time, _ string) error {
+	return nil
+}
+func (m *mockNotificationProvider) List(_ context.Context, _, _ string, _ int) ([]notifrepo.Item, error) {
+	return nil, nil
+}
+func (m *mockNotificationProvider) UnreadCount(_ context.Context, _ string) (int, error) { return 0, nil }
+func (m *mockNotificationProvider) MarkRead(_ context.Context, _, _ string) error        { return nil }
+func (m *mockNotificationProvider) MarkAllRead(_ context.Context, _ string) error         { return nil }
+func (m *mockNotificationProvider) Archive(_ context.Context, _, _ string) error          { return nil }
+
+// --- assertion helpers ---
+
 func (m *mockNotificationProvider) sentCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return len(m.sent)
+	return m.queuedPush
 }
 
 func (m *mockNotificationProvider) lastSent() domain.Notification {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.sent[len(m.sent)-1]
+	p := m.lastInserted
+	return domain.Notification{
+		Type:  domain.NotificationPush,
+		Topic: domain.AlertTopicForUser(p.UserID),
+		Title: p.Title,
+		Body:  p.Body,
+		Data:  p.Data,
+	}
+}
+
+func (m *mockNotificationProvider) seed(dedupKey string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.seen == nil {
+		m.seen = make(map[string]bool)
+	}
+	m.seen[dedupKey] = true
 }
 
 // --- Mock SpendingTracker ---
@@ -122,30 +191,6 @@ func (t *mockSpendingTracker) Delete(_ context.Context, userID, baseCurrency, mo
 	return nil
 }
 
-// --- Mock AlertDedup ---
-
-type mockAlertDedup struct {
-	mu   sync.Mutex
-	keys map[string]bool
-}
-
-func newMockAlertDedup() *mockAlertDedup {
-	return &mockAlertDedup{keys: make(map[string]bool)}
-}
-
-func (d *mockAlertDedup) AlreadySent(_ context.Context, key string) bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.keys[key]
-}
-
-func (d *mockAlertDedup) MarkSent(_ context.Context, key string, _ time.Duration) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.keys[key] = true
-	return nil
-}
-
 // --- Mock UserSettingsService (via mock user repo) ---
 
 type notifMockUserRepo struct {
@@ -158,10 +203,10 @@ func (r *notifMockUserRepo) FindByEmail(_ context.Context, _ string) (*userRepo.
 func (r *notifMockUserRepo) FindByID(_ context.Context, _ string) (*userRepo.User, error) {
 	return nil, nil
 }
-func (r *notifMockUserRepo) Insert(_ context.Context, _, _ string) (string, error) {
+func (r *notifMockUserRepo) Insert(_ context.Context, _, _, _ string) (string, error) {
 	return "", nil
 }
-func (r *notifMockUserRepo) InsertSocialUser(_ context.Context, _, _, _ string) (string, error) {
+func (r *notifMockUserRepo) InsertSocialUser(_ context.Context, _, _, _, _ string) (string, error) {
 	return "", nil
 }
 func (r *notifMockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error {
@@ -183,6 +228,12 @@ func (r *notifMockUserRepo) SetOnboardingComplete(_ context.Context, _ string, _
 	return nil
 }
 
+func (r *notifMockUserRepo) SoftDelete(_ context.Context, _ string) error        { return nil }
+func (r *notifMockUserRepo) Reactivate(_ context.Context, _ string) error        { return nil }
+func (r *notifMockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
+	return nil, nil
+}
+
 // --- Mock TransactionRepo ---
 
 type mockTxnRepo struct {
@@ -191,9 +242,6 @@ type mockTxnRepo struct {
 	sumCalls         atomic.Int32
 }
 
-func (r *mockTxnRepo) ExistsByMessageID(_ context.Context, _, _ string) (bool, error) {
-	return false, nil
-}
 func (r *mockTxnRepo) Create(_ context.Context, _ domain.CreateTransactionParams) (*domain.Transaction, error) {
 	return nil, nil
 }
@@ -206,10 +254,10 @@ func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.Trans
 func (r *mockTxnRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64, _ *string) (*domain.Transaction, error) {
 	return nil, nil
 }
-func (r *mockTxnRepo) ListReviewQueue(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
+func (r *mockTxnRepo) ListTransactionReview(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
 	return nil, nil
 }
-func (r *mockTxnRepo) CountReviewQueue(_ context.Context, _ string) (int, error) {
+func (r *mockTxnRepo) CountTransactionReview(_ context.Context, _ string) (int, error) {
 	return 0, nil
 }
 func (r *mockTxnRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
@@ -231,9 +279,14 @@ func defaultSettings() *domain.UserSettings {
 		DateFormat:   "yyyy-MM-dd",
 		BaseCurrency: "USD",
 		NotificationPreferences: domain.NotificationPreferences{
-			SpendingAlerts:            true,
-			LargeTransactionThreshold: 100.0,
-			MonthlySpendingLimit:      1000.0,
+			Channels: map[string]domain.ChannelPrefs{
+				"large_transaction": {Push: true, Email: false, InApp: true},
+				"monthly_spending":  {Push: true, Email: false, InApp: true},
+			},
+			Thresholds: domain.NotificationThresholds{
+				LargeTransactionThreshold: 100.0,
+				MonthlySpendingLimit:      1000.0,
+			},
 		},
 	}
 }
@@ -245,7 +298,6 @@ func newTestTransactionService(
 	cache *mockRateCache,
 	txnRepo *mockTxnRepo,
 	tracker *mockSpendingTracker,
-	dedup *mockAlertDedup,
 ) *service.TransactionService {
 	uRepo := &notifMockUserRepo{settings: settings}
 	uSettingsSvc := service.NewUserSettingsService(uRepo, slog.New(slog.DiscardHandler))
@@ -255,12 +307,13 @@ func newTestTransactionService(
 		erSvc = service.NewExchangeRateService(erProv, cache, 24*time.Hour, slog.New(slog.DiscardHandler))
 	}
 
+	// prov doubles as the push provider and the notification repo (pool=nil →
+	// Dispatch writes run on the provided ctx).
 	notifSvc := service.NewNotificationService(
-		prov, dedup,
-		slog.New(slog.DiscardHandler),
+		prov, nil, mailerPkg.Senders{Updates: "updates@test.com", Accounts: "accounts@test.com"}, prov, uSettingsSvc, nil, nil, slog.New(slog.DiscardHandler),
 	)
 
-	return service.NewTransactionService(txnRepo, nil, nil, erSvc, uSettingsSvc, notifSvc, tracker, slog.New(slog.DiscardHandler))
+	return service.NewTransactionService(txnRepo, nil, nil, erSvc, uSettingsSvc, notifSvc, tracker, nil, slog.New(slog.DiscardHandler))
 }
 
 func baseTxn() *domain.Transaction {
@@ -284,7 +337,7 @@ func TestCheckLargeTransaction_BelowThreshold(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 50.0 // below 100 threshold
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 0 {
@@ -297,7 +350,7 @@ func TestCheckLargeTransaction_AtThreshold(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 100.0 // exactly at threshold
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 1 {
@@ -308,10 +361,11 @@ func TestCheckLargeTransaction_AtThreshold(t *testing.T) {
 func TestCheckLargeTransaction_AlertsDisabled(t *testing.T) {
 	prov := &mockNotificationProvider{}
 	settings := defaultSettings()
-	settings.NotificationPreferences.SpendingAlerts = false
+	// All channels off for large_transaction disables it.
+	settings.NotificationPreferences.Channels["large_transaction"] = domain.ChannelPrefs{}
 	txn := baseTxn()
 
-	svc := newTestTransactionService(prov, settings, nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, settings, nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 0 {
@@ -322,10 +376,10 @@ func TestCheckLargeTransaction_AlertsDisabled(t *testing.T) {
 func TestCheckLargeTransaction_ZeroThreshold(t *testing.T) {
 	prov := &mockNotificationProvider{}
 	settings := defaultSettings()
-	settings.NotificationPreferences.LargeTransactionThreshold = 0
+	settings.NotificationPreferences.Thresholds.LargeTransactionThreshold = 0
 	txn := baseTxn()
 
-	svc := newTestTransactionService(prov, settings, nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, settings, nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 0 {
@@ -335,11 +389,10 @@ func TestCheckLargeTransaction_ZeroThreshold(t *testing.T) {
 
 func TestCheckLargeTransaction_DedupPreventsRepeat(t *testing.T) {
 	prov := &mockNotificationProvider{}
-	dedup := newMockAlertDedup()
-	dedup.keys["raydar:txn_alert:user-1:txn-1"] = true // already sent
+	prov.seed("raydar:txn_alert:user-1:txn-1") // already sent
 	txn := baseTxn()
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), dedup)
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 0 {
@@ -356,7 +409,7 @@ func TestCheckLargeTransaction_ConvertsCurrency(t *testing.T) {
 	txn.Amount = 20000           // 20000 KES
 	txn.OriginalCurrency = "KES" // ~130 USD at 153.50
 
-	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 1 {
@@ -375,7 +428,7 @@ func TestCheckLargeTransaction_ConversionFails_NoAlert(t *testing.T) {
 	txn.Amount = 20000
 	txn.OriginalCurrency = "KES"
 
-	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 0 {
@@ -389,7 +442,7 @@ func TestCheckLargeTransaction_SameCurrency(t *testing.T) {
 	txn.Amount = 150.0
 	txn.OriginalCurrency = "USD" // same as base
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 1 {
@@ -401,7 +454,7 @@ func TestCheckLargeTransaction_TopicFormat(t *testing.T) {
 	prov := &mockNotificationProvider{}
 	txn := baseTxn()
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 1 {
@@ -418,7 +471,7 @@ func TestCheckLargeTransaction_IncludesMerchant(t *testing.T) {
 	merchant := "Naivas Supermarket"
 	txn.MerchantName = &merchant
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
 
 	if prov.sentCount() != 1 {
@@ -446,7 +499,7 @@ func TestCheckMonthlySpending_BelowThreshold(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 50.0 // total becomes 550, well below 80% (800)
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 0 {
@@ -465,7 +518,7 @@ func TestCheckMonthlySpending_Approaching(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 100.0 // total becomes 850, >= 80% (800) but < 100% (1000)
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 1 {
@@ -488,7 +541,7 @@ func TestCheckMonthlySpending_Exceeded(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 150.0 // total becomes 1050, >= 100% (1000)
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 1 {
@@ -503,10 +556,10 @@ func TestCheckMonthlySpending_Exceeded(t *testing.T) {
 func TestCheckMonthlySpending_ZeroLimit(t *testing.T) {
 	prov := &mockNotificationProvider{}
 	settings := defaultSettings()
-	settings.NotificationPreferences.MonthlySpendingLimit = 0
+	settings.NotificationPreferences.Thresholds.MonthlySpendingLimit = 0
 	txn := baseTxn()
 
-	svc := newTestTransactionService(prov, settings, nil, nil, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, settings, nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 0 {
@@ -529,7 +582,7 @@ func TestCheckMonthlySpending_ColdStart_SeedsFromSQL(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 150.0 // not added again on cold start; seed total (1050) used directly
 
-	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 1 {
@@ -557,7 +610,7 @@ func TestCheckMonthlySpending_ColdStart_ConvertsBatch(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 50.0 // not added again on cold start; seed total (~1000) used directly
 
-	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 1 {
@@ -585,7 +638,7 @@ func TestCheckMonthlySpending_ColdStart_NoDoubleCount(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 50.0
 
-	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 0 {
@@ -608,7 +661,7 @@ func TestCheckMonthlySpending_WarmHit(t *testing.T) {
 	txn := baseTxn()
 	txn.Amount = 100.0 // total becomes 950, >= 80%
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 1 {
@@ -624,13 +677,12 @@ func TestCheckMonthlySpending_DedupPreventsRepeat(t *testing.T) {
 	tracker.totals[spendKey("user-1", "USD", month)] = 900.0
 	tracker.found[spendKey("user-1", "USD", month)] = true
 
-	dedup := newMockAlertDedup()
-	dedup.keys[fmt.Sprintf("raydar:monthly_alert:user-1:%s:exceeded", month)] = true
+	prov.seed(fmt.Sprintf("raydar:monthly_alert:user-1:%s:exceeded", month))
 
 	txn := baseTxn()
 	txn.Amount = 150.0
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker, dedup)
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 0 {
@@ -648,7 +700,7 @@ func TestCheckMonthlySpending_ConversionFails_NoAlert(t *testing.T) {
 	txn := baseTxn()
 	txn.OriginalCurrency = "KES"
 
-	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker(), newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
 
 	if prov.sentCount() != 0 {
@@ -665,7 +717,7 @@ func TestCheckMonthlySpending_ColdStart_ConcurrentNoRace(t *testing.T) {
 		sumByCurrency: map[string]float64{"USD": 1050.0},
 	}
 
-	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
 
 	const N = 5
 	var wg sync.WaitGroup
@@ -726,7 +778,7 @@ func TestCheckMonthlySpending_ForceColdStart_ReseedsAndAlerts(t *testing.T) {
 		sumByCurrency: map[string]float64{"USD": 1050.0},
 	}
 
-	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", nil, true)
 
 	if prov.sentCount() != 1 {
@@ -754,7 +806,7 @@ func TestCheckMonthlySpending_ForceColdStart_BelowThreshold(t *testing.T) {
 		sumByCurrency: map[string]float64{"USD": 400.0},
 	}
 
-	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", nil, true)
 
 	if prov.sentCount() != 0 {
@@ -770,14 +822,13 @@ func TestCheckMonthlySpending_ForceColdStart_DedupPreventsRepeat(t *testing.T) {
 	now := time.Now().UTC()
 	month := now.Format("2006-01")
 
-	dedup := newMockAlertDedup()
-	dedup.keys[fmt.Sprintf("raydar:monthly_alert:user-1:%s:exceeded", month)] = true
+	prov.seed(fmt.Sprintf("raydar:monthly_alert:user-1:%s:exceeded", month))
 
 	txnRepo := &mockTxnRepo{
 		sumByCurrency: map[string]float64{"USD": 1050.0},
 	}
 
-	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker, dedup)
+	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", nil, true)
 
 	if prov.sentCount() != 0 {
@@ -805,7 +856,7 @@ func TestCheckMonthlySpending_ForceColdStart_ConcurrentReseed(t *testing.T) {
 	// a concurrent process repopulating between Delete and Get.
 	tracker.deleteNoop = true
 
-	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker, newMockAlertDedup())
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
 
 	// txn=nil with forceColdStart=true — convertedAmount stays nil.
 	// Must not panic.
@@ -817,5 +868,98 @@ func TestCheckMonthlySpending_ForceColdStart_ConcurrentReseed(t *testing.T) {
 	}
 	if prov.lastSent().Data["level"] != "exceeded" {
 		t.Errorf("level = %q, want %q", prov.lastSent().Data["level"], "exceeded")
+	}
+}
+
+// ============================================================
+// renderEmailBody — CategoryTrial routing + fallback
+// ============================================================
+
+type fakeMailer struct {
+	lastMsg domain.MailMessage
+	called  int
+}
+
+func (f *fakeMailer) Name() string { return "fake" }
+func (f *fakeMailer) Send(_ context.Context, msg domain.MailMessage) (*domain.MailReceipt, *domain.ProviderError) {
+	f.lastMsg = msg
+	f.called++
+	return &domain.MailReceipt{}, nil
+}
+
+func newNotifSvcWithRenderer(prov *mockNotificationProvider, fm *fakeMailer) *service.NotificationService {
+	uRepo := &notifMockUserRepo{settings: defaultSettings()}
+	uSettingsSvc := service.NewUserSettingsService(uRepo, slog.New(slog.DiscardHandler))
+	renderer := mailerPkg.NewRenderer("test.raydarhq.com")
+	return service.NewNotificationService(
+		prov, fm, mailerPkg.Senders{Updates: "updates@test.com", Accounts: "accounts@test.com"}, prov, uSettingsSvc, nil, renderer, slog.New(slog.DiscardHandler),
+	)
+}
+
+func TestSendDelivery_TrialEmail_UsesTemplateHTML(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	fm := &fakeMailer{}
+	notifSvc := newNotifSvcWithRenderer(prov, fm)
+
+	d := notifrepo.DueDelivery{
+		ID:       "del-1",
+		Channel:  domain.ChannelEmail,
+		Category: domain.CategoryTrial,
+		UserID:   "user-1",
+		Email:    "user@example.com",
+		Title:    "Your trial has started",
+		Body:     "plain fallback body",
+		Data: map[string]string{
+			"email_type":     "welcome",
+			"trial_end_date": "June 30",
+		},
+	}
+
+	if err := notifSvc.SendDelivery(context.Background(), d); err != nil {
+		t.Fatalf("SendDelivery returned error: %v", err)
+	}
+	if fm.called != 1 {
+		t.Fatalf("expected mailer called once, got %d", fm.called)
+	}
+	// Rendered template output is a full HTML document, not a bare <p> fallback.
+	if !strings.Contains(fm.lastMsg.HTMLBody, "<!DOCTYPE") {
+		t.Error("HTMLBody should be the rendered trial template, not the plain-text fallback")
+	}
+	if !strings.Contains(fm.lastMsg.HTMLBody, "June 30") {
+		t.Error("HTMLBody should include the TrialEndDate interpolated by the template")
+	}
+}
+
+func TestSendDelivery_TrialEmail_UnknownType_FallsBackToPlain(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	fm := &fakeMailer{}
+	notifSvc := newNotifSvcWithRenderer(prov, fm)
+
+	d := notifrepo.DueDelivery{
+		ID:       "del-2",
+		Channel:  domain.ChannelEmail,
+		Category: domain.CategoryTrial,
+		UserID:   "user-1",
+		Email:    "user@example.com",
+		Title:    "Trial update",
+		Body:     "Your trial is active",
+		Data: map[string]string{
+			"email_type":     "unknown-type", // RenderTrialEmail returns error for this
+			"trial_end_date": "June 30",
+		},
+	}
+
+	if err := notifSvc.SendDelivery(context.Background(), d); err != nil {
+		t.Fatalf("SendDelivery returned error: %v", err)
+	}
+	if fm.called != 1 {
+		t.Fatalf("expected mailer called once, got %d", fm.called)
+	}
+	// Fallback: body escaped and wrapped in <p>.
+	if !strings.Contains(fm.lastMsg.HTMLBody, "<p>") {
+		t.Error("HTMLBody should fall back to plain body wrapped in <p>")
+	}
+	if strings.Contains(fm.lastMsg.HTMLBody, "<!DOCTYPE") {
+		t.Error("HTMLBody should not be a full template document on render-error fallback")
 	}
 }

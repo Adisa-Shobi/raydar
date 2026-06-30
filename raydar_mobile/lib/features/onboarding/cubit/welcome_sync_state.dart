@@ -1,4 +1,4 @@
-const _sentinel = Object();
+import 'package:raydar_mobile/core/utils/copy_with_sentinel.dart';
 
 enum WelcomeSyncStatus { initial, scanning, scanDone, scanFailed }
 
@@ -23,19 +23,19 @@ class WelcomeSyncState {
     WelcomeSyncStatus? status,
     int? currentTipIndex,
     bool? onboardingMarked,
-    Object? processedCount = _sentinel,
+    Object? processedCount = copyWithSentinel,
     bool? isAsyncScan,
-    Object? errorMessage = _sentinel,
+    Object? errorMessage = copyWithSentinel,
   }) {
     return WelcomeSyncState(
       status: status ?? this.status,
       currentTipIndex: currentTipIndex ?? this.currentTipIndex,
       onboardingMarked: onboardingMarked ?? this.onboardingMarked,
-      processedCount: processedCount == _sentinel
+      processedCount: processedCount == copyWithSentinel
           ? this.processedCount
           : processedCount as int?,
       isAsyncScan: isAsyncScan ?? this.isAsyncScan,
-      errorMessage: errorMessage == _sentinel
+      errorMessage: errorMessage == copyWithSentinel
           ? this.errorMessage
           : errorMessage as String?,
     );

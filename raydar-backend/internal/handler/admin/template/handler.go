@@ -18,13 +18,18 @@ type parseFailureService interface {
 	StatsForTemplate(ctx context.Context, templateID string) (parsingfailure.Stats, error)
 }
 
+type submissionNotifier interface {
+	NotifyContributorPublished(ctx context.Context, submissionID, bankName string)
+}
+
 // TemplateService is satisfied by service.TemplateService.
 type TemplateService interface {
 	Get(ctx context.Context, id string) (*domain.ParsingTemplate, *domain.ProviderError)
-	List(ctx context.Context, regionCode, cursor string, limit int) ([]domain.ParsingTemplate, bool, *domain.ProviderError)
+	List(ctx context.Context, regionCode, cursor string, limit int, publishedOnly bool) ([]domain.ParsingTemplate, bool, *domain.ProviderError)
 	ListRegions(ctx context.Context) ([]domain.Region, *domain.ProviderError)
 	Create(ctx context.Context, input service.CreateTemplateInput) (*domain.ParsingTemplate, *domain.ProviderError)
 	Update(ctx context.Context, id string, input service.UpdateTemplateInput) (*domain.ParsingTemplate, *domain.ProviderError)
+	Publish(ctx context.Context, id string) (*domain.ParsingTemplate, bool, *domain.ProviderError)
 	Delete(ctx context.Context, id string) *domain.ProviderError
 	Test(ctx context.Context, id string, msg *domain.EmailMessage) (*domain.ExtractedTransaction, *domain.ProviderError)
 }
@@ -32,10 +37,11 @@ type TemplateService interface {
 type Handler struct {
 	service  TemplateService
 	failures parseFailureService
+	notifier submissionNotifier
 }
 
-func NewHandler(svc TemplateService, failures parseFailureService) *Handler {
-	return &Handler{service: svc, failures: failures}
+func NewHandler(svc TemplateService, failures parseFailureService, notifier submissionNotifier) *Handler {
+	return &Handler{service: svc, failures: failures, notifier: notifier}
 }
 
 func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handler) {
@@ -46,6 +52,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handle
 	g.Get("/:id/stats", h.Stats)
 	g.Post("/", h.Create)
 	g.Patch("/:id", h.Update)
+	g.Post("/:id/publish", h.Publish)
 	g.Delete("/:id", h.Delete)
 	g.Post("/:id/test", h.Test)
 }
@@ -64,7 +71,7 @@ type rulesRequest struct {
 
 type createRequest struct {
 	ProviderName    string       `json:"provider_name"    validate:"required"`
-	SenderEmail     string       `json:"sender_email"     validate:"required,email"`
+	BankEmail       string       `json:"bank_email"       validate:"required,email"`
 	CategoryDefault *string      `json:"category_default"`
 	LogoURL         *string      `json:"logo_url"`
 	Regions         []string     `json:"regions"`
@@ -93,9 +100,10 @@ type testRequest struct {
 type templateResponse struct {
 	ID              string          `json:"id"`
 	ProviderName    string          `json:"provider_name"`
-	SenderEmail     string          `json:"sender_email"`
+	BankEmail       string          `json:"bank_email"`
 	Version         int             `json:"version"`
 	IsCurrent       bool            `json:"is_current"`
+	IsPublished     bool            `json:"is_published"`
 	CategoryDefault *string         `json:"category_default,omitempty"`
 	LogoURL         *string         `json:"logo_url,omitempty"`
 	Regions         []string        `json:"regions"`
@@ -141,9 +149,10 @@ func toTemplateResponse(t *domain.ParsingTemplate) templateResponse {
 	return templateResponse{
 		ID:              t.ID,
 		ProviderName:    t.ProviderName,
-		SenderEmail:     t.SenderEmail,
+		BankEmail:       t.BankEmail,
 		Version:         t.Version,
 		IsCurrent:       t.IsCurrent,
+		IsPublished:     t.IsPublished,
 		CategoryDefault: t.CategoryDefault,
 		LogoURL:         t.LogoURL,
 		Regions:         regions,
@@ -184,10 +193,9 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		})
 	}
 
-	items, hasMore, provErr := h.service.List(c.Context(), c.Query("region"), pp.Cursor, pp.Limit)
+	items, hasMore, provErr := h.service.List(c.Context(), c.Query("region"), pp.Cursor, pp.Limit, false)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	templates := make([]templateResponse, len(items))
@@ -210,8 +218,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 func (h *Handler) ListRegions(c *fiber.Ctx) error {
 	regions, provErr := h.service.ListRegions(c.Context())
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, fiber.Map{"regions": regions})
 }
@@ -219,8 +226,7 @@ func (h *Handler) ListRegions(c *fiber.Ctx) error {
 func (h *Handler) Get(c *fiber.Ctx) error {
 	t, provErr := h.service.Get(c.Context(), c.Params("id"))
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, toTemplateResponse(t))
 }
@@ -233,15 +239,15 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 
 	created, provErr := h.service.Create(c.Context(), service.CreateTemplateInput{
 		ProviderName:    req.ProviderName,
-		SenderEmail:     req.SenderEmail,
+		BankEmail:       req.BankEmail,
 		CategoryDefault: req.CategoryDefault,
 		LogoURL:         req.LogoURL,
 		Regions:         req.Regions,
 		Rules:           toRules(req.Rules),
+		IsPublished:     true,
 	})
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusCreated, toTemplateResponse(created))
 }
@@ -260,16 +266,26 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		Rules:           toRules(req.Rules),
 	})
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, toTemplateResponse(updated))
 }
 
+func (h *Handler) Publish(c *fiber.Ctx) error {
+	id := c.Params("id")
+	tpl, justPublished, provErr := h.service.Publish(c.Context(), id)
+	if provErr != nil {
+		return httputil.WriteProviderError(c, provErr)
+	}
+	if h.notifier != nil && justPublished && tpl.SourceSubmissionID != nil {
+		h.notifier.NotifyContributorPublished(c.Context(), *tpl.SourceSubmissionID, tpl.ProviderName)
+	}
+	return httputil.NoCacheJSON(c, http.StatusOK, toTemplateResponse(tpl))
+}
+
 func (h *Handler) Delete(c *fiber.Ctx) error {
 	if provErr := h.service.Delete(c.Context(), c.Params("id")); provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 	return c.SendStatus(http.StatusNoContent)
 }
@@ -289,8 +305,7 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 
 	extracted, provErr := h.service.Test(c.Context(), c.Params("id"), msg)
 	if provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, testResponse{
@@ -307,8 +322,7 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 
 func (h *Handler) Stats(c *fiber.Ctx) error {
 	if _, provErr := h.service.Get(c.Context(), c.Params("id")); provErr != nil {
-		status, body := httputil.MapProviderError(provErr)
-		return httputil.NoCacheJSON(c, status, body)
+		return httputil.WriteProviderError(c, provErr)
 	}
 
 	stats, err := h.failures.StatsForTemplate(c.Context(), c.Params("id"))

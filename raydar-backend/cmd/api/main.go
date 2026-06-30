@@ -9,7 +9,9 @@ import (
 	"syscall"
 
 	"github.com/shobi/raydar-backend/internal/core/config"
+	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/core/database"
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/core/logging"
 	"github.com/shobi/raydar-backend/internal/core/redis"
 	"github.com/shobi/raydar-backend/internal/provider"
@@ -72,10 +74,31 @@ func run() error {
 	defer func() { _ = rdb.Close() }()
 	logger.Info("connected to redis")
 
+	// Feature flags
+	ff, err := featureflags.New(ctx, cfg.FeatureFlags, logger)
+	if err != nil {
+		return fmt.Errorf("initializing feature flags: %w", err)
+	}
+	defer func() { _ = ff.Close() }()
+
 	// --- Providers (composition root) ---
 	authProvider, err := custom.New(ctx, cfg.Auth, pool, rdb)
 	if err != nil {
 		return fmt.Errorf("creating auth provider: %w", err)
+	}
+
+	// Wire Apple refresh-token encryption. Required for storing tokens on social
+	// login and revoking them at account deletion (App Store Guideline 5.1.1(v)).
+	// Without it both operations silently no-op, so fail loudly when Apple is on.
+	if authProvider.AppleEnabled() {
+		if cfg.OAuth.EncryptionKey == "" {
+			return fmt.Errorf("apple sign in is configured but OAUTH_ENCRYPTION_KEY is not set; required to store and revoke apple refresh tokens")
+		}
+		enc, err := crypto.NewAESEncryptor(cfg.OAuth.EncryptionKey)
+		if err != nil {
+			return fmt.Errorf("creating apple refresh-token encryptor: %w", err)
+		}
+		authProvider.WithAppleEncryptor(enc)
 	}
 
 	// Google OAuth provider (uses shared AUTH_GOOGLE_* credentials)
@@ -133,7 +156,8 @@ func run() error {
 		RDB:                   rdb,
 		AuthProvider:          authProvider,
 		GoogleIDTokenVerifier: authProvider.GoogleIDTokenVerifier(),
-		OAuthProviders: oauthProviders,
+		FeatureFlags:          ff,
+		OAuthProviders:        oauthProviders,
 		EmailProviders:        emailProviders,
 		ExchangeRateProviders: exchangeRateProviders,
 		NotificationProviders: notificationProviders,

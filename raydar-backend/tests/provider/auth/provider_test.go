@@ -14,7 +14,7 @@ type mockProvider struct{}
 
 func (m *mockProvider) Name() string { return "mock" }
 
-func (m *mockProvider) Signup(_ context.Context, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (m *mockProvider) Signup(_ context.Context, _, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	return nil, nil, nil
 }
 
@@ -22,7 +22,7 @@ func (m *mockProvider) Login(_ context.Context, _, _ string) (*domain.AuthUser, 
 	return nil, nil, nil
 }
 
-func (m *mockProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (m *mockProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string, _ string, _ string, _ bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	return nil, nil, nil
 }
 
@@ -70,6 +70,18 @@ func (m *mockProvider) IssueScoped(_ context.Context, _, _ string, _ time.Durati
 	return "", time.Time{}, nil
 }
 
+func (m *mockProvider) RevokeAllUserSessions(_ context.Context, _ string) *domain.ProviderError {
+	return nil
+}
+
+func (m *mockProvider) RevokeSocialGrants(_ context.Context, _ string) *domain.ProviderError {
+	return nil
+}
+
+func (m *mockProvider) Reactivate(_ context.Context, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	return nil, nil, nil
+}
+
 // Compile-time interface satisfaction check.
 var _ auth.AuthProvider = (*mockProvider)(nil)
 
@@ -83,7 +95,7 @@ func TestAuthProviderInterfaceContract(t *testing.T) {
 	})
 
 	t.Run("Signup returns domain types", func(t *testing.T) {
-		user, token, provErr := p.Signup(context.Background(), "test@example.com", "password")
+		user, token, provErr := p.Signup(context.Background(), "Test User", "test@example.com", "password")
 		if user != nil || token != nil || provErr != nil {
 			t.Error("mock Signup should return nils")
 		}
@@ -97,7 +109,7 @@ func TestAuthProviderInterfaceContract(t *testing.T) {
 	})
 
 	t.Run("SocialLogin accepts SocialProvider enum", func(t *testing.T) {
-		user, token, provErr := p.SocialLogin(context.Background(), domain.SocialGoogle, "auth-code")
+		user, token, provErr := p.SocialLogin(context.Background(), domain.SocialGoogle, "auth-code", "", "", false)
 		if user != nil || token != nil || provErr != nil {
 			t.Error("mock SocialLogin should return nils")
 		}

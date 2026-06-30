@@ -16,6 +16,7 @@ const (
 	ErrValidation
 	ErrUnavailable
 	ErrInternal
+	ErrPaymentRequired
 )
 
 func (k ProviderErrorKind) String() string {
@@ -36,6 +37,8 @@ func (k ProviderErrorKind) String() string {
 		return "unavailable"
 	case ErrInternal:
 		return "internal"
+	case ErrPaymentRequired:
+		return "payment_required"
 	default:
 		return fmt.Sprintf("unknown(%d)", int(k))
 	}
@@ -48,6 +51,12 @@ type ProviderError struct {
 	Message   string
 	Cause     error
 	Retryable bool
+	// Code overrides the Kind-derived code in the HTTP response body when
+	// set, so clients can branch on fine-grained failures within a Kind.
+	Code string
+	// Details carries structured data attached to the error response body
+	// (e.g. purge_at for ACCOUNT_PENDING_DELETION). Omitted from JSON when nil.
+	Details map[string]any
 }
 
 // Error returns a safe string that never includes the internal Cause.
@@ -159,6 +168,18 @@ func NewInternalError(provider, operation string, cause error) *ProviderError {
 		Operation: operation,
 		Message:   "internal error",
 		Cause:     cause,
+		Retryable: false,
+	}
+}
+
+// NewPaymentRequiredError returns a ProviderError that maps to 402 PLUS_REQUIRED.
+func NewPaymentRequiredError(provider, operation, message string, details map[string]any) *ProviderError {
+	return &ProviderError{
+		Kind:      ErrPaymentRequired,
+		Provider:  provider,
+		Operation: operation,
+		Message:   message,
+		Details:   details,
 		Retryable: false,
 	}
 }

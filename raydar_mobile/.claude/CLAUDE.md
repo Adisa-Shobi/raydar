@@ -1,5 +1,18 @@
 # raydar_mobile
 
+## First-time setup
+
+Firebase credentials are gitignored per-platform (`android/app/google-services.json`, `ios/Runner/GoogleService-Info.plist`, `lib/firebase_options.dart`). Each developer generates them locally once:
+
+```bash
+cd raydar_mobile
+dart pub global activate flutterfire_cli   # one-time install
+flutterfire configure                       # select the shared Firebase project
+```
+
+
+iOS push notifications additionally require an APNs `.p8` auth key uploaded to Firebase Console → Cloud Messaging → iOS app, and the Push Notifications capability enabled in Xcode.
+
 ## Directory Structure
 
 ```

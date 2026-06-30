@@ -7,11 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/shobi/raydar-backend/internal/core/config"
 	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/domain"
 	oauthhandler "github.com/shobi/raydar-backend/internal/handler/oauth"
@@ -21,6 +24,7 @@ import (
 	emailproviderrepo "github.com/shobi/raydar-backend/internal/repository/emailprovider"
 	oauthrepo "github.com/shobi/raydar-backend/internal/repository/oauth"
 	"github.com/shobi/raydar-backend/internal/service"
+	"github.com/shobi/raydar-backend/tests/testhelpers/emailprov"
 )
 
 const testEncKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -98,7 +102,7 @@ func (r *mockOAuthRepo) ListProviders(_ context.Context, userID string) ([]oauth
 	var result []oauthrepo.ConnectedEmail
 	prefix := userID + ":"
 	for k := range r.connections {
-		if len(k) > len(prefix) && k[:len(prefix)] == prefix {
+		if strings.HasPrefix(k, prefix) {
 			result = append(result, oauthrepo.ConnectedEmail{Provider: k[len(prefix):]})
 		}
 	}
@@ -109,7 +113,8 @@ func (r *mockOAuthRepo) UpdateSubscription(_ context.Context, _, _, _ string) er
 	return nil
 }
 
-func (r *mockOAuthRepo) UpdateLastSync(_ context.Context, _, _ string) error {
+func (r *mockOAuthRepo) UpdateLastSync(_ context.Context, _, _ string) error { return nil }
+func (r *mockOAuthRepo) UpdateLastSyncTo(_ context.Context, _, _ string, _ time.Time) error {
 	return nil
 }
 
@@ -139,34 +144,6 @@ func (m *mockEmailProviderRepo) ListActive(_ context.Context) ([]emailproviderre
 
 var _ emailproviderrepo.Repository = (*mockEmailProviderRepo)(nil)
 
-// --- Mock EmailProvider (for registry) ---
-
-type mockEmailProvider struct {
-	name          string
-	oauthProvider string
-}
-
-func (m *mockEmailProvider) Name() string          { return m.name }
-func (m *mockEmailProvider) OAuthProvider() string  { return m.oauthProvider }
-func (m *mockEmailProvider) Subscribe(_ context.Context, _ string) (*domain.EmailSubscription, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) Unsubscribe(_ context.Context, _ string) *domain.ProviderError {
-	return nil
-}
-func (m *mockEmailProvider) ListMessages(_ context.Context, _, _ string, _ int) ([]domain.EmailMessage, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) GetMessage(_ context.Context, _, _ string) (*domain.EmailMessage, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) ParseNotification(_ []byte) (*domain.PushNotification, *domain.ProviderError) {
-	return nil, nil
-}
-func (m *mockEmailProvider) BuildSenderQuery(_ []string) string { return "" }
-
-var _ email.EmailProvider = (*mockEmailProvider)(nil)
-
 // --- Helpers ---
 
 func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
@@ -189,6 +166,7 @@ type testHarness struct {
 	enc      *crypto.AESEncryptor
 	repo     *mockOAuthRepo
 	provider *mockOAuthProvider
+	svc      *service.OAuthService
 }
 
 func setup(t *testing.T) testHarness {
@@ -214,13 +192,14 @@ func setup(t *testing.T) testHarness {
 	svc := service.NewOAuthService(providers, repo, enc, discardLogger())
 	epRepo := &mockEmailProviderRepo{}
 	emailReg := provider.NewRegistry[email.EmailProvider]()
-	_ = emailReg.Register("gmail", &mockEmailProvider{name: "gmail", oauthProvider: "google"})
-	handler := oauthhandler.NewHandler(svc, nil, epRepo, emailReg, discardLogger())
+	_ = emailReg.Register("gmail", &emailprov.Fake{})
+	cfg := config.ServerConfig{DeepLinkDomain: "test.com"}
+	handler := oauthhandler.NewHandler(cfg, svc, nil, epRepo, emailReg, discardLogger())
 
 	app := fiber.New()
 	handler.RegisterRoutes(app.Group("/api/v1"), fakeAuth("user-1"))
 
-	return testHarness{app: app, enc: enc, repo: repo, provider: mock}
+	return testHarness{app: app, enc: enc, repo: repo, provider: mock, svc: svc}
 }
 
 func doReq(app *fiber.App, method, path string) *http.Response {
@@ -285,24 +264,15 @@ func TestConnectUnsupportedProvider(t *testing.T) {
 func TestCallbackStoresEncryptedTokens(t *testing.T) {
 	h := setup(t)
 
-	// First get the auth URL to extract the state.
-	resp := doReq(h.app, http.MethodPost, "/api/v1/oauth/connect/gmail")
-	parseJSON(t, resp) // consume body
+	state := mustConnectAndExtractState(t, h.svc, "user-1")
 
-	// Build a valid state for "user-1" via the service.
-	svc := service.NewOAuthService(
-		newOAuthRegistry("gmail", h.provider),
-		h.repo, h.enc, discardLogger(),
-	)
-	state := mustConnectAndExtractState(t, svc, "user-1")
-
-	resp = doReq(h.app, http.MethodGet, "/api/v1/oauth/callback/gmail?code=authcode123&state="+state)
+	resp := doReq(h.app, http.MethodGet, "/api/v1/oauth/callback/gmail?code=authcode123&state="+state)
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(resp.Body)
 		t.Fatalf("status = %d, want 200, body: %s", resp.StatusCode, b)
 	}
 
-	parseJSON(t, resp) // consume body
+	// We no longer render DeepLinkDomain in success.html, so we don't assert it here.
 
 	// Verify tokens were stored encrypted.
 	conn := h.repo.connections["user-1:gmail"]
@@ -428,8 +398,9 @@ func TestEmailProvidersReturnsAvailableFlag(t *testing.T) {
 	}
 
 	emailReg := provider.NewRegistry[email.EmailProvider]()
-	_ = emailReg.Register("gmail", &mockEmailProvider{name: "gmail", oauthProvider: "google"})
-	handler := oauthhandler.NewHandler(svc, nil, epRepo, emailReg, discardLogger())
+	_ = emailReg.Register("gmail", &emailprov.Fake{})
+	cfg := config.ServerConfig{DeepLinkDomain: "test.com"}
+	handler := oauthhandler.NewHandler(cfg, svc, nil, epRepo, emailReg, discardLogger())
 	app := fiber.New()
 	handler.RegisterRoutes(app.Group("/api/v1"), fakeAuth("user-1"))
 
@@ -473,31 +444,38 @@ func TestEmailProvidersReturnsAvailableFlag(t *testing.T) {
 	}
 }
 
+func TestCallbackInvalidState(t *testing.T) {
+	h := setup(t)
+
+	resp := doReq(h.app, http.MethodGet, "/api/v1/oauth/callback/gmail?code=authcode123&state=invalidbase64%21%21")
+	if resp.StatusCode != http.StatusBadRequest {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d, want 400 for tampered state; body: %s", resp.StatusCode, b)
+	}
+	body := parseJSON(t, resp)
+	errObj, ok := body["error"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected error object in response, got: %v", body)
+	}
+	if errObj["code"] != "VALIDATION_ERROR" {
+		t.Errorf("code = %v, want VALIDATION_ERROR", errObj["code"])
+	}
+}
+
 // mustConnectAndExtractState calls Connect to get a URL and extracts the encrypted state.
 func mustConnectAndExtractState(t *testing.T, svc *service.OAuthService, userID string) string {
 	t.Helper()
-	url, provErr := svc.Connect(userID, "gmail")
+	rawURL, provErr := svc.Connect(userID, "gmail")
 	if provErr != nil {
 		t.Fatalf("Connect: %v", provErr)
 	}
-	// URL looks like "https://accounts.google.com/o/oauth2/auth?state=<encoded>"
-	// The mock returns authURL + "?state=" + state directly.
-	// Parse the state param.
-	const prefix = "?state="
-	for i := 0; i < len(url); i++ {
-		if i+len(prefix) <= len(url) && url[i:i+len(prefix)] == prefix {
-			// State runs until next & or end.
-			rest := url[i+len(prefix):]
-			end := len(rest)
-			for j := 0; j < len(rest); j++ {
-				if rest[j] == '&' {
-					end = j
-					break
-				}
-			}
-			return rest[:end]
-		}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("parse auth URL: %v", err)
 	}
-	t.Fatal("state not found in URL: " + url)
-	return ""
+	state := u.Query().Get("state")
+	if state == "" {
+		t.Fatalf("state not found in URL: %s", rawURL)
+	}
+	return state
 }

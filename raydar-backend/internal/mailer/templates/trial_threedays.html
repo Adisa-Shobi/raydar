@@ -1,0 +1,69 @@
+{{define "title"}}3 days left in your Plus trial{{end}}
+{{define "preheader"}}After {{.TrialEndDate}}, auto-categorization, insights, and alerts switch off.{{end}}
+{{define "footer-extra"}}<a class="lnk" href="https://{{.DeepLinkDomain}}/settings/notifications">Unsubscribe</a>&nbsp;&middot;&nbsp;{{end}}
+{{define "body"}}
+  <!-- Eyebrow + end-date pill -->
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;"><tr>
+    <td style="font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#6B7E99; padding-right:10px;">Raydar Plus</td>
+    <td><span style="display:inline-block; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:11px; letter-spacing:0.04em; color:#2563EB; background:#E7F0FE; border-radius:999px; padding:4px 10px;">Ends {{.TrialEndDate}}</span></td>
+  </tr></table>
+
+  <!-- Headline -->
+  <h1 class="h1" style="margin:0 0 16px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:30px; line-height:1.15; letter-spacing:-0.02em; color:#0A1628; font-weight:400;"><span style="font-weight:700;">3 days</span> left in your Plus trial</h1>
+
+  <!-- Lead -->
+  <p style="margin:0 0 28px; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; line-height:1.55; color:#29343A;">On <strong style="font-weight:700; color:#0A1628;">{{.TrialEndDate}}</strong>, your trial ends and your Plus subscription begins. You'll be charged <strong style="font-weight:700; color:#0A1628;">{{.AnnualPrice}}/year</strong> automatically — unless you cancel before then.</p>
+
+  <!-- Primary CTA -->
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 30px;">
+    <tr>
+      <td align="center" bgcolor="#3B82F6" style="border-radius:8px;">
+        <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="https://{{.DeepLinkDomain}}/" style="height:52px;v-text-anchor:middle;width:200px;" arcsize="16%" strokecolor="#3B82F6" fillcolor="#3B82F6"><w:anchorlock/><center style="color:#ffffff;font-family:Arial,sans-serif;font-size:16px;">Keep Plus for {{.MonthlyPrice}}</center></v:roundrect><![endif]-->
+        <!--[if !mso]><!-- -->
+        <a class="cta-a" href="https://{{.DeepLinkDomain}}/" style="display:inline-block; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; color:#FFFFFF; text-decoration:none; padding:16px 34px; border-radius:8px; background:#3B82F6; letter-spacing:-0.005em;">Keep Plus for {{.MonthlyPrice}}</a>
+        <!--<![endif]-->
+      </td>
+    </tr>
+  </table>
+
+  <!-- Feature module -->
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#EEF2F7; border-radius:12px;">
+    <tr><td class="mod-px" style="padding:24px 22px 8px;">
+      <p style="margin:0 0 18px; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#6B7E99;">What continues with Plus</p>
+    </td></tr>
+
+    <tr><td class="mod-px" style="padding:0 22px 18px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td valign="top" width="38" style="padding-top:1px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="22" height="22" bgcolor="#3B82F6" style="border-radius:4px; text-align:center; font-family:Arial,sans-serif; font-size:13px; color:#ffffff; line-height:22px; mso-line-height-rule:exactly;">&#10022;</td></tr></table></td>
+        <td valign="top" style="font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; line-height:1.35; color:#0A1628;">AI auto-categorization <span style="color:#48555E;">: every transaction sorted for you</span></td>
+      </tr></table>
+    </td></tr>
+
+    <tr><td class="mod-px" style="padding:0 22px 18px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td valign="top" width="38" style="padding-top:1px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="22" height="22" bgcolor="#3B82F6" style="border-radius:4px; text-align:center; font-family:Arial,sans-serif; font-size:13px; color:#ffffff; line-height:22px; mso-line-height-rule:exactly;">&#8635;</td></tr></table></td>
+        <td valign="top" style="font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; line-height:1.35; color:#0A1628;">Recurring detection <span style="color:#48555E;">: every subscription, surfaced</span></td>
+      </tr></table>
+    </td></tr>
+
+    <tr><td class="mod-px" style="padding:0 22px 18px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td valign="top" width="38" style="padding-top:1px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="22" height="22" bgcolor="#3B82F6" style="border-radius:4px; text-align:center; font-family:Arial,sans-serif; font-size:13px; color:#ffffff; line-height:22px; mso-line-height-rule:exactly;">&#9650;</td></tr></table></td>
+        <td valign="top" style="font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; line-height:1.35; color:#0A1628;">Insights &amp; forecasting <span style="color:#48555E;">: where your money trends</span></td>
+      </tr></table>
+    </td></tr>
+
+    <tr><td class="mod-px" style="padding:0 22px 24px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td valign="top" width="38" style="padding-top:1px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="22" height="22" bgcolor="#3B82F6" style="border-radius:4px; text-align:center; font-family:Arial,sans-serif; font-size:13px; color:#ffffff; line-height:22px; mso-line-height-rule:exactly;">!</td></tr></table></td>
+        <td valign="top" style="font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; line-height:1.35; color:#0A1628;">Budget alerts <span style="color:#48555E;">: a heads-up before you overspend</span></td>
+      </tr></table>
+    </td></tr>
+  </table>
+
+  <!-- Cancel note -->
+  <p style="margin:24px 0 0; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:14px; line-height:1.55; color:#6B7E99;">Don't want to continue? Cancel anytime before <strong style="font-weight:600; color:#48555E;">{{.TrialEndDate}}</strong> in your App Store or Google Play subscription settings and you won't be charged.</p>
+
+  <!-- Sign-off -->
+  <p style="margin:16px 0 0; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:15px; line-height:1.55; color:#48555E;">The Raydar team</p>
+{{end}}

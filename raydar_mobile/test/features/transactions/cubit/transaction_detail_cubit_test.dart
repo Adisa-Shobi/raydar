@@ -9,13 +9,15 @@ import '../../../helpers/mocks.dart';
 
 void main() {
   late MockTransactionRepository repository;
+  late MockAppEventBus appEventBus;
 
   setUp(() {
     repository = MockTransactionRepository();
+    appEventBus = MockAppEventBus();
   });
 
   TransactionDetailCubit buildCubit() =>
-      TransactionDetailCubit(repository: repository);
+      TransactionDetailCubit(repository: repository, appEventBus: appEventBus);
 
   group('TransactionDetailCubit', () {
     test('initial state is correct', () {
@@ -115,7 +117,7 @@ void main() {
           transaction: testTransactionDetail,
           isEditing: true,
           editedCategory: 'Shopping',
-          editedAmount: 99.99,
+          editedAmount: '99.99',
         ),
         act: (cubit) => cubit.cancelEditing(),
         expect: () => [
@@ -150,7 +152,7 @@ void main() {
           isA<TransactionDetailState>().having(
             (s) => s.editedAmount,
             'editedAmount',
-            42.50,
+            '42.50',
           ),
         ],
       );
@@ -163,7 +165,7 @@ void main() {
           isA<TransactionDetailState>().having(
             (s) => s.editedAmount,
             'editedAmount',
-            isNull,
+            'not-a-number',
           ),
         ],
       );
@@ -265,7 +267,7 @@ void main() {
           status: TransactionDetailStatus.loaded,
           transaction: testTransactionDetail,
           isEditing: true,
-          editedAmount: 99.99,
+          editedAmount: '99.99',
         ),
         act: (cubit) => cubit.saveChanges(),
         expect: () => [

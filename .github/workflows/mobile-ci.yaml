@@ -12,6 +12,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+
       - run: flutter pub get
         working-directory: raydar_mobile
       - run: dart format --set-exit-if-changed --line-length 80 .
@@ -26,6 +27,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+
       - run: flutter pub get
         working-directory: raydar_mobile
       - run: flutter test

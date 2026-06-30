@@ -54,7 +54,7 @@ type mockAuthProvider struct {
 
 func (m *mockAuthProvider) Name() string { return m.name }
 
-func (m *mockAuthProvider) Signup(_ context.Context, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (m *mockAuthProvider) Signup(_ context.Context, _, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	return m.signupUser, m.signupToken, m.signupErr
 }
 
@@ -62,7 +62,7 @@ func (m *mockAuthProvider) Login(_ context.Context, _, _ string) (*domain.AuthUs
 	return m.loginUser, m.loginToken, m.loginErr
 }
 
-func (m *mockAuthProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+func (m *mockAuthProvider) SocialLogin(_ context.Context, _ domain.SocialProvider, _ string, _ string, _ string, _ bool) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	return m.socialLoginUser, m.socialLoginToken, m.socialLoginErr
 }
 
@@ -110,6 +110,18 @@ func (m *mockAuthProvider) IssueScoped(_ context.Context, _, _ string, _ time.Du
 	return "", time.Time{}, nil
 }
 
+func (m *mockAuthProvider) RevokeAllUserSessions(_ context.Context, _ string) *domain.ProviderError {
+	return nil
+}
+
+func (m *mockAuthProvider) RevokeSocialGrants(_ context.Context, _ string) *domain.ProviderError {
+	return nil
+}
+
+func (m *mockAuthProvider) Reactivate(_ context.Context, _, _ string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
+	return nil, nil, nil
+}
+
 // --- Mock MailerProvider ---
 
 type mockMailerProvider struct {
@@ -153,6 +165,24 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
+// nilMail returns a no-op mail service for tests that don't exercise email dispatch.
+func nilMail() *mailer.Service {
+	return mailer.NewService(nil, nil, discardLogger(), mailer.Senders{
+		Accounts: "test@raydarhq.com",
+		Team:     "test@raydarhq.com",
+		Updates:  "test@raydarhq.com",
+	})
+}
+
+// mockMail wraps a mock MailerProvider in a mailer.Service for email-dispatch tests.
+func mockMail(p *mockMailerProvider) *mailer.Service {
+	return mailer.NewService(p, mailer.NewRenderer("test.raydarhq.com"), discardLogger(), mailer.Senders{
+		Accounts: "test@raydarhq.com",
+		Team:     "test@raydarhq.com",
+		Updates:  "test@raydarhq.com",
+	})
+}
+
 func TestSignupDelegates(t *testing.T) {
 	want := &domain.AuthUser{ID: "u1", Email: "a@b.com", Provider: "custom"}
 
@@ -160,9 +190,9 @@ func TestSignupDelegates(t *testing.T) {
 		signupUser:              want,
 		requestVerificationCode: "123456",
 	}
-	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+	svc := service.NewAuthService(mock, nilMail(), discardLogger())
 
-	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	user, tok, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "password123")
 	if provErr != nil {
 		t.Fatalf("unexpected error: %v", provErr)
 	}
@@ -177,9 +207,9 @@ func TestSignupDelegates(t *testing.T) {
 func TestSignupPropagatesError(t *testing.T) {
 	wantErr := domain.NewValidationError("custom", "Signup", "password too short", nil)
 	mock := &mockAuthProvider{signupErr: wantErr}
-	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+	svc := service.NewAuthService(mock, nilMail(), discardLogger())
 
-	_, _, provErr := svc.Signup(context.Background(), "a@b.com", "short")
+	_, _, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "short")
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
 		return
@@ -194,7 +224,7 @@ func TestLoginDelegates(t *testing.T) {
 	wantTok := &domain.AuthToken{AccessToken: "at2", RefreshToken: "rt2", ExpiresAt: time.Now(), TokenType: "Bearer"}
 
 	mock := &mockAuthProvider{loginUser: want, loginToken: wantTok}
-	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+	svc := service.NewAuthService(mock, nilMail(), discardLogger())
 
 	user, tok, provErr := svc.Login(context.Background(), "b@c.com", "password123")
 	if provErr != nil {
@@ -212,7 +242,7 @@ func TestValidateTokenDelegates(t *testing.T) {
 	want := &domain.AuthUser{ID: "u3", Email: "c@d.com", Provider: "custom"}
 
 	mock := &mockAuthProvider{validateUser: want}
-	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+	svc := service.NewAuthService(mock, nilMail(), discardLogger())
 
 	user, provErr := svc.ValidateToken(context.Background(), "valid-token")
 	if provErr != nil {
@@ -227,7 +257,7 @@ func TestRefreshTokenDelegates(t *testing.T) {
 	wantTok := &domain.AuthToken{AccessToken: "new-at", RefreshToken: "new-rt", ExpiresAt: time.Now(), TokenType: "Bearer"}
 
 	mock := &mockAuthProvider{refreshToken: wantTok}
-	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+	svc := service.NewAuthService(mock, nilMail(), discardLogger())
 
 	tok, provErr := svc.RefreshToken(context.Background(), "old-refresh")
 	if provErr != nil {
@@ -248,10 +278,9 @@ func TestSignupSendsVerificationEmail(t *testing.T) {
 	mailerMock := newMockMailerProvider(
 		&domain.MailReceipt{ID: "msg-1", Provider: "mock-mailer"}, nil,
 	)
-	renderer := mailer.NewRenderer()
-	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
+	svc := service.NewAuthService(authMock, mockMail(mailerMock), discardLogger())
 
-	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	user, tok, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "password123")
 	if provErr != nil {
 		t.Fatalf("unexpected error: %v", provErr)
 	}
@@ -281,9 +310,9 @@ func TestSignupSucceedsWhenMailerNil(t *testing.T) {
 		signupUser:              want,
 		requestVerificationCode: "123456",
 	}
-	svc := service.NewAuthService(authMock, nil, nil, discardLogger())
+	svc := service.NewAuthService(authMock, nilMail(), discardLogger())
 
-	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	user, tok, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "password123")
 	if provErr != nil {
 		t.Fatalf("unexpected error: %v", provErr)
 	}
@@ -305,10 +334,9 @@ func TestSignupSucceedsWhenMailerFails(t *testing.T) {
 	mailerMock := newMockMailerProvider(
 		nil, domain.NewUnavailableError("mock-mailer", "Send", nil),
 	)
-	renderer := mailer.NewRenderer()
-	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
+	svc := service.NewAuthService(authMock, mockMail(mailerMock), discardLogger())
 
-	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	user, tok, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "password123")
 	if provErr != nil {
 		t.Fatalf("signup should succeed even when mailer fails: %v", provErr)
 	}
@@ -329,9 +357,9 @@ func TestSignupReturnsUserWhenVerificationFails(t *testing.T) {
 		signupUser:             want,
 		requestVerificationErr: domain.NewInternalError("custom", "RequestEmailVerification", nil),
 	}
-	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+	svc := service.NewAuthService(mock, nilMail(), discardLogger())
 
-	user, tok, provErr := svc.Signup(context.Background(), "a@b.com", "password123")
+	user, tok, provErr := svc.Signup(context.Background(), "Test User", "a@b.com", "password123")
 	if provErr == nil {
 		t.Fatal("expected error, got nil")
 		return
@@ -350,7 +378,7 @@ func TestSignupReturnsUserWhenVerificationFails(t *testing.T) {
 
 func TestVerifyEmailDelegates(t *testing.T) {
 	mock := &mockAuthProvider{}
-	svc := service.NewAuthService(mock, nil, nil, discardLogger())
+	svc := service.NewAuthService(mock, nilMail(), discardLogger())
 
 	provErr := svc.VerifyEmail(context.Background(), "a@b.com", "123456")
 	if provErr != nil {
@@ -363,8 +391,7 @@ func TestResendVerificationSendsEmail(t *testing.T) {
 	mailerMock := newMockMailerProvider(
 		&domain.MailReceipt{ID: "msg-v", Provider: "mock-mailer"}, nil,
 	)
-	renderer := mailer.NewRenderer()
-	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
+	svc := service.NewAuthService(authMock, mockMail(mailerMock), discardLogger())
 
 	provErr := svc.ResendEmailVerification(context.Background(), "a@b.com")
 	if provErr != nil {
@@ -388,8 +415,7 @@ func TestResendVerificationNoEmailWhenNotFound(t *testing.T) {
 	mailerMock := newMockMailerProvider(
 		&domain.MailReceipt{ID: "msg-3", Provider: "mock-mailer"}, nil,
 	)
-	renderer := mailer.NewRenderer()
-	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
+	svc := service.NewAuthService(authMock, mockMail(mailerMock), discardLogger())
 
 	provErr := svc.ResendEmailVerification(context.Background(), "unknown@b.com")
 	if provErr != nil {
@@ -407,8 +433,7 @@ func TestForgotPasswordSendsResetEmail(t *testing.T) {
 	mailerMock := newMockMailerProvider(
 		&domain.MailReceipt{ID: "msg-2", Provider: "mock-mailer"}, nil,
 	)
-	renderer := mailer.NewRenderer()
-	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
+	svc := service.NewAuthService(authMock, mockMail(mailerMock), discardLogger())
 
 	provErr := svc.ForgotPassword(context.Background(), "a@b.com")
 	if provErr != nil {
@@ -432,8 +457,7 @@ func TestForgotPasswordNoEmailWhenUserNotFound(t *testing.T) {
 	mailerMock := newMockMailerProvider(
 		&domain.MailReceipt{ID: "msg-3", Provider: "mock-mailer"}, nil,
 	)
-	renderer := mailer.NewRenderer()
-	svc := service.NewAuthService(authMock, mailerMock, renderer, discardLogger())
+	svc := service.NewAuthService(authMock, mockMail(mailerMock), discardLogger())
 
 	provErr := svc.ForgotPassword(context.Background(), "unknown@b.com")
 	if provErr != nil {

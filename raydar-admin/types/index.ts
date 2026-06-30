@@ -16,9 +16,11 @@ export interface ParsingRules {
 export interface Template {
   id: string;
   provider_name: string;
-  sender_email: string;
+  bank_email: string;
+  transaction_type?: string;
   version: number;
   is_current: boolean;
+  is_published: boolean;
   category_default?: string;
   logo_url?: string;
   regions: string[];
@@ -84,7 +86,7 @@ export interface AdminToken {
 
 export interface CreateTemplateInput {
   provider_name: string;
-  sender_email: string;
+  bank_email: string;
   category_default?: string;
   logo_url?: string;
   regions: string[];
@@ -110,4 +112,50 @@ export interface UpdateTemplateInput {
 export interface ApiError {
   code: string;
   message: string;
+}
+
+export interface SubmissionEmail {
+  id: string;
+  subject: string;
+  body: string;
+  bank_email: string;
+  received_at: string | null;
+}
+
+export interface Submission {
+  id: string;
+  bank_name: string;
+  transaction_type: string;
+  status: "awaiting_forward" | "redacted_preview" | "pending" | "approved" | "rejected";
+  submitted_at: string;
+  reviewed_at: string | null;
+  reviewed_by_email: string | null;
+  rejection_reason: string | null;
+  emails: SubmissionEmail[];
+}
+
+export interface SubmissionListResponse {
+  submissions: Submission[];
+  total: number;
+}
+
+export const ALL_TX_TYPES = ["debit", "credit", "reversal"] as const;
+export type TxType = (typeof ALL_TX_TYPES)[number];
+
+export interface ApproveInput {
+  bank_email: string;
+  logo_url?: string;
+  category_default?: string;
+  regions: string[];
+  rules: CreateTemplateInput["rules"];
+  types: TxType[];
+}
+
+export interface RejectInput {
+  reason: string;
+}
+
+export interface TestRulesInput {
+  email_index?: number;
+  rules: CreateTemplateInput["rules"];
 }

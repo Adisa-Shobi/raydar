@@ -45,6 +45,33 @@ func TestBuildSenderQuery(t *testing.T) {
 	}
 }
 
+// --- BuildSubjectQuery ---
+
+func TestBuildSubjectQuery(t *testing.T) {
+	p := newProvider()
+
+	tests := []struct {
+		name   string
+		prefix string
+		want   string
+	}{
+		{"empty", "", ""},
+		{"plain word", "RDR", "subject:RDR"},
+		{"trailing hyphen trimmed", "RDR-", "subject:RDR"},
+		{"only hyphens", "---", ""},
+		{"internal hyphen kept", "RDR-X", "subject:RDR-X"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := p.BuildSubjectQuery(tt.prefix)
+			if got != tt.want {
+				t.Errorf("BuildSubjectQuery(%q) = %q, want %q", tt.prefix, got, tt.want)
+			}
+		})
+	}
+}
+
 // --- ParseNotification ---
 
 func encodePubSub(emailAddr string, historyID uint64) []byte {

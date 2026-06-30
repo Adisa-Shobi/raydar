@@ -149,7 +149,7 @@ export default function TemplatesPage() {
                     <div className="min-w-0">
                       <p className="font-semibold text-primary truncate">{t.provider_name}</p>
                       <p className="text-xs text-on-surface-variant mt-0.5 truncate">
-                        {t.sender_email}
+                        {t.bank_email}
                       </p>
                     </div>
                   </div>
@@ -166,6 +166,11 @@ export default function TemplatesPage() {
                         </span>
                       ))}
                     </div>
+                    {!t.is_published && (
+                      <span className="text-xs font-medium bg-warning-container text-on-warning-container px-2 py-0.5 rounded-md">
+                        Draft
+                      </span>
+                    )}
                     <span className="text-xs text-outline tabular">v{t.version}</span>
                     <span className="text-xs text-on-surface-variant tabular hidden md:block">
                       {formatDate(t.created_at)}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 )
 
@@ -24,7 +25,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 func (r *pgRepository) Upsert(ctx context.Context, merchantNameNormalized, category string, subcategory *string, source string) (*domain.MerchantCategoryLookup, error) {
-	row := r.db.QueryRow(ctx, `
+	row := database.From(ctx, r.db).QueryRow(ctx, `
 		INSERT INTO merchant_category_lookup (
 			merchant_name_normalized, category, subcategory, source,
 			correction_count, confidence

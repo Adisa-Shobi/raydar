@@ -16,6 +16,7 @@ class ApiEndpoints {
   static const String forgotPassword = '/auth/forgot-password';
   static const String verifyResetPin = '/auth/verify-reset-pin';
   static const String resetPassword = '/auth/reset-password';
+  static const String reactivate = '/auth/reactivate';
 
   // OAuth
   static String oauthConnect(String code) => '/oauth/connect/$code';
@@ -36,6 +37,13 @@ class ApiEndpoints {
   static const String templates = '/templates';
   static const String templateRegions = '/templates/regions';
 
+  // Template submissions (forward-token bank intake)
+  static const String submissionIntents = '/templates/submissions/intents';
+  static const String submissionsMine = '/templates/submissions/mine';
+  static String submission(String id) => '/templates/submissions/$id';
+  static String submissionConfirm(String id) =>
+      '/templates/submissions/$id/confirm';
+
   // Settings
   static const String userSettings = '/user/settings';
 
@@ -49,7 +57,15 @@ class ApiEndpoints {
   static const String transactions = '/transactions';
   static const String transactionSearch = '/transactions/search';
   static const String transactionCategories = '/transaction-categories';
-  static const String reviewQueue = '/transactions/review-queue';
+  static const String transactionReviewList =
+      '/transactions/transaction-review';
   static String transaction(String id) => '/transactions/$id';
   static String transactionReview(String id) => '/transactions/$id/review';
+
+  // Billing
+  static const String billingEntitlements = '/billing/entitlements';
+
+  // Account
+  static const String requestDeletionCode = '/user/deletion/request-code';
+  static const String deleteAccount = '/user';
 }

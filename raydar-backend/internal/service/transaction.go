@@ -9,7 +9,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shobi/raydar-backend/internal/core/access"
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/repository/currency"
 	"github.com/shobi/raydar-backend/internal/repository/merchant"
 	"github.com/shobi/raydar-backend/internal/repository/transaction"
@@ -27,18 +32,22 @@ func normalizeMerchantName(name string) string {
 
 type TransactionService struct {
 	repo            transaction.Repository
+	accessGate      *access.AccessGate
 	merchantRepo    merchant.Repository
 	currencyRepo    currency.Repository
 	exchangeRateSvc *ExchangeRateService
 	userSettingsSvc *UserSettingsService
 	notificationSvc *NotificationService
 	spendingTracker SpendingTracker
-	logger          *slog.Logger
-	seedSF          singleflight.Group
-	currencyCache   sync.Map // code → currencyMeta
+	// pool lets background goroutines reopen a user-scoped RLS tx after the
+	// request's tx commits. Nil in tests — runAsUserIfPool then just calls fn.
+	pool          *pgxpool.Pool
+	logger        *slog.Logger
+	seedSF        singleflight.Group
+	currencyCache sync.Map // code → currencyMeta
 }
 
-func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, curRepo currency.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, notificationSvc *NotificationService, spendingTracker SpendingTracker, logger *slog.Logger) *TransactionService {
+func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Repository, curRepo currency.Repository, erSvc *ExchangeRateService, usSvc *UserSettingsService, notificationSvc *NotificationService, spendingTracker SpendingTracker, pool *pgxpool.Pool, logger *slog.Logger) *TransactionService {
 	return &TransactionService{
 		repo:            repo,
 		merchantRepo:    merchantRepo,
@@ -47,8 +56,20 @@ func NewTransactionService(repo transaction.Repository, merchantRepo merchant.Re
 		userSettingsSvc: usSvc,
 		notificationSvc: notificationSvc,
 		spendingTracker: spendingTracker,
+		pool:            pool,
 		logger:          logger,
 	}
+}
+
+func (s *TransactionService) WithAccessGate(gate *access.AccessGate) {
+	s.accessGate = gate
+}
+
+// runAsUserIfPool reopens a user-scoped RLS tx when pool is configured and
+// ctx doesn't already carry one. Mirrors the worker's helper — used by
+// background goroutines whose parent tx has already committed.
+func (s *TransactionService) runAsUserIfPool(ctx context.Context, userID string, fn func(context.Context) error) error {
+	return rls.RunAsUserIfPool(ctx, s.pool, userID, fn)
 }
 
 // currencyMeta holds display metadata for a currency code.
@@ -172,9 +193,18 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 	s.applyConversion(ctx, userID, batch)
 	*updated = batch[0]
 
-	// Re-check spending alerts after amount correction
+	// Re-check spending alerts after amount correction. The request's RLS tx
+	// commits when the handler returns, so the goroutine must detach and
+	// reopen its own user-scoped tx — otherwise the spending lookups race the
+	// commit and fail against FORCE-RLS tables.
 	if params.CorrectedAmount != nil && s.notificationSvc != nil {
-		go s.CheckMonthlySpending(context.WithoutCancel(ctx), userID, nil, true)
+		bgCtx := database.WithoutTx(context.WithoutCancel(ctx))
+		go func() {
+			_ = s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
+				s.CheckMonthlySpending(c, userID, nil, true)
+				return nil
+			})
+		}()
 	}
 
 	// Best-effort merchant category lookup upsert on correction with category
@@ -200,7 +230,7 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 	return updated, nil
 }
 
-func (s *TransactionService) ListReviewQueue(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, bool, int, *domain.ProviderError) {
+func (s *TransactionService) ListTransactionReview(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, bool, int, *domain.ProviderError) {
 	type listResult struct {
 		items []domain.Transaction
 		err   error
@@ -214,23 +244,23 @@ func (s *TransactionService) ListReviewQueue(ctx context.Context, userID, cursor
 	countCh := make(chan countResult, 1)
 
 	go func() {
-		items, err := s.repo.ListReviewQueue(ctx, userID, cursor, limit)
+		items, err := s.repo.ListTransactionReview(ctx, userID, cursor, limit)
 		listCh <- listResult{items, err}
 	}()
 
 	go func() {
-		count, err := s.repo.CountReviewQueue(ctx, userID)
+		count, err := s.repo.CountTransactionReview(ctx, userID)
 		countCh <- countResult{count, err}
 	}()
 
 	lr := <-listCh
 	if lr.err != nil {
-		return nil, false, 0, domain.NewInternalError("transaction", "ListReviewQueue", lr.err)
+		return nil, false, 0, domain.NewInternalError("transaction", "ListTransactionReview", lr.err)
 	}
 
 	cr := <-countCh
 	if cr.err != nil {
-		return nil, false, 0, domain.NewInternalError("transaction", "CountReviewQueue", cr.err)
+		return nil, false, 0, domain.NewInternalError("transaction", "CountTransactionReview", cr.err)
 	}
 
 	hasMore := len(lr.items) > limit
@@ -251,6 +281,10 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 	}
 	log := s.logger.With("user_id", userID, "txn_id", txn.ID)
 
+	if s.accessGate != nil && !s.accessGate.CanAccess(ctx, userID, access.PlusBudgetAlerts) {
+		return
+	}
+
 	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
 	if provErr != nil {
 		log.WarnContext(ctx, "failed to get user settings for large txn check", "error", provErr)
@@ -258,10 +292,7 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 	}
 
 	prefs := settings.NotificationPreferences
-	if !prefs.SpendingAlerts {
-		return
-	}
-	if prefs.LargeTransactionThreshold <= 0 {
+	if prefs.Thresholds.LargeTransactionThreshold <= 0 {
 		return
 	}
 
@@ -270,11 +301,30 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 		return
 	}
 
-	if *convertedAmount < prefs.LargeTransactionThreshold {
+	if *convertedAmount < prefs.Thresholds.LargeTransactionThreshold {
 		return
 	}
 
-	s.notificationSvc.SendLargeTransactionAlert(ctx, userID, txn.ID, *convertedAmount, settings.BaseCurrency, txn.MerchantName)
+	body := fmt.Sprintf("A transaction of %.2f %s was recorded", *convertedAmount, settings.BaseCurrency)
+	if txn.MerchantName != nil && *txn.MerchantName != "" {
+		body += " at " + *txn.MerchantName
+	}
+	// Channel selection + dedup happen in Dispatch; this is best-effort.
+	if err := s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
+		UserID:   userID,
+		Category: domain.CategoryLargeTransaction,
+		Title:    "Large Transaction Alert",
+		Body:     body,
+		Data: map[string]string{
+			"type":           "large_transaction",
+			"transaction_id": txn.ID,
+			"amount":         fmt.Sprintf("%.2f", *convertedAmount),
+			"route":          "/transactions",
+		},
+		DedupKey: fmt.Sprintf("raydar:txn_alert:%s:%s", userID, txn.ID),
+	}); err != nil {
+		s.logger.WarnContext(ctx, "large transaction notification dispatch failed", "user_id", userID, "txn_id", txn.ID, "error", err)
+	}
 }
 
 // CheckMonthlySpending sends a push notification if the user's monthly spending
@@ -288,6 +338,10 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		log = log.With("txn_id", txn.ID)
 	}
 
+	if s.accessGate != nil && !s.accessGate.CanAccess(ctx, userID, access.PlusBudgetAlerts) {
+		return
+	}
+
 	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
 	if provErr != nil {
 		log.WarnContext(ctx, "failed to get user settings for monthly spending check", "error", provErr)
@@ -295,10 +349,7 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 	}
 
 	prefs := settings.NotificationPreferences
-	if !prefs.SpendingAlerts {
-		return
-	}
-	if prefs.MonthlySpendingLimit <= 0 {
+	if prefs.Thresholds.MonthlySpendingLimit <= 0 {
 		return
 	}
 
@@ -387,7 +438,7 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		}
 	}
 
-	limit := prefs.MonthlySpendingLimit
+	limit := prefs.Thresholds.MonthlySpendingLimit
 	var level string
 	switch {
 	case newTotal >= limit:
@@ -398,7 +449,23 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		return
 	}
 
-	s.notificationSvc.SendMonthlySpendingAlert(ctx, userID, month, newTotal, limit, baseCurrency, level, ttlToEndOfMonth)
+	percentage := (newTotal / limit) * 100
+	if err := s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
+		UserID:   userID,
+		Category: domain.CategoryMonthlySpending,
+		Title:    "Monthly Spending Alert",
+		Body:     fmt.Sprintf("You've spent %.2f of your %.2f %s monthly limit (%.0f%%)", newTotal, limit, baseCurrency, percentage),
+		Data: map[string]string{
+			"type":  "monthly_spending",
+			"total": fmt.Sprintf("%.2f", newTotal),
+			"limit": fmt.Sprintf("%.2f", limit),
+			"level": level,
+			"route": "/transactions",
+		},
+		DedupKey: fmt.Sprintf("raydar:monthly_alert:%s:%s:%s", userID, month, level),
+	}); err != nil {
+		s.logger.WarnContext(ctx, "monthly spending notification dispatch failed", "user_id", userID, "error", err)
+	}
 }
 
 // convertToBase converts an amount to the user's base currency.
@@ -478,7 +545,7 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 	}()
 
 	go func() {
-		count, err := s.repo.CountReviewQueue(ctx, userID)
+		count, err := s.repo.CountTransactionReview(ctx, userID)
 		reviewCh <- reviewCountResult{count, err}
 	}()
 

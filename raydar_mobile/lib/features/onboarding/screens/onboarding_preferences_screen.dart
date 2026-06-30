@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_preferences_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_preferences_state.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
-import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
+import 'package:raydar_mobile/features/onboarding/widgets/onboarding_step_header.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/settings/widgets/notification_toggle_tile.dart';
 import 'package:raydar_mobile/features/settings/widgets/threshold_input.dart';
@@ -22,6 +24,7 @@ class OnboardingPreferencesScreen extends StatelessWidget {
     return BlocProvider(
       create: (context) => OnboardingPreferencesCubit(
         settingsRepository: context.read<SettingsRepository>(),
+        notifications: sl<NotificationService>(),
       ),
       child: const _OnboardingPreferencesView(),
     );
@@ -52,47 +55,6 @@ class _OnboardingPreferencesView extends StatelessWidget {
         builder: (context, state) {
           final cubit = context.read<OnboardingPreferencesCubit>();
           final isLoading = state.status == OnboardingPreferencesStatus.loading;
-
-          Widget buildHeader() {
-            return Row(
-              children: [
-                GestureDetector(
-                  onTap: () => context.go(Routes.onboardingSenders),
-                  child: Icon(
-                    Icons.arrow_back,
-                    color: context.colorScheme.onSurface,
-                  ),
-                ),
-                const Spacer(),
-                const StepIndicator(current: 3, total: 4),
-                const Spacer(),
-                SizedBox(width: AppSpacing.xl.w),
-              ],
-            );
-          }
-
-          Widget buildTitle() {
-            return Column(
-              children: [
-                Text(
-                  'Set your preferences',
-                  style: context.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: context.colorScheme.primary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: AppSpacing.sm.h),
-                Text(
-                  'Customize how Raydar handles your financial data and alerts.',
-                  style: context.textTheme.bodyMedium?.copyWith(
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            );
-          }
 
           Widget buildCurrencySection() {
             return Column(
@@ -181,9 +143,12 @@ class _OnboardingPreferencesView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SizedBox(height: AppSpacing.lg.h),
-                    buildHeader(),
+                    OnboardingStepHeader(
+                      step: 3,
+                      onBack: () => context.go(Routes.onboardingEmail),
+                    ),
                     AppSpacing.verticalXl,
-                    buildTitle(),
+                    const _Title(),
                     AppSpacing.verticalXxl,
                     buildCurrencySection(),
                     AppSpacing.verticalXxl,
@@ -196,6 +161,34 @@ class _OnboardingPreferencesView extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _Title extends StatelessWidget {
+  const _Title();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          'Set your preferences',
+          style: context.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: context.colorScheme.primary,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        SizedBox(height: AppSpacing.sm.h),
+        Text(
+          'Customize how Raydar handles your financial data and alerts.',
+          style: context.textTheme.bodyMedium?.copyWith(
+            color: context.colorScheme.onSurfaceVariant,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
   }
 }

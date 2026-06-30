@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shobi/raydar-backend/internal/core/database"
 )
 
 type EmailProvider struct {
@@ -28,7 +30,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 func (r *pgRepository) ListActive(ctx context.Context) ([]EmailProvider, error) {
-	rows, err := r.db.Query(ctx, `
+	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT code, name, logo_url
 		FROM email_providers
 		WHERE is_active = true

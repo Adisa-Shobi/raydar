@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/core/crypto"
@@ -94,12 +96,6 @@ func (s *OAuthService) Callback(ctx context.Context, providerName, code, state s
 	}
 
 	return userID, nil
-}
-
-// UserIDFromState decrypts the state parameter to extract the user ID.
-// Exported so the handler can return it for redirect purposes.
-func (s *OAuthService) UserIDFromState(state string) (string, error) {
-	return s.decryptState(state)
 }
 
 func (s *OAuthService) Disconnect(ctx context.Context, userID, providerName string) *domain.ProviderError {
@@ -216,8 +212,12 @@ func (s *OAuthService) Status(ctx context.Context, userID string) ([]oauthrepo.C
 	return conns, nil
 }
 
+const stateTTL = 10 * time.Minute
+
 func (s *OAuthService) encryptState(userID string) (string, error) {
-	enc, err := s.enc.Encrypt([]byte(userID))
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	payload := userID + "|" + ts
+	enc, err := s.enc.Encrypt([]byte(payload))
 	if err != nil {
 		return "", err
 	}
@@ -233,7 +233,18 @@ func (s *OAuthService) decryptState(state string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("decrypting state: %w", err)
 	}
-	return string(plaintext), nil
+	parts := strings.SplitN(string(plaintext), "|", 2)
+	if len(parts) != 2 {
+		return "", fmt.Errorf("invalid state format")
+	}
+	ts, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return "", fmt.Errorf("invalid state timestamp: %w", err)
+	}
+	if time.Since(time.Unix(ts, 0)) > stateTTL {
+		return "", fmt.Errorf("state expired")
+	}
+	return parts[0], nil
 }
 
 func (s *OAuthService) storeTokens(ctx context.Context, userID, providerName string, token *domain.OAuthToken, email *string) *domain.ProviderError {

@@ -4,25 +4,41 @@ import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/auth/cubit/signup_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/signup_state.dart';
+import 'package:raydar_mobile/core/network/api_exceptions.dart';
+import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/features/auth/models/password_strength.dart';
+
+import 'package:raydar_mobile/core/di/service_locator.dart';
+import 'package:raydar_mobile/core/analytics/analytics_service.dart';
+import 'package:raydar_mobile/core/analytics/analytics_events.dart';
 
 import '../../../helpers/mocks.dart';
 
 void main() {
   late MockAuthRepository repository;
   late MockAuthCubit authCubit;
-  late MockGoogleSignIn googleSignIn;
+  late MockSocialAuthService socialAuthService;
+  late MockAnalyticsService analyticsService;
 
   setUp(() {
     repository = MockAuthRepository();
     authCubit = MockAuthCubit();
-    googleSignIn = MockGoogleSignIn();
+    socialAuthService = MockSocialAuthService();
+    analyticsService = MockAnalyticsService();
+    sl.registerSingleton<AnalyticsService>(analyticsService);
+
+    when(() => analyticsService.track(any(), any())).thenAnswer((_) async {});
+  });
+
+  tearDown(() {
+    sl.reset();
   });
 
   SignupCubit buildCubit() => SignupCubit(
     repository: repository,
     authCubit: authCubit,
-    googleSignIn: googleSignIn,
+    socialAuthService: socialAuthService,
   );
 
   group('SignupCubit', () {
@@ -159,6 +175,7 @@ void main() {
         'emits failure when email is empty',
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           password: 'password123',
           confirmPassword: 'password123',
           agreedToTerms: true,
@@ -179,6 +196,7 @@ void main() {
         'emits failure when email is invalid',
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'bad-email',
           password: 'password123',
           confirmPassword: 'password123',
@@ -198,6 +216,7 @@ void main() {
         'emits failure when password is too short',
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'test@example.com',
           password: 'short',
           confirmPassword: 'short',
@@ -217,6 +236,7 @@ void main() {
         'emits failure when passwords do not match',
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'test@example.com',
           password: 'password123',
           confirmPassword: 'different123',
@@ -236,6 +256,7 @@ void main() {
         'emits failure when terms not agreed',
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'test@example.com',
           password: 'password123',
           confirmPassword: 'password123',
@@ -255,6 +276,7 @@ void main() {
         setUp: () {
           when(
             () => repository.signup(
+              name: any(named: 'name'),
               email: any(named: 'email'),
               password: any(named: 'password'),
             ),
@@ -262,6 +284,7 @@ void main() {
         },
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'test@example.com',
           password: 'password123',
           confirmPassword: 'password123',
@@ -280,6 +303,13 @@ void main() {
             SignupStatus.success,
           ),
         ],
+        verify: (_) {
+          verify(
+            () => analyticsService.track(AnalyticsEvents.signupCompleted, {
+              AnalyticsParams.method: 'Email',
+            }),
+          ).called(1);
+        },
       );
 
       blocTest<SignupCubit, SignupState>(
@@ -287,6 +317,7 @@ void main() {
         setUp: () {
           when(
             () => repository.signup(
+              name: any(named: 'name'),
               email: any(named: 'email'),
               password: any(named: 'password'),
             ),
@@ -299,6 +330,7 @@ void main() {
         },
         build: buildCubit,
         seed: () => const SignupState(
+          name: 'John Doe',
           email: 'test@example.com',
           password: 'password123',
           confirmPassword: 'password123',
@@ -322,11 +354,11 @@ void main() {
       );
     });
 
-    group('signupWithGoogle', () {
+    group('signupWithSocial', () {
       blocTest<SignupCubit, SignupState>(
         'emits failure when terms not agreed',
         build: buildCubit,
-        act: (cubit) => cubit.signupWithGoogle(),
+        act: (cubit) => cubit.signupWithSocial(SocialProvider.google),
         expect: () => [
           isA<SignupState>()
               .having((s) => s.status, 'status', SignupStatus.failure)
@@ -341,11 +373,13 @@ void main() {
       blocTest<SignupCubit, SignupState>(
         'emits [loading, initial] when user cancels',
         setUp: () {
-          when(() => googleSignIn.signIn()).thenAnswer((_) async => null);
+          when(
+            () => socialAuthService.getAuthCode(SocialProvider.google),
+          ).thenThrow(SocialAuthCanceledException());
         },
         build: buildCubit,
         seed: () => const SignupState(agreedToTerms: true),
-        act: (cubit) => cubit.signupWithGoogle(),
+        act: (cubit) => cubit.signupWithSocial(SocialProvider.google),
         expect: () => [
           isA<SignupState>().having(
             (s) => s.status,
@@ -361,15 +395,15 @@ void main() {
       );
 
       blocTest<SignupCubit, SignupState>(
-        'emits [loading, failure] when no auth code',
+        'emits [loading, failure] on other errors',
         setUp: () {
-          final account = MockGoogleSignInAccount();
-          when(() => account.serverAuthCode).thenReturn(null);
-          when(() => googleSignIn.signIn()).thenAnswer((_) async => account);
+          when(
+            () => socialAuthService.getAuthCode(SocialProvider.google),
+          ).thenThrow(Exception('Some error'));
         },
         build: buildCubit,
         seed: () => const SignupState(agreedToTerms: true),
-        act: (cubit) => cubit.signupWithGoogle(),
+        act: (cubit) => cubit.signupWithSocial(SocialProvider.google),
         expect: () => [
           isA<SignupState>().having(
             (s) => s.status,
@@ -381,17 +415,19 @@ void main() {
               .having(
                 (s) => s.errorMessage,
                 'errorMessage',
-                'Could not authenticate with Google.',
+                'Sign-up failed. Please try again.',
               ),
         ],
       );
 
       blocTest<SignupCubit, SignupState>(
-        'emits [loading, success] on valid Google flow',
+        'emits [loading, success] on valid flow',
         setUp: () {
-          final account = MockGoogleSignInAccount();
-          when(() => account.serverAuthCode).thenReturn('auth-code-123');
-          when(() => googleSignIn.signIn()).thenAnswer((_) async => account);
+          when(
+            () => socialAuthService.getAuthCode(SocialProvider.google),
+          ).thenAnswer(
+            (_) async => const SocialAuthResult(authCode: 'auth-code-123'),
+          );
           when(
             () => repository.socialLogin(
               provider: any(named: 'provider'),
@@ -401,7 +437,7 @@ void main() {
         },
         build: buildCubit,
         seed: () => const SignupState(agreedToTerms: true),
-        act: (cubit) => cubit.signupWithGoogle(),
+        act: (cubit) => cubit.signupWithSocial(SocialProvider.google),
         expect: () => [
           isA<SignupState>().having(
             (s) => s.status,
@@ -416,6 +452,11 @@ void main() {
         ],
         verify: (_) {
           verify(() => authCubit.onAuthenticated(testUser)).called(1);
+          verify(
+            () => analyticsService.track(AnalyticsEvents.signupCompleted, {
+              AnalyticsParams.method: SocialProvider.google.name,
+            }),
+          ).called(1);
         },
       );
     });

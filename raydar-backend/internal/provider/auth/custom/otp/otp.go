@@ -10,6 +10,7 @@ import (
 const (
 	PurposePasswordReset     = "password_reset"
 	PurposeEmailVerification = "email_verification"
+	PurposeAccountDeletion   = "account_deletion"
 
 	MaxAttempts = 5
 )

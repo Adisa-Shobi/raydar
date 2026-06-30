@@ -1,0 +1,99 @@
+# load-bearing: list-of-records form parsed by regex in
+# raydar-backend/internal/core/featureflags/drift_test.go;
+# do not refactor to map form without updating drift_test.go.
+#
+# Raydar feature flags — single source of truth.
+#
+# Every flag in production lives here. Both the Go backend and the Flutter
+# mobile app expose constants that MUST match the `key` field below. The
+# Go drift_test in raydar-backend/internal/core/featureflags/ fails CI if
+# any entry here is missing on either side.
+#
+# Lifecycle: add the flag in GrowthBook UI first, add a row here, then add
+# the corresponding constant on both sides. Remove in the reverse order.
+#
+# Fields:
+#   key               — exact wire string sent to GrowthBook (snake_case)
+#   default           — fail-mode value when SDK unreachable or key missing
+#   status            — rollout | stable | deprecated
+#   owner             — GitHub handle of the engineer who owns this flag
+#   consumer_ticket   — issue number (or "#N/A" for infra-only flags)
+#   removal_target    — date by which this flag should be removed (YYYY-MM-DD)
+#                       once the feature is fully launched, or "N/A" for kill-switches
+
+flags:
+  - key: enable_plus_paywall
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "2026-12-01"
+  # Per-row kill-switches for the paywall "What's included" list. Default off
+  # (fail-closed); flip a row on when its feature
+  # ships. Only render when enable_plus_paywall is on.
+  - key: enable_plus_feature_ai
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_recurring
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_insights
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_custom_categories
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_budget_alerts
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_household
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_net_worth
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_plus_feature_tax_export
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#200"
+    removal_target: "N/A"
+  - key: enable_submit_new_bank
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#205"
+    removal_target: "2026-12-01"
+  - key: enable_conversion_bus
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#N/A"
+    removal_target: "N/A"
+  - key: enable_conversion_tenure
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#N/A"
+    removal_target: "N/A"

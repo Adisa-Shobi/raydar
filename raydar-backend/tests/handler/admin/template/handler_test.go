@@ -32,16 +32,19 @@ type mockTemplateService struct {
 	createErr    *domain.ProviderError
 	updated      *domain.ParsingTemplate
 	updateErr    *domain.ProviderError
-	deleteErr    *domain.ProviderError
-	testResult   *domain.ExtractedTransaction
-	testErr      *domain.ProviderError
+	deleteErr      *domain.ProviderError
+	publishResult  *domain.ParsingTemplate
+	publishJust    bool
+	publishErr     *domain.ProviderError
+	testResult     *domain.ExtractedTransaction
+	testErr        *domain.ProviderError
 }
 
 func (m *mockTemplateService) Get(_ context.Context, _ string) (*domain.ParsingTemplate, *domain.ProviderError) {
 	return m.getTemplate, m.getErr
 }
 
-func (m *mockTemplateService) List(_ context.Context, _, _ string, _ int) ([]domain.ParsingTemplate, bool, *domain.ProviderError) {
+func (m *mockTemplateService) List(_ context.Context, _, _ string, _ int, _ bool) ([]domain.ParsingTemplate, bool, *domain.ProviderError) {
 	return m.listItems, m.listHasMore, m.listErr
 }
 
@@ -59,6 +62,10 @@ func (m *mockTemplateService) Update(_ context.Context, _ string, _ service.Upda
 
 func (m *mockTemplateService) Delete(_ context.Context, _ string) *domain.ProviderError {
 	return m.deleteErr
+}
+
+func (m *mockTemplateService) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, *domain.ProviderError) {
+	return m.publishResult, m.publishJust, m.publishErr
 }
 
 func (m *mockTemplateService) Test(_ context.Context, _ string, _ *domain.EmailMessage) (*domain.ExtractedTransaction, *domain.ProviderError) {
@@ -80,7 +87,7 @@ func (m *mockParseFailureSvc) StatsForTemplate(_ context.Context, _ string) (par
 
 func setupApp(tplSvc *mockTemplateService, failureSvc *mockParseFailureSvc) *fiber.App {
 	app := fiber.New()
-	h := adminTemplateHandler.NewHandler(tplSvc, failureSvc)
+	h := adminTemplateHandler.NewHandler(tplSvc, failureSvc, nil)
 	h.RegisterRoutes(app.Group(""))
 	return app
 }
@@ -111,7 +118,7 @@ func makeTemplate(id, provider, senderEmail string) *domain.ParsingTemplate {
 	return &domain.ParsingTemplate{
 		ID:           id,
 		ProviderName: provider,
-		SenderEmail:  senderEmail,
+		BankEmail:    senderEmail,
 		Version:      1,
 		IsCurrent:    true,
 		Regions:      []string{"KE"},
@@ -123,7 +130,7 @@ func makeTemplate(id, provider, senderEmail string) *domain.ParsingTemplate {
 func validCreateBody() map[string]any {
 	return map[string]any{
 		"provider_name": "M-Pesa",
-		"sender_email":  "mpesa@safaricom.co.ke",
+		"bank_email":    "mpesa@safaricom.co.ke",
 		"regions":       []string{"KE"},
 		"rules": map[string]any{
 			"amount_pattern": `KES([\d,]+\.\d{2})`,
@@ -320,12 +327,12 @@ func TestCreate_MissingProviderName_Returns400(t *testing.T) {
 	}
 }
 
-func TestCreate_InvalidSenderEmail_Returns400(t *testing.T) {
+func TestCreate_InvalidBankEmail_Returns400(t *testing.T) {
 	svc := &mockTemplateService{}
 	app := setupApp(svc, &mockParseFailureSvc{})
 
 	body := validCreateBody()
-	body["sender_email"] = "not-an-email"
+	body["bank_email"] = "not-an-email"
 	resp := doRequest(app, http.MethodPost, "/templates/", body)
 
 	if resp.StatusCode != http.StatusBadRequest {
@@ -333,12 +340,12 @@ func TestCreate_InvalidSenderEmail_Returns400(t *testing.T) {
 	}
 }
 
-func TestCreate_InvalidSenderEmail_ErrorMessageDescribesFormat(t *testing.T) {
+func TestCreate_InvalidBankEmail_ErrorMessageDescribesFormat(t *testing.T) {
 	svc := &mockTemplateService{}
 	app := setupApp(svc, &mockParseFailureSvc{})
 
 	body := validCreateBody()
-	body["sender_email"] = "not-an-email"
+	body["bank_email"] = "not-an-email"
 	resp := doRequest(app, http.MethodPost, "/templates/", body)
 
 	if resp.StatusCode != http.StatusBadRequest {
@@ -368,10 +375,10 @@ func TestCreate_MissingRules_Returns400(t *testing.T) {
 	}
 }
 
-func TestCreate_DuplicateSenderEmail_Returns409(t *testing.T) {
+func TestCreate_DuplicateTemplateVersion_Returns409(t *testing.T) {
 	svc := &mockTemplateService{
 		createErr: domain.NewConflictError("template", "Create",
-			"a template already exists for this sender email", nil),
+			"a template version already exists for this sender email and transaction type", nil),
 	}
 	app := setupApp(svc, &mockParseFailureSvc{})
 
@@ -667,3 +674,115 @@ func TestStats_ServiceError_Returns500(t *testing.T) {
 type stubErr struct{ msg string }
 
 func (e *stubErr) Error() string { return e.msg }
+
+// --- Mock Notifier ---
+
+type mockNotifier struct {
+	called       bool
+	submissionID string
+	bankName     string
+}
+
+func (m *mockNotifier) NotifyContributorPublished(_ context.Context, submissionID, bankName string) {
+	m.called = true
+	m.submissionID = submissionID
+	m.bankName = bankName
+}
+
+// --- Publish helpers ---
+
+func setupPublishApp(svc *mockTemplateService, n *mockNotifier) *fiber.App {
+	app := fiber.New()
+	h := adminTemplateHandler.NewHandler(svc, &mockParseFailureSvc{}, n)
+	h.RegisterRoutes(app.Group(""))
+	return app
+}
+
+func submissionID(s string) *string { return &s }
+
+// --- Publish tests ---
+
+func TestPublish_FirstPublish_WithSubmission_CallsNotifier(t *testing.T) {
+	tpl := makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke")
+	tpl.SourceSubmissionID = submissionID("sub-1")
+	n := &mockNotifier{}
+	svc := &mockTemplateService{publishResult: tpl, publishJust: true}
+	app := setupPublishApp(svc, n)
+
+	resp := doRequest(app, http.MethodPost, "/templates/tpl-1/publish", nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if !n.called {
+		t.Error("notifier should have been called on first publish with submission")
+	}
+	if n.submissionID != "sub-1" {
+		t.Errorf("submissionID = %q, want %q", n.submissionID, "sub-1")
+	}
+}
+
+func TestPublish_FirstPublish_NoSubmission_SkipsNotifier(t *testing.T) {
+	tpl := makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke")
+	n := &mockNotifier{}
+	svc := &mockTemplateService{publishResult: tpl, publishJust: true}
+	app := setupPublishApp(svc, n)
+
+	resp := doRequest(app, http.MethodPost, "/templates/tpl-1/publish", nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if n.called {
+		t.Error("notifier should not be called when SourceSubmissionID is nil")
+	}
+}
+
+func TestPublish_Republish_SkipsNotifier(t *testing.T) {
+	tpl := makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke")
+	tpl.SourceSubmissionID = submissionID("sub-1")
+	n := &mockNotifier{}
+	svc := &mockTemplateService{publishResult: tpl, publishJust: false}
+	app := setupPublishApp(svc, n)
+
+	resp := doRequest(app, http.MethodPost, "/templates/tpl-1/publish", nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if n.called {
+		t.Error("notifier should not be called on idempotent re-publish")
+	}
+}
+
+func TestPublish_NotFound_Returns404(t *testing.T) {
+	n := &mockNotifier{}
+	svc := &mockTemplateService{publishErr: domain.NewNotFoundError("template", "Publish", nil)}
+	app := setupPublishApp(svc, n)
+
+	resp := doRequest(app, http.MethodPost, "/templates/nonexistent/publish", nil)
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+	if n.called {
+		t.Error("notifier should not be called on 404")
+	}
+	_ = resp.Body.Close()
+}
+
+func TestPublish_ServiceError_Returns500(t *testing.T) {
+	n := &mockNotifier{}
+	svc := &mockTemplateService{publishErr: domain.NewInternalError("template", "Publish", nil)}
+	app := setupPublishApp(svc, n)
+
+	resp := doRequest(app, http.MethodPost, "/templates/tpl-1/publish", nil)
+
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusInternalServerError)
+	}
+	if n.called {
+		t.Error("notifier should not be called on 500")
+	}
+	_ = resp.Body.Close()
+}

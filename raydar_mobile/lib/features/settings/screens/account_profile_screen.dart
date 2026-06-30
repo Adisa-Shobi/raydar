@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/utils/initials.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -19,6 +21,7 @@ class AccountProfileScreen extends StatelessWidget {
       body: BlocBuilder<AuthCubit, AuthState>(
         builder: (context, state) {
           final email = state.userEmail ?? '';
+          final name = state.userName ?? 'User';
           final provider = state.user?.provider ?? '';
 
           Widget buildAvatar() {
@@ -38,7 +41,7 @@ class AccountProfileScreen extends StatelessWidget {
                   ),
                   child: Center(
                     child: Text(
-                      extractInitials(email),
+                      extractInitials(name),
                       style: context.textTheme.headlineMedium?.copyWith(
                         color: colors.primary,
                       ),
@@ -47,7 +50,7 @@ class AccountProfileScreen extends StatelessWidget {
                 ),
                 AppSpacing.verticalLg,
                 Text(
-                  email,
+                  name,
                   style: context.textTheme.titleMedium?.copyWith(
                     color: colors.primary,
                   ),
@@ -116,22 +119,48 @@ class AccountProfileScreen extends StatelessWidget {
             );
           }
 
-          return SingleChildScrollView(
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppSpacing.verticalXxl,
-                  buildAvatar(),
-                  AppSpacing.verticalXxxl,
-                  const SectionLabel('Personal Details'),
-                  AppSpacing.verticalSm,
-                  buildDetails(),
-                  AppSpacing.verticalXl,
-                ],
+          return Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AppSpacing.verticalXxl,
+                        buildAvatar(),
+                        AppSpacing.verticalXxxl,
+                        const SectionLabel('Personal Details'),
+                        AppSpacing.verticalSm,
+                        buildDetails(),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.xl.w,
+                  AppSpacing.md.h,
+                  AppSpacing.xl.w,
+                  AppSpacing.xl.h,
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => context.push(Routes.deleteAccount),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: context.colorScheme.error.withValues(
+                        alpha: 0.1,
+                      ),
+                      foregroundColor: context.colorScheme.error,
+                    ),
+                    child: const Text('Delete account'),
+                  ),
+                ),
+              ),
+            ],
           );
         },
       ),

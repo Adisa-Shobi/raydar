@@ -2,93 +2,170 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"html"
 	"log/slog"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/shobi/raydar-backend/internal/core/crypto"
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/core/logging"
-	authHandler "github.com/shobi/raydar-backend/internal/handler/auth"
+	"github.com/shobi/raydar-backend/internal/domain"
 	adminHandler "github.com/shobi/raydar-backend/internal/handler/admin"
-	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
-	"github.com/shobi/raydar-backend/internal/provider/mailer"
-	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
-	userHandler "github.com/shobi/raydar-backend/internal/handler/user"
-	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
+	authHandler "github.com/shobi/raydar-backend/internal/handler/auth"
+	billingHandler "github.com/shobi/raydar-backend/internal/handler/billing"
 	categoryHandler "github.com/shobi/raydar-backend/internal/handler/category"
 	currencyHandler "github.com/shobi/raydar-backend/internal/handler/currency"
-	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
 	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
-	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
+	notificationHandler "github.com/shobi/raydar-backend/internal/handler/notification"
+	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
 	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
+	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
+	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
+	templatesubmissionHandler "github.com/shobi/raydar-backend/internal/handler/templatesubmission"
+	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
+	userHandler "github.com/shobi/raydar-backend/internal/handler/user"
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
+	wellknownHandler "github.com/shobi/raydar-backend/internal/handler/wellknown"
+	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
+	"github.com/shobi/raydar-backend/internal/core/access"
+	"github.com/shobi/raydar-backend/internal/middleware/originauth"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
+	"github.com/shobi/raydar-backend/internal/provider/auth/custom/otp"
+	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
+	"github.com/shobi/raydar-backend/internal/provider/mailer"
+	"github.com/shobi/raydar-backend/internal/provider/revenuecat"
 	adminallowlistRepo "github.com/shobi/raydar-backend/internal/repository/adminallowlist"
+	billingwebhookeventRepo "github.com/shobi/raydar-backend/internal/repository/billingwebhookevent"
 	categoryRepo "github.com/shobi/raydar-backend/internal/repository/category"
 	currencyRepo "github.com/shobi/raydar-backend/internal/repository/currency"
 	emailproviderRepo "github.com/shobi/raydar-backend/internal/repository/emailprovider"
+	merchantRepo "github.com/shobi/raydar-backend/internal/repository/merchant"
+	notificationRepo "github.com/shobi/raydar-backend/internal/repository/notification"
 	oauthRepo "github.com/shobi/raydar-backend/internal/repository/oauth"
 	parsingfailureRepo "github.com/shobi/raydar-backend/internal/repository/parsingfailure"
+	plusentitlementRepo "github.com/shobi/raydar-backend/internal/repository/plusentitlement"
 	senderConfigRepo "github.com/shobi/raydar-backend/internal/repository/senderconfig"
 	templateRepo "github.com/shobi/raydar-backend/internal/repository/template"
-	merchantRepo "github.com/shobi/raydar-backend/internal/repository/merchant"
+	templatesubmissionRepo "github.com/shobi/raydar-backend/internal/repository/templatesubmission"
 	transactionRepo "github.com/shobi/raydar-backend/internal/repository/transaction"
 	userRepo "github.com/shobi/raydar-backend/internal/repository/user"
-	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
 	"github.com/shobi/raydar-backend/internal/service"
+
+	accountpurge "github.com/shobi/raydar-backend/internal/worker/accountpurge"
+	billingWorkerPkg "github.com/shobi/raydar-backend/internal/worker/billing"
 	emailIngestion "github.com/shobi/raydar-backend/internal/worker/ingestion"
+	notificationWorkerPkg "github.com/shobi/raydar-backend/internal/worker/notification"
+	submissioncleanup "github.com/shobi/raydar-backend/internal/worker/submissioncleanup"
+
+	"github.com/shobi/raydar-backend/internal/middleware/pubsubauth"
 )
 
 // Server owns the Fiber app lifecycle and all domain wiring.
 type Server struct {
-	app                  *fiber.App
-	emailSvc             *service.EmailService
-	ingestionWorker      *emailIngestion.Worker
-	sweepWorker          *emailIngestion.SweepWorker
-	fallbackSweepWorker  *emailIngestion.FallbackSweepWorker
-	config               *Deps
-	logger               *slog.Logger
+	app                     *fiber.App
+	emailSvc                *service.EmailService
+	ingestionWorker         *emailIngestion.Worker
+	sweepWorker             *emailIngestion.SweepWorker
+	fallbackSweepWorker     *emailIngestion.FallbackSweepWorker
+	billingWorker           *billingWorkerPkg.Worker
+	notificationWorker      *notificationWorkerPkg.Worker
+	accountPurgeWorker      *accountpurge.Worker
+	submissionCleanupWorker *submissioncleanup.Worker
+	config                  *Deps
+	logger                  *slog.Logger
 }
 
 func New(deps Deps) (*Server, error) {
 	app := newFiberApp(deps.Config.Server.Environment, deps.Config.Server.AllowedOrigins)
 	app.Use(logging.Middleware(deps.Logger))
+	// TODO: remove once DO App Platform trusted proxy range is confirmed (see feat/ci-cd-hardening).
+	app.Use(func(c *fiber.Ctx) error {
+		deps.Logger.Warn("proxy-verify",
+			"resolved_ip", c.IP(),
+			"remote_addr", c.Context().RemoteIP().String(),
+			"cf_connecting_ip", c.Get("CF-Connecting-IP"),
+		)
+		return c.Next()
+	})
 	app.Get("/health", healthHandler(deps.Pool, deps.RDB))
+
+	// Rejects requests that didn't pass through our Cloudflare zone.
+	// Cloudflare Transform Rules inject CF_ORIGIN_TOKEN as X-Raydar-Origin-Token on every forwarded request.
+	app.Use(originauth.New(originauth.Config{
+		Secret:    deps.Config.Server.CFOriginToken,
+		SkipPaths: []string{
+				"/health",
+				"/.well-known/apple-app-site-association",
+				"/.well-known/assetlinks.json",
+			},
+		Logger:    deps.Logger,
+	}))
+
+	wellknownHandler.NewHandler(deps.Config.Server, deps.Config.Auth.AppleTeamID).RegisterRoutes(app)
 
 	api := app.Group("/api/v1")
 
 	// --- Auth domain ---
+	// Renderer is shared between auth emails and notification trial emails.
+	// NewRenderer parses all templates; build it once and reuse.
+	sharedRenderer := mailerPkg.NewRenderer(deps.Config.Server.DeepLinkDomain)
+
 	var authH *authHandler.Handler
 	var uSettingsSvc *service.UserSettingsService
+	var accountSvc *service.AccountService
+	var accountPurgeWorker *accountpurge.Worker
 	if deps.AuthProvider != nil {
 		var mailerProv mailer.MailerProvider
-		var renderer *mailerPkg.Renderer
 		if deps.MailerProviders != nil && len(deps.MailerProviders.List()) > 0 {
 			mp, err := deps.MailerProviders.Get(deps.Config.Providers.Mailer)
 			if err == nil {
 				mailerProv = mp
-				renderer = mailerPkg.NewRenderer()
 			}
 		}
-
-		authSvc := service.NewAuthService(deps.AuthProvider, mailerProv, renderer, deps.Logger)
-
-		authRL := ratelimit.Middleware(ratelimit.Config{
-			Group:  "auth",
-			Limit:  deps.Config.RateLimit.AuthLimit,
-			Window: deps.Config.RateLimit.AuthWindow,
-			Store:  ratelimit.NewRedisStore(deps.RDB),
-			Logger: deps.Logger,
+		mailSvc := mailerPkg.NewService(mailerProv, sharedRenderer, deps.Logger, mailerPkg.Senders{
+			Accounts: deps.Config.MailerSenders.Accounts,
+			Team:     deps.Config.MailerSenders.Team,
+			Updates:  deps.Config.MailerSenders.Updates,
 		})
 
-		authH = authHandler.NewHandler(authSvc, deps.Logger)
-		authH.RegisterRoutes(api, authRL)
+		authSvc := service.NewAuthService(deps.AuthProvider, mailSvc, deps.Logger)
 
-		// --- User settings ---
+		rl := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger)
+		cfg := deps.Config.RateLimit
+
+		authRL := rl.Build("auth", cfg.AuthLimit, cfg.AuthWindow, ratelimit.IPKey(), false)
+
+		// Single atomic Redis round-trip: checks IP (shared auth bucket) and
+		// per-email (password-reset bucket) together. Fail-closed because a
+		// Redis outage during reset is safer than allowing unlimited attempts.
+		pwResetRL := rl.BuildCombined(
+			ratelimit.LimiterSpec{Group: "auth", Limit: cfg.AuthLimit, Window: cfg.AuthWindow, KeyFunc: ratelimit.IPKey()},
+			ratelimit.LimiterSpec{Group: "password_reset", Limit: cfg.PasswordResetLimit, Window: cfg.PasswordResetWindow, KeyFunc: ratelimit.EmailBodyKey(), FailClosed: true},
+		)
+
+		authH = authHandler.NewHandler(authSvc, deps.Logger, deps.Config.FeatureFlags.UserIDSecret, deps.Pool, deps.Config.Auth.PasswordResetTokenExpiry)
+		authH.RegisterRoutes(api, pwResetRL, authRL)
+
+		// --- User settings + account deletion ---
 		uRepo := userRepo.NewPgRepository(deps.Pool)
 		uSettingsSvc = service.NewUserSettingsService(uRepo, deps.Logger)
-		userHandler.NewHandler(uSettingsSvc).RegisterRoutes(api, authH.RequireAuth())
+
+		deletionRL := rl.Build("account_deletion", cfg.DeletionLimit, cfg.DeletionWindow,
+			func(c *fiber.Ctx) string { return c.Locals("user").(*domain.AuthUser).ID },
+			true,
+		)
+		accountSvc = service.NewAccountService(
+			uRepo, authSvc, mailSvc, nil, nil,
+			otp.NewPgStore(deps.Pool),
+			deps.Pool, deps.Logger,
+		)
+		accountPurgeWorker = accountpurge.NewWorker(accountSvc, deps.Logger)
+		userHandler.NewHandler(uSettingsSvc, accountSvc).RegisterRoutes(api, authH.RequireAuth(), deletionRL)
 
 		// --- Supported currencies (read-only) ---
 		curRepo := currencyRepo.NewPgRepository(deps.Pool)
@@ -117,6 +194,12 @@ func New(deps Deps) (*Server, error) {
 	var ingestionWorker *emailIngestion.Worker
 	var sweepWorker *emailIngestion.SweepWorker
 	var fallbackSweepWorker *emailIngestion.FallbackSweepWorker
+	var billingWorker *billingWorkerPkg.Worker
+	var notificationWorker *notificationWorkerPkg.Worker
+	var notificationSvc *service.NotificationService
+	var submRepo templatesubmissionRepo.Repository
+	var submissionCleanupWorker *submissioncleanup.Worker
+	var txnSvc *service.TransactionService
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
 		if err != nil {
@@ -126,17 +209,40 @@ func New(deps Deps) (*Server, error) {
 		repo := oauthRepo.NewPgRepository(deps.Pool)
 		oauthSvc := service.NewOAuthService(deps.OAuthProviders, repo, enc, deps.Logger)
 
+		if accountSvc != nil {
+			accountSvc.WithOAuthDeps(repo, oauthSvc)
+		}
+
 		if len(deps.EmailProviders.List()) > 0 {
 			emailSvc = service.NewEmailService(deps.EmailProviders, oauthSvc, repo, deps.Logger)
 		}
 
 		epRepo := emailproviderRepo.NewPgRepository(deps.Pool)
-		oauthHandler.NewHandler(oauthSvc, emailSvc, epRepo, deps.EmailProviders, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		oauthHandler.NewHandler(deps.Config.Server, oauthSvc, emailSvc, epRepo, deps.EmailProviders, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Template (read-only, user-facing) ---
 		tplRepo := templateRepo.NewPgRepository(deps.Pool)
 		tplSvc := service.NewTemplateService(tplRepo, deps.Logger)
 		templateHandler.NewHandler(tplSvc).RegisterRoutes(api, authH.RequireAuth())
+
+		// --- Template Submissions (forward-based intake) ---
+		submRepo = templatesubmissionRepo.NewPgRepository(deps.Pool)
+		submissionCleanupWorker = submissioncleanup.NewWorker(submRepo, deps.Pool, deps.Logger)
+		redactor := service.NewRegexPIIRedactor()
+		submSvc := service.NewTemplateSubmissionService(submRepo, redactor, deps.Logger)
+		// Rate limiter sits behind requireAuth, so c.Locals("user") is always set.
+		intentRL := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger).Build(
+			"template_submissions_intent", 10, 24*time.Hour,
+			func(c *fiber.Ctx) string { return c.Locals("user").(*domain.AuthUser).ID },
+			false,
+		)
+		submGate := featureGate(
+			deps.FeatureFlags,
+			featureflags.FlagSubmitNewBank,
+			deps.Config.FeatureFlags.UserIDSecret,
+		)
+		templatesubmissionHandler.NewHandler(submSvc).
+			RegisterRoutes(api, authH.RequireAuth(), submGate, intentRL)
 
 		// --- Parsing failure service (used by ingestion pipeline + admin stats) ---
 		failureRepo := parsingfailureRepo.NewPgRepository(deps.Pool)
@@ -148,8 +254,10 @@ func New(deps Deps) (*Server, error) {
 			adminAuthSvc := service.NewAdminAuthService(
 				deps.GoogleIDTokenVerifier, deps.AuthProvider, allowlistRepo, deps.Logger,
 			)
-			adminHandler.NewHandler(adminAuthSvc, tplSvc, failureSvc).
+			adminHandler.NewHandler(adminAuthSvc, tplSvc, failureSvc, submSvc).
 				RegisterRoutes(api, authH.RequireScope(token.ScopeAdminTemplates))
+			// Set templateSvc; notifSvc will be wired below if notifications are enabled.
+			submSvc.WithAdminDeps(tplSvc, nil)
 		}
 
 		// --- Sender configuration CRUD ---
@@ -157,17 +265,43 @@ func New(deps Deps) (*Server, error) {
 		senderSvc := service.NewSenderService(senderRepo, deps.Logger)
 		senderHandler.NewHandler(senderSvc, tplSvc).RegisterRoutes(api, authH.RequireAuth())
 
-		// --- Notification service ---
-		var notificationSvc *service.NotificationService
+		// --- Notification service + in-app inbox ---
 		var spendingTracker service.SpendingTracker
 		if len(deps.NotificationProviders.List()) > 0 {
 			notifProv, notifErr := deps.NotificationProviders.Get(deps.Config.Providers.Notification)
 			if notifErr == nil {
 				spendingTracker = service.NewRedisSpendingTracker(deps.RDB)
-				alertDedup := service.NewRedisAlertDedup(deps.RDB)
+
+				// Email channel reuses the configured mailer; a nil mailer makes
+				// email-enabled deliveries record skipped_by_pref rather than queue.
+				var notifMailer mailer.MailerProvider
+				if deps.MailerProviders != nil && len(deps.MailerProviders.List()) > 0 {
+					if mp, mErr := deps.MailerProviders.Get(deps.Config.Providers.Mailer); mErr == nil {
+						notifMailer = mp
+					}
+				}
+
+				notifRepo := notificationRepo.NewPgRepository(deps.Pool)
+				var notifRenderer *mailerPkg.Renderer
+				if notifMailer != nil {
+					notifRenderer = sharedRenderer
+				}
 				notificationSvc = service.NewNotificationService(
-					notifProv, alertDedup, deps.Logger,
+					notifProv, notifMailer, mailerPkg.Senders{
+						Accounts: deps.Config.MailerSenders.Accounts,
+						Team:     deps.Config.MailerSenders.Team,
+						Updates:  deps.Config.MailerSenders.Updates,
+					}, notifRepo, uSettingsSvc, deps.Pool, notifRenderer, deps.Logger,
 				)
+				notificationHandler.NewHandler(notificationSvc).RegisterRoutes(api, authH.RequireAuth())
+				// Wire notification capability into the submission service now that
+				// both are initialised (submission handler was registered earlier).
+				submSvc.WithAdminDeps(tplSvc, notificationSvc)
+				// 0,0 → default 15s interval / batch 20 (see outbox.NewWorker).
+				// WithListenNotify adds Postgres LISTEN/NOTIFY for sub-second wakeup
+				// on immediate inserts; the 15s ticker remains as fallback for
+				// future-dated rows that become due while the worker is idle.
+				notificationWorker = notificationWorkerPkg.NewWorker(notificationSvc, 0, 0, deps.Logger, deps.Pool)
 			}
 		}
 
@@ -175,7 +309,7 @@ func New(deps Deps) (*Server, error) {
 		txnRepo := transactionRepo.NewPgRepository(deps.Pool)
 		mRepo := merchantRepo.NewPgRepository(deps.Pool)
 		txnCurRepo := currencyRepo.NewPgRepository(deps.Pool)
-		txnSvc := service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Logger)
+		txnSvc = service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Pool, deps.Logger)
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		dashboardHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
@@ -185,6 +319,7 @@ func New(deps Deps) (*Server, error) {
 			queue := emailIngestion.NewRedisQueue(deps.RDB)
 			dirtyFlags := emailIngestion.NewRedisDirtyFlags(deps.RDB)
 			ingestionSvc := emailIngestion.NewService(
+				deps.Pool,
 				deps.EmailProviders, oauthSvc,
 				repo,
 				senderConfigRepo.NewPgRepository(deps.Pool),
@@ -194,7 +329,7 @@ func New(deps Deps) (*Server, error) {
 				tplSvc,
 				txnSvc,
 				deps.Logger,
-			)
+			).WithSubmissions(submSvc, service.ExtractSubmissionToken)
 
 			switch ingestionMode {
 			case "sweep":
@@ -207,27 +342,100 @@ func New(deps Deps) (*Server, error) {
 			// Fallback sweep runs in all modes (unless interval=0)
 			if deps.Config.Ingestion.FallbackSweepIntervalSeconds > 0 {
 				fallbackInterval := time.Duration(deps.Config.Ingestion.FallbackSweepIntervalSeconds) * time.Second
-				fallbackSweepWorker = emailIngestion.NewFallbackSweepWorker(repo, deps.EmailProviders, ingestionSvc, fallbackInterval, deps.Logger)
+				fallbackSweepWorker = emailIngestion.NewFallbackSweepWorker(repo, ingestionSvc, fallbackInterval, deps.Logger)
 			}
 
-			webhookHandler.NewHandler(ingestionSvc, deps.Logger).RegisterRoutes(api)
+			var authMw fiber.Handler
+			if deps.Config.Ingestion.WebhookAudience != "" {
+				var err error
+				authMw, err = pubsubauth.New(deps.Config.Ingestion.WebhookAudience, deps.Logger)
+				if err != nil {
+					return nil, fmt.Errorf("failed to initialize pubsubauth middleware: %w", err)
+				}
+			}
+
+			wh := webhookHandler.NewHandler(ingestionSvc, deps.Logger)
+			wh.RegisterRoutes(api, webhookHandler.ProviderRoute{
+				Name:       "gmail",
+				Middleware: authMw,
+			})
 			onboardingHandler.NewHandler(ingestionSvc, uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		}
 	}
 
+	// --- Billing: Plus subscription plumbing (RevenueCat, #198) ---
+	// Independent of OAuth/email — needs only the DB pool and JWT auth.
+	var billingSvc *service.BillingService
+	if authH != nil {
+		entRepo := plusentitlementRepo.NewPgRepository(deps.Pool)
+		billingEventRepo := billingwebhookeventRepo.NewPgRepository(deps.Pool)
+		billingUserRepo := userRepo.NewPgRepository(deps.Pool)
+		rcClient := revenuecat.NewHTTPClient(deps.Config.RevenueCat.APIBaseURL, deps.Config.RevenueCat.SecretAPIKey)
+
+		billingSvc = service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Pool, notificationSvc, deps.Logger)
+		if txnSvc != nil {
+			accessGate := access.NewAccessGate(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger)
+			txnSvc.WithAccessGate(accessGate)
+		}
+		plusGate := featureGate(
+			deps.FeatureFlags,
+			featureflags.FlagPlusPaywall,
+			deps.Config.FeatureFlags.UserIDSecret,
+		)
+		billingHandler.NewHandler(billingSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth(), plusGate)
+		billingWorker = billingWorkerPkg.NewWorker(billingSvc, deps.Config.RevenueCat.WorkerInterval, deps.Config.RevenueCat.WorkerBatchSize, deps.Logger)
+
+		// Warn on a half-configured setup rather than failing silently per request.
+		rc := deps.Config.RevenueCat
+		if (rc.WebhookAuthHeader == "") != (rc.SecretAPIKey == "") {
+			deps.Logger.Warn("billing: RevenueCat is partially configured — webhook auth and secret API key should both be set",
+				"webhook_auth_set", rc.WebhookAuthHeader != "", "secret_api_key_set", rc.SecretAPIKey != "")
+		}
+
+		// Plus feature handlers:
+		//   gates := plusFeatureGates(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger, entitlement.PlusInsights)
+		//   insightsHandler.NewHandler(...).RegisterRoutes(api, append([]fiber.Handler{authH.RequireAuth()}, gates...)...)
+		_ = billingSvc
+	}
+
+	// Catch-all: unknown paths return 404. Browser requests (Accept: text/html) get a
+	// minimal page so users who follow a broken deep link understand what happened.
+	frontendURL := deps.Config.Server.FrontendURL
+	app.Use(func(c *fiber.Ctx) error {
+		if strings.Contains(c.Get("Accept"), "text/html") {
+			c.Set("Content-Type", "text/html; charset=utf-8")
+			return c.Status(http.StatusNotFound).SendString(notFoundPage(frontendURL))
+		}
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{
+			"error": fiber.Map{"code": "NOT_FOUND", "message": "endpoint not found"},
+		})
+	})
+
 	return &Server{
-		app:                  app,
-		emailSvc:             emailSvc,
-		ingestionWorker:      ingestionWorker,
-		sweepWorker:          sweepWorker,
-		fallbackSweepWorker:  fallbackSweepWorker,
-		config:               &deps,
-		logger:               deps.Logger,
+		app:                     app,
+		emailSvc:                emailSvc,
+		ingestionWorker:         ingestionWorker,
+		sweepWorker:             sweepWorker,
+		fallbackSweepWorker:     fallbackSweepWorker,
+		billingWorker:           billingWorker,
+		notificationWorker:      notificationWorker,
+		accountPurgeWorker:      accountPurgeWorker,
+		submissionCleanupWorker: submissionCleanupWorker,
+		config:                  &deps,
+		logger:                  deps.Logger,
 	}, nil
 }
 
 // StartBackgroundJobs launches recurring background tasks.
 func (s *Server) StartBackgroundJobs(ctx context.Context) {
+	// Start before the email-specific early return below.
+	if s.billingWorker != nil {
+		go s.billingWorker.Run(ctx)
+	}
+	if s.notificationWorker != nil {
+		go s.notificationWorker.Run(ctx)
+	}
+
 	if s.emailSvc == nil {
 		return
 	}
@@ -263,6 +471,40 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 	if s.fallbackSweepWorker != nil {
 		go s.fallbackSweepWorker.Run(ctx)
 	}
+	if s.submissionCleanupWorker != nil {
+		go s.submissionCleanupWorker.Run(ctx)
+	}
+	if s.accountPurgeWorker != nil {
+		go s.accountPurgeWorker.Run(ctx)
+	}
+}
+
+// notFoundPage returns a minimal HTML 404 page for broken deep links opened in a browser.
+func notFoundPage(frontendURL string) string {
+	return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Page not found · Raydar</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fafaf9;color:#1c1c1e;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px}
+    .card{background:#fff;border-radius:16px;padding:40px 32px;max-width:400px;width:100%;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.08),0 8px 24px rgba(0,0,0,.04)}
+    h1{font-size:18px;font-weight:600;margin-bottom:8px}
+    p{font-size:15px;color:#6b6b6b;line-height:1.5;margin-bottom:28px}
+    a{display:inline-block;background:#1c1c1e;color:#fff;text-decoration:none;font-size:15px;font-weight:500;padding:12px 24px;border-radius:10px}
+    a:hover{opacity:.85}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>This link isn't available</h1>
+    <p>The link you followed may have expired or doesn't exist. Open the Raydar app to continue.</p>
+    <a href="` + html.EscapeString(frontendURL) + `">Visit Raydar</a>
+  </div>
+</body>
+</html>`
 }
 
 // Run starts the HTTP server on the given address (e.g. ":8080").

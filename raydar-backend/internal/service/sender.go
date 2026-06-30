@@ -118,7 +118,7 @@ func (s *SenderService) Delete(ctx context.Context, userID, id string) *domain.P
 func (s *SenderService) ImportFromTemplates(ctx context.Context, userID, emailProvider string, templates []domain.ParsingTemplate) ([]domain.SenderConfiguration, *domain.ProviderError) {
 	var results []domain.SenderConfiguration
 	for _, tpl := range templates {
-		sc, err := s.repo.CreateWithTemplate(ctx, userID, tpl.ProviderName, emailProvider, tpl.SenderEmail, tpl.ID, tpl.Version)
+		sc, err := s.repo.CreateWithTemplate(ctx, userID, tpl.ProviderName, emailProvider, tpl.BankEmail, tpl.ID, tpl.Version)
 		if err != nil {
 			if errors.Is(err, senderconfig.ErrInvalidProvider) {
 				return nil, domain.NewValidationError("sender", "ImportFromTemplates",

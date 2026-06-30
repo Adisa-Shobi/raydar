@@ -1,6 +1,7 @@
 package domain
 
 type MailMessage struct {
+	From     string
 	To       string
 	Subject  string
 	HTMLBody string

@@ -3,12 +3,15 @@ package httputil
 import (
 	"net/http"
 
+	"github.com/gofiber/fiber/v2"
+
 	"github.com/shobi/raydar-backend/internal/domain"
 )
 
 type ErrorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Details map[string]any `json:"details,omitempty"`
 }
 
 type ErrorResponse struct {
@@ -44,15 +47,31 @@ func MapProviderError(provErr *domain.ProviderError) (int, ErrorResponse) {
 	case domain.ErrUnavailable:
 		status = http.StatusServiceUnavailable
 		code = "SERVICE_UNAVAILABLE"
+	case domain.ErrPaymentRequired:
+		status = http.StatusPaymentRequired
+		code = "PLUS_REQUIRED"
 	default:
 		status = http.StatusInternalServerError
 		code = "INTERNAL_ERROR"
+	}
+
+	// Kind drives status; service-specified Code wins in the body.
+	if provErr.Code != "" {
+		code = provErr.Code
 	}
 
 	return status, ErrorResponse{
 		Error: ErrorBody{
 			Code:    code,
 			Message: provErr.Message,
+			Details: provErr.Details,
 		},
 	}
+}
+
+// WriteProviderError maps the ProviderError and writes the response. Returns
+// the fiber error so handlers can `return httputil.WriteProviderError(c, err)`.
+func WriteProviderError(c *fiber.Ctx, provErr *domain.ProviderError) error {
+	status, body := MapProviderError(provErr)
+	return NoCacheJSON(c, status, body)
 }

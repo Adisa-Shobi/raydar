@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/analytics/analytics_service.dart';
+import 'package:raydar_mobile/core/analytics/analytics_events.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_state.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 
 class EmailConnectCubit extends Cubit<EmailConnectState>
     with WidgetsBindingObserver {
@@ -60,20 +64,30 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
 
     try {
       final url = await _repository.getOAuthUrl(oauthCode);
-      final uri = Uri.parse(url);
-      final launched = await launchUrl(uri, mode: LaunchMode.platformDefault);
 
-      if (!launched) {
-        emit(
-          state.copyWith(
-            status: EmailConnectStatus.failure,
-            errorMessage: 'Could not open browser. Please try again.',
-          ),
+      try {
+        await FlutterWebAuth2.authenticate(
+          url: url,
+          callbackUrlScheme: "raydar",
         );
-        return;
+      } on Exception catch (e, stackTrace) {
+        // The user manually closed the browser, or the deep link was blocked, or the plugin crashed.
+        // We log it but proceed to check the backend anyway. If they actually finished the flow
+        // before this error occurred, the backend will have the connection saved.
+        AppLogger.error('Auth flow interrupted or cancelled', e, stackTrace);
       }
 
+      // Regardless of how the browser closed, check the real source of truth (the backend).
       emit(state.copyWith(status: EmailConnectStatus.launched));
+      final previousCount = state.connectedProviders.length;
+      await _checkConnectionStatus();
+      if (state.connectedProviders.length > previousCount) {
+        unawaited(
+          sl<AnalyticsService>().track(AnalyticsEvents.emailProviderConnected, {
+            AnalyticsParams.provider: oauthCode,
+          }),
+        );
+      }
     } on ApiException catch (e) {
       emit(
         state.copyWith(
@@ -92,35 +106,37 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
     }
   }
 
+  Future<void>? _activeCheckFuture;
+
   Future<void> _checkConnectionStatus() async {
     if (isClosed) return;
+
+    if (_activeCheckFuture != null) {
+      await _activeCheckFuture;
+      return;
+    }
+
+    _activeCheckFuture = _doCheckConnectionStatus();
+    try {
+      await _activeCheckFuture;
+    } finally {
+      _activeCheckFuture = null;
+    }
+  }
+
+  Future<void> _doCheckConnectionStatus() async {
     emit(state.copyWith(status: EmailConnectStatus.checking));
 
     try {
       final connected = await _repository.checkConnectionStatus();
       if (isClosed) return;
 
-      final previousCodes = state.connectedProviders
-          .map((c) => c.provider)
-          .toSet();
-      final newCodes = connected.map((c) => c.provider).toSet();
-      final newlyConnected = newCodes.difference(previousCodes).isNotEmpty;
-
-      if (newlyConnected) {
-        emit(
-          state.copyWith(
-            status: EmailConnectStatus.initial,
-            connectedProviders: List.unmodifiable(connected),
-          ),
-        );
-      } else {
-        emit(
-          state.copyWith(
-            status: EmailConnectStatus.initial,
-            errorMessage: 'Connection was not completed. Please try again.',
-          ),
-        );
-      }
+      emit(
+        state.copyWith(
+          status: EmailConnectStatus.initial,
+          connectedProviders: List.unmodifiable(connected),
+        ),
+      );
     } on ApiException catch (e) {
       if (isClosed) return;
       emit(

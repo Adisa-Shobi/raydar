@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 class AppSpacing {
   AppSpacing._();
 
+  static const double xxs = 2; // half-step, for micro alignment nudges
   static const double xs = 4;
   static const double sm = 8;
   static const double md = 12;
@@ -15,6 +16,7 @@ class AppSpacing {
   static const double huge = 64;
 
   // Horizontal SizedBox shortcuts (width-scaled)
+  static SizedBox get horizontalXxs => SizedBox(width: xxs.w);
   static SizedBox get horizontalXs => SizedBox(width: xs.w);
   static SizedBox get horizontalSm => SizedBox(width: sm.w);
   static SizedBox get horizontalMd => SizedBox(width: md.w);
@@ -25,6 +27,7 @@ class AppSpacing {
   static SizedBox get horizontalHuge => SizedBox(width: huge.w);
 
   // Vertical SizedBox shortcuts (height-scaled)
+  static SizedBox get verticalXxs => SizedBox(height: xxs.h);
   static SizedBox get verticalXs => SizedBox(height: xs.h);
   static SizedBox get verticalSm => SizedBox(height: sm.h);
   static SizedBox get verticalMd => SizedBox(height: md.h);

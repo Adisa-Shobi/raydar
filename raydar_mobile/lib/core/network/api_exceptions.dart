@@ -1,5 +1,13 @@
 import 'package:dio/dio.dart';
 
+/// Backend error codes returned in `{"error": {"code": "..."}}`.
+abstract final class BackendErrorCode {
+  static const authenticationError = 'AUTHENTICATION_ERROR';
+  static const accountPendingDeletion = 'ACCOUNT_PENDING_DELETION';
+  static const otpInvalid = 'OTP_INVALID';
+  static const rateLimited = 'RATE_LIMITED';
+}
+
 class ApiException implements Exception {
   const ApiException({
     required this.code,
@@ -31,6 +39,9 @@ class ApiException implements Exception {
     String code = 'unknown';
     String message = 'Something went wrong';
     List<String> details = [];
+    String? plusFeature;
+
+    DateTime? purgeAt;
 
     if (data is Map<String, dynamic>) {
       final errorBody = data['error'];
@@ -40,14 +51,28 @@ class ApiException implements Exception {
         final rawDetails = errorBody['details'];
         if (rawDetails is List) {
           details = rawDetails.map((e) => e.toString()).toList();
+        } else if (rawDetails is Map<String, dynamic>) {
+          plusFeature = rawDetails['feature'] as String?;
+          purgeAt = DateTime.tryParse(rawDetails['purge_at'] as String? ?? '');
         }
       }
     }
 
     final statusCode = response.statusCode ?? 0;
     return switch (statusCode) {
-      401 => UnauthorizedException(message: message, details: details),
+      401 when code == BackendErrorCode.accountPendingDeletion =>
+        AccountPendingDeletionException(
+          message: message,
+          purgeAt: purgeAt ?? DateTime.now().add(const Duration(days: 30)),
+        ),
+      401 => UnauthorizedException(
+        message: message,
+        code: code,
+        details: details,
+      ),
+      402 => PlusRequiredException(message: message, feature: plusFeature),
       403 => ForbiddenException(message: message, details: details),
+      404 => NotFoundException(message: message, details: details),
       422 => ValidationException(
         message: message,
         details: details,
@@ -68,8 +93,11 @@ class NetworkException extends ApiException {
 }
 
 class UnauthorizedException extends ApiException {
-  const UnauthorizedException({required super.message, super.details})
-    : super(code: 'unauthorized');
+  const UnauthorizedException({
+    required super.message,
+    super.code = BackendErrorCode.authenticationError,
+    super.details,
+  });
 }
 
 class ValidationException extends ApiException {
@@ -85,7 +113,30 @@ class ForbiddenException extends ApiException {
     : super(code: 'forbidden');
 }
 
+class NotFoundException extends ApiException {
+  const NotFoundException({required super.message, super.details})
+    : super(code: 'not_found');
+}
+
 class ServerException extends ApiException {
   const ServerException({required super.message, super.details})
     : super(code: 'server_error');
+}
+
+/// Thrown on 402 PLUS_REQUIRED. [feature] maps to details.feature (e.g. "insights").
+class PlusRequiredException extends ApiException {
+  const PlusRequiredException({required super.message, this.feature})
+    : super(code: 'PLUS_REQUIRED');
+
+  final String? feature;
+}
+
+/// Thrown on 401 ACCOUNT_PENDING_DELETION. [purgeAt] is when the hard-delete fires.
+class AccountPendingDeletionException extends ApiException {
+  const AccountPendingDeletionException({
+    required super.message,
+    required this.purgeAt,
+  }) : super(code: 'ACCOUNT_PENDING_DELETION');
+
+  final DateTime purgeAt;
 }

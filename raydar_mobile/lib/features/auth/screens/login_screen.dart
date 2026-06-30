@@ -8,7 +8,7 @@ import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
-import 'package:google_sign_in/google_sign_in.dart';
+import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/login_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/login_state.dart';
@@ -28,7 +28,7 @@ class LoginScreen extends StatelessWidget {
       create: (context) => LoginCubit(
         repository: context.read<AuthRepository>(),
         authCubit: context.read<AuthCubit>(),
-        googleSignIn: sl<GoogleSignIn>(),
+        socialAuthService: sl<SocialAuthService>(),
       ),
       child: const _LoginView(),
     );
@@ -46,6 +46,20 @@ class _LoginView extends StatelessWidget {
         listener: (context, state) {
           if (state.status == LoginStatus.emailUnverified) {
             context.go(Routes.emailVerification, extra: state.email.trim());
+          }
+          final purgeAt = state.pendingDeletionPurgeAt;
+          final provider = state.pendingDeletionProvider;
+          if (state.status == LoginStatus.pendingDeletion &&
+              purgeAt != null &&
+              provider != null) {
+            context.go(
+              Routes.pendingDeletion,
+              extra: (
+                purgeAt: purgeAt,
+                provider: provider,
+                email: state.email.trim(),
+              ),
+            );
           }
           // LoginStatus.success is handled by the router redirect via
           // AuthCubit state change — no explicit navigation needed.
@@ -106,7 +120,7 @@ class _LoginView extends StatelessWidget {
 
           Widget buildSocialLogin() {
             return SocialLoginButtons(
-              onGooglePressed: cubit.loginWithGoogle,
+              onSocialPressed: cubit.loginWithSocial,
               isLoading: isLoading,
             );
           }

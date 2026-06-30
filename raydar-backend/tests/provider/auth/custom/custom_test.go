@@ -13,7 +13,7 @@ import (
 // signupAndVerify creates a user and verifies their email, returning the signup user.
 func signupAndVerify(t *testing.T, env *testEnv, ctx context.Context, email, password string) *domain.AuthUser {
 	t.Helper()
-	user, _, provErr := env.provider.Signup(ctx, email, password)
+	user, _, provErr := env.provider.Signup(ctx, "Test User", email, password)
 	if provErr != nil {
 		t.Fatalf("Signup: %v", provErr)
 	}
@@ -39,7 +39,7 @@ func TestSignupSuccess(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	user, tok, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	user, tok, provErr := env.provider.Signup(ctx, "Test User", "alice@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Signup failed: %v", provErr)
 	}
@@ -65,12 +65,12 @@ func TestSignupDuplicateEmail(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	_, _, provErr := env.provider.Signup(ctx, "Test User", "alice@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("first Signup: %v", provErr)
 	}
 
-	_, _, provErr = env.provider.Signup(ctx, "alice@example.com", "anotherpass456")
+	_, _, provErr = env.provider.Signup(ctx, "Test User", "alice@example.com", "anotherpass456")
 	if provErr == nil {
 		t.Fatal("duplicate email should fail")
 		return
@@ -84,7 +84,7 @@ func TestSignupWeakPassword(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "short")
+	_, _, provErr := env.provider.Signup(ctx, "Test User", "alice@example.com", "short")
 	if provErr == nil {
 		t.Fatal("weak password should fail")
 		return
@@ -160,7 +160,7 @@ func TestLoginEmailNotVerified(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	_, _, provErr := env.provider.Signup(ctx, "Test User", "alice@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Signup: %v", provErr)
 	}
@@ -575,7 +575,7 @@ func TestVerifyEmailSuccess(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	user, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	user, _, provErr := env.provider.Signup(ctx, "Test User", "alice@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Signup: %v", provErr)
 	}
@@ -615,7 +615,7 @@ func TestResendEmailVerification(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	_, _, provErr := env.provider.Signup(ctx, "Test User", "alice@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Signup: %v", provErr)
 	}
@@ -689,7 +689,7 @@ func TestSocialLoginUnconfiguredProvider(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "some-code")
+	_, _, provErr := env.provider.SocialLogin(ctx, domain.SocialGoogle, "some-code", "", "", false)
 	if provErr == nil {
 		t.Fatal("SocialLogin with unconfigured provider should return error")
 		return
@@ -703,7 +703,7 @@ func TestVerifyEmailBruteForceLocksOut(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 
-	user, _, provErr := env.provider.Signup(ctx, "alice@example.com", "strongpass123")
+	user, _, provErr := env.provider.Signup(ctx, "Test User", "alice@example.com", "strongpass123")
 	if provErr != nil {
 		t.Fatalf("Signup: %v", provErr)
 	}

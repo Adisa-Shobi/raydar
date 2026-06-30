@@ -5,6 +5,7 @@ import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/utils/initials.dart';
+import 'package:raydar_mobile/core/widgets/app_network_image.dart';
 
 class TemplateCard extends StatelessWidget {
   const TemplateCard({
@@ -74,7 +75,7 @@ class TemplateCard extends StatelessWidget {
             ),
             SizedBox(height: AppSpacing.xs.h),
             Text(
-              template.senderEmail,
+              template.bankEmail,
               style: text.labelSmall?.copyWith(
                 color: colors.onSurfaceVariant,
                 fontWeight: FontWeight.w400,
@@ -113,8 +114,8 @@ class _Avatar extends StatelessWidget {
         borderRadius: BorderRadius.circular(8.r),
       ),
       child: logoUrl != null
-          ? Image.network(
-              logoUrl!,
+          ? AppNetworkImage(
+              imageUrl: logoUrl!,
               fit: BoxFit.contain,
               errorBuilder: (_, _, _) =>
                   _InitialsContent(initials: initials, isSelected: isSelected),

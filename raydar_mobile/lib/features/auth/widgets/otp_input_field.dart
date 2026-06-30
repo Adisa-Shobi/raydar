@@ -9,6 +9,7 @@ import 'package:raydar_mobile/core/theme/app_spacing.dart';
 class OtpInputField extends StatelessWidget {
   const OtpInputField({
     required this.onCompleted,
+    this.onChanged,
     this.controller,
     this.length = 6,
     this.enabled = true,
@@ -16,6 +17,7 @@ class OtpInputField extends StatelessWidget {
   });
 
   final void Function(String code) onCompleted;
+  final void Function(String value)? onChanged;
   final TextEditingController? controller;
   final int length;
   final bool enabled;
@@ -61,6 +63,7 @@ class OtpInputField extends StatelessWidget {
       enabled: enabled,
       controller: controller,
       onCompleted: onCompleted,
+      onChanged: onChanged,
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       defaultPinTheme: defaultTheme,

@@ -41,7 +41,7 @@ class TemplateGrid extends StatelessWidget {
             template: SenderTemplate(
               id: 'skeleton-$index',
               providerName: 'Loading Name',
-              senderEmail: 'loading@example.com',
+              bankEmail: 'loading@example.com',
               version: 1,
               isCurrent: true,
               regions: [],
