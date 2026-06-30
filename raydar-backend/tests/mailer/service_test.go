@@ -25,7 +25,7 @@ func (m *mockProvider) Send(ctx context.Context, msg domain.MailMessage) (*domai
 
 func TestServiceRouting(t *testing.T) {
 	prov := &mockProvider{}
-	renderer := mailer.NewRenderer()
+	renderer := mailer.NewRenderer("test.raydarhq.com")
 	logger := slog.New(slog.DiscardHandler)
 
 	senders := mailer.Senders{

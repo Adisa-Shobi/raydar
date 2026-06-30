@@ -12,6 +12,7 @@ import (
 var templateFS embed.FS
 
 type Renderer struct {
+	deepLinkDomain            string
 	passwordReset             *template.Template
 	passwordResetConfirmation *template.Template
 	welcome                   *template.Template
@@ -26,7 +27,8 @@ type Renderer struct {
 
 // TemplateLiveData is the template data for the contributor "template now live" email.
 type TemplateLiveData struct {
-	BankName string
+	BankName       string
+	DeepLinkDomain string
 }
 
 // Trial email type constants — referenced by billing service and the cmd QA tool.
@@ -39,32 +41,38 @@ const (
 
 // TrialEmailData is the template data for trial lifecycle emails.
 type TrialEmailData struct {
-	TrialEndDate string // e.g. "June 30"
-	AnnualPrice  string // e.g. "$29" — injected at render time, defaults to "$29"
-	MonthlyPrice string // e.g. "$3.99/mo" — injected at render time, defaults to "$3.99/mo"
+	TrialEndDate   string // e.g. "June 30"
+	AnnualPrice    string // e.g. "$29" — injected at render time, defaults to "$29"
+	MonthlyPrice   string // e.g. "$3.99/mo" — injected at render time, defaults to "$3.99/mo"
+	DeepLinkDomain string
 }
 
 type PasswordResetData struct {
-	Code string
+	Code           string
+	DeepLinkDomain string
 }
 
 type WelcomeData struct {
-	Email string
+	Email          string
+	DeepLinkDomain string
 }
 
 type EmailVerificationData struct {
-	Code string
+	Code           string
+	DeepLinkDomain string
 }
 
 type PasswordResetConfirmationData struct {
-	Email string
+	Email          string
+	DeepLinkDomain string
 }
 
 type AccountDeletionData struct {
-	Code string
+	Code           string
+	DeepLinkDomain string
 }
 
-func NewRenderer() *Renderer {
+func NewRenderer(deepLinkDomain string) *Renderer {
 	base := template.Must(template.ParseFS(templateFS, "templates/base.html"))
 
 	parse := func(name string) *template.Template {
@@ -73,6 +81,7 @@ func NewRenderer() *Renderer {
 	}
 
 	return &Renderer{
+		deepLinkDomain:            deepLinkDomain,
 		passwordReset:             parse("password_reset"),
 		passwordResetConfirmation: parse("password_reset_confirmation"),
 		welcome:                   parse("welcome"),
@@ -87,6 +96,7 @@ func NewRenderer() *Renderer {
 }
 
 func (r *Renderer) RenderPasswordReset(data PasswordResetData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
 	html, err = execute(r.passwordReset, data)
 	if err != nil {
 		return "", "", err
@@ -96,6 +106,7 @@ func (r *Renderer) RenderPasswordReset(data PasswordResetData) (html string, tex
 }
 
 func (r *Renderer) RenderWelcome(data WelcomeData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
 	html, err = execute(r.welcome, data)
 	if err != nil {
 		return "", "", err
@@ -105,6 +116,7 @@ func (r *Renderer) RenderWelcome(data WelcomeData) (html string, text string, er
 }
 
 func (r *Renderer) RenderAccountDeletion(data AccountDeletionData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
 	html, err = execute(r.accountDeletion, data)
 	if err != nil {
 		return "", "", err
@@ -114,6 +126,7 @@ func (r *Renderer) RenderAccountDeletion(data AccountDeletionData) (html string,
 }
 
 func (r *Renderer) RenderEmailVerification(data EmailVerificationData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
 	html, err = execute(r.emailVerification, data)
 	if err != nil {
 		return "", "", err
@@ -123,6 +136,7 @@ func (r *Renderer) RenderEmailVerification(data EmailVerificationData) (html str
 }
 
 func (r *Renderer) RenderPasswordResetConfirmation(data PasswordResetConfirmationData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
 	html, err = execute(r.passwordResetConfirmation, data)
 	if err != nil {
 		return "", "", err
@@ -132,6 +146,7 @@ func (r *Renderer) RenderPasswordResetConfirmation(data PasswordResetConfirmatio
 }
 
 func (r *Renderer) RenderTemplateLive(data TemplateLiveData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
 	html, err = execute(r.templateLive, data)
 	if err != nil {
 		return "", "", err
@@ -150,6 +165,8 @@ func (r *Renderer) RenderTrialEmail(emailType string, data TrialEmailData) (html
 	if data.MonthlyPrice == "" {
 		data.MonthlyPrice = "$3.99/mo"
 	}
+	data.DeepLinkDomain = r.deepLinkDomain
+
 
 	var t *template.Template
 	switch emailType {
