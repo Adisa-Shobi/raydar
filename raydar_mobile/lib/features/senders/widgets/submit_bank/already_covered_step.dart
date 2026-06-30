@@ -26,7 +26,7 @@ class AlreadyCoveredStep extends StatelessWidget {
         subtitle: subtitle,
         actionLabel: 'Got it',
         onAction: () => context.pop(),
-        secondaryActionLabel: 'Go to senders',
+        secondaryActionLabel: 'Manage Banks',
         onSecondaryAction: () => context.go(Routes.manageSenders),
       ),
     );

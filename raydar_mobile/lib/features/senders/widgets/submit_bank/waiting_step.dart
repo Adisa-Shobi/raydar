@@ -43,7 +43,7 @@ class WaitingStep extends StatelessWidget {
             Text(
               still
                   ? "It's taking a bit longer than usual. We'll show it here "
-                        'as soon as it arrives. You can leave and check back in My Submissions.'
+                        'as soon as it arrives. You can leave and check back in Requested Banks.'
                   : "We'll detect your forwarded email from ${state.submission?.bankName ?? 'your bank'} "
                         'automatically. This usually takes under a minute.',
               textAlign: TextAlign.center,
@@ -58,12 +58,12 @@ class WaitingStep extends StatelessWidget {
       footer: [
         if (still)
           AppButton(
-            label: 'Check in My Submissions',
+            label: 'Check in Requested Banks',
             variant: AppButtonVariant.tonal,
             icon: Icons.list_alt_outlined,
             onPressed: () => goToMySubmissions(context),
           ),
-        // Close leaves the submission watching (resumable from My Submissions).
+        // Close leaves the submission watching (resumable from Requested Banks).
         // Cancelling is destructive, so it sits behind a confirmation sheet.
         AppButton(
           label: 'Close',

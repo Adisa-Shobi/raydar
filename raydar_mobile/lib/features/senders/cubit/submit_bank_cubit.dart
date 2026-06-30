@@ -121,6 +121,13 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
         );
         _loadForwardEmail();
       }
+    } else if (submission.status == SubmissionStatus.pending) {
+      emit(
+        state.copyWith(
+          status: SubmitBankStatus.inReview,
+          submission: submission,
+        ),
+      );
     } else {
       // Terminal state — nothing to resume; fall back to the gate.
       checkConnection();
