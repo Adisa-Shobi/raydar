@@ -76,5 +76,6 @@ class FirebaseAnalyticsService implements AnalyticsService {
   Future<void> reset() async {
     if (_debugMode) return;
     _fireAndForget(_analytics.setUserId(id: null), 'Analytics reset');
+    _fireAndForget(_crashlytics.setUserIdentifier(""), 'Crashlytics reset');
   }
 }
