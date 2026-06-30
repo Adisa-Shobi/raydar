@@ -1,6 +1,6 @@
 {{define "title"}}3 days left in your Plus trial{{end}}
 {{define "preheader"}}After {{.TrialEndDate}}, auto-categorization, insights, and alerts switch off.{{end}}
-{{define "footer-extra"}}<a class="lnk" href="https://raydarhq.com/unsubscribe?t=trial">Unsubscribe</a>&nbsp;&middot;&nbsp;{{end}}
+{{define "footer-extra"}}<a class="lnk" href="https://{{.DeepLinkDomain}}/settings/notifications">Unsubscribe</a>&nbsp;&middot;&nbsp;{{end}}
 {{define "body"}}
   <!-- Eyebrow + end-date pill -->
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;"><tr>
@@ -18,9 +18,9 @@
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 30px;">
     <tr>
       <td align="center" bgcolor="#3B82F6" style="border-radius:8px;">
-        <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="https://raydarhq.com/plus?src=trial_d11" style="height:52px;v-text-anchor:middle;width:180px;" arcsize="16%" strokecolor="#3B82F6" fillcolor="#3B82F6"><w:anchorlock/><center style="color:#ffffff;font-family:Arial,sans-serif;font-size:16px;">Keep Plus</center></v:roundrect><![endif]-->
+        <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="https://{{.DeepLinkDomain}}/" style="height:52px;v-text-anchor:middle;width:200px;" arcsize="16%" strokecolor="#3B82F6" fillcolor="#3B82F6"><w:anchorlock/><center style="color:#ffffff;font-family:Arial,sans-serif;font-size:16px;">Keep Plus for {{.MonthlyPrice}}</center></v:roundrect><![endif]-->
         <!--[if !mso]><!-- -->
-        <a class="cta-a" href="https://raydarhq.com/plus?src=trial_d11" style="display:inline-block; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; color:#FFFFFF; text-decoration:none; padding:16px 38px; border-radius:8px; background:#3B82F6; letter-spacing:-0.005em;">Keep Plus</a>
+        <a class="cta-a" href="https://{{.DeepLinkDomain}}/" style="display:inline-block; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; color:#FFFFFF; text-decoration:none; padding:16px 34px; border-radius:8px; background:#3B82F6; letter-spacing:-0.005em;">Keep Plus for {{.MonthlyPrice}}</a>
         <!--<![endif]-->
       </td>
     </tr>

@@ -86,7 +86,7 @@ GoRouter buildRouter(
 
       const onboardingRoutes = [
         Routes.onboarding,
-        Routes.onboardingSenders,
+        Routes.onboardingEmail,
         Routes.onboardingPreferences,
         Routes.onboardingSync,
         Routes.oauthSuccess,
@@ -259,13 +259,13 @@ GoRouter buildRouter(
         path: Routes.onboarding,
         name: Routes.onboarding,
         parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const EmailConnectScreen(),
+        builder: (context, state) => const OnboardingSendersScreen(),
       ),
       GoRoute(
-        path: Routes.onboardingSenders,
-        name: Routes.onboardingSenders,
+        path: Routes.onboardingEmail,
+        name: Routes.onboardingEmail,
         parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const OnboardingSendersScreen(),
+        builder: (context, state) => const EmailConnectScreen(),
       ),
       GoRoute(
         path: Routes.onboardingPreferences,

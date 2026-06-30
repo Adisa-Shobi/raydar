@@ -15,6 +15,7 @@ import 'package:raydar_mobile/features/senders/widgets/submit_bank/gate_step.dar
 import 'package:raydar_mobile/features/senders/widgets/submit_bank/opt_in_step.dart';
 import 'package:raydar_mobile/features/senders/widgets/submit_bank/preview_step.dart';
 import 'package:raydar_mobile/features/senders/widgets/submit_bank/already_covered_step.dart';
+import 'package:raydar_mobile/features/senders/widgets/submit_bank/in_review_step.dart';
 import 'package:raydar_mobile/features/senders/widgets/submit_bank/waiting_step.dart';
 
 /// Forward-token "submit a new bank" flow. One screen whose body swaps by
@@ -80,6 +81,7 @@ class _SubmitBankView extends StatelessWidget {
           SubmitBankStatus.waiting => WaitingStep(state: state),
           SubmitBankStatus.alreadyCovered => AlreadyCoveredStep(state: state),
           SubmitBankStatus.reviewingPreview => PreviewStep(state: state),
+          SubmitBankStatus.inReview => InReviewStep(state: state),
           SubmitBankStatus.confirmed => const ConfirmedStep(),
           SubmitBankStatus.expired => const ExpiredStep(),
           SubmitBankStatus.failure => FailureStep(state: state),

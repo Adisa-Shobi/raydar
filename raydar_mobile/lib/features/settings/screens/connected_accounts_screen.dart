@@ -2,8 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
+import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_cubit.dart';
@@ -29,7 +31,7 @@ class _ConnectedAccountsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
-      title: 'Connected Accounts',
+      title: 'Email',
       showBackButton: true,
       body: BlocConsumer<EmailConnectCubit, EmailConnectState>(
         listenWhen: (prev, curr) => prev.status != curr.status,
@@ -46,62 +48,6 @@ class _ConnectedAccountsView extends StatelessWidget {
           final isLoading = state.status == EmailConnectStatus.loading;
           final isChecking = state.status == EmailConnectStatus.checking;
 
-          Widget buildCheckingIndicator() {
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: 16.r,
-                  height: 16.r,
-                  child: const CircularProgressIndicator(strokeWidth: 2),
-                ),
-                AppSpacing.horizontalSm,
-                Text(
-                  'Checking connection status...',
-                  style: context.textTheme.bodySmall?.copyWith(
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            );
-          }
-
-          Widget buildAccounts() {
-            return ConnectedAccountsList(
-              providers: state.providers,
-              connectedProviders: state.connectedProviders,
-              onConnect: isLoading || isChecking
-                  ? (_) {}
-                  : cubit.connectProvider,
-              onDisconnect: (code) async {
-                final provider = state.providers
-                    .where((p) => p.code == code)
-                    .firstOrNull;
-                if (provider == null) return;
-
-                final confirmed = await _showDisconnectSheet(context, provider);
-                if (confirmed && context.mounted) {
-                  unawaited(cubit.disconnectProvider(code));
-                }
-              },
-              connectingProvider: state.connectingProvider,
-              disconnectingProvider: state.disconnectingProvider,
-              isLoading: isLoading,
-              isLoadingProviders: state.isLoadingProviders,
-            );
-          }
-
-          Widget buildFooter() {
-            return Text(
-              'Your credentials are never stored.\n'
-              'We use secure OAuth2 for all connections.',
-              style: context.textTheme.labelSmall?.copyWith(
-                color: context.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            );
-          }
-
           return SingleChildScrollView(
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
@@ -110,12 +56,39 @@ class _ConnectedAccountsView extends StatelessWidget {
                 children: [
                   AppSpacing.verticalXl,
                   if (isChecking) ...[
-                    buildCheckingIndicator(),
+                    const ConnectionCheckingIndicator(),
                     AppSpacing.verticalLg,
                   ],
-                  buildAccounts(),
+                  ActionBanner(
+                    message:
+                        'Manage tracked services or request a new bank in Manage Banks.',
+                    actionLabel: 'Banks',
+                    icon: Icons.account_balance_outlined,
+                    onAction: () => context.push(Routes.manageSenders),
+                  ),
+                  AppSpacing.verticalXl,
+                  ConnectedAccountsList(
+                    providers: state.providers,
+                    connectedProviders: state.connectedProviders,
+                    onConnect: isLoading || isChecking
+                        ? (_) {}
+                        : cubit.connectProvider,
+                    onDisconnect: (code) {
+                      final provider = state.providers
+                          .where((p) => p.code == code)
+                          .firstOrNull;
+                      if (provider == null) return;
+                      unawaited(
+                        _confirmAndDisconnect(context, cubit, provider),
+                      );
+                    },
+                    connectingProvider: state.connectingProvider,
+                    disconnectingProvider: state.disconnectingProvider,
+                    isLoading: isLoading,
+                    isLoadingProviders: state.isLoadingProviders,
+                  ),
                   AppSpacing.verticalXxl,
-                  buildFooter(),
+                  const OAuthSecureFooter(),
                   AppSpacing.verticalXl,
                 ],
               ),
@@ -124,6 +97,17 @@ class _ConnectedAccountsView extends StatelessWidget {
         },
       ),
     );
+  }
+}
+
+Future<void> _confirmAndDisconnect(
+  BuildContext context,
+  EmailConnectCubit cubit,
+  EmailProvider provider,
+) async {
+  final confirmed = await _showDisconnectSheet(context, provider);
+  if (confirmed && context.mounted) {
+    unawaited(cubit.disconnectProvider(provider.code));
   }
 }
 

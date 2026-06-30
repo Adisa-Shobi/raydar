@@ -8,7 +8,7 @@ import (
 )
 
 func TestRenderPasswordReset(t *testing.T) {
-	r := mailer.NewRenderer()
+	r := mailer.NewRenderer("test.raydarhq.com")
 
 	html, text, err := r.RenderPasswordReset(mailer.PasswordResetData{Code: "123456"})
 	if err != nil {
@@ -32,7 +32,7 @@ func TestRenderPasswordReset(t *testing.T) {
 }
 
 func TestRenderWelcome(t *testing.T) {
-	r := mailer.NewRenderer()
+	r := mailer.NewRenderer("test.raydarhq.com")
 
 	html, text, err := r.RenderWelcome(mailer.WelcomeData{Email: "user@example.com"})
 	if err != nil {
@@ -56,7 +56,7 @@ func TestRenderWelcome(t *testing.T) {
 }
 
 func TestRenderEmailVerification(t *testing.T) {
-	r := mailer.NewRenderer()
+	r := mailer.NewRenderer("test.raydarhq.com")
 
 	html, text, err := r.RenderEmailVerification(mailer.EmailVerificationData{Code: "654321"})
 	if err != nil {
@@ -80,7 +80,7 @@ func TestRenderEmailVerification(t *testing.T) {
 }
 
 func TestRenderTrialEmail_AllTypes(t *testing.T) {
-	r := mailer.NewRenderer()
+	r := mailer.NewRenderer("test.raydarhq.com")
 
 	types := []string{"welcome", "halfway", "threedays", "ended"}
 	for _, emailType := range types {
@@ -103,7 +103,7 @@ func TestRenderTrialEmail_AllTypes(t *testing.T) {
 }
 
 func TestRenderTrialEmail_TrialEndDate_Interpolated(t *testing.T) {
-	r := mailer.NewRenderer()
+	r := mailer.NewRenderer("test.raydarhq.com")
 
 	for _, emailType := range []string{"welcome", "threedays"} {
 		t.Run(emailType, func(t *testing.T) {
@@ -119,7 +119,7 @@ func TestRenderTrialEmail_TrialEndDate_Interpolated(t *testing.T) {
 }
 
 func TestRenderTrialEmail_PriceFields_Interpolated(t *testing.T) {
-	r := mailer.NewRenderer()
+	r := mailer.NewRenderer("test.raydarhq.com")
 
 	// threedays uses AnnualPrice; ended uses both AnnualPrice and MonthlyPrice.
 	cases := []struct {
@@ -149,7 +149,7 @@ func TestRenderTrialEmail_PriceFields_Interpolated(t *testing.T) {
 }
 
 func TestRenderTrialEmail_PriceFields_FallbackDefaults(t *testing.T) {
-	r := mailer.NewRenderer()
+	r := mailer.NewRenderer("test.raydarhq.com")
 
 	// Empty price strings — renderer should fall back to its built-in defaults.
 	// ended template uses both fields; verify fallback for each.
@@ -170,7 +170,7 @@ func TestRenderTrialEmail_PriceFields_FallbackDefaults(t *testing.T) {
 }
 
 func TestRenderTrialEmail_UnknownType_ReturnsError(t *testing.T) {
-	r := mailer.NewRenderer()
+	r := mailer.NewRenderer("test.raydarhq.com")
 
 	_, _, err := r.RenderTrialEmail("not-a-real-type", mailer.TrialEmailData{TrialEndDate: "June 30"})
 	if err == nil {

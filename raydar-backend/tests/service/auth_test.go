@@ -176,7 +176,7 @@ func nilMail() *mailer.Service {
 
 // mockMail wraps a mock MailerProvider in a mailer.Service for email-dispatch tests.
 func mockMail(p *mockMailerProvider) *mailer.Service {
-	return mailer.NewService(p, mailer.NewRenderer(), discardLogger(), mailer.Senders{
+	return mailer.NewService(p, mailer.NewRenderer("test.raydarhq.com"), discardLogger(), mailer.Senders{
 		Accounts: "test@raydarhq.com",
 		Team:     "test@raydarhq.com",
 		Updates:  "test@raydarhq.com",

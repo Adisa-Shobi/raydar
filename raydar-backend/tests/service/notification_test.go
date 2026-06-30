@@ -890,7 +890,7 @@ func (f *fakeMailer) Send(_ context.Context, msg domain.MailMessage) (*domain.Ma
 func newNotifSvcWithRenderer(prov *mockNotificationProvider, fm *fakeMailer) *service.NotificationService {
 	uRepo := &notifMockUserRepo{settings: defaultSettings()}
 	uSettingsSvc := service.NewUserSettingsService(uRepo, slog.New(slog.DiscardHandler))
-	renderer := mailerPkg.NewRenderer()
+	renderer := mailerPkg.NewRenderer("test.raydarhq.com")
 	return service.NewNotificationService(
 		prov, fm, mailerPkg.Senders{Updates: "updates@test.com", Accounts: "accounts@test.com"}, prov, uSettingsSvc, nil, renderer, slog.New(slog.DiscardHandler),
 	)

@@ -91,7 +91,7 @@ func New(deps Deps) (*Server, error) {
 	// --- Auth domain ---
 	// Renderer is shared between auth emails and notification trial emails.
 	// NewRenderer parses all templates; build it once and reuse.
-	sharedRenderer := mailerPkg.NewRenderer()
+	sharedRenderer := mailerPkg.NewRenderer(deps.Config.Server.DeepLinkDomain)
 
 	var authH *authHandler.Handler
 	var uSettingsSvc *service.UserSettingsService

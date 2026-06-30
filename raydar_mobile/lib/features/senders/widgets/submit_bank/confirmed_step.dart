@@ -58,12 +58,12 @@ class ConfirmedStep extends StatelessWidget {
       ),
       footer: [
         AppButton(
-          label: 'View My Submissions',
+          label: 'View Requested Banks',
           icon: Icons.list_alt_outlined,
           onPressed: () => goToMySubmissions(context),
         ),
         AppButton(
-          label: 'Back to Template Library',
+          label: 'Done',
           variant: AppButtonVariant.text,
           onPressed: () => context.pop(),
         ),

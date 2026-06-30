@@ -33,7 +33,7 @@ class _TemplateLibraryView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
-      title: 'Template Library',
+      title: 'Add a Bank',
       showBackButton: true,
       bottomNavigationBar: const _ImportBar(),
       body: BlocConsumer<TemplateLibraryCubit, TemplateLibraryState>(
@@ -59,7 +59,7 @@ class _TemplateLibraryView extends StatelessWidget {
             child: Column(
               children: [
                 AppTextField(
-                  hint: 'Search templates...',
+                  hint: 'Search banks...',
                   prefixIcon: const Icon(Icons.search),
                   onChanged: context
                       .read<TemplateLibraryCubit>()
@@ -236,9 +236,7 @@ class _ImportBar extends StatelessWidget {
             child: SizedBox(
               width: double.infinity,
               child: AppButton(
-                label: count > 0
-                    ? 'Import ($count) Selected'
-                    : 'Select Templates',
+                label: count > 0 ? 'Add ($count) Banks' : 'Add Banks',
                 isLoading: isImporting,
                 onPressed: count > 0 && !isImporting
                     ? context.read<TemplateLibraryCubit>().importSelected
