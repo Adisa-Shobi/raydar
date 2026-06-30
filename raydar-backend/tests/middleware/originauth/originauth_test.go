@@ -67,6 +67,22 @@ func TestOriginAuth_SkipPath_Passes(t *testing.T) {
 	}
 }
 
+func TestOriginAuth_WellKnown_Passes(t *testing.T) {
+	app := newApp(testSecret, []string{
+		"/.well-known/apple-app-site-association",
+		"/.well-known/assetlinks.json",
+	})
+	for _, path := range []string{"/.well-known/apple-app-site-association", "/.well-known/assetlinks.json"} {
+		resp, err := app.Test(httptest.NewRequest(http.MethodGet, path, nil), -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: got %d, want 200", path, resp.StatusCode)
+		}
+	}
+}
+
 func TestOriginAuth_EmptySecret_FailOpen(t *testing.T) {
 	app := newApp("", nil)
 	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/v1/foo", nil), -1)

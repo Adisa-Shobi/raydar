@@ -89,7 +89,11 @@ func New(deps Deps) (*Server, error) {
 	// Cloudflare Transform Rules inject CF_ORIGIN_TOKEN as X-Raydar-Origin-Token on every forwarded request.
 	app.Use(originauth.New(originauth.Config{
 		Secret:    deps.Config.Server.CFOriginToken,
-		SkipPaths: []string{"/health"},
+		SkipPaths: []string{
+				"/health",
+				"/.well-known/apple-app-site-association",
+				"/.well-known/assetlinks.json",
+			},
 		Logger:    deps.Logger,
 	}))
 
