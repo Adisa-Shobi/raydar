@@ -161,7 +161,7 @@ type ResendConfig struct {
 
 type ServerConfig struct {
 	Port                   int    `env:"PORT"                envDefault:"8080"`
-	BaseURL                string `env:"BASE_URL"            envDefault:"http://localhost:8000"`
+	BaseURL                string `env:"BASE_URL"            envDefault:"http://localhost:8080"`
 	Environment            string `env:"ENVIRONMENT"         envDefault:"development"`
 	LogLevel               string `env:"LOG_LEVEL"           envDefault:"info"`
 	AllowedOrigins         string `env:"CORS_ALLOWED_ORIGINS" envDefault:"https://admin.raydarhq.com"`
