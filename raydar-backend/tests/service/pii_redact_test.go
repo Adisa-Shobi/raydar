@@ -279,6 +279,20 @@ func TestRedact_GreetingName_Compound(t *testing.T) {
 	}
 }
 
+func TestRedact_GreetingName_NoDelimiter(t *testing.T) {
+	r := newRedactor()
+	in := "Hello Customer your account has been debited"
+	out, _, err := r.Redact(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, word := range []string{"your", "account", "has", "been", "debited"} {
+		if !strings.Contains(out, word) {
+			t.Errorf("body word %q was consumed by greeting redaction: %q", word, out)
+		}
+	}
+}
+
 // --- HTML preservation tests ------------------------------------------------
 
 const gtbankHTML = `<html><head><style>body { color: #1a2b3c }</style></head>` +

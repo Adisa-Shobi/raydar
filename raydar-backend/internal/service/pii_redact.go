@@ -335,7 +335,9 @@ func defaultRules() []redactRule {
 		{
 			Name: "GREETING_NAME",
 			// ponytail: 5-part cap; raise if real names exceed it.
-			Re: regexp.MustCompile(`(?im)(^|\s)(Hi|Hello|Dear)(\s+(?:Mr\.?|Mrs\.?|Ms\.?|Miss|Dr\.?)?\s*)(\p{L}+(?:[ \t-]\p{L}+){0,4})`),
+			// Group 5 anchors to a punctuation delimiter or end-of-line so running
+			// prose ("Hello Customer your account...") is never consumed as a name.
+			Re: regexp.MustCompile(`(?im)(^|\s)(Hi|Hello|Dear)(\s+(?:Mr\.?|Mrs\.?|Ms\.?|Miss|Dr\.?)?\s*)(\p{L}+(?:[ \t-]\p{L}+){0,4})([,!?]|[ \t]*$)`),
 			Mask: maskGreetingName,
 		},
 	}
@@ -412,12 +414,12 @@ func maskContextAccount(match string, groups []string) string {
 	return groups[1] + groups[2] + strings.Repeat("X", len(groups[3]))
 }
 
-// maskGreetingName: 1=anchor, 2=greeting, 3=honorific, 4=name.
+// maskGreetingName: 1=anchor, 2=greeting, 3=honorific, 4=name, 5=delimiter.
 func maskGreetingName(_ string, groups []string) string {
-	if len(groups) < 5 {
+	if len(groups) < 6 {
 		return "[NAME]"
 	}
-	return groups[1] + groups[2] + groups[3] + "[NAME]"
+	return groups[1] + groups[2] + groups[3] + "[NAME]" + groups[5]
 }
 
 // luhnValid filters PAN false positives: a 16-digit account that doesn't
