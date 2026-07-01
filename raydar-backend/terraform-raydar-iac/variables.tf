@@ -102,3 +102,9 @@ variable "app_port" {
   type        = number
   default     = 8080
 }
+
+variable "logtail_token" {
+  description = "The Source Token for Better Stack (Logtail) log forwarding"
+  type        = string
+  sensitive   = true
+}

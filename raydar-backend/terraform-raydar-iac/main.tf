@@ -17,11 +17,22 @@ resource "digitalocean_app" "raydar_api" {
     name   = "${var.app_name}-api-${var.environment}"
     region = var.region
 
+    domain {
+      name = "${var.app_subdomain}.${var.app_domain}"
+    }
+
     service {
       name               = "api"
       http_port          = var.app_port
       instance_count     = 1
       instance_size_slug = var.app_instance_size
+
+      log_destination {
+        name = "betterstack-logs"
+        logtail {
+          token = var.logtail_token
+        }
+      }
 
       image {
         registry_type = "DOCR"
@@ -58,7 +69,7 @@ resource "doppler_secret" "cf_origin_token" {
 resource "cloudflare_record" "api" {
   zone_id = var.cloudflare_zone_id
   name    = var.app_subdomain
-  content = digitalocean_app.raydar_api.default_ingress
+  content = replace(digitalocean_app.raydar_api.default_ingress, "https://", "")
   type    = "CNAME"
   proxied = true
   ttl     = 1
