@@ -23,7 +23,7 @@
   },
   "routes": [
     {
-      "pattern": "admin.raydarhq.com/*",
+      "pattern": "admin.raydarhq.com",
       "custom_domain": true
     }
   ],
@@ -41,7 +41,7 @@
       "name": "raydar-admin-staging",
       "routes": [
         {
-          "pattern": "admin.staging.raydarhq.com/*",
+          "pattern": "admin.staging.raydarhq.com",
           "custom_domain": true
         }
       ],
