@@ -39,6 +39,13 @@
   "env": {
     "staging": {
       "name": "raydar-admin-staging",
+      "assets": {
+        "directory": ".open-next/assets",
+        "binding": "ASSETS"
+      },
+      "images": {
+        "binding": "IMAGES"
+      },
       "routes": [
         {
           "pattern": "admin.staging.raydarhq.com",
