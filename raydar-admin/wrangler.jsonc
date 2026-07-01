@@ -21,10 +21,46 @@
     // see https://opennext.js.org/cloudflare/howtos/image
     "binding": "IMAGES"
   },
+  "routes": [
+    {
+      "pattern": "admin.raydarhq.com",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_API_URL": "https://api.raydarhq.com/api/v1"
+  },
   "observability": {
     "enabled": true,
     "logs": {
       "invocation_logs": true
+    }
+  },
+  "env": {
+    "staging": {
+      "name": "raydar-admin-staging",
+      "assets": {
+        "directory": ".open-next/assets",
+        "binding": "ASSETS"
+      },
+      "images": {
+        "binding": "IMAGES"
+      },
+      "routes": [
+        {
+          "pattern": "admin.staging.raydarhq.com",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "NEXT_PUBLIC_API_URL": "https://api.staging.raydarhq.com/api/v1"
+      },
+      "services": [
+        {
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "raydar-admin-staging"
+        }
+      ]
     }
   }
 }
