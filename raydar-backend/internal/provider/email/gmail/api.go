@@ -92,13 +92,8 @@ func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string
 				Name  string `json:"name"`
 				Value string `json:"value"`
 			} `json:"headers"`
-			Parts []struct {
-				MimeType string `json:"mimeType"`
-				Body     struct {
-					Data string `json:"data"`
-				} `json:"body"`
-			} `json:"parts"`
-			Body struct {
+			Parts []gmailPart `json:"parts"`
+			Body  struct {
 				Data string `json:"data"`
 			} `json:"body"`
 		} `json:"payload"`
@@ -162,35 +157,47 @@ func (p *Provider) doAPI(ctx context.Context, method, path, accessToken, body st
 	return resp, nil
 }
 
-// extractBody returns (plaintext, html) from a Gmail payload. Multipart
-// emails carry both siblings; single-part falls back to the payload body
-// using topMimeType. When only html is available, plain is back-filled so
-// the legacy transaction parser (msg.Body only) keeps working.
-func extractBody(parts []struct {
+type gmailPart struct {
 	MimeType string `json:"mimeType"`
 	Body     struct {
 		Data string `json:"data"`
 	} `json:"body"`
-}, fallback, topMimeType string) (plain, html string) {
-	for _, part := range parts {
-		if part.Body.Data == "" {
-			continue
-		}
-		decoded, err := base64.URLEncoding.DecodeString(part.Body.Data)
-		if err != nil {
-			continue
-		}
-		switch part.MimeType {
-		case "text/plain":
-			if plain == "" {
-				plain = string(decoded)
+	Parts []gmailPart `json:"parts"`
+}
+
+// extractBody returns (plaintext, html) from a Gmail payload. Walks the MIME
+// tree depth-first to handle nested multipart structures (e.g. multipart/mixed
+// containing multipart/alternative). Single-part emails fall back to the
+// payload body using topMimeType. When only html is available, plain is
+// back-filled so the legacy transaction parser (msg.Body only) keeps working.
+func extractBody(parts []gmailPart, fallback, topMimeType string) (plain, html string) {
+	var walk func([]gmailPart)
+	walk = func(ps []gmailPart) {
+		for _, part := range ps {
+			if len(part.Parts) > 0 {
+				walk(part.Parts)
+				continue
 			}
-		case "text/html":
-			if html == "" {
-				html = string(decoded)
+			if part.Body.Data == "" {
+				continue
+			}
+			decoded, err := base64.URLEncoding.DecodeString(part.Body.Data)
+			if err != nil {
+				continue
+			}
+			switch part.MimeType {
+			case "text/plain":
+				if plain == "" {
+					plain = string(decoded)
+				}
+			case "text/html":
+				if html == "" {
+					html = string(decoded)
+				}
 			}
 		}
 	}
+	walk(parts)
 	if plain == "" && html == "" && fallback != "" {
 		if decoded, err := base64.URLEncoding.DecodeString(fallback); err == nil {
 			if topMimeType == "text/html" {
