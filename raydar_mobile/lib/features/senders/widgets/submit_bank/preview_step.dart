@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
-import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
@@ -50,10 +50,15 @@ class PreviewStep extends StatelessWidget {
         ),
       ),
       footer: [
-        AppButton(label: 'Confirm & submit', onPressed: cubit.confirm),
+        AppButton(
+          label: 'Confirm & submit',
+          isLoading: state.status == SubmitBankStatus.confirming,
+          onPressed: cubit.confirm,
+        ),
         AppButton(
           label: 'Cancel',
           variant: AppButtonVariant.text,
+          isLoading: state.isDiscarding,
           onPressed: () async {
             final confirmed = await showConfirmationSheet(
               context: context,
@@ -66,8 +71,8 @@ class PreviewStep extends StatelessWidget {
               cancelLabel: 'Keep reviewing',
             );
             if (!confirmed || !context.mounted) return;
+            // Pop is driven by BlocListener on SubmitBankStatus.discarded.
             await cubit.discard();
-            if (context.mounted) context.pop();
           },
         ),
       ],

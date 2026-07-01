@@ -72,7 +72,7 @@ class _ConnectedAccountsView extends StatelessWidget {
                         'Manage tracked services or request a new bank in Manage Banks.',
                     actionLabel: 'Banks',
                     icon: Icons.account_balance_outlined,
-                    onAction: () => context.push(Routes.manageSenders),
+                    onAction: () => context.push(SettingsRoutes.manageSenders),
                   ),
                   AppSpacing.verticalXl,
                   ConnectedAccountsList(

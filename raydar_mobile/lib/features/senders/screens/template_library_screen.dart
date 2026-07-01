@@ -161,7 +161,7 @@ class _ContributeBankCta extends StatelessWidget {
     final colors = context.colorScheme;
 
     return InkWell(
-      onTap: () => context.push(Routes.submitBank),
+      onTap: () => context.push(SettingsRoutes.submitBank),
       borderRadius: BorderRadius.circular(16),
       child: Container(
         padding: EdgeInsets.all(AppSpacing.lg.w),

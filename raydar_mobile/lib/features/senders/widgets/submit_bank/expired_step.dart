@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
@@ -64,6 +64,11 @@ class ExpiredStep extends StatelessWidget {
           label: 'Start over',
           icon: Icons.refresh,
           onPressed: cubit.startOver,
+        ),
+        AppButton(
+          label: 'Close',
+          variant: AppButtonVariant.text,
+          onPressed: () => context.pop(),
         ),
       ],
     );

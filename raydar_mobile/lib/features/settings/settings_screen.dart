@@ -8,7 +8,7 @@ import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags_service.dart';
 import 'package:raydar_mobile/core/feature_flags/flag.dart';
-import 'package:raydar_mobile/core/routing/routes.dart';
+import 'package:raydar_mobile/core/routing/routes.dart' show SettingsRoutes;
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
@@ -47,7 +47,7 @@ class SettingsScreen extends StatelessWidget {
                 children: [
                   MoreMenuItem(
                     title: 'Account & Profile',
-                    onTap: () => context.push(Routes.accountProfile),
+                    onTap: () => context.push(SettingsRoutes.accountProfile),
                   ),
                 ],
               ),
@@ -58,20 +58,20 @@ class SettingsScreen extends StatelessWidget {
                 children: [
                   MoreMenuItem(
                     title: 'Email',
-                    onTap: () => context.push(Routes.connectedAccounts),
+                    onTap: () => context.push(SettingsRoutes.connectedAccounts),
                   ),
                   MoreMenuItem(
                     title: 'Manage Banks',
-                    onTap: () => context.push(Routes.manageSenders),
+                    onTap: () => context.push(SettingsRoutes.manageSenders),
                   ),
                   MoreMenuItem(
                     title: 'Add a Bank',
-                    onTap: () => context.push(Routes.templateLibrary),
+                    onTap: () => context.push(SettingsRoutes.templateLibrary),
                   ),
                   if (sl<FeatureFlagsService>().isEnabled(Flag.submitNewBank))
                     MoreMenuItem(
                       title: 'Requested Banks',
-                      onTap: () => context.push(Routes.mySubmissions),
+                      onTap: () => context.push(SettingsRoutes.mySubmissions),
                     ),
                 ],
               ),
@@ -82,11 +82,13 @@ class SettingsScreen extends StatelessWidget {
                 children: [
                   MoreMenuItem(
                     title: 'Currency & Display',
-                    onTap: () => context.push(Routes.currencyDisplaySettings),
+                    onTap: () =>
+                        context.push(SettingsRoutes.currencyDisplaySettings),
                   ),
                   MoreMenuItem(
                     title: 'Notifications',
-                    onTap: () => context.push(Routes.notificationSettings),
+                    onTap: () =>
+                        context.push(SettingsRoutes.notificationSettings),
                   ),
                 ],
               ),
@@ -98,7 +100,7 @@ class SettingsScreen extends StatelessWidget {
                   children: [
                     MoreMenuItem(
                       title: 'Change PIN',
-                      onTap: () => context.push(Routes.changePin),
+                      onTap: () => context.push(SettingsRoutes.changePin),
                     ),
                   ],
                 ),

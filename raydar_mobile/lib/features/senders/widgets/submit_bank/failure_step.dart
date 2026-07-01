@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/senders/cubit/submit_bank_cubit.dart';
 import 'package:raydar_mobile/features/senders/cubit/submit_bank_state.dart';
@@ -24,6 +24,8 @@ class FailureStep extends StatelessWidget {
         actionLabel: 'Try again',
         onAction: cubit.checkConnection,
         actionVariant: AppButtonVariant.outlined,
+        secondaryActionLabel: 'Close',
+        onSecondaryAction: () => context.pop(),
       ),
     );
   }
