@@ -224,6 +224,61 @@ func TestRedact_GreetingName(t *testing.T) {
 	}
 }
 
+func TestRedact_GreetingName_Compound(t *testing.T) {
+	r := newRedactor()
+	cases := []struct {
+		name    string
+		in      string
+		escaped []string // fragments that must not survive
+	}{
+		{
+			name:    "hyphenated surname",
+			in:      "Dear OLA-ADISA, your account has been credited.",
+			escaped: []string{"OLA", "ADISA"},
+		},
+		{
+			name:    "three-part all-caps name",
+			in:      "Dear OLA-ADISA SHOBI GBOLUWAGA, your account has been credited.",
+			escaped: []string{"OLA", "ADISA", "SHOBI", "GBOLUWAGA"},
+		},
+		{
+			name:    "single word still masked",
+			in:      "Hi John, see your balance below.",
+			escaped: []string{"John"},
+		},
+		{
+			name:    "two words still masked",
+			in:      "Hello Mary Jane, your card transaction was approved.",
+			escaped: []string{"Mary", "Jane"},
+		},
+		{
+			name:    "body text on next line untouched",
+			in:      "Dear Mary Jane\nYour balance is 500.",
+			escaped: []string{"Mary", "Jane"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, meta, err := r.Redact(tc.in)
+			if err != nil {
+				t.Fatalf("Redact error: %v", err)
+			}
+			for _, frag := range tc.escaped {
+				if strings.Contains(out, frag) {
+					t.Errorf("PII fragment %q survived redaction: %q", frag, out)
+				}
+			}
+			if !strings.Contains(out, "[NAME]") {
+				t.Errorf("[NAME] token missing: %q", out)
+			}
+			if meta.Counts["GREETING_NAME"] < 1 {
+				t.Errorf("GREETING_NAME count: %d", meta.Counts["GREETING_NAME"])
+			}
+		})
+	}
+}
+
 // --- HTML preservation tests ------------------------------------------------
 
 const gtbankHTML = `<html><head><style>body { color: #1a2b3c }</style></head>` +

@@ -334,7 +334,8 @@ func defaultRules() []redactRule {
 		// Go's \b is ASCII-only, hence the (^|\s) anchor.
 		{
 			Name: "GREETING_NAME",
-			Re:   regexp.MustCompile(`(?im)(^|\s)(Hi|Hello|Dear)(\s+(?:Mr\.?|Mrs\.?|Ms\.?|Miss|Dr\.?)?\s*)(\p{L}+(?:\s+\p{L}+)?)`),
+			// ponytail: 5-part cap; raise if real names exceed it.
+			Re: regexp.MustCompile(`(?im)(^|\s)(Hi|Hello|Dear)(\s+(?:Mr\.?|Mrs\.?|Ms\.?|Miss|Dr\.?)?\s*)(\p{L}+(?:[ \t-]\p{L}+){0,4})`),
 			Mask: maskGreetingName,
 		},
 	}
