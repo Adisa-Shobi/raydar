@@ -1,6 +1,7 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/senders/cubit/submit_bank_cubit.dart';
@@ -24,6 +25,7 @@ void main() {
   }) => SubmitBankCubit(
     repository: repository,
     onboardingRepository: onboarding,
+    appEventBus: AppEventBus(),
     pollInterval: pollInterval,
     maxPollDuration: maxPollDuration,
   );
@@ -470,6 +472,34 @@ void main() {
         act: (cubit) => cubit.discard(),
         verify: (_) => verify(() => repository.discard('sub-1')).called(1),
       );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'on API error stays on current step with errorMessage, does not emit failure',
+        setUp: () => when(() => repository.discard('sub-1')).thenThrow(
+          const ApiException(code: 'SERVER_ERROR', message: 'server error'),
+        ),
+        build: buildCubit,
+        seed: () => SubmitBankState(
+          status: SubmitBankStatus.waiting,
+          submission: buildSubmission(),
+        ),
+        act: (cubit) => cubit.discard(),
+        expect: () => [
+          isA<SubmitBankState>().having(
+            (s) => s.isDiscarding,
+            'isDiscarding',
+            true,
+          ),
+          isA<SubmitBankState>()
+              .having((s) => s.status, 'status', SubmitBankStatus.waiting)
+              .having((s) => s.isDiscarding, 'isDiscarding', false)
+              .having(
+                (s) => s.errorMessage,
+                'errorMessage',
+                contains('server error'),
+              ),
+        ],
+      );
     });
 
     group('navigation', () {
@@ -517,6 +547,16 @@ void main() {
         ),
         act: (cubit) => cubit.startOver(),
         expect: () => [
+          isA<SubmitBankState>().having(
+            (s) => s.isDiscarding,
+            'isDiscarding',
+            true,
+          ),
+          isA<SubmitBankState>().having(
+            (s) => s.status,
+            'status',
+            SubmitBankStatus.discarded,
+          ),
           isA<SubmitBankState>()
               .having((s) => s.status, 'status', SubmitBankStatus.create)
               .having(

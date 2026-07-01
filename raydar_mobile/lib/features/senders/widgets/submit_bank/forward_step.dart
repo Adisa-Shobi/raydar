@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -35,7 +35,7 @@ class ForwardStep extends StatelessWidget {
           builder: (context, emailCopied, emailCopiedOnce, copyEmail) {
             return SubmitStepScaffold(
               title: 'Forward your sample',
-              onBack: () => context.pop(),
+              onBack: () => _confirmLeave(context),
               body: Padding(
                 padding: submitPad(context),
                 child: Column(
@@ -130,6 +130,20 @@ class ForwardStep extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _confirmLeave(BuildContext context) async {
+    final leave = await showConfirmationSheet(
+      context: context,
+      icon: Icons.bookmark_outline,
+      title: 'Leave the submission?',
+      message:
+          'Your submission is saved. Resume it anytime from Requested Banks.',
+      confirmLabel: 'Leave',
+      cancelLabel: 'Stay',
+    );
+    if (!leave || !context.mounted) return;
+    context.pop();
   }
 
   /// Launch directly and handle failure rather than gating on `canLaunchUrl`,

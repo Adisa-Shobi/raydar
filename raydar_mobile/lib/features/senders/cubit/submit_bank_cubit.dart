@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/events/app_event.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
@@ -15,14 +17,17 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
   SubmitBankCubit({
     required TemplateSubmissionRepository repository,
     required OnboardingRepository onboardingRepository,
+    required AppEventBus appEventBus,
     this.pollInterval = const Duration(seconds: 12),
     this.maxPollDuration = const Duration(minutes: 5),
   }) : _repository = repository,
        _onboarding = onboardingRepository,
+       _appEventBus = appEventBus,
        super(const SubmitBankState());
 
   final TemplateSubmissionRepository _repository;
   final OnboardingRepository _onboarding;
+  final AppEventBus _appEventBus;
 
   /// How often the waiting screen re-checks the submission while open.
   final Duration pollInterval;
@@ -154,6 +159,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
           pollTimedOut: false,
         ),
       );
+      _notifyUpdated();
     } on ApiException catch (e) {
       if (isClosed) return;
       // Stay on the form so the user can fix the bank name / type and retry.
@@ -210,37 +216,59 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
   }
 
   void _applyPolledSubmission(TemplateSubmission updated) {
-    if (updated.status == SubmissionStatus.redactedPreview) {
-      _stopPolling();
-      emit(
-        state.copyWith(
-          status: SubmitBankStatus.reviewingPreview,
-          submission: updated,
-        ),
-      );
-    } else if (updated.status == SubmissionStatus.rejected) {
-      _stopPolling();
-      final isAlreadyCovered =
-          updated.rejectionReason?.startsWith(
-            submissionRejectedAlreadyCovered,
-          ) ==
-          true;
-      emit(
-        state.copyWith(
-          status: isAlreadyCovered
-              ? SubmitBankStatus.alreadyCovered
-              : SubmitBankStatus.failure,
-          submission: updated,
-          errorCode: isAlreadyCovered ? 'TEMPLATE_ALREADY_COVERED' : null,
-        ),
-      );
-    } else if (updated.isTokenExpired) {
-      _stopPolling();
-      emit(
-        state.copyWith(status: SubmitBankStatus.expired, submission: updated),
-      );
+    switch (updated.status) {
+      case SubmissionStatus.redactedPreview:
+        _stopPolling();
+        emit(
+          state.copyWith(
+            status: SubmitBankStatus.reviewingPreview,
+            submission: updated,
+          ),
+        );
+        _notifyUpdated();
+      case SubmissionStatus.rejected:
+        _stopPolling();
+        final isAlreadyCovered =
+            updated.rejectionReason?.startsWith(
+              submissionRejectedAlreadyCovered,
+            ) ==
+            true;
+        emit(
+          state.copyWith(
+            status: isAlreadyCovered
+                ? SubmitBankStatus.alreadyCovered
+                : SubmitBankStatus.failure,
+            submission: updated,
+            errorCode: isAlreadyCovered
+                ? submissionRejectedAlreadyCovered
+                : null,
+          ),
+        );
+        _notifyUpdated();
+      case SubmissionStatus.awaitingForward:
+      case SubmissionStatus.unknown:
+        if (updated.isTokenExpired) {
+          _stopPolling();
+          emit(
+            state.copyWith(
+              status: SubmitBankStatus.expired,
+              submission: updated,
+            ),
+          );
+          _notifyUpdated();
+        }
+      // Still awaiting: keep polling without re-emitting (avoids churn).
+      case SubmissionStatus.pending:
+      case SubmissionStatus.approved:
+        _stopPolling();
+        emit(
+          state.copyWith(
+            status: SubmitBankStatus.confirmed,
+            submission: updated,
+          ),
+        );
+        _notifyUpdated();
     }
-    // Still awaiting: keep polling without re-emitting (avoids churn).
   }
 
   /// Manual refresh from the waiting screen (pull-to-refresh / button).
@@ -268,6 +296,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
       emit(
         state.copyWith(status: SubmitBankStatus.confirmed, submission: updated),
       );
+      _notifyUpdated();
     } on ApiException catch (e) {
       if (isClosed) return;
       // Lost a race (already confirmed/changed): re-sync to the server's truth
@@ -323,10 +352,28 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
     _stopPolling();
     final submission = state.submission;
     if (submission == null) return;
+
+    emit(state.copyWith(isDiscarding: true));
+
     try {
       await _repository.discard(submission.id);
+      if (isClosed) return;
+      emit(
+        state.copyWith(status: SubmitBankStatus.discarded, isDiscarding: false),
+      );
+      _notifyUpdated();
     } on ApiException catch (e) {
       AppLogger.warning('discard failed: ${e.message}');
+      if (isClosed) return;
+      // Keep the user on their current step — the submission is still live.
+      emit(
+        state.copyWith(
+          errorMessage: 'Could not cancel submission: ${e.message}',
+          isDiscarding: false,
+        ),
+      );
+      // Restore polling so the waiting screen stays functional.
+      if (state.status == SubmitBankStatus.waiting) _startPolling();
     }
   }
 
@@ -343,6 +390,9 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
       ),
     );
   }
+
+  void _notifyUpdated() =>
+      _appEventBus.emit(const TemplateSubmissionUpdatedEvent());
 
   @override
   Future<void> close() {

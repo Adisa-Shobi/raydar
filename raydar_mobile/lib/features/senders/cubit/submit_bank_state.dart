@@ -24,6 +24,7 @@ enum SubmitBankStatus {
   confirmed,
   expired,
   alreadyCovered,
+  discarded,
   failure,
 }
 
@@ -37,6 +38,7 @@ class SubmitBankState {
     this.pollTimedOut = false,
     this.errorMessage,
     this.errorCode,
+    this.isDiscarding = false,
   });
 
   final SubmitBankStatus status;
@@ -60,6 +62,7 @@ class SubmitBankState {
   /// Backend error code (e.g. TEMPLATE_ALREADY_COVERED, RATE_LIMITED) so the
   /// UI can special-case messaging.
   final String? errorCode;
+  final bool isDiscarding;
 
   bool get isBusy =>
       status == SubmitBankStatus.creatingIntent ||
@@ -76,6 +79,7 @@ class SubmitBankState {
     bool? pollTimedOut,
     String? errorMessage,
     String? errorCode,
+    bool? isDiscarding,
   }) {
     return SubmitBankState(
       status: status ?? this.status,
@@ -86,6 +90,7 @@ class SubmitBankState {
       pollTimedOut: pollTimedOut ?? this.pollTimedOut,
       errorMessage: errorMessage,
       errorCode: errorCode,
+      isDiscarding: isDiscarding ?? this.isDiscarding,
     );
   }
 }

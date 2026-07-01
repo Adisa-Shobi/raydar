@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
@@ -20,7 +20,7 @@ class InReviewStep extends StatelessWidget {
 
     return SubmitStepScaffold(
       title: 'In Review',
-      onBack: context.pop,
+      onBack: () => context.pop(),
       body: Padding(
         padding: submitPad(context),
         child: Column(
@@ -41,7 +41,7 @@ class InReviewStep extends StatelessWidget {
           ],
         ),
       ),
-      footer: [AppButton(label: 'Done', onPressed: context.pop)],
+      footer: [AppButton(label: 'Done', onPressed: () => context.pop())],
     );
   }
 }
