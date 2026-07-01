@@ -68,11 +68,9 @@ Text submitIntro(BuildContext context, String text) => Text(
 /// already in the stack (we opened the flow from it), pop back to it; otherwise
 /// replace the finished flow with it so Back doesn't re-enter the flow.
 void goToMySubmissions(BuildContext context) {
-  // Pop everything back to the root tab navigator (Settings)
-  Navigator.of(context, rootNavigator: true).popUntil((route) => route.isFirst);
-
-  // Push My Submissions on top
-  context.push(Routes.mySubmissions);
+  final router = GoRouter.of(context);
+  router.go(Routes.settings);
+  router.push(Routes.mySubmissions);
 }
 
 /// Standard step layout: app bar + scrollable body + sticky footer.
