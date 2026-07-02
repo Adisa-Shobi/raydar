@@ -135,12 +135,6 @@ GoRouter buildRouter(
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const PinSetupScreen(),
       ),
-      GoRoute(
-        path: Routes.changePin,
-        name: Routes.changePin,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const ChangePinScreen(),
-      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
             BottomNavBar(navigationShell: navigationShell),
@@ -162,6 +156,80 @@ GoRouter buildRouter(
                 path: Routes.settings,
                 name: Routes.settings,
                 builder: (context, state) => const SettingsScreen(),
+                routes: [
+                  // ── Senders ──────────────────────────────────────────
+                  GoRoute(
+                    path: Routes.manageSenders,
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const ManageSendersScreen(),
+                    routes: [
+                      GoRoute(
+                        path: Routes.addSender,
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => const AddSenderScreen(),
+                      ),
+                      GoRoute(
+                        path: Routes.templateLibrary,
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) =>
+                            const TemplateLibraryScreen(),
+                      ),
+                    ],
+                  ),
+                  GoRoute(
+                    path: Routes.submitBank,
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => SubmitBankScreen(
+                      resume: state.extra as TemplateSubmission?,
+                    ),
+                  ),
+                  GoRoute(
+                    path: Routes.mySubmissions,
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const MySubmissionsScreen(),
+                  ),
+
+                  // ── Account ──────────────────────────────────────────
+                  GoRoute(
+                    path: Routes.connectedAccounts,
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) =>
+                        const ConnectedAccountsScreen(),
+                  ),
+                  GoRoute(
+                    path: Routes.accountProfile,
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const AccountProfileScreen(),
+                    routes: [
+                      GoRoute(
+                        path: Routes.deleteAccount,
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) =>
+                            const DeleteAccountScreen(),
+                      ),
+                    ],
+                  ),
+
+                  // ── Preferences ──────────────────────────────────────
+                  GoRoute(
+                    path: Routes.notificationSettings,
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) =>
+                        const NotificationSettingsScreen(),
+                  ),
+                  GoRoute(
+                    path: Routes.currencyDisplaySettings,
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const CurrencyDisplayScreen(),
+                  ),
+
+                  // ── Security ─────────────────────────────────────────
+                  GoRoute(
+                    path: Routes.changePin,
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const ChangePinScreen(),
+                  ),
+                ],
               ),
             ],
           ),
@@ -201,43 +269,13 @@ GoRouter buildRouter(
             if (context.canPop()) {
               context.pop();
             } else {
-              context.go(Routes.connectedAccounts);
+              context.go(SettingsRoutes.connectedAccounts);
             }
           });
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         },
-      ),
-      GoRoute(
-        path: Routes.notificationSettings,
-        name: Routes.notificationSettings,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const NotificationSettingsScreen(),
-      ),
-      GoRoute(
-        path: Routes.currencyDisplaySettings,
-        name: Routes.currencyDisplaySettings,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const CurrencyDisplayScreen(),
-      ),
-      GoRoute(
-        path: Routes.accountProfile,
-        name: Routes.accountProfile,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const AccountProfileScreen(),
-      ),
-      GoRoute(
-        path: Routes.connectedAccounts,
-        name: Routes.connectedAccounts,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const ConnectedAccountsScreen(),
-      ),
-      GoRoute(
-        path: Routes.deleteAccount,
-        name: Routes.deleteAccount,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const DeleteAccountScreen(),
       ),
       GoRoute(
         path: Routes.pendingDeletion,
@@ -278,37 +316,6 @@ GoRouter buildRouter(
         name: Routes.onboardingSync,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const WelcomeSyncScreen(),
-      ),
-      GoRoute(
-        path: Routes.manageSenders,
-        name: Routes.manageSenders,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const ManageSendersScreen(),
-      ),
-      GoRoute(
-        path: Routes.addSender,
-        name: Routes.addSender,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const AddSenderScreen(),
-      ),
-      GoRoute(
-        path: Routes.templateLibrary,
-        name: Routes.templateLibrary,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const TemplateLibraryScreen(),
-      ),
-      GoRoute(
-        path: Routes.submitBank,
-        name: Routes.submitBank,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) =>
-            SubmitBankScreen(resume: state.extra as TemplateSubmission?),
-      ),
-      GoRoute(
-        path: Routes.mySubmissions,
-        name: Routes.mySubmissions,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const MySubmissionsScreen(),
       ),
       GoRoute(
         path: Routes.signup,

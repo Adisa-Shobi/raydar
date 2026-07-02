@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
@@ -36,6 +39,7 @@ class SubmitBankScreen extends StatelessWidget {
         final cubit = SubmitBankCubit(
           repository: context.read<TemplateSubmissionRepository>(),
           onboardingRepository: context.read<OnboardingRepository>(),
+          appEventBus: sl<AppEventBus>(),
         );
         if (resume != null) {
           cubit.resume(resume!);
@@ -59,10 +63,16 @@ class _SubmitBankView extends StatelessWidget {
       // confirm re-sync) as a snackbar. The full-screen `failure` state has
       // its own UI, so don't double up.
       listenWhen: (prev, curr) =>
-          curr.errorMessage != null &&
-          prev.errorMessage != curr.errorMessage &&
-          curr.status != SubmitBankStatus.failure,
+          (curr.errorMessage != null &&
+              prev.errorMessage != curr.errorMessage &&
+              curr.status != SubmitBankStatus.failure) ||
+          (curr.status == SubmitBankStatus.discarded &&
+              prev.status != SubmitBankStatus.discarded),
       listener: (context, state) {
+        if (state.status == SubmitBankStatus.discarded) {
+          context.pop();
+          return;
+        }
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(state.errorMessage!)));
@@ -70,8 +80,11 @@ class _SubmitBankView extends StatelessWidget {
       builder: (context, state) {
         return switch (state.status) {
           SubmitBankStatus.checkingConnection ||
-          SubmitBankStatus.creatingIntent ||
-          SubmitBankStatus.confirming => const AppScaffold(
+          SubmitBankStatus.creatingIntent => const AppScaffold(
+            body: Center(child: CircularProgressIndicator()),
+          ),
+          // Listener pops on discarded before this builds; kept for exhaustiveness.
+          SubmitBankStatus.discarded => const AppScaffold(
             body: Center(child: CircularProgressIndicator()),
           ),
           SubmitBankStatus.needsEmailConnection => const GateStep(),
@@ -80,7 +93,8 @@ class _SubmitBankView extends StatelessWidget {
           SubmitBankStatus.awaitingForward => ForwardStep(state: state),
           SubmitBankStatus.waiting => WaitingStep(state: state),
           SubmitBankStatus.alreadyCovered => AlreadyCoveredStep(state: state),
-          SubmitBankStatus.reviewingPreview => PreviewStep(state: state),
+          SubmitBankStatus.reviewingPreview ||
+          SubmitBankStatus.confirming => PreviewStep(state: state),
           SubmitBankStatus.inReview => InReviewStep(state: state),
           SubmitBankStatus.confirmed => const ConfirmedStep(),
           SubmitBankStatus.expired => const ExpiredStep(),

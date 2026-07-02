@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
-import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 
@@ -63,15 +61,6 @@ Text submitIntro(BuildContext context, String text) => Text(
     height: 1.5,
   ),
 );
-
-/// End the flow on My Submissions without stacking a duplicate: if the list is
-/// already in the stack (we opened the flow from it), pop back to it; otherwise
-/// replace the finished flow with it so Back doesn't re-enter the flow.
-void goToMySubmissions(BuildContext context) {
-  final router = GoRouter.of(context);
-  router.go(Routes.settings);
-  router.push(Routes.mySubmissions);
-}
 
 /// Standard step layout: app bar + scrollable body + sticky footer.
 class SubmitStepScaffold extends StatelessWidget {

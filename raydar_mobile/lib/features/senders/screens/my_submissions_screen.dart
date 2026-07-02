@@ -1,8 +1,9 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
@@ -26,6 +27,7 @@ class MySubmissionsScreen extends StatelessWidget {
     return BlocProvider(
       create: (context) => MySubmissionsCubit(
         repository: context.read<TemplateSubmissionRepository>(),
+        appEventBus: sl<AppEventBus>(),
       )..load(),
       child: const _MySubmissionsView(),
     );
@@ -39,7 +41,22 @@ class _MySubmissionsView extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppScaffold(
       title: 'Requested Banks',
-      showBackButton: true,
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        centerTitle: true,
+        titleTextStyle: Theme.of(context).textTheme.titleMedium,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(Routes.settings);
+            }
+          },
+        ),
+        title: const Text('Requested Banks'),
+      ),
       body: BlocBuilder<MySubmissionsCubit, MySubmissionsState>(
         builder: (context, state) {
           final cubit = context.read<MySubmissionsCubit>();
@@ -90,13 +107,10 @@ class _MySubmissionsView extends StatelessWidget {
                 return _SubmissionTile(
                   submission: submission,
                   onTap: canOpen
-                      ? () async {
-                          await context.push(
-                            Routes.submitBank,
-                            extra: submission,
-                          );
-                          if (context.mounted) unawaited(cubit.refresh());
-                        }
+                      ? () => context.push(
+                          SettingsRoutes.submitBank,
+                          extra: submission,
+                        )
                       : null,
                 );
               },

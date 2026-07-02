@@ -62,7 +62,8 @@ class _DashboardView extends StatelessWidget {
                   children: [
                     const TrialBanner(),
                     EmptyDashboard(
-                      onAddSender: () => context.push(Routes.manageSenders),
+                      onAddSender: () =>
+                          context.push(SettingsRoutes.manageSenders),
                       currencySymbol:
                           state.overview!.currentMonthSpending.currencySymbol,
                       decimalPlaces:
