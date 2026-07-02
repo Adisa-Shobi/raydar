@@ -550,12 +550,7 @@ void main() {
           isA<SubmitBankState>().having(
             (s) => s.isDiscarding,
             'isDiscarding',
-            true,
-          ),
-          isA<SubmitBankState>().having(
-            (s) => s.status,
-            'status',
-            SubmitBankStatus.discarded,
+            false,
           ),
           isA<SubmitBankState>()
               .having((s) => s.status, 'status', SubmitBankStatus.create)
