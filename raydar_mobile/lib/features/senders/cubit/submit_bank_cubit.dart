@@ -348,30 +348,41 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
   }
 
   /// Discard the in-flight submission (cancel / abandon).
-  Future<void> discard() async {
+  Future<void> discard({bool emitStatus = true}) async {
     _stopPolling();
     final submission = state.submission;
     if (submission == null) return;
 
-    emit(state.copyWith(isDiscarding: true));
+    if (emitStatus) {
+      emit(state.copyWith(isDiscarding: true));
+    }
 
     try {
       await _repository.discard(submission.id);
       if (isClosed) return;
-      emit(
-        state.copyWith(status: SubmitBankStatus.discarded, isDiscarding: false),
-      );
+      if (emitStatus) {
+        emit(
+          state.copyWith(
+            status: SubmitBankStatus.discarded,
+            isDiscarding: false,
+          ),
+        );
+      } else {
+        emit(state.copyWith(isDiscarding: false));
+      }
       _notifyUpdated();
     } on ApiException catch (e) {
       AppLogger.warning('discard failed: ${e.message}');
       if (isClosed) return;
-      // Keep the user on their current step — the submission is still live.
-      emit(
-        state.copyWith(
-          errorMessage: 'Could not cancel submission: ${e.message}',
-          isDiscarding: false,
-        ),
-      );
+      if (emitStatus) {
+        // Keep the user on their current step — the submission is still live.
+        emit(
+          state.copyWith(
+            errorMessage: 'Could not cancel submission: ${e.message}',
+            isDiscarding: false,
+          ),
+        );
+      }
       // Restore polling so the waiting screen stays functional.
       if (state.status == SubmitBankStatus.waiting) _startPolling();
     }
@@ -379,7 +390,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
 
   /// Discard the expired intent and return to the form to retry.
   Future<void> startOver() async {
-    await discard();
+    await discard(emitStatus: false);
     if (isClosed) return;
     emit(
       SubmitBankState(
