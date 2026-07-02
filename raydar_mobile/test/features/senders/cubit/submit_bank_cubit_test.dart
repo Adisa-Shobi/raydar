@@ -562,6 +562,30 @@ void main() {
         ],
         verify: (_) => verify(() => repository.discard('sub-1')).called(1),
       );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'stays on expired screen with error when discard fails',
+        setUp: () => when(() => repository.discard('sub-1')).thenThrow(
+          const ApiException(code: 'SERVER_ERROR', message: 'server error'),
+        ),
+        build: buildCubit,
+        seed: () => SubmitBankState(
+          status: SubmitBankStatus.expired,
+          submission: buildSubmission(),
+          forwardEmail: 'test@example.com',
+        ),
+        act: (cubit) => cubit.startOver(),
+        expect: () => [
+          isA<SubmitBankState>()
+              .having((s) => s.status, 'status', SubmitBankStatus.expired)
+              .having(
+                (s) => s.errorMessage,
+                'errorMessage',
+                'Could not cancel submission: server error',
+              ),
+        ],
+        verify: (_) => verify(() => repository.discard('sub-1')).called(1),
+      );
     });
 
     group('resume', () {

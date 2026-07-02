@@ -355,15 +355,12 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
     } on ApiException catch (e) {
       AppLogger.warning('discard failed: ${e.message}');
       if (isClosed) return;
-      if (emitStatus) {
-        // Keep the user on their current step — the submission is still live.
-        emit(
-          state.copyWith(
-            errorMessage: 'Could not cancel submission: ${e.message}',
-            isDiscarding: false,
-          ),
-        );
-      }
+      emit(
+        state.copyWith(
+          errorMessage: 'Could not cancel submission: ${e.message}',
+          isDiscarding: false,
+        ),
+      );
       // Restore polling so the waiting screen stays functional.
       if (state.status == SubmitBankStatus.waiting) _poller.start(submission.id);
     }
@@ -373,6 +370,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
   Future<void> startOver() async {
     await discard(emitStatus: false);
     if (isClosed) return;
+    if (state.errorMessage != null) return;
     emit(
       SubmitBankState(
         status: SubmitBankStatus.create,
