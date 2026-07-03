@@ -61,4 +61,5 @@ jobs:
     - name: Run Tests
       env:
         ML_WORKER_SECRET_TOKEN: ci_test_token_secret
+        PYTHONPATH: "."
       run: uv run pytest tests/
