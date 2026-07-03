@@ -74,7 +74,7 @@ func (m *mlRedactor) Redact(ctx context.Context, body string) (string, domain.Re
 	
 	// Render the safely mutated AST back to an HTML string
 	var finalBuf bytes.Buffer
-	if err := html.Render(&finalBuf, doc); err != nil {
+	if err := renderRedacted(&finalBuf, doc, body); err != nil {
 		if m.logger != nil {
 			m.logger.WarnContext(ctx, "failed to render mutated AST", "error", err)
 		}
@@ -83,6 +83,39 @@ func (m *mlRedactor) Redact(ctx context.Context, body string) (string, domain.Re
 	}
 	
 	return finalBuf.String(), meta, nil
+}
+
+// renderRedacted renders the mutated AST. html.Parse always synthesizes
+// <html>/<head>/<body> wrappers; when the original input had no document
+// structure, only the body's children are rendered so fragments and
+// plain-text bodies keep their original shape.
+func renderRedacted(buf *bytes.Buffer, doc *html.Node, original string) error {
+	lower := strings.ToLower(original)
+	if strings.Contains(lower, "<html") || strings.Contains(lower, "<body") {
+		return html.Render(buf, doc)
+	}
+	bodyNode := findBody(doc)
+	if bodyNode == nil {
+		return html.Render(buf, doc)
+	}
+	for c := bodyNode.FirstChild; c != nil; c = c.NextSibling {
+		if err := html.Render(buf, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func findBody(n *html.Node) *html.Node {
+	if n.Type == html.ElementNode && n.Data == "body" {
+		return n
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if b := findBody(c); b != nil {
+			return b
+		}
+	}
+	return nil
 }
 
 // applyRedactionsToAST iterates through extracted entities and safely mutates the overlapping AST nodes.

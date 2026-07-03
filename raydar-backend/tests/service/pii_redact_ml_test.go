@@ -32,7 +32,7 @@ func TestMLRedactor_ExactSlicing(t *testing.T) {
 	redacted, meta, err := mlRedactor.Redact(context.Background(), text)
 
 	require.NoError(t, err)
-	assert.Equal(t, "<html><head></head><body>Hello [NAME] and [NAME].</body></html>", redacted)
+	assert.Equal(t, "Hello [NAME] and [NAME].", redacted)
 	assert.Equal(t, map[string]int{"NAME": 2}, meta.Counts)
 }
 
@@ -60,7 +60,7 @@ func TestMLRedactor_SubstringOverlap(t *testing.T) {
 	// Because of descending index sorting, it replaces Johnathon first (so Johnathon -> [NAME]),
 	// then it replaces John -> [NAME].
 	// This prevents the bug where replacing "John" first would turn "Johnathon" into "[NAME]athon".
-	assert.Equal(t, "<html><head></head><body>[NAME] is visiting [NAME]</body></html>", redacted)
+	assert.Equal(t, "[NAME] is visiting [NAME]", redacted)
 	assert.Equal(t, map[string]int{"NAME": 2}, meta.Counts)
 }
 
@@ -93,7 +93,7 @@ func TestMLRedactor_ASTMapping_CrossNode(t *testing.T) {
 	res, meta, err := r.Redact(context.Background(), htmlBody)
 	assert.NoError(t, err)
 	// We expect the text nodes to be individually redacted, perfectly preserving the span tags!
-	assert.Equal(t, `<html><head></head><body><span>[NAME]</span> <span>[NAME]</span></body></html>`, res)
+	assert.Equal(t, `<span>[NAME]</span> <span>[NAME]</span>`, res)
 	assert.Equal(t, 2, meta.Counts["NAME"]) // Matched twice (once for Tim, once for Cook)
 }
 
@@ -116,7 +116,7 @@ func TestMLRedactor_ASTMapping_Whitespace(t *testing.T) {
 	assert.NoError(t, err)
 	// The leading spaces are stripped and font normalized by the replacement logic.
 	// But the non-PII text "sent you $2" is perfectly preserved!
-	assert.Equal(t, `<html><head></head><body><span>[NAME]</span> <span>[NAME] sent you $2</span></body></html>`, res)
+	assert.Equal(t, `<span>[NAME]</span> <span>[NAME] sent you $2</span>`, res)
 }
 
 func TestMLRedactor_HTMLPreservation(t *testing.T) {
@@ -166,6 +166,6 @@ func TestMLRedactor_WhitespaceAgnostic(t *testing.T) {
 	redacted, meta, err := mlRedactor.Redact(context.Background(), text)
 
 	require.NoError(t, err)
-	assert.Equal(t, "<html><head></head><body>Hello [NAME]. Meet [NAME] and [NAME].</body></html>", redacted)
+	assert.Equal(t, "Hello [NAME]. Meet [NAME] and [NAME].", redacted)
 	assert.Equal(t, map[string]int{"NAME": 3}, meta.Counts)
 }
