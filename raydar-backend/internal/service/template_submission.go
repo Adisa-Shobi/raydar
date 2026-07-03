@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"slices"
 	"time"
-	"unicode/utf8"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/parser"
@@ -92,10 +91,6 @@ func (s *TemplateSubmissionService) CreateIntent(ctx context.Context, userID str
 	return nil, domain.NewInternalError("template_submission", "CreateIntent", lastErr)
 }
 
-// MaxForwardBodyBytes caps the redactor input to bound worker CPU/heap on
-// malicious payloads. Bank emails are typically <50KB.
-const MaxForwardBodyBytes = 256 * 1024
-
 // AttachForward redacts a forwarded message and flips the intent owned by
 // userID to redacted_preview. Returns ErrStaleSubmissionToken when the
 // (userID, token) pair matches no active intent.
@@ -146,7 +141,6 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 	if bodyToRedact == "" {
 		bodyToRedact = msg.Body
 	}
-	bodyToRedact = truncateUTF8(bodyToRedact, MaxForwardBodyBytes)
 	redactedBody, meta, err := s.redactor.Redact(ctx, bodyToRedact)
 	if err != nil {
 		s.logger.ErrorContext(ctx, "pii redaction failed on forwarded email",
@@ -200,18 +194,6 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 // The ingestion worker calls this to decide whether to run a submission scan.
 func (s *TemplateSubmissionService) HasActiveIntent(ctx context.Context, userID string) (bool, error) {
 	return s.repo.HasActiveAwaitingForward(ctx, userID)
-}
-
-// truncateUTF8 trims s to at most maxBytes while never splitting a rune.
-func truncateUTF8(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	// Walk back to the start of the rune that straddles the cut point.
-	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
-		maxBytes--
-	}
-	return s[:maxBytes]
 }
 
 func (s *TemplateSubmissionService) Get(ctx context.Context, userID, intentID string) (*domain.TemplateSubmission, *domain.ProviderError) {

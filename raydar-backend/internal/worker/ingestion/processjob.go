@@ -297,9 +297,6 @@ func (s *Service) processMessages(
 			if body == "" {
 				body = msg.Body
 			}
-			if len(body) > service.MaxForwardBodyBytes {
-				body = body[:service.MaxForwardBodyBytes]
-			}
 			extracted, parseErr = s.txnParser.ParseTransaction(ctx, body)
 			if parseErr != nil {
 				log.WarnContext(ctx, "AI parse failed",

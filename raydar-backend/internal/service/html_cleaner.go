@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/text/unicode/norm"
@@ -15,6 +16,22 @@ var (
 )
 
 const maxDepth = 1000
+
+// MaxForwardBodyBytes caps the ML input to bound worker CPU/heap on
+// malicious payloads. Bank emails are typically <50KB.
+const MaxForwardBodyBytes = 256 * 1024
+
+// truncateUTF8 trims s to at most maxBytes while never splitting a rune.
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	// Walk back to the start of the rune that straddles the cut point.
+	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
+		maxBytes--
+	}
+	return s[:maxBytes]
+}
 
 // NodeMapping correlates a span of text in the clean NLP buffer back to
 // the specific AST node that produced it.
@@ -48,6 +65,8 @@ func NormalizeForNLP(text string) string {
 // CleanForNLP parses an HTML string, linearizes leaf tables to natural language,
 // and returns the AST, the NLP-ready text, and an index mapping of the AST text nodes.
 func CleanForNLP(htmlStr string) (*html.Node, string, []NodeMapping) {
+	htmlStr = truncateUTF8(htmlStr, MaxForwardBodyBytes)
+
 	doc, err := html.Parse(strings.NewReader(htmlStr))
 	if err != nil {
 		// Fallback to basic string processing if parsing fails
