@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -56,13 +56,13 @@ class WaitingStep extends StatelessWidget {
         ),
       ),
       footer: [
-        if (still)
+        if (still) ...[
           AppButton(
-            label: 'Check in Requested Banks',
-            variant: AppButtonVariant.tonal,
-            icon: Icons.list_alt_outlined,
-            onPressed: () => goToMySubmissions(context),
+            label: 'Refresh status',
+            icon: Icons.refresh,
+            onPressed: cubit.refresh,
           ),
+        ],
         // Close leaves the submission watching (resumable from Requested Banks).
         // Cancelling is destructive, so it sits behind a confirmation sheet.
         AppButton(
@@ -70,14 +70,12 @@ class WaitingStep extends StatelessWidget {
           variant: AppButtonVariant.text,
           onPressed: () => context.pop(),
         ),
-        TextButton(
+        AppButton(
+          label: 'Cancel submission',
+          variant: AppButtonVariant.text,
+          foregroundColor: colors.error.withValues(alpha: 0.7),
+          isLoading: state.isDiscarding,
           onPressed: () => _confirmCancel(context, cubit),
-          child: Text(
-            'Cancel submission',
-            style: context.textTheme.bodySmall?.copyWith(
-              color: colors.error.withValues(alpha: 0.7),
-            ),
-          ),
         ),
       ],
     );
@@ -99,6 +97,5 @@ class WaitingStep extends StatelessWidget {
     );
     if (!confirmed || !context.mounted) return;
     await cubit.discard();
-    if (context.mounted) context.pop();
   }
 }

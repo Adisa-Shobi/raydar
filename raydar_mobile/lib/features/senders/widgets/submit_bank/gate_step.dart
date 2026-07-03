@@ -51,7 +51,7 @@ class GateStep extends StatelessWidget {
       footer: [
         AppButton(
           label: 'Connect email',
-          onPressed: () => context.push(Routes.connectedAccounts),
+          onPressed: () => context.push(SettingsRoutes.connectedAccounts),
         ),
         AppButton(
           label: 'Not now',

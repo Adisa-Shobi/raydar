@@ -82,7 +82,7 @@ class _ManageSendersView extends StatelessWidget {
                     "Make sure the email account receiving these receipts is connected.",
                 actionLabel: "Email",
                 icon: Icons.mail_outline,
-                onAction: () => context.push(Routes.connectedAccounts),
+                onAction: () => context.push(SettingsRoutes.connectedAccounts),
               ),
               SizedBox(height: AppSpacing.xl.h),
 
@@ -118,7 +118,7 @@ class _ManageSendersView extends StatelessWidget {
   }
 
   Future<void> _routeToTemplates(BuildContext context) async {
-    final imported = await context.push<bool>(Routes.templateLibrary);
+    final imported = await context.push<bool>(SettingsRoutes.templateLibrary);
     if (imported == true && context.mounted) {
       unawaited(context.read<ManageSendersCubit>().loadSenders());
     }

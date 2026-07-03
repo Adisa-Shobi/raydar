@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
@@ -56,18 +56,7 @@ class ConfirmedStep extends StatelessWidget {
           ],
         ),
       ),
-      footer: [
-        AppButton(
-          label: 'View Requested Banks',
-          icon: Icons.list_alt_outlined,
-          onPressed: () => goToMySubmissions(context),
-        ),
-        AppButton(
-          label: 'Done',
-          variant: AppButtonVariant.text,
-          onPressed: () => context.pop(),
-        ),
-      ],
+      footer: [AppButton(label: 'Done', onPressed: () => context.pop())],
     );
   }
 }

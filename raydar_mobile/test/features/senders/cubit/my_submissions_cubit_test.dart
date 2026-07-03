@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/features/senders/cubit/my_submissions_cubit.dart';
 import 'package:raydar_mobile/features/senders/cubit/my_submissions_state.dart';
 
@@ -15,7 +16,8 @@ void main() {
     repository = MockTemplateSubmissionRepository();
   });
 
-  MySubmissionsCubit buildCubit() => MySubmissionsCubit(repository: repository);
+  MySubmissionsCubit buildCubit() =>
+      MySubmissionsCubit(repository: repository, appEventBus: AppEventBus());
 
   group('MySubmissionsCubit', () {
     test('initial state is correct', () {

@@ -149,7 +149,7 @@ class AccountProfileScreen extends StatelessWidget {
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: () => context.push(Routes.deleteAccount),
+                    onPressed: () => context.push(SettingsRoutes.deleteAccount),
                     style: FilledButton.styleFrom(
                       backgroundColor: context.colorScheme.error.withValues(
                         alpha: 0.1,

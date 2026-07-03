@@ -50,7 +50,7 @@ jobs:
         run: migrate -path internal/core/database/migrations -database "$DATABASE_URL" up
       # -tags=integration includes the build-tagged integration tests (RLS,
       # concurrent claim, dedup, backoff) so they run against the Postgres service.
-      - run: go test -tags=integration ./...
+      - run: go test -count=1 -tags=integration ./...
         working-directory: raydar-backend
 
   build:

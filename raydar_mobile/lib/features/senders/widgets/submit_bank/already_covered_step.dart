@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
-import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/senders/cubit/submit_bank_state.dart';
 import 'package:raydar_mobile/features/senders/widgets/submit_bank/submit_step_scaffold.dart';
@@ -24,10 +23,8 @@ class AlreadyCoveredStep extends StatelessWidget {
         iconColor: context.colorScheme.primary,
         title: 'This sender is already supported',
         subtitle: subtitle,
-        actionLabel: 'Got it',
+        actionLabel: 'Done',
         onAction: () => context.pop(),
-        secondaryActionLabel: 'Manage Banks',
-        onSecondaryAction: () => context.go(Routes.manageSenders),
       ),
     );
   }

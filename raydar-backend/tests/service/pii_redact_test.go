@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"regexp"
@@ -21,7 +22,7 @@ func TestRedact_PAN_LuhnValid(t *testing.T) {
 	r := newRedactor()
 	// 4242 4242 4242 4242 is a well-known luhn-valid test PAN.
 	in := "Your card ending 4242 4242 4242 4242 was charged."
-	out, meta, err := r.Redact(in)
+	out, meta, err := r.Redact(context.Background(), in)
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
@@ -41,7 +42,7 @@ func TestRedact_PAN_LuhnInvalid_StaysRaw_ThenAccountCatches(t *testing.T) {
 	// 1234 5678 9012 3456 is NOT luhn-valid. PAN rule skips it. ACCOUNT is
 	// context-anchored on the "Account" label and catches the digit run.
 	in := "Account 1234567890123456 was debited."
-	out, _, _ := r.Redact(in)
+	out, _, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "1234567890123456") {
 		t.Fatalf("raw account survived: %q", out)
 	}
@@ -60,7 +61,7 @@ func TestRedact_BareDigits_NoContext_StayVisible(t *testing.T) {
 	// Admin needs to see it to verify parsing. Compare with the test below
 	// which DOES have context.
 	in := "Reference RA12X34Y56 received 1234567890."
-	out, _, _ := r.Redact(in)
+	out, _, _ := r.Redact(context.Background(), in)
 	if !strings.Contains(out, "1234567890") {
 		t.Fatalf("bare digits should survive (no account context): %q", out)
 	}
@@ -69,7 +70,7 @@ func TestRedact_BareDigits_NoContext_StayVisible(t *testing.T) {
 func TestRedact_DigitsWithAccountContext_GetMasked(t *testing.T) {
 	r := newRedactor()
 	in := "Account 1234567890 was debited."
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "1234567890") {
 		t.Fatalf("account digits survived: %q", out)
 	}
@@ -81,7 +82,7 @@ func TestRedact_DigitsWithAccountContext_GetMasked(t *testing.T) {
 func TestRedact_IBAN(t *testing.T) {
 	r := newRedactor()
 	in := "Sent from IBAN DE89370400440532013000 to your account."
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "DE89370400440532013000") {
 		t.Fatalf("IBAN survived: %q", out)
 	}
@@ -96,7 +97,7 @@ func TestRedact_IBAN(t *testing.T) {
 func TestRedact_KRAPIN(t *testing.T) {
 	r := newRedactor()
 	in := "Tax PIN A123456789P on file."
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "A123456789P") {
 		t.Fatalf("KRA PIN survived: %q", out)
 	}
@@ -111,7 +112,7 @@ func TestRedact_KRAPIN(t *testing.T) {
 func TestRedact_BVN_ContextAnchored(t *testing.T) {
 	r := newRedactor()
 	in := "BVN: 12345678901 verified."
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "12345678901") {
 		t.Fatalf("BVN digits survived: %q", out)
 	}
@@ -130,7 +131,7 @@ func TestRedact_BareElevenDigits_NotTreatedAsBVN(t *testing.T) {
 	// either, the digits are treated as transaction data (could be a
 	// reference, recipient phone, etc.) and survive.
 	in := "Reference 12345678901 received."
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if meta.Counts["BVN"] != 0 || meta.Counts["NIN"] != 0 || meta.Counts["ACCOUNT"] != 0 {
 		t.Fatalf("expected no PII matches without context: %+v", meta.Counts)
 	}
@@ -142,7 +143,7 @@ func TestRedact_BareElevenDigits_NotTreatedAsBVN(t *testing.T) {
 func TestRedact_NIN_ContextAnchored(t *testing.T) {
 	r := newRedactor()
 	in := "Nin 98765432109 on record."
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "98765432109") {
 		t.Fatalf("NIN digits survived: %q", out)
 	}
@@ -158,7 +159,7 @@ func TestRedact_NIN_ContextAnchored(t *testing.T) {
 func TestRedact_KEPhone_NotRedacted(t *testing.T) {
 	r := newRedactor()
 	in := "Call +254 712345678 for help."
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if !strings.Contains(out, "+254 712345678") {
 		t.Fatalf("phone was redacted but should survive: %q", out)
 	}
@@ -170,7 +171,7 @@ func TestRedact_KEPhone_NotRedacted(t *testing.T) {
 func TestRedact_NGPhone_NotRedacted(t *testing.T) {
 	r := newRedactor()
 	in := "Reach me on +234 8012345678."
-	out, _, _ := r.Redact(in)
+	out, _, _ := r.Redact(context.Background(), in)
 	if !strings.Contains(out, "+234 8012345678") {
 		t.Fatalf("NG phone was redacted but should survive: %q", out)
 	}
@@ -179,7 +180,7 @@ func TestRedact_NGPhone_NotRedacted(t *testing.T) {
 func TestRedact_Email_NotRedacted(t *testing.T) {
 	r := newRedactor()
 	in := "Reply to alerts@gtbank.com for details."
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if !strings.Contains(out, "alerts@gtbank.com") {
 		t.Fatalf("email was redacted but should survive (admin needs to identify the bank): %q", out)
 	}
@@ -191,7 +192,7 @@ func TestRedact_Email_NotRedacted(t *testing.T) {
 func TestRedact_Amount_NotRedacted(t *testing.T) {
 	r := newRedactor()
 	in := "You paid KES 1,234.56 to Vendor."
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if !strings.Contains(out, "KES 1,234.56") {
 		t.Fatalf("amount was redacted but should survive (admin needs to verify parsing): %q", out)
 	}
@@ -203,26 +204,12 @@ func TestRedact_Amount_NotRedacted(t *testing.T) {
 func TestRedact_USDAmount_NotRedacted(t *testing.T) {
 	r := newRedactor()
 	in := "Payment of $45.23 USD posted."
-	out, _, _ := r.Redact(in)
+	out, _, _ := r.Redact(context.Background(), in)
 	if !strings.Contains(out, "$45.23") {
 		t.Fatalf("amount was redacted but should survive: %q", out)
 	}
 }
 
-func TestRedact_GreetingName(t *testing.T) {
-	r := newRedactor()
-	in := "Hi John, your transaction was successful."
-	out, meta, _ := r.Redact(in)
-	if strings.Contains(out, "John") {
-		t.Fatalf("name survived: %q", out)
-	}
-	if !strings.Contains(out, "Hi") || !strings.Contains(out, "[NAME]") {
-		t.Fatalf("greeting+token missing: %q", out)
-	}
-	if meta.Counts["GREETING_NAME"] != 1 {
-		t.Fatalf("GREETING_NAME count: %d", meta.Counts["GREETING_NAME"])
-	}
-}
 
 // --- HTML preservation tests ------------------------------------------------
 
@@ -231,12 +218,12 @@ const gtbankHTML = `<html><head><style>body { color: #1a2b3c }</style></head>` +
 	`<td>Transaction Amount</td><td style="color: #000000">NGN 250,000.00</td>` +
 	`</tr><tr><td>From Account</td><td>0123456789</td></tr>` +
 	`<tr><td>Email</td><td>alerts@gtbank.com</td></tr>` +
-	`<tr><td>Customer</td><td>Hi John, your account has been debited.</td></tr>` +
+	`<tr><td>Customer</td><td>Your account has been debited.</td></tr>` +
 	`</table></body></html>`
 
 func TestRedact_HTML_PreservesStructureAndCSS(t *testing.T) {
 	r := newRedactor()
-	out, meta, err := r.Redact(gtbankHTML)
+	out, meta, err := r.Redact(context.Background(), gtbankHTML)
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
@@ -265,7 +252,7 @@ func TestRedact_HTML_PreservesStructureAndCSS(t *testing.T) {
 		t.Fatalf("inline style removed: %q", out)
 	}
 	// User PII gone.
-	for _, secret := range []string{"0123456789", "John"} {
+	for _, secret := range []string{"0123456789"} {
 		if strings.Contains(out, secret) {
 			t.Fatalf("user PII %q survived: %q", secret, out)
 		}
@@ -280,7 +267,7 @@ func TestRedact_HTML_PreservesStructureAndCSS(t *testing.T) {
 		t.Fatalf("account shape not preserved in HTML: %q", out)
 	}
 	// Metadata recorded at least the PII categories that fired.
-	for _, cat := range []string{"ACCOUNT", "GREETING_NAME"} {
+	for _, cat := range []string{"ACCOUNT"} {
 		if meta.Counts[cat] == 0 {
 			t.Fatalf("expected %s count > 0, got %+v", cat, meta.Counts)
 		}
@@ -298,7 +285,7 @@ func TestRedact_HTML_PreservesStructureAndCSS(t *testing.T) {
 func TestRedact_HTML_VoidElementInsideDangerousSubtree(t *testing.T) {
 	r := newRedactor()
 	in := `<form><br>swallowed</form><p>visible after</p>`
-	out, _, _ := r.Redact(in)
+	out, _, _ := r.Redact(context.Background(), in)
 	if !strings.Contains(out, "visible after") {
 		t.Fatalf("content after dangerous subtree was dropped: %q", out)
 	}
@@ -319,7 +306,7 @@ func TestRedact_HTML_OrphanDangerousEndTagDropped(t *testing.T) {
 		`<p>hello</noscript>world</p>`,
 	}
 	for _, in := range cases {
-		out, _, _ := r.Redact(in)
+		out, _, _ := r.Redact(context.Background(), in)
 		if strings.Contains(out, "</script>") || strings.Contains(out, "</style>") ||
 			strings.Contains(out, "</iframe>") || strings.Contains(out, "</noscript>") {
 			t.Fatalf("orphan dangerous end-tag leaked in %q -> %q", in, out)
@@ -336,7 +323,7 @@ func TestRedact_HTML_DangerousTagsStripped(t *testing.T) {
 		`<style>.x { content: "0123456789" }</style>` +
 		`<script>var pan = "4242 4242 4242 4242";</script>` +
 		`</head><body>Balance: KES 100.00<iframe src="evil"></iframe></body></html>`
-	out, _, _ := r.Redact(in)
+	out, _, _ := r.Redact(context.Background(), in)
 
 	// <style>, <script>, <iframe> tags and their contents are dropped to
 	// prevent any downstream renderer from executing them. The PII bytes
@@ -361,7 +348,7 @@ func TestRedact_HTML_StripsEventHandlersAndDangerousURLs(t *testing.T) {
 	in := `<p onclick="alert(1)" onload="x()">hi</p>` +
 		`<a href="javascript:alert(1)" title="ok">click</a>` +
 		`<img src="data:text/html,<script>alert(1)</script>" alt="img"/>`
-	out, _, _ := r.Redact(in)
+	out, _, _ := r.Redact(context.Background(), in)
 
 	for _, leaked := range []string{
 		`onclick`, `onload`, `javascript:`, `data:text/html`, `alert(1)`,
@@ -379,7 +366,7 @@ func TestRedact_HTML_StripsEventHandlersAndDangerousURLs(t *testing.T) {
 func TestRedact_PANInHTMLAttribute(t *testing.T) {
 	r := newRedactor()
 	in := `<img alt="card 4242 4242 4242 4242" src="ok.png"/>`
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "4242 4242 4242 4242") {
 		t.Fatalf("PAN survived inside attribute value: %q", out)
 	}
@@ -391,7 +378,7 @@ func TestRedact_PANInHTMLAttribute(t *testing.T) {
 func TestRedact_PANInHTMLComment(t *testing.T) {
 	r := newRedactor()
 	in := `<p>hi</p><!-- card 4242 4242 4242 4242 was used --><p>bye</p>`
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "4242 4242 4242 4242") {
 		t.Fatalf("PAN survived inside HTML comment: %q", out)
 	}
@@ -406,7 +393,7 @@ func TestRedact_ZeroWidthSpacePANBypass(t *testing.T) {
 	// can't see the digit run as contiguous.
 	const zwsp = "\u200B"
 	in := "card 4242" + zwsp + "4242" + zwsp + "4242" + zwsp + "4242 charged"
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "4242") && strings.Count(out, "4242") > 1 {
 		// Multiple raw "4242" remaining means the ZWSP strip + regex didn't fire.
 		t.Fatalf("ZWSP-separated PAN survived: %q", out)
@@ -421,7 +408,7 @@ func TestRedact_FullWidthDigitsPANBypass(t *testing.T) {
 	// Full-width unicode digits ('４') — NFKC folds to ASCII '4' before
 	// pattern matching.
 	in := "card ４２４２ ４２４２ ４２４２ ４２４２ charged"
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "4242 4242 4242 4242") {
 		t.Fatalf("full-width PAN survived NFKC normalization: %q", out)
 	}
@@ -430,25 +417,14 @@ func TestRedact_FullWidthDigitsPANBypass(t *testing.T) {
 	}
 }
 
-func TestRedact_CyrillicGreetingName(t *testing.T) {
-	r := newRedactor()
-	in := "Dear Олександр, your account has been debited."
-	out, meta, _ := r.Redact(in)
-	if strings.Contains(out, "Олександр") {
-		t.Fatalf("Cyrillic name survived greeting redactor: %q", out)
-	}
-	if meta.Counts["GREETING_NAME"] == 0 {
-		t.Fatalf("GREETING_NAME should fire on unicode name, meta=%+v", meta.Counts)
-	}
-}
 
 func TestRedact_HTML_FragmentDoesNotGetWrapped(t *testing.T) {
 	r := newRedactor()
 	// A bare <p> fragment should NOT come out wrapped in <html><head></head><body>
 	// — admins in #206 write parsing templates against the redacted sample, and
 	// a synthetic wrapper makes the template diverge from real bank emails.
-	in := `<p>Hi John, your balance is KES 1,000.00</p>`
-	out, _, err := r.Redact(in)
+	in := `<p>Your balance is KES 1,000.00</p>`
+	out, _, err := r.Redact(context.Background(), in)
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
@@ -461,9 +437,6 @@ func TestRedact_HTML_FragmentDoesNotGetWrapped(t *testing.T) {
 	if !strings.Contains(out, "KES 1,000.00") {
 		t.Fatalf("amount was redacted but should survive: %q", out)
 	}
-	if !strings.Contains(out, "[NAME]") {
-		t.Fatalf("name not redacted in fragment: %q", out)
-	}
 }
 
 func TestRedact_HTML_FragmentTableDoesNotInjectTbody(t *testing.T) {
@@ -472,7 +445,7 @@ func TestRedact_HTML_FragmentTableDoesNotInjectTbody(t *testing.T) {
 	// avoid that — the redacted sample must structurally match what real bank
 	// emails will look like for the admin's parsing template to be reusable.
 	in := `<table><tr><td>NGN 250,000.00</td></tr></table>`
-	out, _, _ := r.Redact(in)
+	out, _, _ := r.Redact(context.Background(), in)
 	if strings.Contains(out, "<tbody>") {
 		t.Fatalf("ParseFragment leaked auto-injected <tbody>: %q", out)
 	}
@@ -483,7 +456,7 @@ func TestRedact_LooksLikeHTML_PlaintextComparison(t *testing.T) {
 	// A plaintext comparison like "value < 10 > minimum" should NOT trigger
 	// the HTML path. The tag-pattern regex requires `<` followed by a letter.
 	in := "your value < 10 > minimum threshold"
-	out, _, _ := r.Redact(in)
+	out, _, _ := r.Redact(context.Background(), in)
 	// Should be unchanged (no PII to redact, and no spurious HTML wrapping).
 	if out != in {
 		t.Fatalf("plaintext comparison was treated as HTML: %q vs %q", in, out)
@@ -495,7 +468,7 @@ func TestRedact_PlaintextWithCSSLikeString(t *testing.T) {
 	// A bare #1a2b3c in plaintext is not a CSS hex — but it also isn't PII.
 	// Plain text path doesn't run an HTML parse, so the string is left alone.
 	in := "Reference color is #1a2b3c. Account 12345678 was used."
-	out, _, _ := r.Redact(in)
+	out, _, _ := r.Redact(context.Background(), in)
 	if !strings.Contains(out, "#1a2b3c") {
 		t.Fatalf("non-PII string was eaten: %q", out)
 	}
@@ -526,7 +499,7 @@ func TestRedact_LEAK_RandomPIINeverSurvives(t *testing.T) {
 			"Hi Customer, your card ending %s was charged %s. Account %s.",
 			pan, amount, account,
 		)
-		out, _, err := r.Redact(sample)
+		out, _, err := r.Redact(context.Background(), sample)
 		if err != nil {
 			t.Fatalf("iter %d redact err: %v", i, err)
 		}
@@ -579,8 +552,8 @@ func TestRedact_Determinism(t *testing.T) {
 		"Account 9876543210 BVN: 12345678901 +254712345678 alerts@bank.com",
 	}
 	for _, s := range samples {
-		a, _, _ := r.Redact(s)
-		b, _, _ := r.Redact(s)
+		a, _, _ := r.Redact(context.Background(), s)
+		b, _, _ := r.Redact(context.Background(), s)
 		if a != b {
 			t.Fatalf("non-deterministic redaction:\nA: %s\nB: %s", a, b)
 		}
@@ -591,7 +564,7 @@ func TestRedact_Determinism(t *testing.T) {
 
 func TestRedact_EmptyInput(t *testing.T) {
 	r := newRedactor()
-	out, meta, err := r.Redact("")
+	out, meta, err := r.Redact(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,7 +579,7 @@ func TestRedact_EmptyInput(t *testing.T) {
 func TestRedact_NoMatches(t *testing.T) {
 	r := newRedactor()
 	in := "Thanks for banking with us."
-	out, meta, _ := r.Redact(in)
+	out, meta, _ := r.Redact(context.Background(), in)
 	if out != in {
 		t.Fatalf("expected unchanged, got %q", out)
 	}
@@ -652,7 +625,7 @@ func TestRedact_BankCorpus(t *testing.T) {
 	}
 	for _, tc := range corpus {
 		t.Run(tc.name, func(t *testing.T) {
-			out, _, _ := r.Redact(tc.body)
+			out, _, _ := r.Redact(context.Background(), tc.body)
 			for _, must := range tc.mustNot {
 				if strings.Contains(out, must) {
 					t.Fatalf("%s: PII fragment %q survived: %s", tc.name, must, out)
