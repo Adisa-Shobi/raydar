@@ -57,9 +57,9 @@ resource "digitalocean_app" "raydar_api" {
 
     service {
       name               = "ml-worker"
-      internal_ports     = [8763]
+      http_port          = 8763
       instance_count     = 1
-      instance_size_slug = "professional-m-1vcpu-8gb" # ML inference requires more RAM
+      instance_size_slug = "apps-s-2vcpu-4gb" # ML inference requires more RAM
 
       log_destination {
         name = "betterstack-logs"
@@ -70,7 +70,7 @@ resource "digitalocean_app" "raydar_api" {
 
       image {
         registry_type = "DOCR"
-        repository    = "ml-worker"
+        repository    = "${var.app_name}-ml-worker"
         tag           = "latest"
 
         deploy_on_push {
@@ -94,6 +94,30 @@ resource "digitalocean_app" "raydar_api" {
       env {
         key   = "GLINER_MODEL"
         value = "fastino/gliner2-base-v1"
+      }
+    }
+
+    ingress {
+      rule {
+        component {
+          name = "api"
+        }
+        match {
+          path {
+            prefix = "/"
+          }
+        }
+      }
+      rule {
+        component {
+          name                 = "ml-worker"
+          preserve_path_prefix = false
+        }
+        match {
+          path {
+            prefix = "/ml"
+          }
+        }
       }
     }
   }
