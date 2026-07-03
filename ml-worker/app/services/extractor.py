@@ -15,9 +15,14 @@ class GLiNERService:
 
     def load_model(self):
         if not self._model:
-            print(f"Loading {MODEL_NAME}...", flush=True)
-            self._model = GLiNER2.from_pretrained(MODEL_NAME, trust_remote_code=False)
-            print("Model loaded and ready.", flush=True)
+            with self._lock:
+                # Double-check inside the lock to prevent a race condition
+                if not self._model:
+                    print(f"Loading {MODEL_NAME}...", flush=True)
+                    self._model = GLiNER2.from_pretrained(
+                        MODEL_NAME, trust_remote_code=False
+                    )
+                    print("Model loaded and ready.", flush=True)
 
     def unload_model(self):
         self._model = None
