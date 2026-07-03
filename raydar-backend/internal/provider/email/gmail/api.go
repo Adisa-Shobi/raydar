@@ -98,8 +98,12 @@ func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string
 			} `json:"body"`
 		} `json:"payload"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
-		return nil, domain.NewInternalError(ProviderName, "GetMessage", err)
+	// Hardening: validate payload size before downloading into memory.
+	// If the payload exceeds the limit, the LimitReader stops and NewDecoder fails with an error,
+	// effectively dropping the JSON payload mid-stream without allocating massive buffers.
+	limitReader := io.LimitReader(resp.Body, domain.MaxEmailPayloadBytes)
+	if err := json.NewDecoder(limitReader).Decode(&raw); err != nil {
+		return nil, domain.NewInternalError(ProviderName, "GetMessage", fmt.Errorf("decode failed (possibly exceeds size limit): %w", err))
 	}
 
 	msg := &domain.EmailMessage{

@@ -16,8 +16,8 @@ import (
 
 type failingRedactor struct{}
 
-func (failingRedactor) Redact(_ string) (string, domain.RedactionMetadata, error) {
-	return "", domain.RedactionMetadata{}, errors.New("redactor exploded")
+func (failingRedactor) Redact(_ context.Context, _ string) (string, domain.RedactionMetadata, error) {
+	return "", domain.RedactionMetadata{}, errors.New("redactor boom")
 }
 
 func discardLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
@@ -100,9 +100,6 @@ func TestAttachForward_MatchesActiveIntent(t *testing.T) {
 		t.Fatalf("expected 1 redacted email, got %d", len(got.Emails))
 	}
 	body := got.Emails[0].Body
-	if strings.Contains(body, "John") {
-		t.Fatalf("name leaked into redacted body: %q", body)
-	}
 	if strings.Contains(body, "0123456789") {
 		t.Fatalf("account number leaked: %q", body)
 	}

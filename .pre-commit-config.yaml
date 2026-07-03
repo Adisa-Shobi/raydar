@@ -48,3 +48,23 @@ repos:
       files: ^raydar-admin/.*\.(ts|tsx)$
       require_serial: true
       pass_filenames: false
+
+    - id: ml-worker-ruff-format
+      name: ml-worker-ruff-format
+      description: Auto-format ml-worker python files
+      entry: bash -c 'cd ml-worker && uv run ruff format .'
+      language: system
+      types: [python]
+      files: ^ml-worker/
+      require_serial: true
+      pass_filenames: false
+
+    - id: ml-worker-ruff-check
+      name: ml-worker-ruff-check
+      description: Auto-fix and lint ml-worker python files
+      entry: bash -c 'cd ml-worker && uv run ruff check . --fix'
+      language: system
+      types: [python]
+      files: ^ml-worker/
+      require_serial: true
+      pass_filenames: false
