@@ -15,6 +15,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/provider/email"
 	"github.com/shobi/raydar-backend/internal/repository/parsingfailure"
 	"github.com/shobi/raydar-backend/internal/service"
+	"github.com/shobi/raydar-backend/internal/core/access"
 )
 
 // ProcessJob fetches and processes emails for a single connected account.
@@ -201,6 +202,11 @@ func (s *Service) runAsAdminIfPool(ctx context.Context, fn func(context.Context)
 	return rls.RunAsAdminIfPool(ctx, s.pool, fn)
 }
 
+const (
+	parsingMethodTemplate = "template"
+	parsingMethodAI       = "ai"
+)
+
 // processMessages fetches, parses, and persists a batch of message stubs.
 // Duplicate email_message_ids are handled by the DB unique constraint.
 func (s *Service) processMessages(
@@ -214,6 +220,9 @@ func (s *Service) processMessages(
 ) int {
 	var processed int
 	templateCache := make(map[string]*domain.ParsingTemplate)
+	
+	canUseAI := s.accessGate != nil && s.accessGate.CanAccess(ctx, userID, access.PlusAi)
+
 	for _, stub := range messages {
 		msg, provErr := p.GetMessage(ctx, accessToken, stub.MessageID)
 		if provErr != nil {
@@ -227,6 +236,14 @@ func (s *Service) processMessages(
 			continue
 		}
 
+		// Security: Drop messages exceeding the size limit to prevent HTML parsing bombs / memory exhaustion.
+		// (This serves as a secondary fallback if the provider didn't enforce it upstream).
+		if len(msg.Body) > domain.MaxEmailPayloadBytes || len(msg.BodyHTML) > domain.MaxEmailPayloadBytes {
+			log.WarnContext(ctx, "dropping massive email payload to prevent parsing bomb",
+				"message_id", msg.MessageID, "body_size", len(msg.Body), "html_size", len(msg.BodyHTML))
+			continue
+		}
+
 		normalizedFrom := extractEmailAddr(msg.From)
 		senderCfg, ok := configByEmail[normalizedFrom]
 		if !ok {
@@ -235,36 +252,66 @@ func (s *Service) processMessages(
 			continue
 		}
 
-		if senderCfg.TemplateID == nil {
-			log.DebugContext(ctx, "sender config has no template",
-				"message_id", msg.MessageID, "sender_config_id", senderCfg.ID)
-			continue
-		}
+		var extracted *domain.ExtractedTransaction
+		var parseErr error
+		var parsingMethod string
+		var category string
+		var templateID *string
 
-		tmpl, ok := templateCache[*senderCfg.TemplateID]
-		if !ok {
-			t, tplErr := s.templateSvc.Get(ctx, *senderCfg.TemplateID)
-			if tplErr != nil {
-				log.WarnContext(ctx, "failed to fetch template",
-					"message_id", msg.MessageID, "template_id", *senderCfg.TemplateID, "error", tplErr)
+		if senderCfg.TemplateID != nil {
+			tmpl, ok := templateCache[*senderCfg.TemplateID]
+			if !ok {
+				t, tplErr := s.templateSvc.Get(ctx, *senderCfg.TemplateID)
+				if tplErr != nil {
+					log.WarnContext(ctx, "failed to fetch template",
+						"message_id", msg.MessageID, "template_id", *senderCfg.TemplateID, "error", tplErr)
+					continue
+				}
+				tmpl = t
+				templateCache[*senderCfg.TemplateID] = tmpl
+			}
+
+			extracted, parseErr = parser.Parse(msg, tmpl)
+			if parseErr != nil {
+				log.WarnContext(ctx, "template parse failed",
+					"message_id", msg.MessageID, "error", parseErr)
+				s.recordFailure(ctx, tmpl.ID, senderCfg.ID, msg.MessageID, parseErr)
 				continue
 			}
-			tmpl = t
-			templateCache[*senderCfg.TemplateID] = tmpl
-		}
-
-		extracted, parseErr := parser.Parse(msg, tmpl)
-		if parseErr != nil {
-			log.WarnContext(ctx, "template parse failed",
-				"message_id", msg.MessageID, "error", parseErr)
-			s.recordFailure(ctx, tmpl.ID, senderCfg.ID, msg.MessageID, parseErr)
-			continue
+			templateID = &tmpl.ID
+			parsingMethod = parsingMethodTemplate
+			category = domain.CategoryOrDefault(tmpl.CategoryDefault)
+		} else {
+			// AI fallback path
+			if !canUseAI {
+				log.DebugContext(ctx, "sender config has no template and user lacks AI entitlement",
+					"message_id", msg.MessageID, "sender_config_id", senderCfg.ID)
+				continue
+			}
+			if s.txnParser == nil {
+				log.WarnContext(ctx, "transaction parser not configured for AI parsing",
+					"message_id", msg.MessageID)
+				continue
+			}
+			body := msg.BodyHTML
+			if body == "" {
+				body = msg.Body
+			}
+			extracted, parseErr = s.txnParser.ParseTransaction(ctx, body)
+			if parseErr != nil {
+				log.WarnContext(ctx, "AI parse failed",
+					"message_id", msg.MessageID, "error", parseErr)
+				s.recordFailure(ctx, "", senderCfg.ID, msg.MessageID, parseErr)
+				continue
+			}
+			parsingMethod = parsingMethodAI
+			category = domain.CategoryOrDefault(nil)
 		}
 
 		txn, createErr := s.transactionRepo.Create(ctx, domain.CreateTransactionParams{
 			UserID:                userID,
 			SenderConfigurationID: senderCfg.ID,
-			TemplateID:            *senderCfg.TemplateID,
+			TemplateID:            templateID,
 			EmailMessageID:        msg.MessageID,
 			Amount:                extracted.Amount,
 			OriginalCurrency:      extracted.Currency,
@@ -276,8 +323,8 @@ func (s *Service) processMessages(
 			IsRecurring:           extracted.IsRecurring,
 			TransactionType:       extracted.TransactionType,
 			ConfidenceScore:       extracted.Confidence,
-			ParsingMethod:         "template",
-			Category:              domain.CategoryOrDefault(tmpl.CategoryDefault),
+			ParsingMethod:         parsingMethod,
+			Category:              category,
 		})
 		if createErr != nil {
 			log.ErrorContext(ctx, "failed to create transaction",
@@ -323,8 +370,12 @@ func (s *Service) recordFailure(ctx context.Context, templateID, senderConfigID,
 	case strings.HasPrefix(errMsg, "resolve currency"):
 		errorType = "currency"
 	}
+	var tID *string
+	if templateID != "" {
+		tID = &templateID
+	}
 	if err := s.failureRepo.Insert(ctx, parsingfailure.Failure{
-		TemplateID:            templateID,
+		TemplateID:            tID,
 		SenderConfigurationID: senderConfigID,
 		EmailMessageID:        messageID,
 		ErrorType:             errorType,

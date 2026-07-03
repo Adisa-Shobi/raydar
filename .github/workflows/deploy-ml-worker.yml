@@ -1,0 +1,26 @@
+name: Deploy Raydar ML Worker
+
+on:
+  push:
+    branches: [ main ]
+    paths: ['ml-worker/**']
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install doctl
+        uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+
+      - name: Build and push to DOCR
+        run: |
+          doctl registry login --expiry-seconds 600
+          IMAGE=registry.digitalocean.com/${{ secrets.APP_NAME }}-registry/${{ secrets.APP_NAME }}-ml-worker
+          docker build -t $IMAGE:${GITHUB_SHA::7} -t $IMAGE:latest ./ml-worker
+          docker push $IMAGE:${GITHUB_SHA::7}
+          docker push $IMAGE:latest

@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"regexp"
 	"sort"
@@ -25,6 +26,11 @@ var dangerousTags = map[string]bool{
 	"link": true, "meta": true,
 }
 
+// isDangerousTag returns true if the given tag (e.g. "script") is dangerous.
+func isDangerousTag(tag string) bool {
+	return dangerousTags[strings.ToLower(tag)]
+}
+
 const dangerousAttrPrefix = "on" // onclick, onload, …
 
 var dangerousURLSchemes = []string{"javascript:", "data:text/html", "vbscript:"}
@@ -42,7 +48,7 @@ var zeroWidthRunes = map[rune]bool{
 // context (amounts, emails, phones, dates, references) so admins can author
 // parsing templates against the sample. Masks are shape-preserving.
 type PIIRedactor interface {
-	Redact(text string) (string, domain.RedactionMetadata, error)
+	Redact(ctx context.Context, text string) (string, domain.RedactionMetadata, error)
 }
 
 type redactRule struct {
@@ -60,7 +66,7 @@ func NewRegexPIIRedactor() PIIRedactor {
 	return &regexRedactor{rules: defaultRules()}
 }
 
-func (r *regexRedactor) Redact(text string) (string, domain.RedactionMetadata, error) {
+func (r *regexRedactor) Redact(ctx context.Context, text string) (string, domain.RedactionMetadata, error) {
 	meta := domain.RedactionMetadata{Counts: map[string]int{}}
 
 	// NFKC folds full-width digits to ASCII and the strip collapses
@@ -330,16 +336,6 @@ func defaultRules() []redactRule {
 			Re:   regexp.MustCompile(`(?i)\b(account|a/c|acct?|from\s+account|to\s+account)\b([^\d]{0,40})(\d{8,17})\b`),
 			Mask: maskContextAccount,
 		},
-		// Greeting-line names. \p{L} so Cyrillic/accented names match;
-		// Go's \b is ASCII-only, hence the (^|\s) anchor.
-		{
-			Name: "GREETING_NAME",
-			// ponytail: 5-part cap; raise if real names exceed it.
-			// Group 5 anchors to a punctuation delimiter or end-of-line so running
-			// prose ("Hello Customer your account...") is never consumed as a name.
-			Re: regexp.MustCompile(`(?im)(^|\s)(Hi|Hello|Dear)(\s+(?:Mr\.?|Mrs\.?|Ms\.?|Miss|Dr\.?)?\s*)(\p{L}+(?:[ \t-]\p{L}+){0,4})([,!?]|[ \t]*$)`),
-			Mask: maskGreetingName,
-		},
 	}
 }
 
@@ -414,13 +410,6 @@ func maskContextAccount(match string, groups []string) string {
 	return groups[1] + groups[2] + strings.Repeat("X", len(groups[3]))
 }
 
-// maskGreetingName: 1=anchor, 2=greeting, 3=honorific, 4=name, 5=delimiter.
-func maskGreetingName(_ string, groups []string) string {
-	if len(groups) < 6 {
-		return "[NAME]"
-	}
-	return groups[1] + groups[2] + groups[3] + "[NAME]" + groups[5]
-}
 
 // luhnValid filters PAN false positives: a 16-digit account that doesn't
 // luhn-validate falls through to the ACCOUNT rule.

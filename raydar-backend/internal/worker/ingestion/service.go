@@ -15,6 +15,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/repository/senderconfig"
 	"github.com/shobi/raydar-backend/internal/repository/transaction"
 	"github.com/shobi/raydar-backend/internal/service"
+	"github.com/shobi/raydar-backend/internal/core/access"
 )
 
 const (
@@ -56,6 +57,9 @@ type Service struct {
 	// Optional template-submission fork; both nil disables it.
 	submissions  SubmissionIngester
 	extractToken SubmissionTokenExtractor
+
+	accessGate *access.AccessGate
+	txnParser  *service.TransactionParser
 
 	logger *slog.Logger
 }
@@ -99,6 +103,13 @@ func NewService(
 func (s *Service) WithSubmissions(submissions SubmissionIngester, extractor SubmissionTokenExtractor) *Service {
 	s.submissions = submissions
 	s.extractToken = extractor
+	return s
+}
+
+// WithAI wires the AI parsing dependencies.
+func (s *Service) WithAI(accessGate *access.AccessGate, txnParser *service.TransactionParser) *Service {
+	s.accessGate = accessGate
+	s.txnParser = txnParser
 	return s
 }
 

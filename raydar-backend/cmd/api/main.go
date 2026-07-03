@@ -26,6 +26,8 @@ import (
 	"github.com/shobi/raydar-backend/internal/provider/notification/fcm"
 	"github.com/shobi/raydar-backend/internal/provider/oauth"
 	googleOAuth "github.com/shobi/raydar-backend/internal/provider/oauth/google"
+	"github.com/shobi/raydar-backend/internal/provider/extractor"
+	"github.com/shobi/raydar-backend/internal/provider/extractor/mlworker"
 	"github.com/shobi/raydar-backend/internal/server"
 )
 
@@ -149,6 +151,22 @@ func run() error {
 		}
 	}
 
+	// Extractor provider (e.g. mlworker). Both URL and token must be set; if
+	// either is missing the sidecar is considered unconfigured and AI features
+	// are disabled for this instance (regex-only PII redaction still applies).
+	extractorProviders := provider.NewRegistry[extractor.Provider]()
+	mlworkerProv, mlErr := mlworker.New(mlworker.Config{
+		BaseURL: cfg.MLWorker.URL,
+		Token:   cfg.MLWorker.SecretToken,
+	})
+	if mlErr != nil {
+		logger.Warn("ml-worker not configured; AI parsing and ML redaction disabled", "reason", mlErr)
+	} else {
+		if err := extractorProviders.Register(mlworker.ProviderName, mlworkerProv); err != nil {
+			return fmt.Errorf("registering extractor provider: %w", err)
+		}
+	}
+
 	srv, err := server.New(server.Deps{
 		Config:                cfg,
 		Logger:                logger,
@@ -162,6 +180,7 @@ func run() error {
 		ExchangeRateProviders: exchangeRateProviders,
 		NotificationProviders: notificationProviders,
 		MailerProviders:       mailerProviders,
+		ExtractorProviders:    extractorProviders,
 	})
 	if err != nil {
 		return fmt.Errorf("creating server: %w", err)
