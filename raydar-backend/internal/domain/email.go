@@ -17,6 +17,10 @@ type EmailMessage struct {
 	InternalID string
 }
 
+// MaxEmailPayloadBytes defines the maximum allowed size for an incoming email payload (1MB).
+// Emails exceeding this size are dropped to prevent memory exhaustion and HTML parser abuse.
+const MaxEmailPayloadBytes = 1 * 1024 * 1024
+
 type PushNotification struct {
 	EmailAddress string
 	HistoryID    uint64

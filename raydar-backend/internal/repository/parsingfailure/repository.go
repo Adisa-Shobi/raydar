@@ -13,7 +13,7 @@ import (
 // Failure represents a single parse failure event.
 type Failure struct {
 	ID                   string
-	TemplateID           string
+	TemplateID           *string
 	SenderConfigurationID string
 	EmailMessageID       string
 	ErrorType            string

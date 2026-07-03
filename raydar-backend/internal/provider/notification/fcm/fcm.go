@@ -27,7 +27,7 @@ type Sender interface {
 }
 
 func New(ctx context.Context, cfg config.FCMConfig) (*Provider, error) {
-	opt := option.WithCredentialsJSON([]byte(cfg.JSONCreds))	
+	opt := option.WithAuthCredentialsJSON(option.ServiceAccount, []byte(cfg.JSONCreds))
 
 	app, err := firebase.NewApp(ctx, nil, opt)
 	if err != nil {

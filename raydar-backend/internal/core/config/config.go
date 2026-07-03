@@ -27,6 +27,12 @@ type Config struct {
 	MailerSenders     MailerSendersConfig
 	FeatureFlags      FeatureFlagsConfig
 	RevenueCat        RevenueCatConfig
+	MLWorker          MLWorkerConfig
+}
+
+type MLWorkerConfig struct {
+	URL         string `env:"ML_WORKER_URL"`
+	SecretToken string `env:"ML_WORKER_SECRET_TOKEN"`
 }
 
 type FeatureFlagsConfig struct {
@@ -98,6 +104,7 @@ func (c *IngestionConfig) Validate() {
 
 type ProviderConfig struct {
 	LLM          string `env:"LLM_PROVIDER"           envDefault:"openai"`
+	Extractor    string `env:"EXTRACTOR_PROVIDER"     envDefault:"mlworker"`
 	ExchangeRate string `env:"EXCHANGE_RATE_PROVIDER"  envDefault:"openexchangerates"`
 	Notification string `env:"NOTIFICATION_PROVIDER"   envDefault:"fcm"`
 	Mailer       string `env:"MAILER_PROVIDER"         envDefault:"resend"`

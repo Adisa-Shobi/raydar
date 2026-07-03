@@ -147,7 +147,7 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 		bodyToRedact = msg.Body
 	}
 	bodyToRedact = truncateUTF8(bodyToRedact, MaxForwardBodyBytes)
-	redactedBody, meta, err := s.redactor.Redact(bodyToRedact)
+	redactedBody, meta, err := s.redactor.Redact(ctx, bodyToRedact)
 	if err != nil {
 		s.logger.ErrorContext(ctx, "pii redaction failed on forwarded email",
 			"intent_id", intent.ID, "message_id", msg.MessageID, "error", err)

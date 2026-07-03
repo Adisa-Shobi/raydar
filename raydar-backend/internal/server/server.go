@@ -37,6 +37,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/otp"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
+	"github.com/shobi/raydar-backend/internal/provider/extractor"
 	"github.com/shobi/raydar-backend/internal/provider/mailer"
 	"github.com/shobi/raydar-backend/internal/provider/revenuecat"
 	adminallowlistRepo "github.com/shobi/raydar-backend/internal/repository/adminallowlist"
@@ -169,6 +170,19 @@ func New(deps Deps) (*Server, error) {
 		categoryHandler.NewHandler(catSvc).RegisterRoutes(api, authH.RequireAuthOrScope(token.ScopeAdminTemplates))
 	}
 
+	// --- Extractor Service ---
+	var extProv extractor.Provider
+	if deps.ExtractorProviders != nil && len(deps.ExtractorProviders.List()) > 0 {
+		ep, err := deps.ExtractorProviders.Get(deps.Config.Providers.Extractor)
+		if err == nil {
+			extProv = ep
+		} else {
+			deps.Logger.Warn("configured extractor provider not found; AI parsing will be disabled", "provider", deps.Config.Providers.Extractor)
+		}
+	} else if deps.Config.Providers.Extractor != "" {
+		deps.Logger.Warn("extractor providers not configured; AI parsing will be disabled", "provider", deps.Config.Providers.Extractor)
+	}
+
 	// --- Exchange Rate Service ---
 	var exchangeRateSvc *service.ExchangeRateService
 	if len(deps.ExchangeRateProviders.List()) > 0 {
@@ -182,6 +196,7 @@ func New(deps Deps) (*Server, error) {
 
 	// --- OAuth + Email domain ---
 	var emailSvc *service.EmailService
+	var ingestionSvc *emailIngestion.Service
 	var ingestionWorker *emailIngestion.Worker
 	var sweepWorker *emailIngestion.SweepWorker
 	var fallbackSweepWorker *emailIngestion.FallbackSweepWorker
@@ -219,7 +234,7 @@ func New(deps Deps) (*Server, error) {
 		// --- Template Submissions (forward-based intake) ---
 		submRepo = templatesubmissionRepo.NewPgRepository(deps.Pool)
 		submissionCleanupWorker = submissioncleanup.NewWorker(submRepo, deps.Pool, deps.Logger)
-		redactor := service.NewRegexPIIRedactor()
+		redactor := service.NewHybridPIIRedactor(extProv, deps.Logger)
 		submSvc := service.NewTemplateSubmissionService(submRepo, redactor, deps.Logger)
 		// Rate limiter sits behind requireAuth, so c.Locals("user") is always set.
 		intentRL := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger).Build(
@@ -309,7 +324,7 @@ func New(deps Deps) (*Server, error) {
 			ingestionMode := deps.Config.Ingestion.Mode
 			queue := emailIngestion.NewRedisQueue(deps.RDB)
 			dirtyFlags := emailIngestion.NewRedisDirtyFlags(deps.RDB)
-			ingestionSvc := emailIngestion.NewService(
+			ingestionSvc = emailIngestion.NewService(
 				deps.Pool,
 				deps.EmailProviders, oauthSvc,
 				repo,
@@ -367,6 +382,10 @@ func New(deps Deps) (*Server, error) {
 		if txnSvc != nil {
 			accessGate := access.NewAccessGate(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger)
 			txnSvc.WithAccessGate(accessGate)
+			if ingestionSvc != nil {
+				transactionParser := service.NewTransactionParser(extProv)
+				ingestionSvc.WithAI(accessGate, transactionParser)
+			}
 		}
 		plusGate := featureGate(
 			deps.FeatureFlags,

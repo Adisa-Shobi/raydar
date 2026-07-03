@@ -13,6 +13,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/social"
 	"github.com/shobi/raydar-backend/internal/provider/email"
 	"github.com/shobi/raydar-backend/internal/provider/exchangerate"
+	"github.com/shobi/raydar-backend/internal/provider/extractor"
 	"github.com/shobi/raydar-backend/internal/provider/mailer"
 	"github.com/shobi/raydar-backend/internal/provider/notification"
 	"github.com/shobi/raydar-backend/internal/provider/oauth"
@@ -37,4 +38,5 @@ type Deps struct {
 	ExchangeRateProviders *provider.Registry[exchangerate.ExchangeRateProvider]
 	NotificationProviders *provider.Registry[notification.NotificationProvider]
 	MailerProviders       *provider.Registry[mailer.MailerProvider]
+	ExtractorProviders    *provider.Registry[extractor.Provider]
 }

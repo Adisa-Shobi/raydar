@@ -47,7 +47,7 @@ type TransactionFilters struct {
 type CreateTransactionParams struct {
 	UserID                string
 	SenderConfigurationID string
-	TemplateID            string
+	TemplateID            *string
 	EmailMessageID        string
 	Amount                float64
 	OriginalCurrency      string

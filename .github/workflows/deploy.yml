@@ -20,7 +20,9 @@ jobs:
       - name: Build and push to DOCR
         run: |
           doctl registry login --expiry-seconds 600
-          docker build --target production -t registry.digitalocean.com/${{ secrets.APP_NAME }}-registry/${{ secrets.APP_NAME }}:latest ./raydar-backend
-          docker push registry.digitalocean.com/${{ secrets.APP_NAME }}-registry/${{ secrets.APP_NAME }}:latest
+          IMAGE=registry.digitalocean.com/${{ secrets.APP_NAME }}-registry/${{ secrets.APP_NAME }}
+          docker build --target production -t $IMAGE:${GITHUB_SHA::7} -t $IMAGE:latest ./raydar-backend
+          docker push $IMAGE:${GITHUB_SHA::7}
+          docker push $IMAGE:latest
 
 
