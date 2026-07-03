@@ -26,7 +26,7 @@ nosetests.xml
 *.pt
 *.bin
 *.safetensors
-models/
+/models/
 
 # Distribution / Packaging
 build/
