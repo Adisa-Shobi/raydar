@@ -1,9 +1,7 @@
 import re
 import unicodedata
 
-# ponytail: Sliding window chunking to handle texts of ANY length
-_CHUNK_SIZE = 1500
-_CHUNK_OVERLAP = 200
+from app.core.config import CHUNK_OVERLAP, CHUNK_SIZE
 
 
 def _normalize_unicode(text: str) -> str:
@@ -37,12 +35,12 @@ def chunk_text(text: str) -> list[str]:
     """
     Splits long text into overlapping chunks to bypass GLiNER's 512-token limit.
     """
-    if len(text) <= _CHUNK_SIZE:
+    if len(text) <= CHUNK_SIZE:
         return [text]
 
     chunks = []
     start = 0
     while start < len(text):
-        chunks.append(text[start : start + _CHUNK_SIZE])
-        start += _CHUNK_SIZE - _CHUNK_OVERLAP
+        chunks.append(text[start : start + CHUNK_SIZE])
+        start += CHUNK_SIZE - CHUNK_OVERLAP
     return chunks

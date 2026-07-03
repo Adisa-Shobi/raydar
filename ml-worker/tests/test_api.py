@@ -58,3 +58,90 @@ def test_validation_error_missing_fields(client, auth_headers):
     payload = {"text": "Missing labels"}
     response = client.post("/v1/extract_entities", headers=auth_headers, json=payload)
     assert response.status_code == 422
+
+
+def test_global_offsets_across_chunks(client, auth_headers, mocker):
+    from app.services.extractor import gliner_service
+
+    call_count = 0
+
+    def side_effect(text, schema_entities, threshold):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return {
+                "entities": {
+                    "person": [
+                        {"text": "Alice", "start": 10, "end": 15, "confidence": 0.9}
+                    ]
+                }
+            }
+        elif call_count == 2:
+            return {
+                "entities": {
+                    "person": [{"text": "Bob", "start": 5, "end": 8, "confidence": 0.8}]
+                }
+            }
+        return {"entities": {}}
+
+    mocker.patch.object(gliner_service, "extract_entities", side_effect=side_effect)
+
+    payload = {"text": "A" * 2000, "labels": {"person": "A human"}}
+
+    response = client.post("/v1/extract_entities", headers=auth_headers, json=payload)
+    assert response.status_code == 200
+
+    entities = response.json()["entities"]
+    assert len(entities) == 2
+
+    alice = next(e for e in entities if e["text"] == "Alice")
+    assert alice["start"] == 10
+    assert alice["end"] == 15
+
+    bob = next(e for e in entities if e["text"] == "Bob")
+    # global_offset for chunk 2 = CHUNK_SIZE (1500) - CHUNK_OVERLAP (200) = 1300
+    # 1300 + 5 = 1305
+    assert bob["start"] == 1305
+    assert bob["end"] == 1308
+
+
+def test_global_offsets_deduplication(client, auth_headers, mocker):
+    from app.services.extractor import gliner_service
+
+    call_count = 0
+
+    def side_effect(text, schema_entities, threshold):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return {
+                "entities": {
+                    "person": [
+                        {"text": "Charlie", "start": 10, "end": 17, "confidence": 0.9}
+                    ]
+                }
+            }
+        elif call_count == 2:
+            return {
+                "entities": {
+                    "person": [
+                        {"text": "Charlie", "start": 5, "end": 12, "confidence": 0.8}
+                    ]
+                }
+            }
+        return {"entities": {}}
+
+    mocker.patch.object(gliner_service, "extract_entities", side_effect=side_effect)
+
+    payload = {"text": "A" * 2000, "labels": {"person": "A human"}}
+
+    response = client.post("/v1/extract_entities", headers=auth_headers, json=payload)
+    assert response.status_code == 200
+
+    entities = response.json()["entities"]
+    assert len(entities) == 1
+
+    charlie = entities[0]
+    assert charlie["text"] == "Charlie"
+    assert charlie["start"] == 10
+    assert charlie["end"] == 17

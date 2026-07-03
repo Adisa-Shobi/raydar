@@ -1,10 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.core.config import THRESHOLD
+from app.core.config import CHUNK_OVERLAP, CHUNK_SIZE, THRESHOLD
 from app.core.security import verify_token
 from app.models.schemas import Entity, ParseRequest, RedactRequest, RedactResponse
 from app.services.extractor import gliner_service
-from app.services.preprocessing import clean_text_for_inference, chunk_text
+from app.services.preprocessing import chunk_text, clean_text_for_inference
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -35,6 +38,8 @@ def extract_entities(req: RedactRequest) -> RedactResponse:
 
     unique_entities: dict[str, Entity] = {}
 
+    global_offset = 0
+
     for chunk in chunks:
         try:
             result = gliner_service.extract_entities(
@@ -42,27 +47,35 @@ def extract_entities(req: RedactRequest) -> RedactResponse:
                 schema_entities=schema_entities,
                 threshold=THRESHOLD,
             )
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Inference failed: {str(e)}")
+        except Exception:
+            logger.exception("Inference failed during entity extraction")
+            raise HTTPException(
+                status_code=500, detail="Inference service encountered an error"
+            )
 
         for type_key, spans in result.get("entities", {}).items():
             original_label = str(label_map.get(type_key) or type_key.upper())
             for span in spans:
                 if isinstance(span, dict):
-                    # We just return the exact string matched by GLiNER
                     entity_text = span.get("text", "").strip()
                     if not entity_text:
                         continue
 
-                    # Deduplicate identical strings
+                    # Calculate global start/end by adding the chunk offset
+                    local_start = span.get("start", 0)
+                    local_end = span.get("end", 0)
+
+                    # Only register the first occurrence to preserve the earliest valid bounds
                     if entity_text not in unique_entities:
                         unique_entities[entity_text] = Entity(
                             label=original_label,
                             text=entity_text,
-                            start=0,  # We no longer track global start/end
-                            end=0,
+                            start=global_offset + local_start,
+                            end=global_offset + local_end,
                             score=round(span.get("confidence", 0.0), 4),
                         )
+
+        global_offset += CHUNK_SIZE - CHUNK_OVERLAP
 
     return RedactResponse(entities=list(unique_entities.values()))
 
@@ -90,7 +103,10 @@ def extract_structured(req: ParseRequest) -> dict:
             text=chunk,
             gliner_schema=gliner_schema,
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Inference failed: {str(e)}")
+    except Exception:
+        logger.exception("Inference failed during structured extraction")
+        raise HTTPException(
+            status_code=500, detail="Inference service encountered an error"
+        )
 
     return result.get("Transaction", {}) if result else {}
