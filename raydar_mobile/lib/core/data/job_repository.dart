@@ -17,13 +17,19 @@ class JobRepository {
       // Backend returns 202 Accepted with Location header for scans
       final location = response.headers.value('Location');
       if (location == null || location.isEmpty) {
-        throw Exception('No Location header received from scan trigger');
+        throw const ApiException(
+          code: 'invalid_response',
+          message: 'No Location header received from scan trigger',
+        );
       }
 
       // Extract job id from location (e.g. /api/v1/job/<id>)
       final segments = Uri.parse(location).pathSegments;
       if (segments.isEmpty) {
-        throw Exception('Invalid Location header format');
+        throw const ApiException(
+          code: 'invalid_response',
+          message: 'Invalid Location header format',
+        );
       }
 
       return segments.last;
