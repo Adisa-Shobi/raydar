@@ -1,6 +1,7 @@
 // Barrel export for shared widgets.
 export 'action_banner.dart';
 export 'email_connect_widgets.dart';
+export 'inline_progress_indicator.dart';
 export 'app_button.dart';
 export 'app_network_image.dart';
 export 'drag_handle.dart';

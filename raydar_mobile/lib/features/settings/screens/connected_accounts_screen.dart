@@ -55,6 +55,7 @@ class _ConnectedAccountsView extends StatelessWidget {
           final cubit = context.read<EmailConnectCubit>();
           final isLoading = state.status == EmailConnectStatus.loading;
           final isChecking = state.status == EmailConnectStatus.checking;
+          final isScanning = state.status == EmailConnectStatus.scanning;
 
           return SingleChildScrollView(
             child: Padding(
@@ -64,7 +65,13 @@ class _ConnectedAccountsView extends StatelessWidget {
                 children: [
                   AppSpacing.verticalXl,
                   if (isChecking) ...[
-                    const ConnectionCheckingIndicator(),
+                    const InlineProgressIndicator(
+                      message: 'Checking connection status...',
+                    ),
+                    AppSpacing.verticalLg,
+                  ],
+                  if (isScanning) ...[
+                    const InlineProgressIndicator(message: 'Scanning inbox...'),
                     AppSpacing.verticalLg,
                   ],
                   ActionBanner(

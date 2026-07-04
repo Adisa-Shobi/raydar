@@ -86,6 +86,14 @@ class _AddSenderView extends StatelessWidget {
               BlocBuilder<AddSenderCubit, AddSenderState>(
                 buildWhen: (prev, curr) => prev.status != curr.status,
                 builder: (context, state) {
+                  if (state.status == AddSenderStatus.scanning) {
+                    return Padding(
+                      padding: EdgeInsets.only(bottom: AppSpacing.lg.h),
+                      child: const InlineProgressIndicator(
+                        message: 'Scanning inbox...',
+                      ),
+                    );
+                  }
                   if (state.status != AddSenderStatus.scanFailed) {
                     return const SizedBox.shrink();
                   }

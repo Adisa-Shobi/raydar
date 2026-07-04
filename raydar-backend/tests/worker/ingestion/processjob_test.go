@@ -82,6 +82,10 @@ func (r *mockTransactionRepo) FindByID(_ context.Context, _ string) (*domain.Tra
 	return nil, nil
 }
 
+func (r *mockTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
+
 func (r *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }
@@ -716,6 +720,12 @@ func (r *conflictTransactionRepo) Create(_ context.Context, _ domain.CreateTrans
 func (r *conflictTransactionRepo) FindByID(_ context.Context, _ string) (*domain.Transaction, error) {
 	return nil, nil
 }
+
+func (r *conflictTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _ string) (bool, error) {
+	// Let the ON CONFLICT test still hit Create, so pretend it doesn't exist yet
+	return false, nil
+}
+
 func (r *conflictTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }

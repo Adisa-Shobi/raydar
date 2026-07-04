@@ -248,6 +248,11 @@ func (r *mockTxnRepo) Create(_ context.Context, _ domain.CreateTransactionParams
 func (r *mockTxnRepo) FindByID(_ context.Context, _ string) (*domain.Transaction, error) {
 	return nil, nil
 }
+
+func (r *mockTxnRepo) ExistsByEmailMessageID(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
+
 func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }

@@ -28,8 +28,8 @@ func NewHandler(scanSvc *service.ScanService, logger *slog.Logger) *Handler {
 	}
 }
 
-func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler) {
-	scanGroup := router.Group("/scan", requireAuth)
+func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler, rateLimit fiber.Handler) {
+	scanGroup := router.Group("/scan", requireAuth, rateLimit)
 	scanGroup.Post("/", h.Scan)
 }
 

@@ -30,6 +30,7 @@ class EmailConnectScreen extends StatelessWidget {
         jobRepository: context.read<JobRepository>(),
         appEventBus: sl<AppEventBus>(),
         jobPoller: sl<JobPoller>(),
+        triggerScanOnSuccess: false,
       ),
       child: const _EmailConnectView(),
     );
@@ -76,7 +77,9 @@ class _EmailConnectView extends StatelessWidget {
                       AppSpacing.verticalLg,
                     ],
                     if (isChecking) ...[
-                      const ConnectionCheckingIndicator(),
+                      const InlineProgressIndicator(
+                        message: 'Checking connection status...',
+                      ),
                       AppSpacing.verticalLg,
                     ],
                     const PrivacyCard(),

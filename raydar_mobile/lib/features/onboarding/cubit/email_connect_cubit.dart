@@ -21,6 +21,7 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
     required JobRepository jobRepository,
     required AppEventBus appEventBus,
     required JobPoller jobPoller,
+    this.triggerScanOnSuccess = true,
   }) : _repository = repository,
        _jobRepository = jobRepository,
        _appEventBus = appEventBus,
@@ -58,6 +59,7 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
   final JobRepository _jobRepository;
   final AppEventBus _appEventBus;
   final JobPoller _jobPoller;
+  final bool triggerScanOnSuccess;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -148,6 +150,7 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
   }
 
   Future<void> _startScan() async {
+    if (!triggerScanOnSuccess) return;
     emit(state.copyWith(status: EmailConnectStatus.scanning, isScanning: true));
     try {
       final jobId = await _jobRepository.startScan();
