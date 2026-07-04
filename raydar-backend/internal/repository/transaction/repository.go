@@ -128,7 +128,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 		return fmt.Sprintf("$%d", argIdx)
 	}
 
-	query := `SELECT ` + txnColumns + ` FROM transactions WHERE user_id = ` + nextArg(userID)
+	query := `SELECT ` + txnColumns + ` FROM transactions WHERE user_id = ` + nextArg(userID) + ` AND review_status != 'rejected'`
 
 	if filters.SenderConfigurationID != "" {
 		query += ` AND sender_configuration_id = ` + nextArg(filters.SenderConfigurationID)
