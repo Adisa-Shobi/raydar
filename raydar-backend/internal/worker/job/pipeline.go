@@ -110,12 +110,12 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 	task := asynq.NewTask(spec.Type, payload)
 	_, err = p.client.EnqueueContext(ctx, task, opts...)
 	if err != nil {
-		if errors.Is(err, asynq.ErrDuplicateTask) {
+		if errors.Is(err, asynq.ErrDuplicateTask) || errors.Is(err, asynq.ErrTaskIDConflict) {
 			// Asynq unique lock exists, but the active pointer does not.
 			// The original JobID cannot be cleanly recovered, so an error is returned.
 			_ = p.statusStore.DeleteActiveJob(ctx, spec.UserID, spec.Type)
 			_ = p.statusStore.Delete(ctx, spec.JobID)
-			return "", err
+			return "", asynq.ErrDuplicateTask
 		}
 		_ = p.statusStore.DeleteActiveJob(ctx, spec.UserID, spec.Type)
 		_ = p.statusStore.Delete(ctx, spec.JobID)
