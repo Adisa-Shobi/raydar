@@ -41,7 +41,7 @@ def test_extract_entities_success(client, auth_headers):
     assert entity["score"] == 0.99
 
 
-def test_extract_structured_success(client, auth_headers):
+def test_extract_structured_legacy_success(client, auth_headers):
     payload = {
         "text": "Tim Cook sent 500.",
         "schema": {"name": {"type": "str", "description": "The sender's name"}},
@@ -52,6 +52,133 @@ def test_extract_structured_success(client, auth_headers):
     data = response.json()
     assert "name" in data
     assert data["name"] == "Tim Cook"
+
+
+def test_extract_structured_with_classifications(client, auth_headers):
+    payload = {
+        "text": "Tim Cook sent 500.",
+        "schema": {"name": {"type": "str", "description": "The sender's name"}},
+        "classifications": {"transaction_type": ["debit", "credit"]},
+    }
+    response = client.post("/v1/extract_structured", headers=auth_headers, json=payload)
+    assert response.status_code == 200
+
+    data = response.json()
+    assert "fields" in data
+    assert data["fields"]["name"] == "Tim Cook"
+    assert "confidences" in data
+    assert data["confidences"]["name"] == 0.99
+    assert "classifications" in data
+    assert data["classifications"]["transaction_type"]["label"] == "debit"
+    assert data["classifications"]["transaction_type"]["confidence"] == 0.95
+
+
+def test_extract_structured_missing_field_and_unresolved_task(
+    client, auth_headers, mocker
+):
+    from app.services.extractor import gliner_service
+
+    mocker.patch.object(
+        gliner_service._model,
+        "extract",
+        return_value={
+            "record": [
+                {
+                    "name": {"text": "Tim Cook", "confidence": 0.99},
+                    "description": None,
+                }
+            ],
+            "transaction_type": {"label": "debit", "confidence": 0.95},
+        },
+    )
+
+    payload = {
+        "text": "Tim Cook sent 500.",
+        "schema": {
+            "name": {"type": "str", "description": "The sender's name"},
+            "description": {"type": "str", "description": "A note"},
+        },
+        "classifications": {
+            "transaction_type": ["debit", "credit"],
+            "category": ["food", "travel"],
+        },
+    }
+    response = client.post("/v1/extract_structured", headers=auth_headers, json=payload)
+    assert response.status_code == 200
+
+    data = response.json()
+    # A field the model didn't find stays in fields but must not carry confidence.
+    assert data["fields"]["description"] is None
+    assert "description" not in data["confidences"]
+    # A requested task the model didn't resolve is omitted entirely.
+    assert "category" not in data["classifications"]
+
+
+def test_extract_structured_merges_across_chunks(client, auth_headers, mocker):
+    from app.services.extractor import gliner_service
+
+    results = [
+        {
+            "record": [
+                {
+                    "name": {"text": "Tim Cook", "confidence": 0.9},
+                    "amount": None,
+                }
+            ],
+            "transaction_type": {"label": "credit", "confidence": 0.4},
+        },
+        {
+            "record": [
+                {
+                    "name": {"text": "T. Cook", "confidence": 0.3},
+                    "amount": {"text": "500", "confidence": 0.95},
+                }
+            ],
+            "transaction_type": {"label": "debit", "confidence": 0.9},
+        },
+    ]
+    mocker.patch.object(gliner_service._model, "extract", side_effect=results)
+
+    payload = {
+        "text": "A" * 2000,  # two chunks
+        "schema": {
+            "name": {"type": "str", "description": "The sender's name"},
+            "amount": {"type": "str", "description": "The amount"},
+        },
+        "classifications": {"transaction_type": ["debit", "credit"]},
+    }
+    response = client.post("/v1/extract_structured", headers=auth_headers, json=payload)
+    assert response.status_code == 200
+
+    data = response.json()
+    # Highest-confidence chunk wins per field.
+    assert data["fields"]["name"] == "Tim Cook"
+    assert data["confidences"]["name"] == 0.9
+    # A field only found past the first chunk is no longer lost.
+    assert data["fields"]["amount"] == "500"
+    assert data["confidences"]["amount"] == 0.95
+    assert data["classifications"]["transaction_type"]["label"] == "debit"
+
+
+def test_extract_structured_validation_errors(client, auth_headers):
+    # Too many tasks
+    payload = {
+        "text": "Tim Cook",
+        "schema": {},
+        "classifications": {f"task_{i}": ["a", "b"] for i in range(10)},
+    }
+    res = client.post("/v1/extract_structured", headers=auth_headers, json=payload)
+    assert res.status_code == 422
+
+    # Too few labels
+    payload["classifications"] = {"task": ["a"]}
+    res = client.post("/v1/extract_structured", headers=auth_headers, json=payload)
+    assert res.status_code == 422
+
+    # Label too long
+    payload["classifications"] = {"task": ["a", "b" * 200]}
+    res = client.post("/v1/extract_structured", headers=auth_headers, json=payload)
+    assert res.status_code == 422
 
 
 def test_validation_error_missing_fields(client, auth_headers):

@@ -2,6 +2,8 @@ package service_test
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"testing"
 
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -13,18 +15,26 @@ import (
 
 func TestTransactionParser_Success(t *testing.T) {
 	fakeExt := &extractorprov.Fake{
-		ExtractStructuredFn: func(ctx context.Context, text string, schema map[string]interface{}) (map[string]interface{}, *domain.ProviderError) {
-			return map[string]interface{}{
-				"merchant_name":    "Amazon",
-				"amount":           25.50,
-				"currency":         "USD",
-				"transaction_type": "debit",
-				"transaction_date": "2023-10-27T10:00:00Z",
+		ExtractStructuredFn: func(ctx context.Context, text string, schema map[string]interface{}, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+			return &domain.StructuredExtraction{
+				Fields: map[string]interface{}{
+					"merchant_name":    "Amazon",
+					"amount":           25.50,
+					"currency":         "USD",
+					"transaction_date": "2023-10-27T10:00:00Z",
+				},
+				Classifications: map[string]domain.ClassificationResult{
+					"transaction_type": {Label: "debit", Confidence: 0.99},
+					"category":         {Label: "Other", Confidence: 0.8},
+				},
+				Confidences: map[string]float64{
+					"amount": 0.9,
+				},
 			}, nil
 		},
 	}
 
-	parser := service.NewTransactionParser(fakeExt)
+	parser := service.NewTransactionParser(fakeExt, nil)
 	tx, err := parser.ParseTransaction(context.Background(), "You spent $25.50 at Amazon")
 
 	require.NoError(t, err)
@@ -33,10 +43,50 @@ func TestTransactionParser_Success(t *testing.T) {
 	assert.Equal(t, 25.50, tx.Amount)
 	assert.Equal(t, "USD", tx.Currency)
 	assert.Equal(t, "debit", tx.TransactionType)
+	// avg(0.9, 0.99, 0.8) * 0.7
+	assert.InDelta(t, 0.6277, tx.Confidence, 0.001)
+}
+
+type countingCategoryRepo struct{ calls int }
+
+func (r *countingCategoryRepo) List(ctx context.Context) ([]domain.TransactionCategory, error) {
+	r.calls++
+	return []domain.TransactionCategory{{ID: "1", Name: "Food & Drink"}, {ID: "2", Name: "Other"}}, nil
+}
+
+func TestTransactionParser_CategoryCache(t *testing.T) {
+	repo := &countingCategoryRepo{}
+	catService := service.NewCategoryService(repo, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	var gotClassifications map[string][]string
+	fakeExt := &extractorprov.Fake{
+		ExtractStructuredFn: func(ctx context.Context, text string, schema map[string]interface{}, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+			gotClassifications = classifications
+			return &domain.StructuredExtraction{
+				Fields: map[string]interface{}{
+					"amount":           25.50,
+					"currency":         "USD",
+					"transaction_date": "2023-10-27T10:00:00Z",
+				},
+				Classifications: map[string]domain.ClassificationResult{
+					"transaction_type": {Label: "debit", Confidence: 0.99},
+				},
+			}, nil
+		},
+	}
+
+	parser := service.NewTransactionParser(fakeExt, catService)
+	for i := 0; i < 3; i++ {
+		_, err := parser.ParseTransaction(context.Background(), "You spent $25.50 at Amazon")
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, 1, repo.calls, "categories should be fetched once and cached")
+	assert.Equal(t, []string{"Food & Drink", "Other"}, gotClassifications["category"])
 }
 
 func TestTransactionParser_NilProvider(t *testing.T) {
-	parser := service.NewTransactionParser(nil)
+	parser := service.NewTransactionParser(nil, nil)
 	tx, err := parser.ParseTransaction(context.Background(), "You spent $25.50 at Amazon")
 
 	require.Error(t, err)

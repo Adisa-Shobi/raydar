@@ -111,6 +111,10 @@ func New(deps Deps) (*Server, error) {
 	var uSettingsSvc *service.UserSettingsService
 	var accountSvc *service.AccountService
 	var accountPurgeWorker *accountpurge.Worker
+
+	catRepo := categoryRepo.NewPgRepository(deps.Pool)
+	catSvc := service.NewCategoryService(catRepo, deps.Logger)
+
 	if deps.AuthProvider != nil {
 		var mailerProv mailer.MailerProvider
 		if deps.MailerProviders != nil && len(deps.MailerProviders.List()) > 0 {
@@ -165,8 +169,6 @@ func New(deps Deps) (*Server, error) {
 		currencyHandler.NewHandler(curSvc).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Transaction categories (read-only) ---
-		catRepo := categoryRepo.NewPgRepository(deps.Pool)
-		catSvc := service.NewCategoryService(catRepo, deps.Logger)
 		categoryHandler.NewHandler(catSvc).RegisterRoutes(api, authH.RequireAuthOrScope(token.ScopeAdminTemplates))
 	}
 
@@ -383,7 +385,7 @@ func New(deps Deps) (*Server, error) {
 			accessGate := access.NewAccessGate(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger)
 			txnSvc.WithAccessGate(accessGate)
 			if ingestionSvc != nil {
-				transactionParser := service.NewTransactionParser(extProv)
+				transactionParser := service.NewTransactionParser(extProv, catSvc)
 				ingestionSvc.WithAI(accessGate, transactionParser)
 			}
 		}

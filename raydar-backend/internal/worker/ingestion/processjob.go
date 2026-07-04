@@ -305,7 +305,7 @@ func (s *Service) processMessages(
 				continue
 			}
 			parsingMethod = parsingMethodAI
-			category = domain.CategoryOrDefault(nil)
+			category = domain.CategoryOrDefault(&extracted.Category)
 		}
 
 		txn, createErr := s.transactionRepo.Create(ctx, domain.CreateTransactionParams{
