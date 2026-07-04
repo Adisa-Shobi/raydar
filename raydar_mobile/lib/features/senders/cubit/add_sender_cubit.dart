@@ -1,14 +1,55 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/utils/app_logger.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/features/senders/cubit/add_sender_state.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
+import 'package:raydar_mobile/core/events/app_event.dart';
 
 class AddSenderCubit extends Cubit<AddSenderState> {
-  AddSenderCubit({required SenderRepository repository})
-    : _repository = repository,
-      super(const AddSenderState());
+  AddSenderCubit({
+    required SenderRepository repository,
+    required JobRepository jobRepository,
+    required AppEventBus appEventBus,
+    required JobPoller jobPoller,
+  }) : _repository = repository,
+       _jobRepository = jobRepository,
+       _appEventBus = appEventBus,
+       _jobPoller = jobPoller,
+       super(const AddSenderState()) {
+    _jobPoller.statusStream.listen(
+      (status) {
+        if (isClosed) return;
+        if (status.status == 'completed') {
+          _appEventBus.emit(const DataRefreshRequestedEvent());
+          emit(state.copyWith(status: AddSenderStatus.success));
+        } else if (status.status == 'failed') {
+          emit(
+            state.copyWith(
+              status: AddSenderStatus.scanFailed,
+              errorMessage: status.error ?? 'Scan failed',
+            ),
+          );
+        }
+      },
+      onError: (e) {
+        if (isClosed) return;
+        emit(
+          state.copyWith(
+            status: AddSenderStatus.scanFailed,
+            errorMessage: e.toString(),
+          ),
+        );
+      },
+    );
+  }
 
   final SenderRepository _repository;
+  final JobRepository _jobRepository;
+  final AppEventBus _appEventBus;
+  final JobPoller _jobPoller;
 
   void updateProviderName(String value) {
     emit(state.copyWith(providerName: value));
@@ -30,15 +71,32 @@ class AddSenderCubit extends Cubit<AddSenderState> {
         emailPattern: state.emailPattern.trim(),
       );
       if (isClosed) return;
-      emit(state.copyWith(status: AddSenderStatus.success));
+
+      emit(state.copyWith(status: AddSenderStatus.scanning));
+
+      final jobId = await _jobRepository.startScan();
+      if (isClosed) return;
+
+      _jobPoller.start(jobId);
     } on ApiException catch (e) {
       if (isClosed) return;
-      emit(
-        state.copyWith(
-          status: AddSenderStatus.failure,
-          errorMessage: e.message,
-        ),
-      );
+      if (e.code == 'CONFLICT') {
+        AppLogger.info('Scan already running, ignoring 409');
+        emit(state.copyWith(status: AddSenderStatus.success));
+      } else {
+        emit(
+          state.copyWith(
+            status: AddSenderStatus.failure,
+            errorMessage: e.message,
+          ),
+        );
+      }
     }
+  }
+
+  @override
+  Future<void> close() {
+    _jobPoller.dispose();
+    return super.close();
   }
 }

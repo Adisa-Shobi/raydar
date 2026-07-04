@@ -8,3 +8,7 @@ class TransactionUpdatedEvent extends AppEvent {
   const TransactionUpdatedEvent(this.transaction);
   final Transaction transaction;
 }
+
+class DataRefreshRequestedEvent extends AppEvent {
+  const DataRefreshRequestedEvent();
+}

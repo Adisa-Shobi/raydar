@@ -49,7 +49,7 @@ func TestJobHandler(t *testing.T) {
 			Type:      "test",
 			UserID:    "test-user",
 			Status:    job.StatusRunning,
-			Processed: 10,
+			Progress:  10,
 		}
 		require.NoError(t, store.Set(ctx, st))
 
@@ -62,7 +62,7 @@ func TestJobHandler(t *testing.T) {
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&resStatus))
 		assert.Equal(t, "job-1", resStatus.JobID)
 		assert.Equal(t, job.StatusRunning, resStatus.Status)
-		assert.Equal(t, 10, resStatus.Processed)
+		assert.Equal(t, 10, resStatus.Progress)
 	})
 
 	t.Run("Get Other Users Job", func(t *testing.T) {

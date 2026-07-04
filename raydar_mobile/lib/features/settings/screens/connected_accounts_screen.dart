@@ -10,7 +10,11 @@ import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_state.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
 
 class ConnectedAccountsScreen extends StatelessWidget {
   const ConnectedAccountsScreen({super.key});
@@ -18,8 +22,12 @@ class ConnectedAccountsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) =>
-          EmailConnectCubit(repository: context.read<OnboardingRepository>()),
+      create: (context) => EmailConnectCubit(
+        repository: context.read<OnboardingRepository>(),
+        jobRepository: context.read<JobRepository>(),
+        appEventBus: sl<AppEventBus>(),
+        jobPoller: sl<JobPoller>(),
+      ),
       child: const _ConnectedAccountsView(),
     );
   }

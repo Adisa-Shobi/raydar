@@ -3,6 +3,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/analytics/analytics_service.dart';
 import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
+import 'package:raydar_mobile/core/data/country_catalog.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
@@ -27,6 +29,10 @@ import 'package:raydar_mobile/core/events/app_event_bus.dart';
 class MockAppEventBus extends Mock implements AppEventBus {}
 
 class MockAuthRepository extends Mock implements AuthRepository {}
+
+class MockCountryCatalog extends Mock implements CountryCatalog {}
+
+class MockJobRepository extends Mock implements JobRepository {}
 
 class MockAuthCubit extends Mock implements AuthCubit {}
 

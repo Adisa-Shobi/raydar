@@ -21,8 +21,12 @@ class TransactionListCubit extends Cubit<TransactionListState> {
        _senderRepo = senderRepository,
        _conversionBus = conversionBus,
        super(const TransactionListState()) {
-    _appEventSub = appEventBus.on<TransactionUpdatedEvent>().listen((event) {
-      _onTransactionUpdated(event.transaction);
+    _appEventSub = appEventBus.on<AppEvent>().listen((event) {
+      if (event is TransactionUpdatedEvent) {
+        _onTransactionUpdated(event.transaction);
+      } else if (event is DataRefreshRequestedEvent) {
+        refresh();
+      }
     });
   }
 

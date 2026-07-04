@@ -24,7 +24,7 @@ type accountWork struct {
 //
 // RLS: ctx is expected to already carry a user-scoped tx (the HTTP middleware
 // for onboarding mounted it); runAsUserIfPool reuses it.
-func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, progress func(processed int)) (int, error) {
+func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, progress func(progress int, metadata map[string]any)) (int, error) {
 	log := s.logger.With("user_id", userID)
 
 	var total int
@@ -108,7 +108,7 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 	return total, err
 }
 
-func (s *Service) processWork(ctx context.Context, userID string, syncPoint time.Time, work []accountWork, progress func(processed int)) int {
+func (s *Service) processWork(ctx context.Context, userID string, syncPoint time.Time, work []accountWork, progress func(progress int, metadata map[string]any)) int {
 	log := s.logger.With("user_id", userID)
 	var total int
 	for _, w := range work {
@@ -121,7 +121,7 @@ func (s *Service) processWork(ctx context.Context, userID string, syncPoint time
 			processed := s.processMessages(ctx, log, userID, w.provider, w.accessToken, chunk, w.configByEmail)
 			total += processed
 			if progress != nil {
-				progress(total)
+				progress(0, map[string]any{"processed": total})
 			}
 		}
 
