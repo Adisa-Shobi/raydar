@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hibiken/asynq"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider/email"
 )
@@ -34,7 +35,7 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 			return fmt.Errorf("list connected emails: %w", err)
 		}
 		if len(conns) == 0 {
-			return fmt.Errorf("no connected email accounts found")
+			return fmt.Errorf("%w: no connected email accounts found", asynq.SkipRetry)
 		}
 
 		syncPoint := time.Now()
