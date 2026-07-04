@@ -25,7 +25,6 @@ const (
 	// can't accumulate goroutines indefinitely under burst load.
 	dispatchTimeout    = 10 * time.Second
 	scanMaxMessages    = 500
-	scanAsyncThreshold = 100
 )
 
 // SubmissionIngester routes forwarded emails matched by token. A nil

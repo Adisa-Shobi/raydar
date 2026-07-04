@@ -65,22 +65,4 @@ class OnboardingRepository {
       throw ApiException.fromDioError(e);
     }
   }
-
-  /// POST /onboarding/scan → {"processed": N, "message": "..."}
-  /// Returns processed count + whether scan is running asynchronously (202).
-  Future<({int processed, bool isAsync})> scanInbox({
-    int lookbackDays = 30,
-  }) async {
-    try {
-      final response = await _dio.post(
-        ApiEndpoints.onboardingScan,
-        data: {'lookback_days': lookbackDays},
-      );
-      final data = response.data as Map<String, dynamic>;
-      final processed = (data['processed'] as num?)?.toInt() ?? 0;
-      return (processed: processed, isAsync: response.statusCode == 202);
-    } on DioException catch (e) {
-      throw ApiException.fromDioError(e);
-    }
-  }
 }

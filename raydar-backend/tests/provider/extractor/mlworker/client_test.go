@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider/extractor/mlworker"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,9 +46,11 @@ func TestClient_ExtractStructured_Success(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/v1/extract_structured", r.URL.Path)
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"merchant": "Uber",
-			"amount":   "15.00",
+		_ = json.NewEncoder(w).Encode(domain.StructuredExtraction{
+			Fields: map[string]any{
+				"merchant": "Uber",
+				"amount":   "15.00",
+			},
 		})
 	}))
 	defer srv.Close()
@@ -57,10 +60,10 @@ func TestClient_ExtractStructured_Success(t *testing.T) {
 	data, err := client.ExtractStructured(context.Background(), "Uber ride 15.00", map[string]interface{}{
 		"merchant": "string",
 		"amount":   "string",
-	})
+	}, nil)
 
 	require.Nil(t, err)
 	require.NotNil(t, data)
-	assert.Equal(t, "Uber", data["merchant"])
-	assert.Equal(t, "15.00", data["amount"])
+	assert.Equal(t, "Uber", data.Fields["merchant"])
+	assert.Equal(t, "15.00", data.Fields["amount"])
 }

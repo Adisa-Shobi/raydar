@@ -66,7 +66,7 @@ class _ManageSendersView extends StatelessWidget {
               subtitle: 'Add banks to start tracking your financial emails.',
               actionLabel: 'Add Bank',
               onAction: () {
-                unawaited(_routeToTemplates(context));
+                unawaited(_showAddBankOptions(context));
               },
             );
           }
@@ -90,7 +90,7 @@ class _ManageSendersView extends StatelessWidget {
               _SectionHeader(
                 count: state.senders.length,
                 onAddBank: () {
-                  unawaited(_routeToTemplates(context));
+                  unawaited(_showAddBankOptions(context));
                 },
               ),
               SizedBox(height: AppSpacing.lg.h),
@@ -117,10 +117,67 @@ class _ManageSendersView extends StatelessWidget {
     );
   }
 
-  Future<void> _routeToTemplates(BuildContext context) async {
-    final imported = await context.push<bool>(SettingsRoutes.templateLibrary);
-    if (imported == true && context.mounted) {
-      unawaited(context.read<ManageSendersCubit>().loadSenders());
+  Future<void> _showAddBankOptions(BuildContext context) async {
+    final colors = context.colorScheme;
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.xl.w,
+          AppSpacing.xl.h,
+          AppSpacing.xl.w,
+          AppSpacing.xxxl.h,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerLowest,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Add a Bank',
+              style: context.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: colors.primary,
+              ),
+            ),
+            SizedBox(height: AppSpacing.lg.h),
+            ActionBanner(
+              message:
+                  'Auto parse: Add the email address and name and we will handle the rest.',
+              actionLabel: 'Add Manually',
+              icon: Icons.auto_awesome_outlined,
+              onAction: () => Navigator.pop(sheetContext, Routes.addSender),
+            ),
+            SizedBox(height: AppSpacing.md.h),
+            ActionBanner(
+              message:
+                  'Supported banks: Use templates to parse the information.',
+              actionLabel: 'Browse',
+              icon: Icons.account_balance_outlined,
+              onAction: () =>
+                  Navigator.pop(sheetContext, Routes.templateLibrary),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!context.mounted || result == null) return;
+
+    if (result == Routes.templateLibrary) {
+      final imported = await context.push<bool>(Routes.templateLibrary);
+      if (imported == true && context.mounted) {
+        unawaited(context.read<ManageSendersCubit>().loadSenders());
+      }
+    } else {
+      await context.push(result);
+      if (context.mounted) {
+        unawaited(context.read<ManageSendersCubit>().loadSenders());
+      }
     }
   }
 }

@@ -8,7 +8,6 @@ class WelcomeSyncState {
     this.currentTipIndex = 0,
     this.onboardingMarked = false,
     this.processedCount,
-    this.isAsyncScan = false,
     this.errorMessage,
   });
 
@@ -16,7 +15,6 @@ class WelcomeSyncState {
   final int currentTipIndex;
   final bool onboardingMarked;
   final int? processedCount;
-  final bool isAsyncScan;
   final String? errorMessage;
 
   WelcomeSyncState copyWith({
@@ -24,7 +22,6 @@ class WelcomeSyncState {
     int? currentTipIndex,
     bool? onboardingMarked,
     Object? processedCount = copyWithSentinel,
-    bool? isAsyncScan,
     Object? errorMessage = copyWithSentinel,
   }) {
     return WelcomeSyncState(
@@ -34,7 +31,6 @@ class WelcomeSyncState {
       processedCount: processedCount == copyWithSentinel
           ? this.processedCount
           : processedCount as int?,
-      isAsyncScan: isAsyncScan ?? this.isAsyncScan,
       errorMessage: errorMessage == copyWithSentinel
           ? this.errorMessage
           : errorMessage as String?,

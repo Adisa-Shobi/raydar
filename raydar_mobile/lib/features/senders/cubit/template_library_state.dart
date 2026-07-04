@@ -1,6 +1,13 @@
 import 'package:raydar_mobile/core/models/models.dart';
 
-enum TemplateLibraryStatus { initial, importing, success, failure }
+enum TemplateLibraryStatus {
+  initial,
+  importing,
+  scanning,
+  success,
+  scanFailed,
+  failure,
+}
 
 class TemplateLibraryState {
   const TemplateLibraryState({

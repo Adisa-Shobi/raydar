@@ -11,7 +11,7 @@ import (
 type Fake struct {
 	NameValue           string // default "fake_extractor"
 	ExtractEntitiesFn   func(ctx context.Context, text string, labels map[string]string) ([]domain.ExtractedEntity, *domain.ProviderError)
-	ExtractStructuredFn func(ctx context.Context, text string, schema map[string]interface{}) (map[string]interface{}, *domain.ProviderError)
+	ExtractStructuredFn func(ctx context.Context, text string, schema map[string]interface{}, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError)
 }
 
 func (f *Fake) Name() string {
@@ -28,9 +28,9 @@ func (f *Fake) ExtractEntities(ctx context.Context, text string, labels map[stri
 	return nil, nil
 }
 
-func (f *Fake) ExtractStructured(ctx context.Context, text string, schema map[string]interface{}) (map[string]interface{}, *domain.ProviderError) {
+func (f *Fake) ExtractStructured(ctx context.Context, text string, schema map[string]interface{}, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
 	if f.ExtractStructuredFn != nil {
-		return f.ExtractStructuredFn(ctx, text, schema)
+		return f.ExtractStructuredFn(ctx, text, schema, classifications)
 	}
 	return nil, nil
 }

@@ -84,19 +84,21 @@ func (c *client) ExtractEntities(ctx context.Context, text string, labels map[st
 }
 
 type extractStructuredRequest struct {
-	Text   string         `json:"text"`
-	Schema map[string]any `json:"schema"`
+	Text            string              `json:"text"`
+	Schema          map[string]any      `json:"schema"`
+	Classifications map[string][]string `json:"classifications,omitempty"`
 }
 
-func (c *client) ExtractStructured(ctx context.Context, text string, schema map[string]any) (map[string]any, *domain.ProviderError) {
-	var res map[string]any
+func (c *client) ExtractStructured(ctx context.Context, text string, schema map[string]any, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+	var res domain.StructuredExtraction
 	if err := c.doPost(ctx, "ExtractStructured", "/v1/extract_structured", extractStructuredRequest{
-		Text:   text,
-		Schema: schema,
+		Text:            text,
+		Schema:          schema,
+		Classifications: classifications,
 	}, &res); err != nil {
 		return nil, err
 	}
-	return res, nil
+	return &res, nil
 }
 
 // doPost marshals reqBody, POSTs to endpoint, and unmarshals the response into dst.

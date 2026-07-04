@@ -20,6 +20,18 @@ type ExtractedTransaction struct {
 	IsRecurring     bool
 	Confidence      float64
 	TransactionType string
+	Category        string
+}
+
+type ClassificationResult struct {
+	Label      string  `json:"label"`
+	Confidence float64 `json:"confidence"`
+}
+
+type StructuredExtraction struct {
+	Fields          map[string]any                  `json:"fields"`
+	Confidences     map[string]float64              `json:"confidences"`
+	Classifications map[string]ClassificationResult `json:"classifications"`
 }
 
 type CategorizationRequest struct {

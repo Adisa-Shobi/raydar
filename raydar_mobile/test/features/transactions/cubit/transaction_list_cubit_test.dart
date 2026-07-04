@@ -26,7 +26,7 @@ void main() {
     appEventBus = MockAppEventBus();
     when(() => conversionBus.emit(any())).thenReturn(null);
     when(
-      () => appEventBus.on<TransactionUpdatedEvent>(),
+      () => appEventBus.on<AppEvent>(),
     ).thenAnswer((_) => const Stream.empty());
   });
 
