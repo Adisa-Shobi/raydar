@@ -69,4 +69,31 @@ func TestStatusStore(t *testing.T) {
 		assert.Equal(t, 10, updated.Processed)
 		assert.True(t, updated.UpdatedAt.After(fetched.UpdatedAt) || updated.UpdatedAt.Equal(fetched.UpdatedAt))
 	})
+
+	t.Run("Active Job Pointer", func(t *testing.T) {
+		userID := "user-1"
+		jobType := "test_job"
+		jobID := "job-456"
+
+		// Should be empty initially
+		fetched, err := store.GetActiveJob(ctx, userID, jobType)
+		require.NoError(t, err)
+		assert.Equal(t, "", fetched)
+
+		// Set and fetch
+		err = store.SetActiveJob(ctx, userID, jobType, jobID, 0)
+		require.NoError(t, err)
+		
+		fetched, err = store.GetActiveJob(ctx, userID, jobType)
+		require.NoError(t, err)
+		assert.Equal(t, jobID, fetched)
+
+		// Delete and fetch
+		err = store.DeleteActiveJob(ctx, userID, jobType)
+		require.NoError(t, err)
+
+		fetched, err = store.GetActiveJob(ctx, userID, jobType)
+		require.NoError(t, err)
+		assert.Equal(t, "", fetched)
+	})
 }

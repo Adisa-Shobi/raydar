@@ -73,6 +73,7 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) erro
 			if err := h.statusStore.Set(ctx, *st); err != nil {
 				h.logger.ErrorContext(ctx, "failed to set status failed", "job_id", jobID, "error", err)
 			}
+			_ = h.statusStore.DeleteActiveJob(ctx, st.UserID, st.Type)
 		} else {
 			// Leave it as running/queued so it can be retried cleanly without confusing users
 			h.logger.WarnContext(ctx, "job failed transiently, will retry", "job_id", jobID, "retry", retried+1, "max_retry", maxRetry, "error", processErr)
@@ -84,6 +85,7 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) erro
 	if err := h.statusStore.Set(ctx, *st); err != nil {
 		h.logger.ErrorContext(ctx, "failed to set status completed", "job_id", jobID, "error", err)
 	}
+	_ = h.statusStore.DeleteActiveJob(ctx, st.UserID, st.Type)
 
 	return nil
 }

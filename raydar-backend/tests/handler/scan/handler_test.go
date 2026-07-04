@@ -62,6 +62,30 @@ func TestScanHandler_Scan(t *testing.T) {
 		assert.Contains(t, resp.Header.Get("Location"), "/api/v1/job/onboarding:scan:test-user:")
 	})
 
+	t.Run("Enqueue Duplicate Scan Is Idempotent", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{"lookback_days": 10})
+		
+		// First scan
+		req1 := httptest.NewRequest(http.MethodPost, "/scan", bytes.NewReader(body))
+		req1.Header.Set("Content-Type", "application/json")
+		resp1, err := app.Test(req1)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusAccepted, resp1.StatusCode)
+		loc1 := resp1.Header.Get("Location")
+		require.Contains(t, loc1, "/api/v1/job/onboarding:scan:test-user:")
+
+		// Second duplicate scan
+		req2 := httptest.NewRequest(http.MethodPost, "/scan", bytes.NewReader(body))
+		req2.Header.Set("Content-Type", "application/json")
+		resp2, err := app.Test(req2)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusAccepted, resp2.StatusCode)
+		loc2 := resp2.Header.Get("Location")
+		
+		// Both should point to the exact same JobID
+		assert.Equal(t, loc1, loc2)
+	})
+
 	t.Run("Invalid Lookback Days", func(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"lookback_days": 100}) // max is 90
 		req := httptest.NewRequest(http.MethodPost, "/scan", bytes.NewReader(body))

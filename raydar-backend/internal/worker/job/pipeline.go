@@ -48,18 +48,24 @@ func NewPipeline(client *asynq.Client, statusStore *StatusStore) *Pipeline {
 
 // Dispatch enqueues the job into Asynq and tracks its lifecycle in the StatusStore.
 func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
-	if spec.JobID == "" {
-		spec.JobID = fmt.Sprintf("%s:%s:%d", spec.Type, spec.UserID, time.Now().UnixNano())
+	// 1. Check if an active job already exists for this user and type
+	activeJobID, err := p.statusStore.GetActiveJob(ctx, spec.UserID, spec.Type)
+	if err != nil {
+		return "", fmt.Errorf("failed to check active job pointer: %w", err)
+	}
+	if activeJobID != "" {
+		existing, err := p.statusStore.Get(ctx, activeJobID)
+		if err != nil {
+			return "", fmt.Errorf("failed to check existing job status: %w", err)
+		}
+		if existing != nil && (existing.Status == StatusQueued || existing.Status == StatusRunning) {
+			// Already queued/running, safely return existing JobID (Idempotent 202)
+			return activeJobID, nil
+		}
 	}
 
-	// 1. Check if already in progress to avoid resetting progress or overwhelming the queue
-	existing, err := p.statusStore.Get(ctx, spec.JobID)
-	if err != nil {
-		return "", fmt.Errorf("failed to check existing job status: %w", err)
-	}
-	if existing != nil && (existing.Status == StatusQueued || existing.Status == StatusRunning) {
-		// Already queued/running, we can safely return the existing JobID
-		return spec.JobID, nil
+	if spec.JobID == "" {
+		spec.JobID = fmt.Sprintf("%s:%s:%d", spec.Type, spec.UserID, time.Now().UnixNano())
 	}
 
 	// 2. Set Initial Job Status in Redis (before enqueueing to prevent race conditions)
@@ -74,13 +80,21 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 		return "", fmt.Errorf("set initial job status: %w", err)
 	}
 
-	// 3. Serialize payload
+	// 3. Set Active Job Pointer
+	if err := p.statusStore.SetActiveJob(ctx, spec.UserID, spec.Type, spec.JobID, spec.Unique); err != nil {
+		_ = p.statusStore.Delete(ctx, spec.JobID)
+		return "", fmt.Errorf("set active job pointer: %w", err)
+	}
+
+	// 4. Serialize payload
 	payload, err := json.Marshal(spec.Metadata)
 	if err != nil {
+		_ = p.statusStore.DeleteActiveJob(ctx, spec.UserID, spec.Type)
+		_ = p.statusStore.Delete(ctx, spec.JobID)
 		return "", fmt.Errorf("marshal job metadata: %w", err)
 	}
 
-	// 4. Build Asynq task options
+	// 5. Build Asynq task options
 	opts := []asynq.Option{
 		asynq.TaskID(spec.JobID),
 		asynq.MaxRetry(spec.MaxRetries),
@@ -92,7 +106,7 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 		opts = append(opts, asynq.Unique(spec.Unique))
 	}
 
-	// 5. Enqueue in Asynq
+	// 6. Enqueue in Asynq
 	task := asynq.NewTask(spec.Type, payload)
 	_, err = p.client.EnqueueContext(ctx, task, opts...)
 	if err != nil {
@@ -100,10 +114,19 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 			return spec.JobID, nil
 		}
 		if errors.Is(err, asynq.ErrDuplicateTask) {
-			// Clean up the initial status if Asynq deduplicates it
+			// Clean up our newly generated status since Asynq deduplicated it
 			_ = p.statusStore.Delete(ctx, spec.JobID)
+
+			// Due to a race condition, a duplicate task exists in Asynq. 
+			// We fetch the active pointer again to get the actual running JobID!
+			if raceJobID, err := p.statusStore.GetActiveJob(ctx, spec.UserID, spec.Type); err == nil && raceJobID != "" {
+				return raceJobID, nil
+			}
+
 			return "", err
 		}
+		_ = p.statusStore.DeleteActiveJob(ctx, spec.UserID, spec.Type)
+		_ = p.statusStore.Delete(ctx, spec.JobID)
 		return "", fmt.Errorf("enqueue task: %w", err)
 	}
 

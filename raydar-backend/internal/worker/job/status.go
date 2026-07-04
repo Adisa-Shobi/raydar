@@ -93,3 +93,32 @@ func (s *StatusStore) Delete(ctx context.Context, jobID string) error {
 	key := fmt.Sprintf("job:status:%s", jobID)
 	return s.rdb.Del(ctx, key).Err()
 }
+
+// SetActiveJob sets a pointer to the currently active job ID for a specific user and type.
+func (s *StatusStore) SetActiveJob(ctx context.Context, userID string, jobType string, jobID string, ttl time.Duration) error {
+	key := fmt.Sprintf("job:active:%s:%s", userID, jobType)
+	if ttl == 0 {
+		ttl = s.ttl
+	}
+	return s.rdb.Set(ctx, key, jobID, ttl).Err()
+}
+
+// GetActiveJob retrieves the currently active job ID for a user and type, if any.
+func (s *StatusStore) GetActiveJob(ctx context.Context, userID string, jobType string) (string, error) {
+	key := fmt.Sprintf("job:active:%s:%s", userID, jobType)
+	jobID, err := s.rdb.Get(ctx, key).Result()
+	if err != nil {
+		if err == redis.Nil {
+			return "", nil
+		}
+		return "", fmt.Errorf("get active job: %w", err)
+	}
+	return jobID, nil
+}
+
+// DeleteActiveJob removes the active job pointer.
+func (s *StatusStore) DeleteActiveJob(ctx context.Context, userID string, jobType string) error {
+	key := fmt.Sprintf("job:active:%s:%s", userID, jobType)
+	return s.rdb.Del(ctx, key).Err()
+}
+
