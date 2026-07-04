@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/hibiken/asynq"
 
 	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/core/featureflags"
@@ -24,6 +25,8 @@ import (
 	notificationHandler "github.com/shobi/raydar-backend/internal/handler/notification"
 	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
 	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
+	scanHandler "github.com/shobi/raydar-backend/internal/handler/scan"
+	jobHandler "github.com/shobi/raydar-backend/internal/handler/job"
 	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
 	templatesubmissionHandler "github.com/shobi/raydar-backend/internal/handler/templatesubmission"
@@ -60,6 +63,7 @@ import (
 	accountpurge "github.com/shobi/raydar-backend/internal/worker/accountpurge"
 	billingWorkerPkg "github.com/shobi/raydar-backend/internal/worker/billing"
 	emailIngestion "github.com/shobi/raydar-backend/internal/worker/ingestion"
+	"github.com/shobi/raydar-backend/internal/worker/job"
 	notificationWorkerPkg "github.com/shobi/raydar-backend/internal/worker/notification"
 	submissioncleanup "github.com/shobi/raydar-backend/internal/worker/submissioncleanup"
 
@@ -70,6 +74,9 @@ import (
 type Server struct {
 	app                     *fiber.App
 	emailSvc                *service.EmailService
+	asynqServer             *asynq.Server
+	asynqMux                *asynq.ServeMux
+	asynqClient             *asynq.Client
 	ingestionWorker         *emailIngestion.Worker
 	sweepWorker             *emailIngestion.SweepWorker
 	fallbackSweepWorker     *emailIngestion.FallbackSweepWorker
@@ -198,6 +205,9 @@ func New(deps Deps) (*Server, error) {
 
 	// --- OAuth + Email domain ---
 	var emailSvc *service.EmailService
+	var asynqServer *asynq.Server
+	var asynqMux *asynq.ServeMux
+	var asynqClient *asynq.Client
 	var ingestionSvc *emailIngestion.Service
 	var ingestionWorker *emailIngestion.Worker
 	var sweepWorker *emailIngestion.SweepWorker
@@ -367,7 +377,29 @@ func New(deps Deps) (*Server, error) {
 				Name:       "gmail",
 				Middleware: authMw,
 			})
-			onboardingHandler.NewHandler(ingestionSvc, uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+			
+			redisOpt, err := asynq.ParseRedisURI(deps.Config.Redis.URL)
+			if err != nil {
+				return nil, fmt.Errorf("failed to parse redis URI for asynq: %w", err)
+			}
+			asynqClient = asynq.NewClient(redisOpt)
+			asynqServer = asynq.NewServer(redisOpt, asynq.Config{
+				Queues: map[string]int{
+					job.QueueCritical: 6,
+					job.QueueDefault:  3,
+				},
+			})
+			jobStatusStore := job.NewStatusStore(deps.RDB)
+			asynqMux = asynq.NewServeMux()
+			scanProcessor := emailIngestion.NewScanProcessor(ingestionSvc, deps.Logger)
+			asynqMux.Handle(job.TypeScan, job.NewHandlerWrapper(jobStatusStore, deps.Logger, scanProcessor))
+
+			jobPipeline := job.NewPipeline(asynqClient, jobStatusStore)
+			scanSvc := service.NewScanService(jobPipeline)
+			scanHandler.NewHandler(scanSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+			jobHandler.NewHandler(jobStatusStore, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+
+			onboardingHandler.NewHandler(uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		}
 	}
 
@@ -426,6 +458,9 @@ func New(deps Deps) (*Server, error) {
 	return &Server{
 		app:                     app,
 		emailSvc:                emailSvc,
+		asynqServer:             asynqServer,
+		asynqMux:                asynqMux,
+		asynqClient:             asynqClient,
 		ingestionWorker:         ingestionWorker,
 		sweepWorker:             sweepWorker,
 		fallbackSweepWorker:     fallbackSweepWorker,
@@ -446,6 +481,11 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 	}
 	if s.notificationWorker != nil {
 		go s.notificationWorker.Run(ctx)
+	}
+	if s.asynqServer != nil {
+		if err := s.asynqServer.Start(s.asynqMux); err != nil {
+			s.logger.Error("failed to start asynq server", "error", err)
+		}
 	}
 
 	if s.emailSvc == nil {
@@ -528,5 +568,13 @@ func (s *Server) Run(addr string) error {
 // Shutdown gracefully stops the HTTP server.
 func (s *Server) Shutdown() error {
 	s.logger.Info("shutting down server")
+	if s.asynqServer != nil {
+		s.asynqServer.Shutdown()
+	}
+	if s.asynqClient != nil {
+		if err := s.asynqClient.Close(); err != nil {
+			s.logger.Error("failed to close asynq client", "error", err)
+		}
+	}
 	return s.app.Shutdown()
 }

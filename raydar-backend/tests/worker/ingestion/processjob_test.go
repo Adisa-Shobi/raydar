@@ -1169,8 +1169,8 @@ func TestProcessUserScan_NeverScansSubmissionSubject(t *testing.T) {
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
 	).WithSubmissions(&recordingSubmissionIngester{activeIntent: true}, service.ExtractSubmissionToken)
 
-	if _, err := svc.ProcessUserScan(context.Background(), "user-1", 0); err != nil {
-		t.Fatalf("ProcessUserScan: %v", err)
+	if _, err := svc.RunScan(context.Background(), "user-1", 0, nil); err != nil {
+		t.Fatalf("RunScan: %v", err)
 	}
 	if anyQueryContains(emailProv.CapturedQueries(), "subject:RDR") {
 		t.Fatalf("onboarding scan must never include subject:RDR, got %q", emailProv.CapturedQueries())
