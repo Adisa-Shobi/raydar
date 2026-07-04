@@ -48,27 +48,26 @@ func NewPipeline(client *asynq.Client, statusStore *StatusStore) *Pipeline {
 
 // Dispatch enqueues the job into Asynq and tracks its lifecycle in the StatusStore.
 func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
-	// 1. Check if an active job already exists for this user and type
-	activeJobID, err := p.statusStore.GetActiveJob(ctx, spec.UserID, spec.Type)
-	if err != nil {
-		return "", fmt.Errorf("failed to check active job pointer: %w", err)
-	}
-	if activeJobID != "" {
-		existing, err := p.statusStore.Get(ctx, activeJobID)
-		if err != nil {
-			return "", fmt.Errorf("failed to check existing job status: %w", err)
-		}
-		if existing != nil && (existing.Status == StatusQueued || existing.Status == StatusRunning) {
-			// Already queued/running, safely return existing JobID (Idempotent 202)
-			return activeJobID, nil
-		}
-	}
-
 	if spec.JobID == "" {
 		spec.JobID = fmt.Sprintf("%s:%s:%d", spec.Type, spec.UserID, time.Now().UnixNano())
 	}
 
-	// 2. Set Initial Job Status in Redis (before enqueueing to prevent race conditions)
+	// 1. Acquire active job pointer atomically using SETNX.
+	// Passing 0 as TTL defaults to DefaultStatusTTL (24h) to ensure the pointer
+	// outlives long-running tasks and protects idempotency.
+	set, err := p.statusStore.SetActiveJobNX(ctx, spec.UserID, spec.Type, spec.JobID, 0)
+	if err != nil {
+		return "", fmt.Errorf("check active job pointer: %w", err)
+	}
+	if !set {
+		// Active job pointer already exists. Fetch and return existing JobID for idempotency.
+		if winnerID, err := p.statusStore.GetActiveJob(ctx, spec.UserID, spec.Type); err == nil && winnerID != "" {
+			return winnerID, nil
+		}
+		return "", fmt.Errorf("duplicate task detected, but couldn't resolve active job")
+	}
+
+	// 2. Set Initial Job Status in Redis
 	st := JobStatus{
 		JobID:    spec.JobID,
 		Type:     spec.Type,
@@ -77,25 +76,11 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 		Metadata: spec.Metadata,
 	}
 	if err := p.statusStore.Set(ctx, st); err != nil {
+		_ = p.statusStore.DeleteActiveJob(ctx, spec.UserID, spec.Type)
 		return "", fmt.Errorf("set initial job status: %w", err)
 	}
 
-	// 3. Set Active Job Pointer (atomically check for race conditions)
-	set, err := p.statusStore.SetActiveJobNX(ctx, spec.UserID, spec.Type, spec.JobID, spec.Unique)
-	if err != nil {
-		_ = p.statusStore.Delete(ctx, spec.JobID)
-		return "", fmt.Errorf("set active job pointer: %w", err)
-	}
-	if !set {
-		// Someone else won the race and set their pointer first!
-		_ = p.statusStore.Delete(ctx, spec.JobID)
-		if winnerID, err := p.statusStore.GetActiveJob(ctx, spec.UserID, spec.Type); err == nil && winnerID != "" {
-			return winnerID, nil
-		}
-		return "", fmt.Errorf("duplicate task race condition, but couldn't get winner")
-	}
-
-	// 4. Serialize payload
+	// 3. Serialize payload
 	payload, err := json.Marshal(spec.Metadata)
 	if err != nil {
 		_ = p.statusStore.DeleteActiveJob(ctx, spec.UserID, spec.Type)
@@ -120,8 +105,8 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 	_, err = p.client.EnqueueContext(ctx, task, opts...)
 	if err != nil {
 		if errors.Is(err, asynq.ErrDuplicateTask) {
-			// Asynq unique lock exists, but our active pointer didn't!
-			// We can't recover the original JobID cleanly, so we must return the error.
+			// Asynq unique lock exists, but the active pointer does not.
+			// The original JobID cannot be cleanly recovered, so an error is returned.
 			_ = p.statusStore.DeleteActiveJob(ctx, spec.UserID, spec.Type)
 			_ = p.statusStore.Delete(ctx, spec.JobID)
 			return "", err
