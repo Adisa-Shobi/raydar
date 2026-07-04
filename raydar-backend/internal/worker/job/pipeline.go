@@ -61,10 +61,16 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 	}
 	if !set {
 		// Active job pointer already exists. Fetch and return existing JobID for idempotency.
-		if winnerID, err := p.statusStore.GetActiveJob(ctx, spec.UserID, spec.Type); err == nil && winnerID != "" {
+		winnerID, getErr := p.statusStore.GetActiveJob(ctx, spec.UserID, spec.Type)
+		if getErr == nil && winnerID != "" {
 			return winnerID, nil
 		}
-		return "", fmt.Errorf("duplicate task detected, but couldn't resolve active job")
+		// Wrap transient retrieval errors in ErrDuplicateTask to ensure the upstream HTTP 
+		// handler correctly translates this into a 409 Conflict rather than a 500 error.
+		if getErr != nil {
+			return "", fmt.Errorf("%w: duplicate task detected, but couldn't resolve active job: %v", asynq.ErrDuplicateTask, getErr)
+		}
+		return "", fmt.Errorf("%w: duplicate task detected, but active job pointer disappeared", asynq.ErrDuplicateTask)
 	}
 
 	// 2. Set Initial Job Status in Redis
