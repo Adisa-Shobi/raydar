@@ -94,12 +94,15 @@ func (p *TransactionParser) getValidCategoryNames(ctx context.Context) []string 
 	// into a single DB read.
 	p.catMu.Lock()
 	defer p.catMu.Unlock()
-	if p.catNames != nil && time.Since(p.catFetchedAt) < categoryCacheTTL {
+	if !p.catFetchedAt.IsZero() && time.Since(p.catFetchedAt) < categoryCacheTTL {
 		return p.catNames
 	}
 	cats, err := p.categoryService.ListCategories(ctx)
+	// Stamp the attempt whether or not it succeeded, so a DB outage gets the
+	// same TTL backoff as a healthy cache instead of retrying on every call.
+	p.catFetchedAt = time.Now()
 	if err != nil {
-		return p.catNames // serve stale rather than dropping the category task
+		return p.catNames // serve stale (possibly nil) rather than dropping the category task
 	}
 	seen := make(map[string]bool)
 	names := make([]string, 0, len(cats))

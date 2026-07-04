@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"testing"
@@ -83,6 +84,41 @@ func TestTransactionParser_CategoryCache(t *testing.T) {
 
 	assert.Equal(t, 1, repo.calls, "categories should be fetched once and cached")
 	assert.Equal(t, []string{"Food & Drink", "Other"}, gotClassifications["category"])
+}
+
+type failingCategoryRepo struct{ calls int }
+
+func (r *failingCategoryRepo) List(ctx context.Context) ([]domain.TransactionCategory, error) {
+	r.calls++
+	return nil, fmt.Errorf("db unavailable")
+}
+
+func TestTransactionParser_CategoryCache_BacksOffOnFetchError(t *testing.T) {
+	repo := &failingCategoryRepo{}
+	catService := service.NewCategoryService(repo, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	fakeExt := &extractorprov.Fake{
+		ExtractStructuredFn: func(ctx context.Context, text string, schema map[string]interface{}, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+			return &domain.StructuredExtraction{
+				Fields: map[string]interface{}{
+					"amount":           25.50,
+					"currency":         "USD",
+					"transaction_date": "2023-10-27T10:00:00Z",
+				},
+				Classifications: map[string]domain.ClassificationResult{
+					"transaction_type": {Label: "debit", Confidence: 0.99},
+				},
+			}, nil
+		},
+	}
+
+	parser := service.NewTransactionParser(fakeExt, catService)
+	for i := 0; i < 3; i++ {
+		_, err := parser.ParseTransaction(context.Background(), "You spent $25.50 at Amazon")
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, 1, repo.calls, "a failed fetch should still back off for the cache TTL instead of retrying every call")
 }
 
 func TestTransactionParser_NilProvider(t *testing.T) {
