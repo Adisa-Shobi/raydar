@@ -9,7 +9,9 @@ import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/welcome_sync_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/welcome_sync_state.dart';
-import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 
@@ -20,8 +22,9 @@ class WelcomeSyncScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) => WelcomeSyncCubit(
-        onboardingRepository: context.read<OnboardingRepository>(),
+        jobRepository: context.read<JobRepository>(),
         authCubit: context.read<AuthCubit>(),
+        jobPoller: sl<JobPoller>(),
       ),
       child: const _WelcomeSyncView(),
     );
@@ -34,8 +37,6 @@ class _WelcomeSyncView extends StatelessWidget {
   String _subtitleFor(WelcomeSyncState state) {
     return switch (state.status) {
       WelcomeSyncStatus.scanning => 'Scanning your inbox...',
-      WelcomeSyncStatus.scanDone when state.isAsyncScan =>
-        'Scan started — processing in the background',
       WelcomeSyncStatus.scanDone =>
         (state.processedCount ?? 0) > 0 ? 'Scan complete' : 'Inbox scanned',
       WelcomeSyncStatus.scanFailed =>
@@ -142,7 +143,6 @@ class _WelcomeSyncView extends StatelessWidget {
 
           final showCount =
               state.status == WelcomeSyncStatus.scanDone &&
-              !state.isAsyncScan &&
               (state.processedCount ?? 0) > 0;
 
           Widget buildContent() {

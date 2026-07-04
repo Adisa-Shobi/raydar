@@ -14,8 +14,11 @@ class DashboardCubit extends Cubit<DashboardState> {
     required AppEventBus appEventBus,
   }) : _repo = repository,
        super(const DashboardState()) {
-    _appEventSub = appEventBus.on<TransactionUpdatedEvent>().listen((_) {
-      refresh();
+    _appEventSub = appEventBus.on<AppEvent>().listen((event) {
+      if (event is TransactionUpdatedEvent ||
+          event is DataRefreshRequestedEvent) {
+        refresh();
+      }
     });
   }
 
