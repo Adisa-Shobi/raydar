@@ -21,34 +21,39 @@ class ActionBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colorScheme;
 
-    return Container(
-      padding: EdgeInsets.all(AppSpacing.lg.w),
-      decoration: BoxDecoration(
-        color: colors.primary.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(12.r),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: colors.primary, size: 20.r),
-          AppSpacing.horizontalMd,
-          Expanded(
-            child: Text(
-              message,
-              style: context.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+    return Material(
+      color: colors.primary.withValues(alpha: 0.05),
+      borderRadius: BorderRadius.circular(12.r),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onAction,
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.lg.w),
+          child: Row(
+            children: [
+              Icon(icon, color: colors.primary, size: 20.r),
+              AppSpacing.horizontalMd,
+              Expanded(
+                child: Text(
+                  message,
+                  style: context.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
               ),
-            ),
+              AppSpacing.horizontalSm,
+              Text(
+                actionLabel,
+                style: context.textTheme.labelLarge?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              AppSpacing.horizontalXs,
+              Icon(Icons.chevron_right, color: colors.primary, size: 16.r),
+            ],
           ),
-          TextButton(
-            onPressed: onAction,
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.symmetric(horizontal: AppSpacing.sm.w),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(actionLabel),
-          ),
-        ],
+        ),
       ),
     );
   }

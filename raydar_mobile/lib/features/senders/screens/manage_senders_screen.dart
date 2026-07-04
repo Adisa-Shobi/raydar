@@ -148,7 +148,7 @@ class _ManageSendersView extends StatelessWidget {
             ActionBanner(
               message:
                   'Auto parse: Add the email address and name and we will handle the rest.',
-              actionLabel: 'Add Manually',
+              actionLabel: 'Smart Add',
               icon: Icons.auto_awesome_outlined,
               onAction: () => Navigator.pop(sheetContext, Routes.addSender),
             ),

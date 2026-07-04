@@ -14,6 +14,7 @@ class TemplateLibraryCubit extends Cubit<TemplateLibraryState> {
     required JobRepository jobRepository,
     required AppEventBus appEventBus,
     required JobPoller jobPoller,
+    this.triggerScanOnSuccess = true,
   }) : _repository = repository,
        _jobRepository = jobRepository,
        _appEventBus = appEventBus,
@@ -51,6 +52,7 @@ class TemplateLibraryCubit extends Cubit<TemplateLibraryState> {
   final JobRepository _jobRepository;
   final AppEventBus _appEventBus;
   final JobPoller _jobPoller;
+  final bool triggerScanOnSuccess;
 
   Future<void> _init() async {
     try {
@@ -140,10 +142,14 @@ class TemplateLibraryCubit extends Cubit<TemplateLibraryState> {
 
       emit(state.copyWith(status: TemplateLibraryStatus.scanning));
 
-      final jobId = await _jobRepository.startScan();
-      if (isClosed) return;
+      if (triggerScanOnSuccess) {
+        final jobId = await _jobRepository.startScan();
+        if (isClosed) return;
 
-      _jobPoller.start(jobId);
+        _jobPoller.start(jobId);
+      } else {
+        emit(state.copyWith(status: TemplateLibraryStatus.success));
+      }
     } on ApiException catch (e) {
       if (isClosed) return;
       if (e.code == 'CONFLICT') {

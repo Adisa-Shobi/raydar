@@ -60,6 +60,8 @@ class _TemplateLibraryView extends StatelessWidget {
           }
         },
         builder: (context, state) {
+          final isScanning = state.status == TemplateLibraryStatus.scanning;
+
           return SingleChildScrollView(
             padding: EdgeInsets.symmetric(
               horizontal: AppSpacing.xl.w,
@@ -74,6 +76,10 @@ class _TemplateLibraryView extends StatelessWidget {
                         'inbox. You can retry the scan from Settings.',
                   ),
                   SizedBox(height: AppSpacing.lg.h),
+                ],
+                if (isScanning) ...[
+                  const InlineProgressIndicator(message: 'Scanning inbox...'),
+                  AppSpacing.verticalLg,
                 ],
                 AppTextField(
                   hint: 'Search banks...',
