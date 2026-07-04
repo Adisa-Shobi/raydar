@@ -110,7 +110,15 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 
 func (s *Service) processWork(ctx context.Context, userID string, syncPoint time.Time, work []accountWork, progress func(progress int, metadata map[string]any)) int {
 	log := s.logger.With("user_id", userID)
-	var total int
+	
+	var totalMessages int
+	for _, w := range work {
+		totalMessages += len(w.messages)
+	}
+
+	var totalProcessed int
+	var currentMessageCount int
+
 	for _, w := range work {
 		for i := 0; i < len(w.messages); i += maxMessagesPerFetch {
 			end := i + maxMessagesPerFetch
@@ -119,9 +127,19 @@ func (s *Service) processWork(ctx context.Context, userID string, syncPoint time
 			}
 			chunk := w.messages[i:end]
 			processed := s.processMessages(ctx, log, userID, w.provider, w.accessToken, chunk, w.configByEmail)
-			total += processed
+			
+			totalProcessed += processed
+			currentMessageCount += len(chunk)
+
 			if progress != nil {
-				progress(0, map[string]any{"processed": total})
+				pct := 0
+				if totalMessages > 0 {
+					pct = (currentMessageCount * 100) / totalMessages
+					if pct > 99 {
+						pct = 99 // Reserve 100 for actual completion
+					}
+				}
+				progress(pct, map[string]any{"processed": totalProcessed})
 			}
 		}
 
@@ -130,7 +148,7 @@ func (s *Service) processWork(ctx context.Context, userID string, syncPoint time
 				"provider", w.providerName, "error", err)
 		}
 	}
-	return total
+	return totalProcessed
 }
 
 // ResolveEmailProviderName finds the email provider whose OAuthProvider()
