@@ -110,9 +110,6 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 	task := asynq.NewTask(spec.Type, payload)
 	_, err = p.client.EnqueueContext(ctx, task, opts...)
 	if err != nil {
-		if errors.Is(err, asynq.ErrTaskIDConflict) {
-			return spec.JobID, nil
-		}
 		if errors.Is(err, asynq.ErrDuplicateTask) {
 			// Clean up our newly generated status since Asynq deduplicated it
 			_ = p.statusStore.Delete(ctx, spec.JobID)
