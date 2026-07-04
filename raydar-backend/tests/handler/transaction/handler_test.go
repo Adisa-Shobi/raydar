@@ -63,13 +63,16 @@ func (m *mockTransactionRepo) Create(_ context.Context, params domain.CreateTran
 func (m *mockTransactionRepo) FindByID(_ context.Context, id string) (*domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i := range m.transactions {
-		if m.transactions[i].ID == id {
-			txn := m.transactions[i]
-			return &txn, nil
+	for _, t := range m.transactions {
+		if t.ID == id {
+			return &t, nil
 		}
 	}
 	return nil, nil
+}
+
+func (m *mockTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
 }
 
 func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error) {

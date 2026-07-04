@@ -17,6 +17,7 @@ import (
 type Repository interface {
 	Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error)
 	FindByID(ctx context.Context, id string) (*domain.Transaction, error)
+	ExistsByEmailMessageID(ctx context.Context, userID, emailMessageID string) (bool, error)
 	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
 	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64, correctedMerchant *string) (*domain.Transaction, error)
 	ListTransactionReview(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
@@ -109,6 +110,15 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.Transac
 		return nil, fmt.Errorf("finding transaction: %w", err)
 	}
 	return txn, nil
+}
+
+func (r *pgRepository) ExistsByEmailMessageID(ctx context.Context, userID, emailMessageID string) (bool, error) {
+	var exists bool
+	err := database.From(ctx, r.db).QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM transactions WHERE user_id = $1 AND email_message_id = $2)`, userID, emailMessageID).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("checking transaction existence: %w", err)
+	}
+	return exists, nil
 }
 
 func escapeLike(s string) string {

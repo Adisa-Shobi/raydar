@@ -196,6 +196,8 @@ type RateLimitConfig struct {
 	DeletionWindow      time.Duration `env:"RATE_LIMIT_DELETION_WINDOW"      envDefault:"1h"`
 	PasswordResetLimit  int64         `env:"RATE_LIMIT_PASSWORD_RESET_LIMIT" envDefault:"3"`
 	PasswordResetWindow time.Duration `env:"RATE_LIMIT_PASSWORD_RESET_WINDOW" envDefault:"15m"`
+	ScanLimit           int64         `env:"RATE_LIMIT_SCAN_LIMIT"           envDefault:"2"`
+	ScanWindow          time.Duration `env:"RATE_LIMIT_SCAN_WINDOW"          envDefault:"15m"`
 }
 
 type OAuthConfig struct {

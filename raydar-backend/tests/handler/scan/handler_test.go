@@ -49,7 +49,7 @@ func TestScanHandler_Scan(t *testing.T) {
 		return c.Next()
 	})
 	
-	handler.RegisterRoutes(app, func(c *fiber.Ctx) error { return c.Next() })
+	handler.RegisterRoutes(app, func(c *fiber.Ctx) error { return c.Next() }, func(c *fiber.Ctx) error { return c.Next() })
 
 	t.Run("Enqueue Scan Success", func(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"lookback_days": 10})

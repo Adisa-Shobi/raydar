@@ -396,7 +396,13 @@ func New(deps Deps) (*Server, error) {
 
 			jobPipeline := job.NewPipeline(asynqClient, jobStatusStore)
 			scanSvc := service.NewScanService(jobPipeline)
-			scanHandler.NewHandler(scanSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+			
+			scanRLFactory := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger)
+			scanRL := scanRLFactory.Build("scan", deps.Config.RateLimit.ScanLimit, deps.Config.RateLimit.ScanWindow,
+				func(c *fiber.Ctx) string { return c.Locals("user").(*domain.AuthUser).ID },
+				true,
+			)
+			scanHandler.NewHandler(scanSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth(), scanRL)
 			jobHandler.NewHandler(jobStatusStore, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 
 			onboardingHandler.NewHandler(uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())

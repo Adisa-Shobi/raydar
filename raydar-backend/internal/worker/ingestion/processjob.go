@@ -224,6 +224,18 @@ func (s *Service) processMessages(
 	canUseAI := s.accessGate != nil && s.accessGate.CanAccess(ctx, userID, access.PlusAi)
 
 	for _, stub := range messages {
+		// Short-circuit: skip fetching and parsing if already in DB
+		exists, err := s.transactionRepo.ExistsByEmailMessageID(ctx, userID, stub.MessageID)
+		if err != nil {
+			log.ErrorContext(ctx, "failed to check transaction existence", "message_id", stub.MessageID, "error", err)
+			continue
+		}
+		if exists {
+			log.DebugContext(ctx, "transaction already exists, skipping fetch and parse", "message_id", stub.MessageID)
+			processed++ // Treat as processed so we don't stall
+			continue
+		}
+
 		msg, provErr := p.GetMessage(ctx, accessToken, stub.MessageID)
 		if provErr != nil {
 			if provErr.Kind == domain.ErrNotFound {
