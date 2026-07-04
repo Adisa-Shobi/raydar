@@ -362,7 +362,9 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
         ),
       );
       // Restore polling so the waiting screen stays functional.
-      if (state.status == SubmitBankStatus.waiting) _poller.start(submission.id);
+      if (state.status == SubmitBankStatus.waiting) {
+        _poller.start(submission.id);
+      }
     }
   }
 
