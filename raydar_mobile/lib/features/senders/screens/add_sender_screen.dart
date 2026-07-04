@@ -7,6 +7,10 @@ import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/senders/cubit/add_sender_cubit.dart';
 import 'package:raydar_mobile/features/senders/cubit/add_sender_state.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
 
 class AddSenderScreen extends StatelessWidget {
   const AddSenderScreen({super.key});
@@ -14,8 +18,12 @@ class AddSenderScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) =>
-          AddSenderCubit(repository: context.read<SenderRepository>()),
+      create: (context) => AddSenderCubit(
+        repository: context.read<SenderRepository>(),
+        jobRepository: context.read<JobRepository>(),
+        appEventBus: sl<AppEventBus>(),
+        jobPoller: sl<JobPoller>(),
+      ),
       child: const _AddSenderView(),
     );
   }
@@ -35,7 +43,9 @@ class _AddSenderView extends StatelessWidget {
               prev.isFormValid != curr.isFormValid ||
               prev.status != curr.status,
           builder: (context, state) {
-            final isSubmitting = state.status == AddSenderStatus.submitting;
+            final isSubmitting =
+                state.status == AddSenderStatus.submitting ||
+                state.status == AddSenderStatus.scanning;
             return TextButton(
               onPressed: state.isFormValid && !isSubmitting
                   ? context.read<AddSenderCubit>().submit
@@ -56,6 +66,7 @@ class _AddSenderView extends StatelessWidget {
         listener: (context, state) {
           if (state.status == AddSenderStatus.success) {
             context.pop(true);
+            return;
           }
           if (state.status == AddSenderStatus.failure &&
               state.errorMessage != null) {
@@ -72,6 +83,22 @@ class _AddSenderView extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              BlocBuilder<AddSenderCubit, AddSenderState>(
+                buildWhen: (prev, curr) => prev.status != curr.status,
+                builder: (context, state) {
+                  if (state.status != AddSenderStatus.scanFailed) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: AppSpacing.lg.h),
+                    child: const ErrorBanner(
+                      message:
+                          "Sender saved, but we couldn't finish scanning "
+                          'your inbox. You can retry the scan from Settings.',
+                    ),
+                  );
+                },
+              ),
               AppTextField(
                 label: 'Financial service name',
                 hint: 'e.g., Chase Bank, M-Pesa',

@@ -2,7 +2,7 @@ name: Deploy Raydar ML Worker
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, staging ]
     paths: ['ml-worker/**']
 
 jobs:

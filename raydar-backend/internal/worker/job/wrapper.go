@@ -11,7 +11,7 @@ import (
 )
 
 // ProcessFunc is the business logic function wrapped by HandlerWrapper.
-type ProcessFunc func(ctx context.Context, st *JobStatus, progress func(int)) error
+type ProcessFunc func(ctx context.Context, st *JobStatus, progress func(progress int, metadata map[string]any)) error
 
 // HandlerWrapper centralizes the boilerplate for generic background jobs,
 // handling status fetching, progress throttling, and robust retry/error handling.
@@ -50,12 +50,18 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) erro
 	lastUpdate := time.Now()
 	updateInterval := 2 * time.Second
 
-	progressFunc := func(n int) {
+	progressFunc := func(n int, metadata map[string]any) {
 		if time.Since(lastUpdate) < updateInterval {
 			return
 		}
 		lastUpdate = time.Now()
-		st.Processed = n
+		st.Progress = n
+		if st.Metadata == nil {
+			st.Metadata = make(map[string]any)
+		}
+		for k, v := range metadata {
+			st.Metadata[k] = v
+		}
 		if err := h.statusStore.Set(ctx, *st); err != nil {
 			h.logger.ErrorContext(ctx, "failed to update progress", "job_id", jobID, "error", err)
 		}
@@ -83,6 +89,7 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) erro
 	}
 
 	st.Status = StatusCompleted
+	st.Progress = 100
 	if err := h.statusStore.Set(ctx, *st); err != nil {
 		h.logger.ErrorContext(ctx, "failed to set status completed", "job_id", jobID, "error", err)
 	}

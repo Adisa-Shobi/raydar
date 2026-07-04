@@ -26,7 +26,7 @@ type JobStatus struct {
 	Type      string         `json:"type"`
 	UserID    string         `json:"user_id"`
 	Status    Status         `json:"status"`
-	Processed int            `json:"processed"`
+	Progress  int            `json:"progress"`
 	Error     string         `json:"error,omitempty"`
 	Metadata  map[string]any `json:"metadata,omitempty"`
 	CreatedAt time.Time      `json:"created_at"`

@@ -4,8 +4,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/welcome_sync_state.dart';
-import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 
 const welcomeTips = [
   'Raydar scans your email to find transactions automatically',
@@ -16,16 +17,57 @@ const welcomeTips = [
 
 class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
   WelcomeSyncCubit({
-    required OnboardingRepository onboardingRepository,
+    required JobRepository jobRepository,
     required AuthCubit authCubit,
-  }) : _onboardingRepo = onboardingRepository,
+    required JobPoller jobPoller,
+  }) : _jobRepository = jobRepository,
        _authCubit = authCubit,
+       _jobPoller = jobPoller,
        super(const WelcomeSyncState()) {
+    _jobPoller.statusStream.listen(
+      (status) {
+        if (isClosed) return;
+
+        final processed = status.metadata['processed'] as int? ?? 0;
+
+        if (status.status == 'completed') {
+          _tipTimer?.cancel();
+          emit(
+            state.copyWith(
+              status: WelcomeSyncStatus.scanDone,
+              processedCount: processed,
+            ),
+          );
+        } else if (status.status == 'failed') {
+          _tipTimer?.cancel();
+          emit(
+            state.copyWith(
+              status: WelcomeSyncStatus.scanFailed,
+              errorMessage: status.error ?? 'Scan failed',
+            ),
+          );
+        } else {
+          // Still running
+          emit(state.copyWith(processedCount: processed));
+        }
+      },
+      onError: (e) {
+        if (isClosed) return;
+        _tipTimer?.cancel();
+        emit(
+          state.copyWith(
+            status: WelcomeSyncStatus.scanFailed,
+            errorMessage: e.toString(),
+          ),
+        );
+      },
+    );
     _init();
   }
 
-  final OnboardingRepository _onboardingRepo;
+  final JobRepository _jobRepository;
   final AuthCubit _authCubit;
+  final JobPoller _jobPoller;
   Timer? _tipTimer;
 
   Future<void> _init() async {
@@ -41,24 +83,20 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
     // sync scans with zero results — in both cases the user is still waiting.
     final keepTips =
         state.status == WelcomeSyncStatus.scanDone &&
-        (state.isAsyncScan || (state.processedCount ?? 0) == 0);
+        (state.processedCount ?? 0) == 0;
     if (!keepTips) _tipTimer?.cancel();
   }
 
   Future<void> _scanInbox() async {
     try {
-      final result = await _onboardingRepo.scanInbox();
+      final jobId = await _jobRepository.startScan();
       if (isClosed) return;
-      emit(
-        state.copyWith(
-          status: WelcomeSyncStatus.scanDone,
-          processedCount: result.processed,
-          isAsyncScan: result.isAsync,
-        ),
-      );
+
+      _jobPoller.start(jobId);
     } on ApiException catch (e) {
-      AppLogger.warning('Inbox scan failed: ${e.message}');
+      AppLogger.warning('Inbox scan failed to start: ${e.message}');
       if (isClosed) return;
+      _tipTimer?.cancel();
       emit(
         state.copyWith(
           status: WelcomeSyncStatus.scanFailed,
@@ -97,6 +135,7 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
   @override
   Future<void> close() {
     _tipTimer?.cancel();
+    _jobPoller.dispose();
     return super.close();
   }
 }

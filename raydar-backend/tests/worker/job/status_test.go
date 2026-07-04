@@ -32,7 +32,7 @@ func TestStatusStore(t *testing.T) {
 			Type:      "test_job",
 			UserID:    "user-1",
 			Status:    job.StatusQueued,
-			Processed: 0,
+			Progress:  0,
 			Metadata: map[string]any{
 				"test_key": "test_val",
 				"count":    float64(42), // JSON marshals numbers to float64
@@ -50,7 +50,7 @@ func TestStatusStore(t *testing.T) {
 		assert.Equal(t, "test_job", fetched.Type)
 		assert.Equal(t, "user-1", fetched.UserID)
 		assert.Equal(t, job.StatusQueued, fetched.Status)
-		assert.Equal(t, 0, fetched.Processed)
+		assert.Equal(t, 0, fetched.Progress)
 		assert.Equal(t, "test_val", fetched.Metadata["test_key"])
 		assert.Equal(t, float64(42), fetched.Metadata["count"])
 		assert.NotZero(t, fetched.CreatedAt)
@@ -58,7 +58,7 @@ func TestStatusStore(t *testing.T) {
 		
 		// Update status
 		fetched.Status = job.StatusRunning
-		fetched.Processed = 10
+		fetched.Progress = 10
 		
 		err = store.Set(ctx, *fetched)
 		require.NoError(t, err)
@@ -66,7 +66,7 @@ func TestStatusStore(t *testing.T) {
 		updated, err := store.Get(ctx, jobID)
 		require.NoError(t, err)
 		assert.Equal(t, job.StatusRunning, updated.Status)
-		assert.Equal(t, 10, updated.Processed)
+		assert.Equal(t, 10, updated.Progress)
 		assert.True(t, updated.UpdatedAt.After(fetched.UpdatedAt) || updated.UpdatedAt.Equal(fetched.UpdatedAt))
 	})
 

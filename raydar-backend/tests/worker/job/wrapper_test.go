@@ -51,7 +51,7 @@ func TestHandlerWrapper_SkipRetryTerminalFailure(t *testing.T) {
 	wg.Add(1)
 
 	// 2. Create the wrapper with a process func that intentionally returns asynq.SkipRetry
-	processFunc := func(ctx context.Context, st *job.JobStatus, progress func(int)) error {
+	processFunc := func(ctx context.Context, st *job.JobStatus, progress func(int, map[string]any)) error {
 		defer wg.Done()
 		return fmt.Errorf("fatal non-retriable error: %w", asynq.SkipRetry)
 	}

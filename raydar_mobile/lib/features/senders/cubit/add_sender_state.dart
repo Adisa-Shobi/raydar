@@ -1,4 +1,11 @@
-enum AddSenderStatus { initial, submitting, success, failure }
+enum AddSenderStatus {
+  initial,
+  submitting,
+  scanning,
+  success,
+  scanFailed,
+  failure,
+}
 
 class AddSenderState {
   const AddSenderState({
