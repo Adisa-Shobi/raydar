@@ -2,6 +2,7 @@ package job
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -66,8 +67,8 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) erro
 		retried, _ := asynq.GetRetryCount(ctx)
 		maxRetry, _ := asynq.GetMaxRetry(ctx)
 
-		// Only mark the job as permanently failed if this is the final attempt
-		if retried >= maxRetry {
+		// Mark the job as permanently failed if this is the final attempt OR if the error explicitly skips retries.
+		if retried >= maxRetry || errors.Is(processErr, asynq.SkipRetry) {
 			st.Status = StatusFailed
 			st.Error = processErr.Error()
 			if err := h.statusStore.Set(ctx, *st); err != nil {
@@ -75,7 +76,7 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) erro
 			}
 			_ = h.statusStore.DeleteActiveJob(ctx, st.UserID, st.Type)
 		} else {
-			// Leave it as running/queued so it can be retried cleanly without confusing users
+			// Leave the job as running/queued so it can be retried cleanly.
 			h.logger.WarnContext(ctx, "job failed transiently, will retry", "job_id", jobID, "retry", retried+1, "max_retry", maxRetry, "error", processErr)
 		}
 		return processErr
