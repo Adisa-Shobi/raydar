@@ -76,15 +76,6 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
     _startTipRotation();
 
     await _scanInbox();
-
-    if (isClosed) return;
-    // Stop tips when there's something concrete to show: a count (sync scan
-    // with results) or an error. Keep them running for async scans and for
-    // sync scans with zero results — in both cases the user is still waiting.
-    final keepTips =
-        state.status == WelcomeSyncStatus.scanDone &&
-        (state.processedCount ?? 0) == 0;
-    if (!keepTips) _tipTimer?.cancel();
   }
 
   Future<void> _scanInbox() async {
