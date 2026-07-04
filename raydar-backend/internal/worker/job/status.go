@@ -103,6 +103,25 @@ func (s *StatusStore) SetActiveJob(ctx context.Context, userID string, jobType s
 	return s.rdb.Set(ctx, key, jobID, ttl).Err()
 }
 
+// SetActiveJobNX sets a pointer to the currently active job ID only if it does not exist.
+func (s *StatusStore) SetActiveJobNX(ctx context.Context, userID string, jobType string, jobID string, ttl time.Duration) (bool, error) {
+	key := fmt.Sprintf("job:active:%s:%s", userID, jobType)
+	if ttl == 0 {
+		ttl = s.ttl
+	}
+	err := s.rdb.SetArgs(ctx, key, jobID, redis.SetArgs{
+		Mode: "NX",
+		TTL:  ttl,
+	}).Err()
+	if err == redis.Nil {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // GetActiveJob retrieves the currently active job ID for a user and type, if any.
 func (s *StatusStore) GetActiveJob(ctx context.Context, userID string, jobType string) (string, error) {
 	key := fmt.Sprintf("job:active:%s:%s", userID, jobType)

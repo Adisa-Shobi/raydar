@@ -80,10 +80,19 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 		return "", fmt.Errorf("set initial job status: %w", err)
 	}
 
-	// 3. Set Active Job Pointer
-	if err := p.statusStore.SetActiveJob(ctx, spec.UserID, spec.Type, spec.JobID, spec.Unique); err != nil {
+	// 3. Set Active Job Pointer (atomically check for race conditions)
+	set, err := p.statusStore.SetActiveJobNX(ctx, spec.UserID, spec.Type, spec.JobID, spec.Unique)
+	if err != nil {
 		_ = p.statusStore.Delete(ctx, spec.JobID)
 		return "", fmt.Errorf("set active job pointer: %w", err)
+	}
+	if !set {
+		// Someone else won the race and set their pointer first!
+		_ = p.statusStore.Delete(ctx, spec.JobID)
+		if winnerID, err := p.statusStore.GetActiveJob(ctx, spec.UserID, spec.Type); err == nil && winnerID != "" {
+			return winnerID, nil
+		}
+		return "", fmt.Errorf("duplicate task race condition, but couldn't get winner")
 	}
 
 	// 4. Serialize payload
@@ -111,15 +120,10 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 	_, err = p.client.EnqueueContext(ctx, task, opts...)
 	if err != nil {
 		if errors.Is(err, asynq.ErrDuplicateTask) {
-			// Clean up our newly generated status since Asynq deduplicated it
+			// Asynq unique lock exists, but our active pointer didn't!
+			// We can't recover the original JobID cleanly, so we must return the error.
+			_ = p.statusStore.DeleteActiveJob(ctx, spec.UserID, spec.Type)
 			_ = p.statusStore.Delete(ctx, spec.JobID)
-
-			// Due to a race condition, a duplicate task exists in Asynq. 
-			// We fetch the active pointer again to get the actual running JobID!
-			if raceJobID, err := p.statusStore.GetActiveJob(ctx, spec.UserID, spec.Type); err == nil && raceJobID != "" {
-				return raceJobID, nil
-			}
-
 			return "", err
 		}
 		_ = p.statusStore.DeleteActiveJob(ctx, spec.UserID, spec.Type)

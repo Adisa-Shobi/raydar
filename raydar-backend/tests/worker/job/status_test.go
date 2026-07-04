@@ -95,5 +95,18 @@ func TestStatusStore(t *testing.T) {
 		fetched, err = store.GetActiveJob(ctx, userID, jobType)
 		require.NoError(t, err)
 		assert.Equal(t, "", fetched)
+
+		// Test SetActiveJobNX
+		set, err := store.SetActiveJobNX(ctx, userID, jobType, "job-nx-1", 0)
+		require.NoError(t, err)
+		assert.True(t, set)
+
+		set, err = store.SetActiveJobNX(ctx, userID, jobType, "job-nx-2", 0)
+		require.NoError(t, err)
+		assert.False(t, set) // Should be false because it already exists
+
+		fetched, err = store.GetActiveJob(ctx, userID, jobType)
+		require.NoError(t, err)
+		assert.Equal(t, "job-nx-1", fetched) // Should not have been overwritten
 	})
 }
