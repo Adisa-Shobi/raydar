@@ -339,10 +339,13 @@ func parseAmount(val any, decimals int) float64 {
 //     gets stripped
 //   - with one of each, whichever occurs last in the string is the decimal
 //     point; the other is a thousands grouping
-//   - with a single separator of one kind, trailing-digit count equal to
-//     decimals means it's the decimal point ("12.500" with decimals=3 ->
-//     12.5); any other count means thousands grouping ("1.234" with
-//     decimals=2 -> 1234)
+//   - with a single separator of one kind, it's the decimal point if its
+//     trailing-digit count matches the currency's decimals exactly ("12.500"
+//     with decimals=3 -> 12.5), or — same rule real-world price parsers use
+//     for locale-ambiguous amounts — if that count isn't exactly 3, since a
+//     thousands group is always 3 digits ("1.234" -> 1234, but "1500.00" ->
+//     1500.00, not 150000, even though JPY's decimals=0 doesn't match the 2
+//     trailing digits)
 func normalizeDecimalSeparator(s string, decimals int) string {
 	dotCount := strings.Count(s, ".")
 	commaCount := strings.Count(s, ",")
@@ -360,15 +363,17 @@ func normalizeDecimalSeparator(s string, decimals int) string {
 		}
 		return strings.ReplaceAll(strings.ReplaceAll(s, ".", ""), ",", ".")
 	case commaCount == 1:
-		if len(s)-strings.LastIndex(s, ",")-1 != decimals {
-			return strings.ReplaceAll(s, ",", "")
+		trail := len(s) - strings.LastIndex(s, ",") - 1
+		if trail != 3 || trail == decimals {
+			return strings.ReplaceAll(s, ",", ".")
 		}
-		return strings.ReplaceAll(s, ",", ".")
+		return strings.ReplaceAll(s, ",", "")
 	default: // dotCount == 1
-		if len(s)-strings.LastIndex(s, ".")-1 != decimals {
-			return strings.ReplaceAll(s, ".", "")
+		trail := len(s) - strings.LastIndex(s, ".") - 1
+		if trail != 3 || trail == decimals {
+			return s
 		}
-		return s
+		return strings.ReplaceAll(s, ".", "")
 	}
 }
 

@@ -156,8 +156,9 @@ func TestTransactionParser_AmountDecimalPlacesPerCurrency(t *testing.T) {
 		want     float64
 	}{
 		{"KWD 3-decimal amount is not mistaken for thousands", "KWD", "12.500", 12.5},
-		{"KWD non-matching trailing digit count is thousands grouping", "KWD", "1.2345", 12345},
+		{"KWD trailing count matching neither decimals nor a 3-digit group defaults to decimal", "KWD", "1.2345", 1.2345},
 		{"JPY whole-yen thousands grouping", "JPY", "1.234", 1234},
+		{"JPY 2-decimal formatted amount is not mistaken for thousands", "JPY", "1500.00", 1500},
 		{"USD 2-decimal amount unaffected", "USD", "12.50", 12.5},
 	}
 
