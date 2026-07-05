@@ -22,6 +22,15 @@ const confidenceDamping = 0.7
 // cache them so backlog processing doesn't issue a DB read per parsed email.
 const referenceDataCacheTTL = 5 * time.Minute
 
+// referenceDataFailureBackoff is the shorter TTL applied when a refresh
+// fails. A failed fetch still leaves a stale (possibly zero-value) lookup in
+// place, and for currency a zero-value lookup means validation is skipped
+// entirely (see resolveCurrency) — backing that off for the full 5-minute
+// TTL would silently disable currency validation for 5 minutes on a single
+// transient DB blip. A short backoff still collapses retries during a real
+// outage without extending the unvalidated window past what's necessary.
+const referenceDataFailureBackoff = 30 * time.Second
+
 var transactionExtractionSchema = map[string]any{
 	"amount": map[string]any{
 		"type":        "float",
@@ -52,13 +61,15 @@ type TransactionParser struct {
 	currencyService *CurrencyService
 	logger          *slog.Logger
 
-	catMu        sync.Mutex
-	catLookup    categoryLookup
-	catFetchedAt time.Time
+	catMu           sync.Mutex
+	catLookup       categoryLookup
+	catFetchedAt    time.Time
+	catLastFetchErr bool
 
-	curMu        sync.Mutex
-	curLookup    currencyLookup
-	curFetchedAt time.Time
+	curMu           sync.Mutex
+	curLookup       currencyLookup
+	curFetchedAt    time.Time
+	curLastFetchErr bool
 }
 
 // categoryLookup is the cached view of transaction categories: names (in DB
@@ -131,14 +142,20 @@ func (p *TransactionParser) getValidCategories(ctx context.Context) categoryLook
 	// into a single DB read.
 	p.catMu.Lock()
 	defer p.catMu.Unlock()
-	if !p.catFetchedAt.IsZero() && time.Since(p.catFetchedAt) < referenceDataCacheTTL {
+	ttl := referenceDataCacheTTL
+	if p.catLastFetchErr {
+		ttl = referenceDataFailureBackoff
+	}
+	if !p.catFetchedAt.IsZero() && time.Since(p.catFetchedAt) < ttl {
 		return p.catLookup
 	}
 	cats, err := p.categoryService.ListCategories(ctx)
-	// Stamp the attempt whether or not it succeeded, so a DB outage gets the
-	// same TTL backoff as a healthy cache instead of retrying on every call.
+	// Stamp the attempt whether or not it succeeded, so a DB outage gets a
+	// backoff instead of retrying on every call.
 	p.catFetchedAt = time.Now()
+	p.catLastFetchErr = err != nil
 	if err != nil {
+		p.logger.WarnContext(ctx, "failed to refresh category list; serving stale lookup", "error", err)
 		return p.catLookup // serve stale (possibly zero-value) rather than dropping the category task
 	}
 	byLower := make(map[string]string, len(cats))
@@ -166,12 +183,18 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 	}
 	p.curMu.Lock()
 	defer p.curMu.Unlock()
-	if !p.curFetchedAt.IsZero() && time.Since(p.curFetchedAt) < referenceDataCacheTTL {
+	ttl := referenceDataCacheTTL
+	if p.curLastFetchErr {
+		ttl = referenceDataFailureBackoff
+	}
+	if !p.curFetchedAt.IsZero() && time.Since(p.curFetchedAt) < ttl {
 		return p.curLookup
 	}
 	currencies, err := p.currencyService.List(ctx)
 	p.curFetchedAt = time.Now()
+	p.curLastFetchErr = err != nil
 	if err != nil {
+		p.logger.WarnContext(ctx, "failed to refresh currency list; serving stale lookup", "error", err)
 		return p.curLookup // serve stale (possibly zero-value) rather than dropping currency validation
 	}
 	byLabel := make(map[string]string, len(currencies)*2)
