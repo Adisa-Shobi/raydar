@@ -145,6 +145,98 @@ def test_nms_no_overlap_same_text(mocker, extractor):
     assert merged[1].start == 500
 
 
+def test_nms_false_positive_shadowing(mocker, extractor):
+    # This tests the exact flaw fixed in the greedy left-to-right algorithm:
+    # A large weak entity (A) should NOT be allowed to suppress a valid entity (B)
+    # if A is eventually suppressed by a stronger entity (C).
+    #
+    # A: 10-80, score 0.5 (False Positive)
+    # B: 20-30, score 0.4 (Valid Entity)
+    # C: 40-50, score 0.9 (Strong Entity that suppresses A)
+    #
+    # Output should be [B, C], not just [C].
+
+    mocker.patch.object(
+        extractor,
+        "extract_entities",
+        side_effect=[
+            {
+                "entities": {
+                    "item": [
+                        {"text": "A" * 70, "start": 0, "end": 70, "confidence": 0.5},
+                        {"text": "B" * 10, "start": 10, "end": 20, "confidence": 0.4},
+                        {"text": "C" * 10, "start": 30, "end": 40, "confidence": 0.9},
+                    ]
+                }
+            }
+        ],
+    )
+
+    chunks = [("chunk text", 10)]
+    merged = extractor.extract_entities_from_chunks(
+        chunks, {}, {"item": "An item"}, 0.1
+    )
+
+    assert len(merged) == 2
+    assert merged[0].start == 20  # B
+    assert merged[0].end == 30
+    assert merged[0].score == 0.4
+
+    assert merged[1].start == 40  # C
+    assert merged[1].end == 50
+    assert merged[1].score == 0.9
+
+
+def test_nms_complex_interleaving(mocker, extractor):
+    # A chaotic set of overlapping spans to ensure pure score-descending logic holds:
+    # 1: 0-100 (conf 0.1) -> Suppressed by 2
+    # 2: 40-60 (conf 0.9) -> Kept!
+    # 3: 45-55 (conf 0.99) -> Kept! Wait, it overlaps 2. It has higher score, so 3 is Kept, 2 is Suppressed!
+    # 4: 0-20 (conf 0.8) -> Kept!
+    # 5: 15-25 (conf 0.7) -> Suppressed by 4
+    # 6: 80-90 (conf 0.8) -> Kept!
+    #
+    # Final Output should be: [4, 3, 6]
+
+    mocker.patch.object(
+        extractor,
+        "extract_entities",
+        side_effect=[
+            {
+                "entities": {
+                    "item": [
+                        {"text": "1", "start": 0, "end": 100, "confidence": 0.1},
+                        {"text": "2", "start": 40, "end": 60, "confidence": 0.9},
+                        {"text": "3", "start": 45, "end": 55, "confidence": 0.99},
+                        {"text": "4", "start": 0, "end": 20, "confidence": 0.8},
+                        {"text": "5", "start": 15, "end": 25, "confidence": 0.7},
+                        {"text": "6", "start": 80, "end": 90, "confidence": 0.8},
+                    ]
+                }
+            }
+        ],
+    )
+
+    chunks = [("chunk text", 0)]
+    merged = extractor.extract_entities_from_chunks(
+        chunks, {}, {"item": "An item"}, 0.1
+    )
+
+    assert len(merged) == 3
+    # 4
+    assert merged[0].start == 0
+    assert merged[0].end == 20
+    assert merged[0].score == 0.8
+    # 3
+    assert merged[1].start == 45
+    assert merged[1].end == 55
+    assert merged[1].score == 0.99
+    # 6
+    assert merged[2].start == 80
+    assert merged[2].end == 90
+    assert merged[2].score == 0.8
+
+
 # ==========================================
 # 2. Structured Extraction Merging (High)
 # ==========================================

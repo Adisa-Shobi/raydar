@@ -76,20 +76,19 @@ class GLiNERService:
                             )
                         )
 
-        # NMS Deduplication
-        all_entities.sort(key=lambda x: x.start)
+        # Proper Score-based NMS Deduplication
+        all_entities.sort(key=lambda x: x.score, reverse=True)
         merged = []
         for e in all_entities:
-            if not merged:
+            overlap = False
+            for kept in merged:
+                if e.start < kept.end and e.end > kept.start:
+                    overlap = True
+                    break
+            if not overlap:
                 merged.append(e)
-            else:
-                last = merged[-1]
-                if e.start < last.end:
-                    if e.score > last.score:
-                        merged[-1] = e
-                else:
-                    merged.append(e)
 
+        merged.sort(key=lambda x: x.start)
         return merged
 
     def extract(
