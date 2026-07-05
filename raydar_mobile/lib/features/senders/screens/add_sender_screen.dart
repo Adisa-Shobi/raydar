@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/senders/cubit/add_sender_cubit.dart';
@@ -37,30 +38,7 @@ class _AddSenderView extends StatelessWidget {
     return AppScaffold(
       title: 'Add Sender',
       showBackButton: true,
-      actions: [
-        BlocBuilder<AddSenderCubit, AddSenderState>(
-          buildWhen: (prev, curr) =>
-              prev.isFormValid != curr.isFormValid ||
-              prev.status != curr.status,
-          builder: (context, state) {
-            final isSubmitting =
-                state.status == AddSenderStatus.submitting ||
-                state.status == AddSenderStatus.scanning;
-            return TextButton(
-              onPressed: state.isFormValid && !isSubmitting
-                  ? context.read<AddSenderCubit>().submit
-                  : null,
-              child: isSubmitting
-                  ? SizedBox(
-                      width: 16.r,
-                      height: 16.r,
-                      child: const CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Save'),
-            );
-          },
-        ),
-      ],
+      bottomNavigationBar: const _SaveBar(),
       body: BlocListener<AddSenderCubit, AddSenderState>(
         listenWhen: (prev, curr) => prev.status != curr.status,
         listener: (context, state) {
@@ -84,13 +62,20 @@ class _AddSenderView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               BlocBuilder<AddSenderCubit, AddSenderState>(
-                buildWhen: (prev, curr) => prev.status != curr.status,
+                buildWhen: (prev, curr) =>
+                    prev.status != curr.status ||
+                    prev.scanProgress != curr.scanProgress,
                 builder: (context, state) {
                   if (state.status == AddSenderStatus.scanning) {
                     return Padding(
                       padding: EdgeInsets.only(bottom: AppSpacing.lg.h),
-                      child: const InlineProgressIndicator(
-                        message: 'Scanning inbox...',
+                      child: LinearStatusIndicator(
+                        title: 'Scanning inbox...',
+                        subtitle:
+                            'Processed ${state.scanProcessedMessages} messages',
+                        progress: state.scanProgress / 100.0,
+                        disclaimer:
+                            'You can safely leave this screen. Scanning will continue in the background.',
                       ),
                     );
                   }
@@ -123,6 +108,54 @@ class _AddSenderView extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SaveBar extends StatelessWidget {
+  const _SaveBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+
+    return BlocBuilder<AddSenderCubit, AddSenderState>(
+      buildWhen: (prev, curr) =>
+          prev.isFormValid != curr.isFormValid || prev.status != curr.status,
+      builder: (context, state) {
+        final isSubmitting =
+            state.status == AddSenderStatus.submitting ||
+            state.status == AddSenderStatus.scanning;
+
+        return Container(
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border(
+              top: BorderSide(
+                color: colors.outlineVariant.withValues(alpha: 0.15),
+              ),
+            ),
+          ),
+          child: SafeArea(
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: AppSpacing.xl.w,
+                vertical: AppSpacing.lg.h,
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                child: AppButton(
+                  onPressed: state.isFormValid && !isSubmitting
+                      ? context.read<AddSenderCubit>().submit
+                      : null,
+                  label: 'Save',
+                  isLoading: isSubmitting,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

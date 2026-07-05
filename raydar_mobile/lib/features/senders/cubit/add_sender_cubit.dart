@@ -23,14 +23,31 @@ class AddSenderCubit extends Cubit<AddSenderState> {
     _jobPoller.statusStream.listen(
       (status) {
         if (isClosed) return;
+        if (status.status != 'completed' && status.status != 'failed') {
+          emit(
+            state.copyWith(
+              scanProgress: status.progress,
+              scanProcessedMessages: status.metadata['processed'] as int? ?? 0,
+            ),
+          );
+        }
+
         if (status.status == 'completed') {
           _appEventBus.emit(const DataRefreshRequestedEvent());
-          emit(state.copyWith(status: AddSenderStatus.success));
+          emit(
+            state.copyWith(
+              status: AddSenderStatus.success,
+              scanProgress: 0,
+              scanProcessedMessages: 0,
+            ),
+          );
         } else if (status.status == 'failed') {
           emit(
             state.copyWith(
               status: AddSenderStatus.scanFailed,
               errorMessage: status.error ?? 'Scan failed',
+              scanProgress: 0,
+              scanProcessedMessages: 0,
             ),
           );
         }

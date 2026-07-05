@@ -78,7 +78,14 @@ class _TemplateLibraryView extends StatelessWidget {
                   SizedBox(height: AppSpacing.lg.h),
                 ],
                 if (isScanning) ...[
-                  const InlineProgressIndicator(message: 'Scanning inbox...'),
+                  LinearStatusIndicator(
+                    title: 'Scanning inbox...',
+                    subtitle:
+                        'Processed ${state.scanProcessedMessages} messages',
+                    progress: state.scanProgress / 100.0,
+                    disclaimer:
+                        'You can safely leave this screen. Scanning will continue in the background.',
+                  ),
                   AppSpacing.verticalLg,
                 ],
                 AppTextField(

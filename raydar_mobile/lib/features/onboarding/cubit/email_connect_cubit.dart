@@ -32,6 +32,15 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
     _jobPoller.statusStream.listen(
       (status) {
         if (isClosed) return;
+        if (status.status != 'completed' && status.status != 'failed') {
+          emit(
+            state.copyWith(
+              scanProgress: status.progress,
+              scanProcessedMessages: status.metadata['processed'] as int? ?? 0,
+            ),
+          );
+        }
+
         if (status.status == 'completed' || status.status == 'failed') {
           if (status.status == 'completed') {
             _appEventBus.emit(const DataRefreshRequestedEvent());
@@ -40,6 +49,8 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
             state.copyWith(
               status: EmailConnectStatus.initial,
               isScanning: false,
+              scanProgress: 0,
+              scanProcessedMessages: 0,
             ),
           );
         }
