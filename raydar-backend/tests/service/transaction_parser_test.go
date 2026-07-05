@@ -139,6 +139,54 @@ func (r *fakeCurrencyRepo) FindByCode(ctx context.Context, code string) (*domain
 	return nil, nil
 }
 
+func TestTransactionParser_AmountDecimalPlacesPerCurrency(t *testing.T) {
+	curService := service.NewCurrencyService(
+		&fakeCurrencyRepo{currencies: []domain.Currency{
+			{Code: "USD", Symbol: "$", DecimalPlaces: 2},
+			{Code: "JPY", Symbol: "¥", DecimalPlaces: 0},
+			{Code: "KWD", Symbol: "KD", DecimalPlaces: 3},
+		}},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
+
+	cases := []struct {
+		name     string
+		currency string
+		rawAmt   string
+		want     float64
+	}{
+		{"KWD 3-decimal amount is not mistaken for thousands", "KWD", "12.500", 12.5},
+		{"KWD non-matching trailing digit count is thousands grouping", "KWD", "1.2345", 12345},
+		{"JPY whole-yen thousands grouping", "JPY", "1.234", 1234},
+		{"USD 2-decimal amount unaffected", "USD", "12.50", 12.5},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeExt := &extractorprov.Fake{
+				ExtractStructuredFn: func(ctx context.Context, text string, schema map[string]interface{}, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+					return &domain.StructuredExtraction{
+						Fields: map[string]interface{}{
+							"merchant_name":    "Amazon",
+							"amount":           tc.rawAmt,
+							"currency":         tc.currency,
+							"transaction_date": recentTxnDate,
+						},
+						Classifications: map[string]domain.ClassificationResult{
+							"transaction_type": {Label: "debit", Confidence: 0.99},
+						},
+					}, nil
+				},
+			}
+			parser := service.NewTransactionParser(fakeExt, nil, curService, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			tx, err := parser.ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, tx.Amount)
+		})
+	}
+}
+
 func TestTransactionParser_CurrencyValidation(t *testing.T) {
 	curService := service.NewCurrencyService(
 		&fakeCurrencyRepo{currencies: []domain.Currency{

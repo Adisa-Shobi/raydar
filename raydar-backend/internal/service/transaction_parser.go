@@ -86,7 +86,8 @@ type categoryLookup struct {
 // freeform email text, not a structured source). Both codes and symbols are
 // merged into one map so resolution is a single O(1) lookup.
 type currencyLookup struct {
-	byLabel map[string]string // uppercased code or symbol -> canonical code; ambiguous symbols shared by >1 currency are omitted
+	byLabel       map[string]string // uppercased code or symbol -> canonical code; ambiguous symbols shared by >1 currency are omitted
+	decimalPlaces map[string]int    // canonical code -> minor-unit decimal places (USD=2, JPY=0, KWD=3, ...)
 }
 
 // NewTransactionParser creates a new ML-driven transaction parser.
@@ -172,11 +173,12 @@ func (p *TransactionParser) getValidCategories(ctx context.Context) categoryLook
 	return p.catLookup
 }
 
-// getValidCurrencies returns the cached code/symbol lookup for supported
-// currencies, refreshing from currencyService at most once per
-// referenceDataCacheTTL. When currencyService is nil (not wired, or the
-// deployment doesn't restrict currencies), resolveCurrency treats an empty
-// codes list as "no allow-list" and passes the model's raw value through.
+// getValidCurrencies returns the cached code/symbol/decimal-places lookup for
+// supported currencies, refreshing from currencyService at most once per
+// referenceDataCacheTTL (or referenceDataFailureBackoff after a failed
+// refresh). When currencyService is nil (not wired, or the deployment
+// doesn't restrict currencies), resolveCurrency treats an empty codes list as
+// "no allow-list" and passes the model's raw value through.
 func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLookup {
 	if p.currencyService == nil {
 		return currencyLookup{}
@@ -198,6 +200,7 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 		return p.curLookup // serve stale (possibly zero-value) rather than dropping currency validation
 	}
 	byLabel := make(map[string]string, len(currencies)*2)
+	decimalPlaces := make(map[string]int, len(currencies))
 	ambiguous := make(map[string]bool)
 	for _, c := range currencies {
 		code := strings.ToUpper(strings.TrimSpace(c.Code))
@@ -205,6 +208,7 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 			continue
 		}
 		byLabel[code] = code
+		decimalPlaces[code] = c.DecimalPlaces
 		sym := strings.ToUpper(strings.TrimSpace(c.Symbol))
 		if sym == "" || sym == code {
 			continue // symbol equal to the code adds nothing beyond the code entry
@@ -218,7 +222,7 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 	for sym := range ambiguous {
 		delete(byLabel, sym)
 	}
-	p.curLookup = currencyLookup{byLabel: byLabel}
+	p.curLookup = currencyLookup{byLabel: byLabel, decimalPlaces: decimalPlaces}
 	return p.curLookup
 }
 
@@ -230,19 +234,23 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryLookup, curLookup currencyLookup, emailReceivedAt time.Time) (*domain.ExtractedTransaction, error) {
 	tx := &domain.ExtractedTransaction{}
 
-	rawAmount, hasAmount := res.Fields["amount"]
-	if hasAmount {
-		tx.Amount = parseAmount(rawAmount)
-	}
-	if tx.Amount <= 0 {
-		return nil, fmt.Errorf("AI extraction missing or unparseable required field: amount (raw=%v)", rawAmount)
-	}
-
 	if v, ok := res.Fields["currency"].(string); ok {
 		tx.Currency = resolveCurrency(v, curLookup)
 	}
 	if tx.Currency == "" {
 		return nil, fmt.Errorf("AI extraction missing required field: currency")
+	}
+
+	// Resolved before parsing amount so ambiguous "1.234"-style separators
+	// can be disambiguated against this currency's actual minor-unit
+	// precision instead of assuming every currency uses 2 decimal places
+	// (KWD/OMR use 3, JPY/RWF use 0).
+	rawAmount, hasAmount := res.Fields["amount"]
+	if hasAmount {
+		tx.Amount = parseAmount(rawAmount, decimalPlacesFor(tx.Currency, curLookup))
+	}
+	if tx.Amount <= 0 {
+		return nil, fmt.Errorf("AI extraction missing or unparseable required field: amount (raw=%v)", rawAmount)
 	}
 
 	if v, ok := res.Fields["merchant_name"].(string); ok {
@@ -285,6 +293,22 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 	return tx, nil
 }
 
+// defaultDecimalPlaces is used when a currency's precision isn't known
+// (currencyService not wired, or the code wasn't found) — 2 covers the
+// overwhelming majority of real-world currencies.
+const defaultDecimalPlaces = 2
+
+// decimalPlacesFor returns how many minor-unit digits the given resolved
+// currency code uses, so ambiguous amount separators can be disambiguated
+// against the currency's actual precision instead of assuming every
+// currency uses 2 decimal places.
+func decimalPlacesFor(code string, curLookup currencyLookup) int {
+	if dp, ok := curLookup.decimalPlaces[code]; ok {
+		return dp
+	}
+	return defaultDecimalPlaces
+}
+
 // nonAmountChars strips anything that isn't a digit, '.', ',', or '-' so
 // amounts like "$25.50" or "Ksh500.00" parse despite the model ignoring the
 // plain-number instruction in the amount field's schema description. '.' and
@@ -292,12 +316,12 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 // email's locale (resolved by normalizeDecimalSeparator below).
 var nonAmountChars = regexp.MustCompile(`[^0-9.,\-]`)
 
-func parseAmount(val any) float64 {
+func parseAmount(val any, decimals int) float64 {
 	switch v := val.(type) {
 	case float64:
 		return v
 	case string:
-		cleanStr := normalizeDecimalSeparator(nonAmountChars.ReplaceAllString(v, ""))
+		cleanStr := normalizeDecimalSeparator(nonAmountChars.ReplaceAllString(v, ""), decimals)
 		if parsed, err := strconv.ParseFloat(cleanStr, 64); err == nil {
 			return parsed
 		}
@@ -308,16 +332,18 @@ func parseAmount(val any) float64 {
 // normalizeDecimalSeparator resolves '.' vs ',' into a single Go-parseable
 // decimal point, since the model may report a US-grouped ("1,234.56") or
 // European-grouped ("1.234,56", or "1.234.567" with no decimal at all)
-// amount without saying which. Standard rules for money, where real
-// currencies never carry 3 decimal digits:
+// amount without saying which. decimals is the resolved currency's actual
+// minor-unit precision (2 for USD/KES, 0 for JPY/RWF, 3 for KWD/OMR, ...):
 //   - a separator repeated 2+ times can't be the decimal point (there's only
 //     ever one of those), so every occurrence is a thousands grouping and
 //     gets stripped
 //   - with one of each, whichever occurs last in the string is the decimal
 //     point; the other is a thousands grouping
-//   - with a single separator of one kind, exactly 3 trailing digits means
-//     thousands grouping ("1.234" -> 1234); 1-2 trailing digits means decimal
-func normalizeDecimalSeparator(s string) string {
+//   - with a single separator of one kind, trailing-digit count equal to
+//     decimals means it's the decimal point ("12.500" with decimals=3 ->
+//     12.5); any other count means thousands grouping ("1.234" with
+//     decimals=2 -> 1234)
+func normalizeDecimalSeparator(s string, decimals int) string {
 	dotCount := strings.Count(s, ".")
 	commaCount := strings.Count(s, ",")
 
@@ -334,12 +360,12 @@ func normalizeDecimalSeparator(s string) string {
 		}
 		return strings.ReplaceAll(strings.ReplaceAll(s, ".", ""), ",", ".")
 	case commaCount == 1:
-		if len(s)-strings.LastIndex(s, ",")-1 == 3 {
+		if len(s)-strings.LastIndex(s, ",")-1 != decimals {
 			return strings.ReplaceAll(s, ",", "")
 		}
 		return strings.ReplaceAll(s, ",", ".")
 	default: // dotCount == 1
-		if len(s)-strings.LastIndex(s, ".")-1 == 3 {
+		if len(s)-strings.LastIndex(s, ".")-1 != decimals {
 			return strings.ReplaceAll(s, ".", "")
 		}
 		return s
