@@ -46,7 +46,7 @@ def extract_entities(req: RedactRequest) -> RedactResponse:
             chunks=chunks,
             label_map=label_map,
             schema_entities=schema_entities,
-            threshold=THRESHOLD,
+            threshold=req.threshold if req.threshold is not None else THRESHOLD,
         )
     except Exception:
         logger.exception("Inference failed during entity extraction")
@@ -72,7 +72,7 @@ def extract_structured(req: ParseRequest) -> dict:
             chunks=chunks,
             fields=req.extraction_schema,
             classifications=req.classifications or {},
-            threshold=THRESHOLD,
+            threshold=req.threshold if req.threshold is not None else 0.0,
         )
     except Exception:
         logger.exception("Inference failed during structured extraction")
