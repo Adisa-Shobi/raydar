@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.core.config import THRESHOLD
+from app.core.config import THRESHOLD, STRUCTURED_THRESHOLD
 from app.core.security import verify_token
 from app.models.schemas import (
     ParseRequest,
@@ -72,7 +72,9 @@ def extract_structured(req: ParseRequest) -> dict:
             chunks=chunks,
             fields=req.extraction_schema,
             classifications=req.classifications or {},
-            threshold=req.threshold if req.threshold is not None else 0.0,
+            threshold=req.threshold
+            if req.threshold is not None
+            else STRUCTURED_THRESHOLD,
         )
     except Exception:
         logger.exception("Inference failed during structured extraction")

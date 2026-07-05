@@ -300,4 +300,4 @@ def test_api_structured_threshold_override(client, auth_headers, mocker):
 
     mock_extract.assert_called_once()
     _, kwargs = mock_extract.call_args
-    assert kwargs.get("threshold") == 0.0
+    assert kwargs.get("threshold") == 0.75
