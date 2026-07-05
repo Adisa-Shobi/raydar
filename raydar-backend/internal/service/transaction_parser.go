@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,14 +18,14 @@ import (
 // Damps averaged model confidences to account for zero-shot overconfidence.
 const confidenceDamping = 0.7
 
-// Categories are a small, rarely-changing reference table; cache them so
-// backlog processing doesn't issue a DB read per parsed email.
-const categoryCacheTTL = 5 * time.Minute
+// Categories and currencies are small, rarely-changing reference tables;
+// cache them so backlog processing doesn't issue a DB read per parsed email.
+const referenceDataCacheTTL = 5 * time.Minute
 
 var transactionExtractionSchema = map[string]any{
 	"amount": map[string]any{
 		"type":        "float",
-		"description": "The transaction amount, e.g. 15.99. Ignore commas.",
+		"description": "The transaction amount as a plain number, e.g. 15.99. Do not include currency symbols or codes (no $, Ksh, KES, commas, etc.) — those belong in the currency field.",
 	},
 	"currency": map[string]any{
 		"type":        "str",
@@ -48,18 +49,41 @@ var transactionExtractionSchema = map[string]any{
 type TransactionParser struct {
 	extractor       extractor.Provider
 	categoryService *CategoryService
+	currencyService *CurrencyService
 	logger          *slog.Logger
 
 	catMu        sync.Mutex
-	catNames     []string
+	catLookup    categoryLookup
 	catFetchedAt time.Time
+
+	curMu        sync.Mutex
+	curLookup    currencyLookup
+	curFetchedAt time.Time
+}
+
+// categoryLookup is the cached view of transaction categories: names (in DB
+// order, for the classifier's label list) plus an O(1) case-insensitive
+// index back to the canonical name for resolving the model's answer.
+type categoryLookup struct {
+	names   []string
+	byLower map[string]string // lowercased name -> canonical name
+}
+
+// currencyLookup is the cached, validated view of supported_currencies used to
+// resolve a model-reported currency field that may come back as either a
+// 3-letter code or a raw symbol (since the parser is extracting from
+// freeform email text, not a structured source). Both codes and symbols are
+// merged into one map so resolution is a single O(1) lookup.
+type currencyLookup struct {
+	byLabel map[string]string // uppercased code or symbol -> canonical code; ambiguous symbols shared by >1 currency are omitted
 }
 
 // NewTransactionParser creates a new ML-driven transaction parser.
-func NewTransactionParser(ext extractor.Provider, catService *CategoryService, logger *slog.Logger) *TransactionParser {
+func NewTransactionParser(ext extractor.Provider, catService *CategoryService, curService *CurrencyService, logger *slog.Logger) *TransactionParser {
 	return &TransactionParser{
 		extractor:       ext,
 		categoryService: catService,
+		currencyService: curService,
 		logger:          logger,
 	}
 }
@@ -67,21 +91,26 @@ func NewTransactionParser(ext extractor.Provider, catService *CategoryService, l
 // ParseTransaction extracts transaction data from an email body using the ML worker
 // and applies Go-side post-processing (e.g. converting currency symbols, coercing types).
 // messageID is used only to correlate the raw ML response with the email in logs.
-func (p *TransactionParser) ParseTransaction(ctx context.Context, messageID, emailBody string) (*domain.ExtractedTransaction, error) {
+// emailReceivedAt backstops transaction_date when the model leaves it out or
+// returns something unparseable.
+func (p *TransactionParser) ParseTransaction(ctx context.Context, messageID, emailBody string, emailReceivedAt time.Time) (*domain.ExtractedTransaction, error) {
 	if p.extractor == nil {
 		return nil, fmt.Errorf("extractor provider is not configured")
 	}
 
-	categoryNames := p.getValidCategoryNames(ctx)
+	catLookup := p.getValidCategories(ctx)
+	curLookup := p.getValidCurrencies(ctx)
 	classifications := map[string][]string{
 		"transaction_type": validTransactionTypes,
 	}
 	// Worker rejects classification tasks with fewer than 2 labels.
-	if len(categoryNames) >= 2 {
-		classifications["category"] = categoryNames
+	if len(catLookup.names) >= 2 {
+		classifications["category"] = catLookup.names
 	}
 
 	_, cleanText, _ := CleanForNLP(emailBody)
+
+	p.logger.DebugContext(ctx, "ml extraction request", "message_id", messageID, "text", cleanText)
 
 	res, err := p.extractor.ExtractStructured(ctx, cleanText, transactionExtractionSchema, classifications)
 	if err != nil {
@@ -91,85 +120,158 @@ func (p *TransactionParser) ParseTransaction(ctx context.Context, messageID, ema
 	p.logger.DebugContext(ctx, "ml extraction response",
 		"message_id", messageID, "fields", res.Fields, "classifications", res.Classifications)
 
-	return parseStructuredResult(res, categoryNames)
+	return parseStructuredResult(res, catLookup, curLookup, emailReceivedAt)
 }
 
-func (p *TransactionParser) getValidCategoryNames(ctx context.Context) []string {
+func (p *TransactionParser) getValidCategories(ctx context.Context) categoryLookup {
 	if p.categoryService == nil {
-		return nil
+		return categoryLookup{}
 	}
 	// Holding the lock through the fetch also collapses concurrent refreshes
 	// into a single DB read.
 	p.catMu.Lock()
 	defer p.catMu.Unlock()
-	if !p.catFetchedAt.IsZero() && time.Since(p.catFetchedAt) < categoryCacheTTL {
-		return p.catNames
+	if !p.catFetchedAt.IsZero() && time.Since(p.catFetchedAt) < referenceDataCacheTTL {
+		return p.catLookup
 	}
 	cats, err := p.categoryService.ListCategories(ctx)
 	// Stamp the attempt whether or not it succeeded, so a DB outage gets the
 	// same TTL backoff as a healthy cache instead of retrying on every call.
 	p.catFetchedAt = time.Now()
 	if err != nil {
-		return p.catNames // serve stale (possibly nil) rather than dropping the category task
+		return p.catLookup // serve stale (possibly zero-value) rather than dropping the category task
 	}
-	seen := make(map[string]bool)
+	byLower := make(map[string]string, len(cats))
 	names := make([]string, 0, len(cats))
 	for _, c := range cats {
 		key := strings.ToLower(strings.TrimSpace(c.Name))
-		if key == "" || seen[key] {
+		if key == "" || byLower[key] != "" {
 			continue
 		}
-		seen[key] = true
+		byLower[key] = c.Name
 		names = append(names, c.Name)
 	}
-	p.catNames = names
-	return names
+	p.catLookup = categoryLookup{names: names, byLower: byLower}
+	return p.catLookup
 }
 
-func parseStructuredResult(res *domain.StructuredExtraction, validCategories []string) (*domain.ExtractedTransaction, error) {
+// getValidCurrencies returns the cached code/symbol lookup for supported
+// currencies, refreshing from currencyService at most once per
+// referenceDataCacheTTL. When currencyService is nil (not wired, or the
+// deployment doesn't restrict currencies), resolveCurrency treats an empty
+// codes list as "no allow-list" and passes the model's raw value through.
+func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLookup {
+	if p.currencyService == nil {
+		return currencyLookup{}
+	}
+	p.curMu.Lock()
+	defer p.curMu.Unlock()
+	if !p.curFetchedAt.IsZero() && time.Since(p.curFetchedAt) < referenceDataCacheTTL {
+		return p.curLookup
+	}
+	currencies, err := p.currencyService.List(ctx)
+	p.curFetchedAt = time.Now()
+	if err != nil {
+		return p.curLookup // serve stale (possibly zero-value) rather than dropping currency validation
+	}
+	byLabel := make(map[string]string, len(currencies)*2)
+	ambiguous := make(map[string]bool)
+	for _, c := range currencies {
+		code := strings.ToUpper(strings.TrimSpace(c.Code))
+		if code == "" {
+			continue
+		}
+		byLabel[code] = code
+		sym := strings.ToUpper(strings.TrimSpace(c.Symbol))
+		if sym == "" || sym == code {
+			continue // symbol equal to the code adds nothing beyond the code entry
+		}
+		if existing, ok := byLabel[sym]; ok && existing != code {
+			ambiguous[sym] = true // e.g. "¥" is shared by JPY and CNY — can't tell which one was meant
+			continue
+		}
+		byLabel[sym] = code
+	}
+	for sym := range ambiguous {
+		delete(byLabel, sym)
+	}
+	p.curLookup = currencyLookup{byLabel: byLabel}
+	return p.curLookup
+}
+
+// parseStructuredResult resolves each required field and validates it
+// immediately, before doing any work on the next one. This is a hot path
+// (one call per parsed email), so a bad required field bails out before
+// touching classification resolution or confidence damping — work that
+// would otherwise be thrown away on the eventual validation error.
+func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryLookup, curLookup currencyLookup, emailReceivedAt time.Time) (*domain.ExtractedTransaction, error) {
 	tx := &domain.ExtractedTransaction{}
 
 	if v, ok := res.Fields["amount"]; ok {
 		tx.Amount = parseAmount(v)
 	}
-	if v, ok := res.Fields["currency"].(string); ok {
-		tx.Currency = v
+	if tx.Amount <= 0 {
+		return nil, fmt.Errorf("AI extraction missing required field: amount")
 	}
+
+	if v, ok := res.Fields["currency"].(string); ok {
+		tx.Currency = resolveCurrency(v, curLookup)
+	}
+	if tx.Currency == "" {
+		return nil, fmt.Errorf("AI extraction missing required field: currency")
+	}
+
 	if v, ok := res.Fields["merchant_name"].(string); ok {
 		tx.MerchantName = v
 		tx.RawMerchantName = v
 	}
-	if v, ok := res.Fields["description"].(string); ok {
-		tx.Description = v
+	if strings.TrimSpace(tx.MerchantName) == "" {
+		return nil, fmt.Errorf("AI extraction missing required field: merchant_name")
+	}
+
+	tx.TransactionDate = resolveTransactionDate(res.Fields["transaction_date"], emailReceivedAt)
+	if tx.TransactionDate.IsZero() {
+		return nil, fmt.Errorf("AI extraction missing required field: transaction_date")
+	}
+	now := time.Now()
+	if tx.TransactionDate.After(now.Add(maxFutureDrift)) {
+		return nil, fmt.Errorf("AI extraction returned an implausible transaction_date: %s is in the future", tx.TransactionDate)
+	}
+	if tx.TransactionDate.Before(now.Add(-maxPastLookback)) {
+		return nil, fmt.Errorf("AI extraction returned an implausible transaction_date: %s is too far in the past", tx.TransactionDate)
 	}
 
 	if tt, ok := res.Classifications["transaction_type"]; ok {
 		tx.TransactionType = resolveTransactionType(tt.Label)
 	}
+	if tx.TransactionType == "" {
+		return nil, fmt.Errorf("AI extraction missing required field: transaction_type")
+	}
 
+	// Nothing below this line gates validity, so it only runs once the
+	// transaction is already going to be accepted.
 	if cat, ok := res.Classifications["category"]; ok {
-		tx.Category = resolveCategory(cat.Label, validCategories)
+		tx.Category = resolveCategory(cat.Label, catLookup)
 	}
-
-	if v, ok := res.Fields["transaction_date"].(string); ok && v != "" {
-		tx.TransactionDate = parseDate(v)
+	if v, ok := res.Fields["description"].(string); ok {
+		tx.Description = v
 	}
-
 	tx.Confidence = calculateDampedConfidence(res)
-
-	if err := validateExtractedTransaction(tx); err != nil {
-		return nil, err
-	}
 
 	return tx, nil
 }
+
+// nonAmountChars strips anything that isn't a digit, '.', or '-' so amounts
+// like "$25.50" or "Ksh500.00" parse despite the model ignoring the
+// plain-number instruction in the amount field's schema description.
+var nonAmountChars = regexp.MustCompile(`[^0-9.\-]`)
 
 func parseAmount(val any) float64 {
 	switch v := val.(type) {
 	case float64:
 		return v
 	case string:
-		cleanStr := strings.ReplaceAll(strings.TrimSpace(v), ",", "")
+		cleanStr := nonAmountChars.ReplaceAllString(v, "")
 		if parsed, err := strconv.ParseFloat(cleanStr, 64); err == nil {
 			return parsed
 		}
@@ -185,14 +287,23 @@ func resolveTransactionType(label string) string {
 	return ""
 }
 
-func resolveCategory(label string, validCategories []string) string {
-	catLower := strings.ToLower(strings.TrimSpace(label))
-	for _, validCat := range validCategories {
-		if strings.ToLower(validCat) == catLower {
-			return validCat
-		}
+func resolveCategory(label string, catLookup categoryLookup) string {
+	return catLookup.byLower[strings.ToLower(strings.TrimSpace(label))]
+}
+
+// resolveCurrency validates the model's raw currency string against the
+// cached supported_currencies lookup, case-insensitively, accepting either a
+// 3-letter code (the schema's ask) or a raw symbol (what the email actually
+// contains when the model ignores that instruction) via a single map lookup.
+// An empty lookup means no allow-list was loaded (currencyService is nil, or
+// the DB fetch is still cold/failing) — pass the raw value through rather
+// than reject every transaction.
+func resolveCurrency(label string, curLookup currencyLookup) string {
+	raw := strings.ToUpper(strings.TrimSpace(label))
+	if len(curLookup.byLabel) == 0 {
+		return raw
 	}
-	return ""
+	return curLookup.byLabel[raw]
 }
 
 func parseDate(val string) time.Time {
@@ -202,6 +313,18 @@ func parseDate(val string) time.Time {
 		return t
 	}
 	return time.Time{}
+}
+
+// resolveTransactionDate prefers the model's transaction_date, falling back
+// to when the email itself arrived if the field is missing, empty, or not a
+// date the extractor understands.
+func resolveTransactionDate(raw any, emailReceivedAt time.Time) time.Time {
+	if v, ok := raw.(string); ok && v != "" {
+		if parsed := parseDate(v); !parsed.IsZero() {
+			return parsed
+		}
+	}
+	return emailReceivedAt
 }
 
 func calculateDampedConfidence(res *domain.StructuredExtraction) float64 {
@@ -221,18 +344,11 @@ func calculateDampedConfidence(res *domain.StructuredExtraction) float64 {
 	return 0
 }
 
-func validateExtractedTransaction(tx *domain.ExtractedTransaction) error {
-	if tx.Amount <= 0 {
-		return fmt.Errorf("AI extraction missing required field: amount")
-	}
-	if tx.Currency == "" {
-		return fmt.Errorf("AI extraction missing required field: currency")
-	}
-	if tx.TransactionDate.IsZero() {
-		return fmt.Errorf("AI extraction missing required field: transaction_date")
-	}
-	if tx.TransactionType == "" {
-		return fmt.Errorf("AI extraction missing required field: transaction_type")
-	}
-	return nil
-}
+// maxFutureDrift tolerates clock/timezone skew in a model-reported date;
+// transactions can't genuinely be dated after the email arrived.
+const maxFutureDrift = 24 * time.Hour
+
+// maxPastLookback bounds how old a transaction_date can plausibly be. Mirrors
+// the scan handler's 90-day max lookback (internal/handler/scan/handler.go),
+// the oldest window this pipeline ever asks Gmail for, plus a 1-day buffer.
+const maxPastLookback = 91 * 24 * time.Hour
