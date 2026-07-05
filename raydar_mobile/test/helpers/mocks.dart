@@ -5,6 +5,7 @@ import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/data/country_catalog.dart';
 import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
@@ -33,6 +34,8 @@ class MockAuthRepository extends Mock implements AuthRepository {}
 class MockCountryCatalog extends Mock implements CountryCatalog {}
 
 class MockJobRepository extends Mock implements JobRepository {}
+
+class MockJobPoller extends Mock implements JobPoller {}
 
 class MockAuthCubit extends Mock implements AuthCubit {}
 

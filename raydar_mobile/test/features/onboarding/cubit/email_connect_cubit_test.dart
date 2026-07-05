@@ -49,7 +49,7 @@ void main() {
     await cubit.stream.firstWhere((s) => !s.isLoadingProviders);
   }
 
-  EmailConnectCubit buildCubit() {
+  EmailConnectCubit buildCubit({JobPoller? jobPoller}) {
     when(() => jobRepository.startScan()).thenAnswer((_) async => 'job-123');
     when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
       (_) async => JobStatus(
@@ -64,7 +64,7 @@ void main() {
       repository: repository,
       jobRepository: jobRepository,
       appEventBus: appEventBus,
-      jobPoller: JobPoller(repository: jobRepository),
+      jobPoller: jobPoller ?? JobPoller(repository: jobRepository),
     );
   }
 
@@ -247,6 +247,54 @@ void main() {
                 (s) => s.connectedProviders.map((c) => c.provider).toList(),
                 'connectedProviders still has gmail',
                 ['gmail'],
+              ),
+        ],
+      );
+    });
+
+    group('scan progress', () {
+      late MockJobPoller mockJobPoller;
+      late StreamController<JobStatus> statusController;
+
+      setUp(() {
+        mockJobPoller = MockJobPoller();
+        statusController = StreamController<JobStatus>.broadcast();
+        when(
+          () => mockJobPoller.statusStream,
+        ).thenAnswer((_) => statusController.stream);
+        when(() => mockJobPoller.start(any())).thenAnswer((_) {});
+      });
+
+      tearDown(() {
+        statusController.close();
+      });
+
+      blocTest<EmailConnectCubit, EmailConnectState>(
+        'updates progress and processed messages from poller',
+        setUp: () => stubInitSuccess(),
+        build: () => buildCubit(jobPoller: mockJobPoller),
+        act: (cubit) async {
+          await waitForInit(cubit);
+          statusController.add(
+            JobStatus(
+              jobId: '123',
+              type: 'scan',
+              userId: 'user',
+              status: 'running',
+              progress: 50,
+              metadata: {'processed': 42},
+            ),
+          );
+        },
+        wait: const Duration(milliseconds: 50),
+        skip: 1,
+        expect: () => [
+          isA<EmailConnectState>()
+              .having((s) => s.scanProgress, 'scanProgress', 50)
+              .having(
+                (s) => s.scanProcessedMessages,
+                'scanProcessedMessages',
+                42,
               ),
         ],
       );

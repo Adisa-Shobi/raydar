@@ -23,14 +23,31 @@ class TemplateLibraryCubit extends Cubit<TemplateLibraryState> {
     _jobPoller.statusStream.listen(
       (status) {
         if (isClosed) return;
+        if (status.status != 'completed' && status.status != 'failed') {
+          emit(
+            state.copyWith(
+              scanProgress: status.progress,
+              scanProcessedMessages: status.metadata['processed'] as int? ?? 0,
+            ),
+          );
+        }
+
         if (status.status == 'completed') {
           _appEventBus.emit(const DataRefreshRequestedEvent());
-          emit(state.copyWith(status: TemplateLibraryStatus.success));
+          emit(
+            state.copyWith(
+              status: TemplateLibraryStatus.success,
+              scanProgress: 0,
+              scanProcessedMessages: 0,
+            ),
+          );
         } else if (status.status == 'failed') {
           emit(
             state.copyWith(
               status: TemplateLibraryStatus.scanFailed,
               errorMessage: status.error ?? 'Scan failed',
+              scanProgress: 0,
+              scanProcessedMessages: 0,
             ),
           );
         }

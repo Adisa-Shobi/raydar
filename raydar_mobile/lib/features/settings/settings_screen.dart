@@ -64,10 +64,6 @@ class SettingsScreen extends StatelessWidget {
                     title: 'Manage Banks',
                     onTap: () => context.push(SettingsRoutes.manageSenders),
                   ),
-                  MoreMenuItem(
-                    title: 'Add a Bank',
-                    onTap: () => context.push(SettingsRoutes.templateLibrary),
-                  ),
                   if (sl<FeatureFlagsService>().isEnabled(Flag.submitNewBank))
                     MoreMenuItem(
                       title: 'Requested Banks',

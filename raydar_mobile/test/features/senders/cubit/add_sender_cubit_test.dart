@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -21,7 +22,7 @@ void main() {
     appEventBus = MockAppEventBus();
   });
 
-  AddSenderCubit buildCubit() {
+  AddSenderCubit buildCubit({JobPoller? jobPoller}) {
     when(() => jobRepository.startScan()).thenAnswer((_) async => 'job-123');
     when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
       (_) async => JobStatus(
@@ -36,7 +37,7 @@ void main() {
       repository: repository,
       jobRepository: jobRepository,
       appEventBus: appEventBus,
-      jobPoller: JobPoller(repository: jobRepository),
+      jobPoller: jobPoller ?? JobPoller(repository: jobRepository),
     );
   }
 
@@ -253,6 +254,50 @@ void main() {
             () => appEventBus.emit(const DataRefreshRequestedEvent()),
           );
         },
+      );
+    });
+
+    group('scan progress', () {
+      late MockJobPoller mockJobPoller;
+      late StreamController<JobStatus> statusController;
+
+      setUp(() {
+        mockJobPoller = MockJobPoller();
+        statusController = StreamController<JobStatus>.broadcast();
+        when(
+          () => mockJobPoller.statusStream,
+        ).thenAnswer((_) => statusController.stream);
+        when(() => mockJobPoller.start(any())).thenAnswer((_) {});
+      });
+
+      tearDown(() {
+        statusController.close();
+      });
+
+      blocTest<AddSenderCubit, AddSenderState>(
+        'updates progress and processed messages from poller',
+        build: () => buildCubit(jobPoller: mockJobPoller),
+        act: (cubit) {
+          statusController.add(
+            JobStatus(
+              jobId: '123',
+              type: 'scan',
+              userId: 'user',
+              status: 'running',
+              progress: 50,
+              metadata: {'processed': 42},
+            ),
+          );
+        },
+        expect: () => [
+          isA<AddSenderState>()
+              .having((s) => s.scanProgress, 'scanProgress', 50)
+              .having(
+                (s) => s.scanProcessedMessages,
+                'scanProcessedMessages',
+                42,
+              ),
+        ],
       );
     });
   });

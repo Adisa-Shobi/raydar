@@ -3,11 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
+import 'package:raydar_mobile/core/widgets/feature_gate.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
+import 'package:raydar_mobile/features/plus/plus.dart';
 import 'package:raydar_mobile/features/senders/cubit/manage_senders_cubit.dart';
 import 'package:raydar_mobile/features/senders/cubit/manage_senders_state.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
@@ -122,54 +126,80 @@ class _ManageSendersView extends StatelessWidget {
     final result = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
       builder: (sheetContext) => Container(
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.xl.w,
-          AppSpacing.xl.h,
-          AppSpacing.xl.w,
-          AppSpacing.xxxl.h,
-        ),
         decoration: BoxDecoration(
           color: colors.surfaceContainerLowest,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Add a Bank',
-              style: context.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: colors.primary,
-              ),
+        child: SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.xl.w,
+              0,
+              AppSpacing.xl.w,
+              AppSpacing.xl.h,
             ),
-            SizedBox(height: AppSpacing.lg.h),
-            ActionBanner(
-              message:
-                  'Auto parse: Add the email address and name and we will handle the rest.',
-              actionLabel: 'Smart Add',
-              icon: Icons.auto_awesome_outlined,
-              onAction: () => Navigator.pop(sheetContext, Routes.addSender),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const DragHandle(),
+                AppSpacing.verticalLg,
+                Text(
+                  'Add a Bank',
+                  style: context.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.primary,
+                  ),
+                ),
+                AppSpacing.verticalLg,
+                FeatureGate(
+                  flag: Flag.plusFeatureAi,
+                  child: Builder(
+                    builder: (context) {
+                      final hasPlus = context
+                          .watch<EntitlementCubit>()
+                          .state
+                          .hasPlus;
+                      return ActionBanner(
+                        message:
+                            'Auto parse: Add the email address and name and we will handle the rest.',
+                        actionLabel: 'Smart Add',
+                        icon: Icons.auto_awesome_outlined,
+                        isLocked: !hasPlus,
+                        onAction: hasPlus
+                            ? () => Navigator.pop(
+                                sheetContext,
+                                SettingsRoutes.addSender,
+                              )
+                            : () => showPlusPaywall(sheetContext),
+                      );
+                    },
+                  ),
+                ),
+                AppSpacing.verticalMd,
+                ActionBanner(
+                  message:
+                      'Supported banks: Use templates to parse the information.',
+                  actionLabel: 'Browse',
+                  icon: Icons.account_balance_outlined,
+                  onAction: () => Navigator.pop(
+                    sheetContext,
+                    SettingsRoutes.templateLibrary,
+                  ),
+                ),
+              ],
             ),
-            SizedBox(height: AppSpacing.md.h),
-            ActionBanner(
-              message:
-                  'Supported banks: Use templates to parse the information.',
-              actionLabel: 'Browse',
-              icon: Icons.account_balance_outlined,
-              onAction: () =>
-                  Navigator.pop(sheetContext, Routes.templateLibrary),
-            ),
-          ],
+          ),
         ),
       ),
     );
 
     if (!context.mounted || result == null) return;
 
-    if (result == Routes.templateLibrary) {
-      final imported = await context.push<bool>(Routes.templateLibrary);
+    if (result == SettingsRoutes.templateLibrary) {
+      final imported = await context.push<bool>(SettingsRoutes.templateLibrary);
       if (imported == true && context.mounted) {
         unawaited(context.read<ManageSendersCubit>().loadSenders());
       }

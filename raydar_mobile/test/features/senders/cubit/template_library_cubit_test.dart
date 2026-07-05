@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -23,7 +24,7 @@ void main() {
 
   /// Builds cubit with stubs for _init(). The constructor calls _init()
   /// which fetches regions + templates asynchronously.
-  TemplateLibraryCubit buildCubit() {
+  TemplateLibraryCubit buildCubit({JobPoller? jobPoller}) {
     when(() => repository.fetchRegions()).thenAnswer((_) async => testRegions);
     when(
       () => repository.fetchTemplates(region: any(named: 'region')),
@@ -45,7 +46,7 @@ void main() {
       repository: repository,
       jobRepository: jobRepository,
       appEventBus: appEventBus,
-      jobPoller: JobPoller(repository: jobRepository),
+      jobPoller: jobPoller ?? JobPoller(repository: jobRepository),
     );
   }
 
@@ -425,6 +426,63 @@ void main() {
             () => appEventBus.emit(const DataRefreshRequestedEvent()),
           );
         },
+      );
+    });
+
+    group('scan progress', () {
+      late MockJobPoller mockJobPoller;
+      late StreamController<JobStatus> statusController;
+
+      setUp(() {
+        mockJobPoller = MockJobPoller();
+        statusController = StreamController<JobStatus>.broadcast();
+        when(
+          () => mockJobPoller.statusStream,
+        ).thenAnswer((_) => statusController.stream);
+        when(() => mockJobPoller.start(any())).thenAnswer((_) {});
+      });
+
+      tearDown(() {
+        statusController.close();
+      });
+
+      blocTest<TemplateLibraryCubit, TemplateLibraryState>(
+        'updates progress and processed messages from poller',
+        setUp: () {
+          when(
+            () => repository.fetchRegions(),
+          ).thenAnswer((_) async => testRegions);
+          when(
+            () => repository.fetchTemplates(region: any(named: 'region')),
+          ).thenAnswer((_) async => testTemplates);
+          when(
+            () => repository.fetchTemplates(),
+          ).thenAnswer((_) async => testTemplates);
+        },
+        build: () => buildCubit(jobPoller: mockJobPoller),
+        act: actAfterInit((cubit) {
+          statusController.add(
+            JobStatus(
+              jobId: '123',
+              type: 'scan',
+              userId: 'user',
+              status: 'running',
+              progress: 50,
+              metadata: {'processed': 42},
+            ),
+          );
+        }),
+        wait: const Duration(milliseconds: 100),
+        skip: 1, // Skip init state
+        expect: () => [
+          isA<TemplateLibraryState>()
+              .having((s) => s.scanProgress, 'scanProgress', 50)
+              .having(
+                (s) => s.scanProcessedMessages,
+                'scanProcessedMessages',
+                42,
+              ),
+        ],
       );
     });
   });
