@@ -56,7 +56,7 @@ func TestHandlerWrapper_SkipRetryTerminalFailure(t *testing.T) {
 		return fmt.Errorf("fatal non-retriable error: %w", asynq.SkipRetry)
 	}
 	wrapper := job.NewHandlerWrapper(statusStore, logger, processFunc)
-	
+
 	// 3. Run inline Asynq Server
 	redisOpt, err := asynq.ParseRedisURI("redis://" + mr.Addr())
 	require.NoError(t, err)
@@ -73,11 +73,13 @@ func TestHandlerWrapper_SkipRetryTerminalFailure(t *testing.T) {
 	_, err = client.Enqueue(asynq.NewTask(spec.Type, nil), asynq.TaskID(spec.JobID))
 	require.NoError(t, err)
 
-	// Wait for processFunc to execute
+	// Wait for processFunc to execute, then poll until the wrapper's deferred
+	// cleanup (which runs after processFunc returns) has landed in Redis.
 	wg.Wait()
-	
-	// Wait a tiny bit more for the wrapper to finish its deferred cleanup logic after h.process returns
-	time.Sleep(50 * time.Millisecond)
+	require.Eventually(t, func() bool {
+		activeJobID, err := statusStore.GetActiveJob(ctx, spec.UserID, spec.Type)
+		return err == nil && activeJobID == ""
+	}, time.Second, 10*time.Millisecond, "active job pointer was never cleared")
 
 	// 5. Verify the job status is set to failed
 	updatedSt, err := statusStore.Get(ctx, spec.JobID)
@@ -141,7 +143,10 @@ func TestHandlerWrapper_PanicClearsActiveJob(t *testing.T) {
 	require.NoError(t, err)
 
 	wg.Wait()
-	time.Sleep(50 * time.Millisecond)
+	require.Eventually(t, func() bool {
+		activeJobID, err := statusStore.GetActiveJob(ctx, spec.UserID, spec.Type)
+		return err == nil && activeJobID == ""
+	}, time.Second, 10*time.Millisecond, "active job pointer was never cleared")
 
 	updatedSt, err := statusStore.Get(ctx, spec.JobID)
 	require.NoError(t, err)

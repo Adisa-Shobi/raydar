@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,7 +74,7 @@ func (p *TransactionParser) ParseTransaction(ctx context.Context, messageID, ema
 
 	categoryNames := p.getValidCategoryNames(ctx)
 	classifications := map[string][]string{
-		"transaction_type": {"debit", "credit", "reversal"},
+		"transaction_type": validTransactionTypes,
 	}
 	// Worker rejects classification tasks with fewer than 2 labels.
 	if len(categoryNames) >= 2 {
@@ -122,7 +123,6 @@ func (p *TransactionParser) getValidCategoryNames(ctx context.Context) []string 
 		names = append(names, c.Name)
 	}
 	p.catNames = names
-	p.catFetchedAt = time.Now()
 	return names
 }
 
@@ -179,7 +179,7 @@ func parseAmount(val any) float64 {
 
 func resolveTransactionType(label string) string {
 	t := strings.ToLower(strings.TrimSpace(label))
-	if t == "debit" || t == "credit" || t == "reversal" {
+	if slices.Contains(validTransactionTypes, t) {
 		return t
 	}
 	return ""

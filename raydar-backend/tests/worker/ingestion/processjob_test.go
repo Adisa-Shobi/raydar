@@ -514,6 +514,85 @@ func TestProcessJob_ParseFailure_ContinuesToNext(t *testing.T) {
 	}
 }
 
+// TestProcessJob_CreateFailure_DoesNotBlockOtherMessages guards against the
+// batch running in one shared transaction: a DB error on one message must
+// not abort every message after it in the same scan.
+func TestProcessJob_CreateFailure_DoesNotBlockOtherMessages(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	tplID := "tpl-mpesa-001"
+	tplRepo := &mockTemplateRepo{
+		templates: map[string]*domain.ParsingTemplate{
+			tplID: {
+				ID:           tplID,
+				ParsingRules: mpesaParsingRules(t),
+			},
+		},
+	}
+	tplSvc := service.NewTemplateService(tplRepo, slog.New(slog.DiscardHandler))
+
+	emailProv := &emailprov.Fake{
+		Messages: []domain.EmailMessage{
+			{MessageID: "msg-bad", From: "mpesa@safaricom.co.ke"},
+			{MessageID: "msg-good", From: "mpesa@safaricom.co.ke"},
+		},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			return &domain.EmailMessage{
+				MessageID: id, From: "mpesa@safaricom.co.ke",
+				Subject: "test", Body: "Ksh500.00 sent to JANE DOE on 5/3/26",
+				ReceivedAt: time.Now(),
+			}, nil
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	txnRepo := &failOnceTransactionRepo{failMessageID: "msg-bad"}
+	senderRepo := &mockSenderRepo{
+		configs: []domain.SenderConfiguration{{
+			ID:           "sc-1",
+			EmailPattern: "mpesa@safaricom.co.ke",
+			TemplateID:   &tplID,
+		}},
+	}
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+
+	if len(txnRepo.created) != 1 {
+		t.Fatalf("expected msg-good to still be persisted despite msg-bad's DB error, got %d created", len(txnRepo.created))
+	}
+	if txnRepo.created[0].EmailMessageID != "msg-good" {
+		t.Errorf("created message = %q, want msg-good", txnRepo.created[0].EmailMessageID)
+	}
+}
+
+// failOnceTransactionRepo fails Create for one specific message ID and
+// succeeds for all others, simulating a single bad row in an otherwise
+// healthy batch.
+type failOnceTransactionRepo struct {
+	mockTransactionRepo
+	failMessageID string
+}
+
+func (r *failOnceTransactionRepo) Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error) {
+	if params.EmailMessageID == r.failMessageID {
+		return nil, fmt.Errorf("simulated db error")
+	}
+	return r.mockTransactionRepo.Create(ctx, params)
+}
+
 // TestProcessJob_SyncPointBeforeProcessing verifies that UpdateLastSyncTo is
 // called with a timestamp captured before ListMessages, not after processing.
 func TestProcessJob_SyncPointBeforeProcessing(t *testing.T) {

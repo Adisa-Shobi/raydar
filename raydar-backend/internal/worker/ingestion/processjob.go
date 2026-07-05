@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/middleware/rls"
@@ -15,7 +16,6 @@ import (
 	"github.com/shobi/raydar-backend/internal/provider/email"
 	"github.com/shobi/raydar-backend/internal/repository/parsingfailure"
 	"github.com/shobi/raydar-backend/internal/service"
-	"github.com/shobi/raydar-backend/internal/core/access"
 )
 
 // ProcessJob fetches and processes emails for a single connected account.
@@ -42,9 +42,7 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 	}
 	log = log.With("user_id", userID)
 
-	if err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
-		return s.processJobLocked(ctx, log, job, userID, opts)
-	}); err != nil {
+	if err := s.processJobLocked(ctx, log, job, userID, opts); err != nil {
 		return err
 	}
 
@@ -52,15 +50,23 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 	// ingestion's last_sync, and the ingestion tx isn't held across Gmail calls.
 	// Worker-only; skipped entirely when the fork is disabled.
 	if s.submissionsEnabled() {
-		_ = s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
+		if err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
 			s.scanSubmissions(ctx, log, job.ProviderName, userID)
 			return nil
-		})
+		}); err != nil {
+			log.ErrorContext(ctx, "submission scan failed to open tx", "error", err)
+		}
 	}
 	return nil
 }
 
-// processJobLocked runs with the user's RLS context already set on ctx.
+// processJobLocked opens its own short-lived RLS transaction for each
+// DB-touching phase (config lookup, then last-sync update) instead of one
+// transaction held for the whole call. processMessages already gives each
+// message its own transaction (rls.RunEachInTx); wrapping this whole function
+// in one ambient transaction would just leave that connection open and idle
+// for the entire batch (every Gmail fetch and AI parse call) on top of the
+// per-message ones.
 func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Job, userID string, opts *domain.ProcessOptions) error {
 	p, err := s.providers.Get(job.ProviderName)
 	if err != nil {
@@ -68,24 +74,30 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		return nil
 	}
 
-	accessToken, provErr := s.oauthSvc.GetAccessToken(ctx, userID, p.OAuthProvider(), false)
-	if provErr != nil {
-		log.ErrorContext(ctx, "failed to get access token", "error", provErr)
-		return fmt.Errorf("get access token: %s", provErr)
-	}
-
-	configs, err := s.senderRepo.ListActiveConfigs(ctx, userID, job.ProviderName)
-	if err != nil {
-		log.ErrorContext(ctx, "failed to list sender configs", "error", err)
-		return fmt.Errorf("list sender configs: %w", err)
-	}
-
-	configByEmail, addresses := buildConfigMap(configs)
-
+	var accessToken string
+	var configByEmail map[string]domain.SenderConfiguration
+	var addresses []string
 	var afterEpoch int64
-	if opts != nil && opts.AfterEpoch > 0 {
-		afterEpoch = opts.AfterEpoch
-	} else {
+
+	prepErr := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
+		tok, provErr := s.oauthSvc.GetAccessToken(ctx, userID, p.OAuthProvider(), false)
+		if provErr != nil {
+			log.ErrorContext(ctx, "failed to get access token", "error", provErr)
+			return fmt.Errorf("get access token: %s", provErr)
+		}
+		accessToken = tok
+
+		configs, err := s.senderRepo.ListActiveConfigs(ctx, userID, job.ProviderName)
+		if err != nil {
+			log.ErrorContext(ctx, "failed to list sender configs", "error", err)
+			return fmt.Errorf("list sender configs: %w", err)
+		}
+		configByEmail, addresses = buildConfigMap(configs)
+
+		if opts != nil && opts.AfterEpoch > 0 {
+			afterEpoch = opts.AfterEpoch
+			return nil
+		}
 		lastSync, err := s.oauthRepo.GetLastSync(ctx, userID, p.OAuthProvider())
 		if err != nil {
 			log.ErrorContext(ctx, "failed to get last sync", "error", err)
@@ -95,6 +107,10 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		if lastSync != nil {
 			afterEpoch = lastSync.Unix() - SyncOverlapSeconds
 		}
+		return nil
+	})
+	if prepErr != nil {
+		return prepErr
 	}
 
 	maxMessages := maxMessagesPerFetch
@@ -104,19 +120,26 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 
 	// Transaction scan: sender-only query, never RDR-. Skipped when the user has
 	// no sender configs. Advances last_sync only when it actually runs.
-	if query := buildSenderQuery(p, addresses, afterEpoch); query != "" {
-		syncPoint := time.Now()
-		messages, provErr := p.ListMessages(ctx, accessToken, query, maxMessages)
-		if provErr != nil {
-			log.ErrorContext(ctx, "failed to list messages", "error", provErr)
-			return fmt.Errorf("list messages: %s", provErr)
-		}
-		processed := s.processMessages(ctx, log, userID, p, accessToken, messages, configByEmail)
-		log.InfoContext(ctx, "ingestion batch complete",
-			"listed", len(messages), "processed", processed)
-		if err := s.oauthRepo.UpdateLastSyncTo(ctx, userID, p.OAuthProvider(), syncPoint); err != nil {
-			log.ErrorContext(ctx, "failed to update last sync", "error", err)
-		}
+	query := buildSenderQuery(p, addresses, afterEpoch)
+	if query == "" {
+		return nil
+	}
+
+	syncPoint := time.Now()
+	messages, provErr := p.ListMessages(ctx, accessToken, query, maxMessages)
+	if provErr != nil {
+		log.ErrorContext(ctx, "failed to list messages", "error", provErr)
+		return fmt.Errorf("list messages: %s", provErr)
+	}
+
+	processed := s.processMessages(ctx, log, userID, p, accessToken, messages, configByEmail)
+	log.InfoContext(ctx, "ingestion batch complete",
+		"listed", len(messages), "processed", processed)
+
+	if err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
+		return s.oauthRepo.UpdateLastSyncTo(ctx, userID, p.OAuthProvider(), syncPoint)
+	}); err != nil {
+		log.ErrorContext(ctx, "failed to update last sync", "error", err)
 	}
 
 	return nil
@@ -209,6 +232,11 @@ const (
 
 // processMessages fetches, parses, and persists a batch of message stubs.
 // Duplicate email_message_ids are handled by the DB unique constraint.
+//
+// Each message runs in its own RLS transaction (rls.RunEachInTx) rather than
+// sharing the caller's batch-wide tx: a DB error on one message must not abort
+// Postgres's transaction for every message after it, nor get silently
+// discarded when the batch's eventual Commit no-ops into a rollback.
 func (s *Service) processMessages(
 	ctx context.Context,
 	log *slog.Logger,
@@ -220,152 +248,179 @@ func (s *Service) processMessages(
 ) int {
 	var processed int
 	templateCache := make(map[string]*domain.ParsingTemplate)
-	
+
 	canUseAI := s.accessGate != nil && s.accessGate.CanAccess(ctx, userID, access.PlusAi)
 
-	for _, stub := range messages {
-		// Short-circuit: skip fetching and parsing if already in DB
-		exists, err := s.transactionRepo.ExistsByEmailMessageID(ctx, userID, stub.MessageID)
-		if err != nil {
-			log.ErrorContext(ctx, "failed to check transaction existence", "message_id", stub.MessageID, "error", err)
-			continue
+	rls.RunEachInTx(ctx, s.pool, userID, messages, func(ctx context.Context, stub domain.EmailMessage) error {
+		created, err := s.processOneMessage(ctx, log, userID, p, accessToken, stub, configByEmail, templateCache, canUseAI)
+		if created {
+			processed++
 		}
-		if exists {
-			log.DebugContext(ctx, "transaction already exists, skipping fetch and parse", "message_id", stub.MessageID)
-			processed++ // Treat as processed so we don't stall
-			continue
-		}
+		return err
+	}, func(stub domain.EmailMessage, err error) {
+		log.ErrorContext(ctx, "message transaction rolled back", "message_id", stub.MessageID, "error", err)
+	})
 
-		msg, provErr := p.GetMessage(ctx, accessToken, stub.MessageID)
-		if provErr != nil {
-			if provErr.Kind == domain.ErrNotFound {
-				log.WarnContext(ctx, "message deleted before fetch",
-					"message_id", stub.MessageID)
-				continue
-			}
-			log.ErrorContext(ctx, "failed to get message",
-				"message_id", stub.MessageID, "error", provErr)
-			continue
-		}
-
-		// Security: Drop messages exceeding the size limit to prevent HTML parsing bombs / memory exhaustion.
-		// (This serves as a secondary fallback if the provider didn't enforce it upstream).
-		if len(msg.Body) > domain.MaxEmailPayloadBytes || len(msg.BodyHTML) > domain.MaxEmailPayloadBytes {
-			log.WarnContext(ctx, "dropping massive email payload to prevent parsing bomb",
-				"message_id", msg.MessageID, "body_size", len(msg.Body), "html_size", len(msg.BodyHTML))
-			continue
-		}
-
-		normalizedFrom := extractEmailAddr(msg.From)
-		senderCfg, ok := configByEmail[normalizedFrom]
-		if !ok {
-			log.DebugContext(ctx, "no sender config for from address",
-				"message_id", msg.MessageID, "from", msg.From)
-			continue
-		}
-
-		var extracted *domain.ExtractedTransaction
-		var parseErr error
-		var parsingMethod string
-		var category string
-		var templateID *string
-
-		if senderCfg.TemplateID != nil {
-			tmpl, ok := templateCache[*senderCfg.TemplateID]
-			if !ok {
-				t, tplErr := s.templateSvc.Get(ctx, *senderCfg.TemplateID)
-				if tplErr != nil {
-					log.WarnContext(ctx, "failed to fetch template",
-						"message_id", msg.MessageID, "template_id", *senderCfg.TemplateID, "error", tplErr)
-					continue
-				}
-				tmpl = t
-				templateCache[*senderCfg.TemplateID] = tmpl
-			}
-
-			extracted, parseErr = parser.Parse(msg, tmpl)
-			if parseErr != nil {
-				log.WarnContext(ctx, "template parse failed",
-					"message_id", msg.MessageID, "error", parseErr)
-				s.recordFailure(ctx, tmpl.ID, senderCfg.ID, msg.MessageID, parseErr)
-				continue
-			}
-			templateID = &tmpl.ID
-			parsingMethod = parsingMethodTemplate
-			category = domain.CategoryOrDefault(tmpl.CategoryDefault)
-		} else {
-			// AI fallback path
-			if !canUseAI {
-				log.DebugContext(ctx, "sender config has no template and user lacks AI entitlement",
-					"message_id", msg.MessageID, "sender_config_id", senderCfg.ID)
-				continue
-			}
-			if s.txnParser == nil {
-				log.WarnContext(ctx, "transaction parser not configured for AI parsing",
-					"message_id", msg.MessageID)
-				continue
-			}
-			body := msg.BodyHTML
-			if body == "" {
-				body = msg.Body
-			}
-			extracted, parseErr = s.txnParser.ParseTransaction(ctx, msg.MessageID, body)
-			if parseErr != nil {
-				log.WarnContext(ctx, "AI parse failed",
-					"message_id", msg.MessageID, "error", parseErr)
-				s.recordFailure(ctx, "", senderCfg.ID, msg.MessageID, parseErr)
-				continue
-			}
-			parsingMethod = parsingMethodAI
-			category = domain.CategoryOrDefault(&extracted.Category)
-		}
-
-		txn, createErr := s.transactionRepo.Create(ctx, domain.CreateTransactionParams{
-			UserID:                userID,
-			SenderConfigurationID: senderCfg.ID,
-			TemplateID:            templateID,
-			EmailMessageID:        msg.MessageID,
-			Amount:                extracted.Amount,
-			OriginalCurrency:      extracted.Currency,
-			RawMerchantName:       extracted.RawMerchantName,
-			MerchantName:          extracted.MerchantName,
-			Description:           extracted.Description,
-			TransactionDate:       extracted.TransactionDate,
-			PaymentMethod:         extracted.PaymentMethod,
-			IsRecurring:           extracted.IsRecurring,
-			TransactionType:       extracted.TransactionType,
-			ConfidenceScore:       extracted.Confidence,
-			ParsingMethod:         parsingMethod,
-			Category:              category,
-		})
-		if createErr != nil {
-			log.ErrorContext(ctx, "failed to create transaction",
-				"message_id", msg.MessageID, "error", createErr)
-			continue
-		}
-
-		if txn != nil && s.txnSvc != nil {
-			// Detach the tx — the outer RunInTx commits when processJobLocked
-			// returns, before these goroutines finish. Each goroutine reopens
-			// its own user-scoped tx so the spending queries pass RLS.
-			bgCtx := database.WithoutTx(context.WithoutCancel(ctx))
-			go func() {
-				_ = s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
-					s.txnSvc.CheckLargeTransaction(c, userID, txn)
-					return nil
-				})
-			}()
-			go func() {
-				_ = s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
-					s.txnSvc.CheckMonthlySpending(c, userID, txn, false)
-					return nil
-				})
-			}()
-		}
-
-		processed++
-	}
 	return processed
+}
+
+// processOneMessage handles a single message stub within its own RLS transaction
+// (see processMessages). created is true when the message should count toward the
+// batch's processed total (already existed, or a transaction was created for it).
+// A returned error rolls back only this message's transaction.
+func (s *Service) processOneMessage(
+	ctx context.Context,
+	log *slog.Logger,
+	userID string,
+	p email.EmailProvider,
+	accessToken string,
+	stub domain.EmailMessage,
+	configByEmail map[string]domain.SenderConfiguration,
+	templateCache map[string]*domain.ParsingTemplate,
+	canUseAI bool,
+) (created bool, err error) {
+	// Short-circuit: skip fetching and parsing if already in DB
+	exists, err := s.transactionRepo.ExistsByEmailMessageID(ctx, userID, stub.MessageID)
+	if err != nil {
+		return false, fmt.Errorf("check transaction existence: %w", err)
+	}
+	if exists {
+		log.DebugContext(ctx, "transaction already exists, skipping fetch and parse", "message_id", stub.MessageID)
+		return true, nil // Treat as processed so we don't stall
+	}
+
+	msg, provErr := p.GetMessage(ctx, accessToken, stub.MessageID)
+	if provErr != nil {
+		if provErr.Kind == domain.ErrNotFound {
+			log.WarnContext(ctx, "message deleted before fetch",
+				"message_id", stub.MessageID)
+			return false, nil
+		}
+		log.ErrorContext(ctx, "failed to get message",
+			"message_id", stub.MessageID, "error", provErr)
+		return false, nil
+	}
+
+	// Security: Drop messages exceeding the size limit to prevent HTML parsing bombs / memory exhaustion.
+	// (This serves as a secondary fallback if the provider didn't enforce it upstream).
+	if len(msg.Body) > domain.MaxEmailPayloadBytes || len(msg.BodyHTML) > domain.MaxEmailPayloadBytes {
+		log.WarnContext(ctx, "dropping massive email payload to prevent parsing bomb",
+			"message_id", msg.MessageID, "body_size", len(msg.Body), "html_size", len(msg.BodyHTML))
+		return false, nil
+	}
+
+	normalizedFrom := extractEmailAddr(msg.From)
+	senderCfg, ok := configByEmail[normalizedFrom]
+	if !ok {
+		log.DebugContext(ctx, "no sender config for from address",
+			"message_id", msg.MessageID, "from", msg.From)
+		return false, nil
+	}
+
+	var extracted *domain.ExtractedTransaction
+	var parseErr error
+	var parsingMethod string
+	var category string
+	var templateID *string
+
+	if senderCfg.TemplateID != nil {
+		tmpl, ok := templateCache[*senderCfg.TemplateID]
+		if !ok {
+			t, tplErr := s.templateSvc.Get(ctx, *senderCfg.TemplateID)
+			if tplErr != nil {
+				log.WarnContext(ctx, "failed to fetch template",
+					"message_id", msg.MessageID, "template_id", *senderCfg.TemplateID, "error", tplErr)
+				return false, nil
+			}
+			tmpl = t
+			templateCache[*senderCfg.TemplateID] = tmpl
+		}
+
+		extracted, parseErr = parser.Parse(msg, tmpl)
+		if parseErr != nil {
+			log.WarnContext(ctx, "template parse failed",
+				"message_id", msg.MessageID, "error", parseErr)
+			s.recordFailure(ctx, tmpl.ID, senderCfg.ID, msg.MessageID, parseErr)
+			return false, nil
+		}
+		templateID = &tmpl.ID
+		parsingMethod = parsingMethodTemplate
+		category = domain.CategoryOrDefault(tmpl.CategoryDefault)
+	} else {
+		// AI fallback path
+		if !canUseAI {
+			log.DebugContext(ctx, "sender config has no template and user lacks AI entitlement",
+				"message_id", msg.MessageID, "sender_config_id", senderCfg.ID)
+			return false, nil
+		}
+		if s.txnParser == nil {
+			log.WarnContext(ctx, "transaction parser not configured for AI parsing",
+				"message_id", msg.MessageID)
+			return false, nil
+		}
+		body := msg.BodyHTML
+		if body == "" {
+			body = msg.Body
+		}
+		extracted, parseErr = s.txnParser.ParseTransaction(ctx, msg.MessageID, body)
+		if parseErr != nil {
+			log.WarnContext(ctx, "AI parse failed",
+				"message_id", msg.MessageID, "error", parseErr)
+			s.recordFailure(ctx, "", senderCfg.ID, msg.MessageID, parseErr)
+			return false, nil
+		}
+		parsingMethod = parsingMethodAI
+		category = domain.CategoryOrDefault(&extracted.Category)
+	}
+
+	txn, createErr := s.transactionRepo.Create(ctx, domain.CreateTransactionParams{
+		UserID:                userID,
+		SenderConfigurationID: senderCfg.ID,
+		TemplateID:            templateID,
+		EmailMessageID:        msg.MessageID,
+		Amount:                extracted.Amount,
+		OriginalCurrency:      extracted.Currency,
+		RawMerchantName:       extracted.RawMerchantName,
+		MerchantName:          extracted.MerchantName,
+		Description:           extracted.Description,
+		TransactionDate:       extracted.TransactionDate,
+		PaymentMethod:         extracted.PaymentMethod,
+		IsRecurring:           extracted.IsRecurring,
+		TransactionType:       extracted.TransactionType,
+		ConfidenceScore:       extracted.Confidence,
+		ParsingMethod:         parsingMethod,
+		Category:              category,
+	})
+	if createErr != nil {
+		return false, fmt.Errorf("create transaction: %w", createErr)
+	}
+
+	if txn != nil && s.txnSvc != nil {
+		// Detach the tx — this message's own RunInTx commits when
+		// processOneMessage returns, before these goroutines finish. Each
+		// goroutine reopens its own user-scoped tx so the spending queries pass RLS.
+		bgCtx := database.WithoutTx(context.WithoutCancel(ctx))
+		go func() {
+			if err := s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
+				s.txnSvc.CheckLargeTransaction(c, userID, txn)
+				return nil
+			}); err != nil {
+				log.ErrorContext(bgCtx, "large transaction check failed to open tx",
+					"message_id", txn.EmailMessageID, "error", err)
+			}
+		}()
+		go func() {
+			if err := s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
+				s.txnSvc.CheckMonthlySpending(c, userID, txn, false)
+				return nil
+			}); err != nil {
+				log.ErrorContext(bgCtx, "monthly spending check failed to open tx",
+					"message_id", txn.EmailMessageID, "error", err)
+			}
+		}()
+	}
+
+	return true, nil
 }
 
 // recordFailure persists a parse failure. Errors here are only logged — they
