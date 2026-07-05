@@ -8,6 +8,12 @@ class RedactRequest(BaseModel):
         description="The raw email text, strictly limited to 50KB to prevent ReDoS/OOM.",
     )
     labels: dict[str, str]
+    threshold: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Override the default extraction threshold.",
+    )
 
 
 class Entity(BaseModel):
@@ -34,6 +40,12 @@ class ParseRequest(BaseModel):
     )
     extraction_schema: dict[str, SchemaField] = Field(alias="schema")
     classifications: dict[str, list[str]] | None = None
+    threshold: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Override the default extraction threshold. Defaults to 0.0 for structured data.",
+    )
 
     @field_validator("classifications")
     def validate_classifications(

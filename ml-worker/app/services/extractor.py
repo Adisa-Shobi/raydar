@@ -1,6 +1,6 @@
 import threading
 from gliner2 import GLiNER2
-from app.core.config import MODEL_NAME, CHUNK_SIZE, CHUNK_OVERLAP
+from app.core.config import MODEL_NAME
 from app.models.schemas import Entity
 
 
@@ -45,16 +45,15 @@ class GLiNERService:
 
     def extract_entities_from_chunks(
         self,
-        chunks: list[str],
+        chunks: list[tuple[str, int]],
         label_map: dict,
         schema_entities: dict,
         threshold: float,
     ) -> list[Entity]:
-        unique_entities: dict[str, Entity] = {}
-        global_offset = 0
+        all_entities: list[Entity] = []
 
-        for chunk in chunks:
-            result = self.extract_entities(chunk, schema_entities, threshold)
+        for chunk_text_str, global_offset in chunks:
+            result = self.extract_entities(chunk_text_str, schema_entities, threshold)
 
             for type_key, spans in result.get("entities", {}).items():
                 original_label = str(label_map.get(type_key) or type_key.upper())
@@ -67,22 +66,44 @@ class GLiNERService:
                         local_start = span.get("start", 0)
                         local_end = span.get("end", 0)
 
-                        if entity_text not in unique_entities:
-                            unique_entities[entity_text] = Entity(
+                        all_entities.append(
+                            Entity(
                                 label=original_label,
                                 text=entity_text,
                                 start=global_offset + local_start,
                                 end=global_offset + local_end,
                                 score=round(span.get("confidence", 0.0), 4),
                             )
+                        )
 
-            global_offset += CHUNK_SIZE - CHUNK_OVERLAP
+        # NMS Deduplication
+        all_entities.sort(key=lambda x: x.start)
+        merged = []
+        for e in all_entities:
+            if not merged:
+                merged.append(e)
+            else:
+                last = merged[-1]
+                if e.start < last.end:
+                    if e.score > last.score:
+                        merged[-1] = e
+                else:
+                    merged.append(e)
 
-        return list(unique_entities.values())
+        return merged
 
     def extract(
-        self, chunks: list[str], fields: dict, classifications: dict, threshold: float
+        self,
+        chunks: list[tuple[str, int]],
+        fields: dict,
+        classifications: dict,
+        threshold: float,
     ) -> dict:
+        if not chunks:
+            if not classifications:
+                return {}
+            return {"fields": {}, "confidences": {}, "classifications": {}}
+
         schema = self._model.create_schema()
         builder = schema.structure("record")
         for name, f in fields.items():
@@ -94,13 +115,21 @@ class GLiNERService:
         for task, labels in classifications.items():
             schema.classification(task, labels)
 
-        merged_fields: dict = {}
-        merged_confs: dict = {}
-        merged_cls: dict = {}
-        for chunk in chunks:
+        # 1. Initialize with first chunk
+        first_chunk_text, _ = chunks[0]
+        with self._lock:
+            raw_result = self._model.extract(
+                first_chunk_text, schema, threshold=threshold, include_confidence=True
+            )
+        merged_fields, merged_confs, merged_cls = self._normalize_structured_extraction(
+            raw_result, classifications
+        )
+
+        # 2. Process remaining chunks
+        for chunk_text_str, _ in chunks[1:]:
             with self._lock:
                 raw_result = self._model.extract(
-                    chunk, schema, threshold=threshold, include_confidence=True
+                    chunk_text_str, schema, threshold=threshold, include_confidence=True
                 )
             c_fields, c_confs, c_cls = self._normalize_structured_extraction(
                 raw_result, classifications
@@ -120,23 +149,31 @@ class GLiNERService:
     @staticmethod
     def _merge_chunk_results(fields, confs, cls, c_fields, c_confs, c_cls):
         """Merge one chunk's results: highest confidence wins per field/task,
-        list fields are unioned."""
+        list fields are unioned safely."""
         for k, v in c_fields.items():
+            if v is None:
+                continue
             cur = fields.get(k)
             conf = c_confs.get(k)
-            if v is None:
-                fields.setdefault(k, None)
-            elif isinstance(cur, list) and isinstance(v, list):
-                fields[k] = cur + [x for x in v if x not in cur]
+
+            if isinstance(cur, list) and isinstance(v, list):
+                seen = {str(x).strip().lower() for x in cur if x is not None}
+                for item in v:
+                    if item is not None:
+                        norm_item = str(item).strip().lower()
+                        if norm_item not in seen:
+                            cur.append(item)
+                            seen.add(norm_item)
                 if conf is not None and conf > confs.get(k, 0.0):
                     confs[k] = conf
             elif cur is None or (conf is not None and conf > confs.get(k, 0.0)):
                 fields[k] = v
                 if conf is not None:
                     confs[k] = conf
+
         for task, res in c_cls.items():
-            cur = cls.get(task)
-            if cur is None or res["confidence"] > cur["confidence"]:
+            cur_cls = cls.get(task)
+            if cur_cls is None or res["confidence"] > cur_cls["confidence"]:
                 cls[task] = res
 
     def _normalize_structured_extraction(

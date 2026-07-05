@@ -31,16 +31,43 @@ def clean_text_for_inference(raw_text: str) -> str:
     return text
 
 
-def chunk_text(text: str) -> list[str]:
+def chunk_text(text: str) -> list[tuple[str, int]]:
     """
-    Splits long text into overlapping chunks to bypass GLiNER's 512-token limit.
+    Splits long text into overlapping chunks to bypass GLiNER's token limit.
+    Ensures that splitting snaps to word boundaries without corrupting character offsets.
+    Returns a list of (chunk_string, global_start_index).
     """
     if len(text) <= CHUNK_SIZE:
-        return [text]
+        return [(text, 0)]
 
     chunks = []
     start = 0
-    while start < len(text):
-        chunks.append(text[start : start + CHUNK_SIZE])
-        start += CHUNK_SIZE - CHUNK_OVERLAP
+    text_len = len(text)
+
+    while start < text_len:
+        end = min(start + CHUNK_SIZE, text_len)
+
+        if end < text_len:
+            # Snap backward to the nearest space
+            space_idx = text.rfind(" ", start, end)
+            if space_idx != -1 and space_idx > start:
+                end = space_idx
+
+        chunks.append((text[start:end], start))
+
+        if end == text_len:
+            break
+
+        # Calculate overlap for the next chunk
+        start = end - CHUNK_OVERLAP
+        if start < 0:
+            start = 0
+
+        # Snap forward to the nearest space to start cleanly
+        space_idx = text.find(" ", start, end)
+        if space_idx != -1:
+            start = space_idx + 1
+        else:
+            start = end
+
     return chunks
