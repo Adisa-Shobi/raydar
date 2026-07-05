@@ -63,7 +63,9 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) (err
 			if setErr := h.statusStore.Set(ctx, *st); setErr != nil {
 				h.logger.ErrorContext(ctx, "failed to set status failed", "job_id", jobID, "error", setErr)
 			}
-			_ = h.statusStore.DeleteActiveJob(ctx, st.UserID, st.Type)
+			if delErr := h.statusStore.DeleteActiveJob(ctx, st.UserID, st.Type); delErr != nil {
+				h.logger.ErrorContext(ctx, "failed to delete active job pointer", "job_id", jobID, "error", delErr)
+			}
 		} else {
 			// Leave the job as running/queued so it can be retried cleanly.
 			h.logger.WarnContext(ctx, "job failed transiently, will retry", "job_id", jobID, "retry", retried+1, "max_retry", maxRetry, "error", err)
@@ -104,7 +106,9 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) (err
 	if err := h.statusStore.Set(ctx, *st); err != nil {
 		h.logger.ErrorContext(ctx, "failed to set status completed", "job_id", jobID, "error", err)
 	}
-	_ = h.statusStore.DeleteActiveJob(ctx, st.UserID, st.Type)
+	if delErr := h.statusStore.DeleteActiveJob(ctx, st.UserID, st.Type); delErr != nil {
+		h.logger.ErrorContext(ctx, "failed to delete active job pointer", "job_id", jobID, "error", delErr)
+	}
 
 	return nil
 }
