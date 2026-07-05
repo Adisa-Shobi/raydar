@@ -14,7 +14,7 @@
 --     parsing_methods, payment_methods, transaction_types, review_statuses,
 --     transaction_categories, transaction_subcategories, regions,
 --     parsing_templates, parsing_template_regions, merchant_category_lookup
---   * admin / system: admin_allowlist, parsing_failures
+--   * admin / system: admin_allowlist
 -- ============================================================
 
 -- ----- Role + grants -----
@@ -61,6 +61,10 @@ GRANT SELECT ON
     parsing_template_regions,
     merchant_category_lookup
 TO raydar_app;
+
+-- Append-only failure log written by the ingestion worker inside its
+-- per-message RLS tx; no user_id column to scope by, so no RLS policy.
+GRANT SELECT, INSERT ON parsing_failures TO raydar_app;
 
 -- ----- Enable + FORCE RLS -----
 -- FORCE applies the policies to the table owner (the DSN/migration role) too.
