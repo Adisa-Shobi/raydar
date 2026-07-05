@@ -227,7 +227,7 @@ func (s *Service) runAsAdminIfPool(ctx context.Context, fn func(context.Context)
 
 const (
 	parsingMethodTemplate = "template"
-	parsingMethodAI       = "ai"
+	parsingMethodAI       = "llm"
 )
 
 // processMessages fetches, parses, and persists a batch of message stubs.
