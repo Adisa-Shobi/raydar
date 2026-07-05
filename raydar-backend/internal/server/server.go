@@ -122,6 +122,9 @@ func New(deps Deps) (*Server, error) {
 	catRepo := categoryRepo.NewPgRepository(deps.Pool)
 	catSvc := service.NewCategoryService(catRepo, deps.Logger)
 
+	curRepo := currencyRepo.NewPgRepository(deps.Pool)
+	curSvc := service.NewCurrencyService(curRepo, deps.Logger)
+
 	if deps.AuthProvider != nil {
 		var mailerProv mailer.MailerProvider
 		if deps.MailerProviders != nil && len(deps.MailerProviders.List()) > 0 {
@@ -171,8 +174,6 @@ func New(deps Deps) (*Server, error) {
 		userHandler.NewHandler(uSettingsSvc, accountSvc).RegisterRoutes(api, authH.RequireAuth(), deletionRL)
 
 		// --- Supported currencies (read-only) ---
-		curRepo := currencyRepo.NewPgRepository(deps.Pool)
-		curSvc := service.NewCurrencyService(curRepo, deps.Logger)
 		currencyHandler.NewHandler(curSvc).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Transaction categories (read-only) ---
@@ -423,7 +424,7 @@ func New(deps Deps) (*Server, error) {
 			accessGate := access.NewAccessGate(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger)
 			txnSvc.WithAccessGate(accessGate)
 			if ingestionSvc != nil {
-				transactionParser := service.NewTransactionParser(extProv, catSvc, deps.Logger)
+				transactionParser := service.NewTransactionParser(extProv, catSvc, curSvc, deps.Logger)
 				ingestionSvc.WithAI(accessGate, transactionParser)
 			}
 		}
