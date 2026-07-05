@@ -40,7 +40,8 @@ REVOKE ALL ON
     regions,
     parsing_templates,
     parsing_template_regions,
-    merchant_category_lookup
+    merchant_category_lookup,
+    parsing_failures
 FROM raydar_app;
 
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM raydar_app;
