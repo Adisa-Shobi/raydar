@@ -35,8 +35,8 @@ func TestTransactionParser_Success(t *testing.T) {
 		},
 	}
 
-	parser := service.NewTransactionParser(fakeExt, nil)
-	tx, err := parser.ParseTransaction(context.Background(), "You spent $25.50 at Amazon")
+	parser := service.NewTransactionParser(fakeExt, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent $25.50 at Amazon")
 
 	require.NoError(t, err)
 	assert.NotNil(t, tx)
@@ -76,9 +76,9 @@ func TestTransactionParser_CategoryCache(t *testing.T) {
 		},
 	}
 
-	parser := service.NewTransactionParser(fakeExt, catService)
+	parser := service.NewTransactionParser(fakeExt, catService, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	for i := 0; i < 3; i++ {
-		_, err := parser.ParseTransaction(context.Background(), "You spent $25.50 at Amazon")
+		_, err := parser.ParseTransaction(context.Background(), "msg1", "You spent $25.50 at Amazon")
 		require.NoError(t, err)
 	}
 
@@ -112,9 +112,9 @@ func TestTransactionParser_CategoryCache_BacksOffOnFetchError(t *testing.T) {
 		},
 	}
 
-	parser := service.NewTransactionParser(fakeExt, catService)
+	parser := service.NewTransactionParser(fakeExt, catService, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	for i := 0; i < 3; i++ {
-		_, err := parser.ParseTransaction(context.Background(), "You spent $25.50 at Amazon")
+		_, err := parser.ParseTransaction(context.Background(), "msg1", "You spent $25.50 at Amazon")
 		require.NoError(t, err)
 	}
 
@@ -122,8 +122,8 @@ func TestTransactionParser_CategoryCache_BacksOffOnFetchError(t *testing.T) {
 }
 
 func TestTransactionParser_NilProvider(t *testing.T) {
-	parser := service.NewTransactionParser(nil, nil)
-	tx, err := parser.ParseTransaction(context.Background(), "You spent $25.50 at Amazon")
+	parser := service.NewTransactionParser(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent $25.50 at Amazon")
 
 	require.Error(t, err)
 	assert.Nil(t, tx)

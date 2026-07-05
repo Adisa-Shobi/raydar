@@ -423,7 +423,7 @@ func New(deps Deps) (*Server, error) {
 			accessGate := access.NewAccessGate(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger)
 			txnSvc.WithAccessGate(accessGate)
 			if ingestionSvc != nil {
-				transactionParser := service.NewTransactionParser(extProv, catSvc)
+				transactionParser := service.NewTransactionParser(extProv, catSvc, deps.Logger)
 				ingestionSvc.WithAI(accessGate, transactionParser)
 			}
 		}

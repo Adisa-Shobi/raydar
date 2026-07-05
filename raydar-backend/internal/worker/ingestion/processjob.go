@@ -309,7 +309,7 @@ func (s *Service) processMessages(
 			if body == "" {
 				body = msg.Body
 			}
-			extracted, parseErr = s.txnParser.ParseTransaction(ctx, body)
+			extracted, parseErr = s.txnParser.ParseTransaction(ctx, msg.MessageID, body)
 			if parseErr != nil {
 				log.WarnContext(ctx, "AI parse failed",
 					"message_id", msg.MessageID, "error", parseErr)

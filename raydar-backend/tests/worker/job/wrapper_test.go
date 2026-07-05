@@ -89,3 +89,65 @@ func TestHandlerWrapper_SkipRetryTerminalFailure(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, activeJobID, "Active job pointer should be deleted after a terminal failure")
 }
+
+// A panic in the process func must not leak the active-job pointer: it used
+// to skip the wrapper's cleanup entirely, leaving the pointer stuck for its
+// full TTL even though the job was long dead.
+func TestHandlerWrapper_PanicClearsActiveJob(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	statusStore := job.NewStatusStore(rdb)
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx := context.Background()
+
+	spec := job.JobSpec{
+		Type:   "test:panic-job",
+		UserID: "user_456",
+		JobID:  "test_job_456",
+	}
+
+	st := job.JobStatus{
+		JobID:  spec.JobID,
+		Type:   spec.Type,
+		UserID: spec.UserID,
+		Status: job.StatusQueued,
+	}
+	require.NoError(t, statusStore.Set(ctx, st))
+	_, err := statusStore.SetActiveJobNX(ctx, spec.UserID, spec.Type, spec.JobID, 0)
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+
+	processFunc := func(ctx context.Context, st *job.JobStatus, progress func(int, map[string]any)) error {
+		defer wg.Done()
+		panic("boom: nil pointer somewhere in the scan pipeline")
+	}
+	wrapper := job.NewHandlerWrapper(statusStore, logger, processFunc)
+
+	redisOpt, err := asynq.ParseRedisURI("redis://" + mr.Addr())
+	require.NoError(t, err)
+
+	srv := asynq.NewServer(redisOpt, asynq.Config{Concurrency: 1})
+	mux := asynq.NewServeMux()
+	mux.HandleFunc(spec.Type, wrapper.ProcessTask)
+	require.NoError(t, srv.Start(mux))
+	defer srv.Stop()
+
+	client := asynq.NewClient(redisOpt)
+	defer func() { _ = client.Close() }()
+	_, err = client.Enqueue(asynq.NewTask(spec.Type, nil), asynq.TaskID(spec.JobID), asynq.MaxRetry(0))
+	require.NoError(t, err)
+
+	wg.Wait()
+	time.Sleep(50 * time.Millisecond)
+
+	updatedSt, err := statusStore.Get(ctx, spec.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, job.StatusFailed, updatedSt.Status)
+
+	activeJobID, err := statusStore.GetActiveJob(ctx, spec.UserID, spec.Type)
+	require.NoError(t, err)
+	assert.Empty(t, activeJobID, "Active job pointer should be deleted even when the process func panics")
+}

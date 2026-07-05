@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +47,7 @@ var transactionExtractionSchema = map[string]any{
 type TransactionParser struct {
 	extractor       extractor.Provider
 	categoryService *CategoryService
+	logger          *slog.Logger
 
 	catMu        sync.Mutex
 	catNames     []string
@@ -53,16 +55,18 @@ type TransactionParser struct {
 }
 
 // NewTransactionParser creates a new ML-driven transaction parser.
-func NewTransactionParser(ext extractor.Provider, catService *CategoryService) *TransactionParser {
+func NewTransactionParser(ext extractor.Provider, catService *CategoryService, logger *slog.Logger) *TransactionParser {
 	return &TransactionParser{
 		extractor:       ext,
 		categoryService: catService,
+		logger:          logger,
 	}
 }
 
 // ParseTransaction extracts transaction data from an email body using the ML worker
 // and applies Go-side post-processing (e.g. converting currency symbols, coercing types).
-func (p *TransactionParser) ParseTransaction(ctx context.Context, emailBody string) (*domain.ExtractedTransaction, error) {
+// messageID is used only to correlate the raw ML response with the email in logs.
+func (p *TransactionParser) ParseTransaction(ctx context.Context, messageID, emailBody string) (*domain.ExtractedTransaction, error) {
 	if p.extractor == nil {
 		return nil, fmt.Errorf("extractor provider is not configured")
 	}
@@ -82,6 +86,9 @@ func (p *TransactionParser) ParseTransaction(ctx context.Context, emailBody stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to extract structured data: %w", err)
 	}
+
+	p.logger.DebugContext(ctx, "ml extraction response",
+		"message_id", messageID, "fields", res.Fields, "classifications", res.Classifications)
 
 	return parseStructuredResult(res, categoryNames)
 }

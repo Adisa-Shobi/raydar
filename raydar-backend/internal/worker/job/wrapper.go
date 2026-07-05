@@ -29,7 +29,7 @@ func NewHandlerWrapper(statusStore *StatusStore, logger *slog.Logger, process Pr
 	}
 }
 
-func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) error {
+func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) (err error) {
 	jobID, _ := asynq.GetTaskID(ctx)
 
 	st, err := h.statusStore.Get(ctx, jobID)
@@ -41,6 +41,34 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) erro
 		// If the status envelope doesn't exist at all, retrying won't help.
 		return fmt.Errorf("job status envelope missing for job_id %s: %w", jobID, asynq.SkipRetry)
 	}
+
+	// Runs on every exit path, including a panic in h.process, so the active-job
+	// Redis pointer (pipeline.go SetActiveJobNX, 24h TTL) never outlives the task.
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic in job %s: %v", jobID, r)
+			h.logger.ErrorContext(ctx, "job panicked", "job_id", jobID, "panic", r)
+		}
+		if err == nil {
+			return
+		}
+
+		retried, _ := asynq.GetRetryCount(ctx)
+		maxRetry, _ := asynq.GetMaxRetry(ctx)
+
+		// Mark the job as permanently failed if this is the final attempt OR if the error explicitly skips retries.
+		if retried >= maxRetry || errors.Is(err, asynq.SkipRetry) {
+			st.Status = StatusFailed
+			st.Error = err.Error()
+			if setErr := h.statusStore.Set(ctx, *st); setErr != nil {
+				h.logger.ErrorContext(ctx, "failed to set status failed", "job_id", jobID, "error", setErr)
+			}
+			_ = h.statusStore.DeleteActiveJob(ctx, st.UserID, st.Type)
+		} else {
+			// Leave the job as running/queued so it can be retried cleanly.
+			h.logger.WarnContext(ctx, "job failed transiently, will retry", "job_id", jobID, "retry", retried+1, "max_retry", maxRetry, "error", err)
+		}
+	}()
 
 	st.Status = StatusRunning
 	if err := h.statusStore.Set(ctx, *st); err != nil {
@@ -67,25 +95,8 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) erro
 		}
 	}
 
-	processErr := h.process(ctx, st, progressFunc)
-
-	if processErr != nil {
-		retried, _ := asynq.GetRetryCount(ctx)
-		maxRetry, _ := asynq.GetMaxRetry(ctx)
-
-		// Mark the job as permanently failed if this is the final attempt OR if the error explicitly skips retries.
-		if retried >= maxRetry || errors.Is(processErr, asynq.SkipRetry) {
-			st.Status = StatusFailed
-			st.Error = processErr.Error()
-			if err := h.statusStore.Set(ctx, *st); err != nil {
-				h.logger.ErrorContext(ctx, "failed to set status failed", "job_id", jobID, "error", err)
-			}
-			_ = h.statusStore.DeleteActiveJob(ctx, st.UserID, st.Type)
-		} else {
-			// Leave the job as running/queued so it can be retried cleanly.
-			h.logger.WarnContext(ctx, "job failed transiently, will retry", "job_id", jobID, "retry", retried+1, "max_retry", maxRetry, "error", processErr)
-		}
-		return processErr
+	if err = h.process(ctx, st, progressFunc); err != nil {
+		return err
 	}
 
 	st.Status = StatusCompleted
