@@ -288,6 +288,11 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 	if v, ok := res.Fields["description"].(string); ok {
 		tx.Description = v
 	}
+	// Not part of the extraction schema — the model isn't asked to classify
+	// payment method — so this mirrors the template parser's same "unknown"
+	// catch-all (internal/parser/template.go) rather than leaving the zero
+	// value "", which isn't a valid payment_methods code.
+	tx.PaymentMethod = "unknown"
 	tx.Confidence = calculateDampedConfidence(res)
 
 	return tx, nil
