@@ -207,11 +207,12 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryLookup, curLookup currencyLookup, emailReceivedAt time.Time) (*domain.ExtractedTransaction, error) {
 	tx := &domain.ExtractedTransaction{}
 
-	if v, ok := res.Fields["amount"]; ok {
-		tx.Amount = parseAmount(v)
+	rawAmount, hasAmount := res.Fields["amount"]
+	if hasAmount {
+		tx.Amount = parseAmount(rawAmount)
 	}
 	if tx.Amount <= 0 {
-		return nil, fmt.Errorf("AI extraction missing required field: amount")
+		return nil, fmt.Errorf("AI extraction missing or unparseable required field: amount (raw=%v)", rawAmount)
 	}
 
 	if v, ok := res.Fields["currency"].(string); ok {
@@ -261,22 +262,65 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 	return tx, nil
 }
 
-// nonAmountChars strips anything that isn't a digit, '.', or '-' so amounts
-// like "$25.50" or "Ksh500.00" parse despite the model ignoring the
-// plain-number instruction in the amount field's schema description.
-var nonAmountChars = regexp.MustCompile(`[^0-9.\-]`)
+// nonAmountChars strips anything that isn't a digit, '.', ',', or '-' so
+// amounts like "$25.50" or "Ksh500.00" parse despite the model ignoring the
+// plain-number instruction in the amount field's schema description. '.' and
+// ',' are both kept since either can be the decimal point depending on the
+// email's locale (resolved by normalizeDecimalSeparator below).
+var nonAmountChars = regexp.MustCompile(`[^0-9.,\-]`)
 
 func parseAmount(val any) float64 {
 	switch v := val.(type) {
 	case float64:
 		return v
 	case string:
-		cleanStr := nonAmountChars.ReplaceAllString(v, "")
+		cleanStr := normalizeDecimalSeparator(nonAmountChars.ReplaceAllString(v, ""))
 		if parsed, err := strconv.ParseFloat(cleanStr, 64); err == nil {
 			return parsed
 		}
 	}
 	return 0
+}
+
+// normalizeDecimalSeparator resolves '.' vs ',' into a single Go-parseable
+// decimal point, since the model may report a US-grouped ("1,234.56") or
+// European-grouped ("1.234,56", or "1.234.567" with no decimal at all)
+// amount without saying which. Standard rules for money, where real
+// currencies never carry 3 decimal digits:
+//   - a separator repeated 2+ times can't be the decimal point (there's only
+//     ever one of those), so every occurrence is a thousands grouping and
+//     gets stripped
+//   - with one of each, whichever occurs last in the string is the decimal
+//     point; the other is a thousands grouping
+//   - with a single separator of one kind, exactly 3 trailing digits means
+//     thousands grouping ("1.234" -> 1234); 1-2 trailing digits means decimal
+func normalizeDecimalSeparator(s string) string {
+	dotCount := strings.Count(s, ".")
+	commaCount := strings.Count(s, ",")
+
+	switch {
+	case dotCount == 0 && commaCount == 0:
+		return s
+	case dotCount > 1 && commaCount == 0:
+		return strings.ReplaceAll(s, ".", "")
+	case commaCount > 1 && dotCount == 0:
+		return strings.ReplaceAll(s, ",", "")
+	case dotCount > 0 && commaCount > 0:
+		if strings.LastIndex(s, ".") > strings.LastIndex(s, ",") {
+			return strings.ReplaceAll(s, ",", "")
+		}
+		return strings.ReplaceAll(strings.ReplaceAll(s, ".", ""), ",", ".")
+	case commaCount == 1:
+		if len(s)-strings.LastIndex(s, ",")-1 == 3 {
+			return strings.ReplaceAll(s, ",", "")
+		}
+		return strings.ReplaceAll(s, ",", ".")
+	default: // dotCount == 1
+		if len(s)-strings.LastIndex(s, ".")-1 == 3 {
+			return strings.ReplaceAll(s, ".", "")
+		}
+		return s
+	}
 }
 
 func resolveTransactionType(label string) string {

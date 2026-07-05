@@ -64,7 +64,12 @@ func TestTransactionParser_AmountWithCurrencySymbols(t *testing.T) {
 		{"dollar sign", "$25.50", 25.50},
 		{"letter currency code with space", "Ksh 500.00", 500.00},
 		{"letter currency code no space", "KES500", 500},
-		{"thousands comma", "$1,234.56", 1234.56},
+		{"US thousands comma", "$1,234.56", 1234.56},
+		{"European thousands dot", "1.234.567", 1234567},
+		{"European decimal comma", "12,34", 12.34},
+		{"European thousands dot and decimal comma", "1.234.567,89", 1234567.89},
+		{"ambiguous lone dot with 3 trailing digits is thousands", "1.234", 1234},
+		{"ambiguous lone comma with 3 trailing digits is thousands", "1,234", 1234},
 	}
 
 	for _, tc := range cases {
@@ -92,6 +97,31 @@ func TestTransactionParser_AmountWithCurrencySymbols(t *testing.T) {
 			assert.Equal(t, tc.want, tx.Amount)
 		})
 	}
+}
+
+func TestTransactionParser_UnparseableAmountErrorIncludesRawValue(t *testing.T) {
+	fakeExt := &extractorprov.Fake{
+		ExtractStructuredFn: func(ctx context.Context, text string, schema map[string]interface{}, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+			return &domain.StructuredExtraction{
+				Fields: map[string]interface{}{
+					"merchant_name":    "Amazon",
+					"amount":           "-", // no digits at all; genuinely unparseable
+					"currency":         "USD",
+					"transaction_date": recentTxnDate,
+				},
+				Classifications: map[string]domain.ClassificationResult{
+					"transaction_type": {Label: "debit", Confidence: 0.99},
+				},
+			}, nil
+		},
+	}
+
+	parser := service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent money", recentTxnTime)
+
+	require.Error(t, err)
+	assert.Nil(t, tx)
+	assert.Contains(t, err.Error(), "raw=-", "the raw offending value should be visible for debugging, not swallowed")
 }
 
 type fakeCurrencyRepo struct{ currencies []domain.Currency }
