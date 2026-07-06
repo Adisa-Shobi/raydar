@@ -21,7 +21,9 @@ class GLiNERService:
                 if not self._model:
                     print(f"Loading {MODEL_NAME}...", flush=True)
                     self._model = GLiNER2.from_pretrained(
-                        MODEL_NAME, trust_remote_code=False
+                        MODEL_NAME,
+                        trust_remote_code=False,
+                        quantize=True,
                     )
                     print("Model loaded and ready.", flush=True)
 
