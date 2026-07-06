@@ -33,24 +33,24 @@ const referenceDataFailureBackoff = 30 * time.Second
 
 var transactionExtractionSchema = map[string]any{
 	"amount": map[string]any{
-		"type":        "float",
-		"description": "The transaction amount as a plain number, e.g. 15.99. Do not include currency symbols or codes (no $, Ksh, KES, commas, etc.) — those belong in the currency field.",
+		"type":        "str",
+		"description": "Digits/punctuation only, no symbol or code (£2,450.00→2,450.00, KES 5,500.00→5,500.00). NOT balance, fee, or VAT.",
 	},
 	"currency": map[string]any{
 		"type":        "str",
-		"description": "The currency of the transaction, e.g. USD, EUR, GBP. Convert symbols to 3-letter codes.",
+		"description": "Currency symbol or code exactly as written ($, £, ₦, €, KES, RWF, CAD). Do not convert.",
 	},
 	"merchant_name": map[string]any{
 		"type":        "str",
-		"description": "The name of the merchant or sender.",
+		"description": "Bank-assigned reference, ID, or auth code (e.g. QK74YR2981, 2010/021340). NOT direction words (debit/credit/sent/received). Null if absent.",
 	},
 	"transaction_date": map[string]any{
 		"type":        "str",
-		"description": "The date of the transaction in ISO8601 format (YYYY-MM-DDTHH:MM:SSZ).",
+		"description": "Transaction date as written (e.g. 1 Jul 2026, 2026-07-01, 14/11/22 02:18). NOT reference/transfer IDs even if they contain digits (T-20260701-884422 is a ref, not a date).",
 	},
 	"description": map[string]any{
 		"type":        "str",
-		"description": "Any description, reference, or note attached to the transaction.",
+		"description": "Who? Why? What for? The service paid for, person paid to, or reason transaction was made",
 	},
 }
 
