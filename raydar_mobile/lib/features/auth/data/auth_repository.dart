@@ -215,6 +215,11 @@ class AuthRepository {
   }
 
   Future<void> setOnboardingComplete() async {
+    try {
+      await _dio.post(ApiEndpoints.onboardingComplete);
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
     await _storage.setOnboardingComplete();
   }
 
