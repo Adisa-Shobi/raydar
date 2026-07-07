@@ -384,10 +384,16 @@ func New(deps Deps) (*Server, error) {
 				return nil, fmt.Errorf("failed to parse redis URI for asynq: %w", err)
 			}
 			asynqClient = asynq.NewClient(redisOpt)
+			// ml-worker-bound jobs get their own queue for retry/observability
+			// scoping, but concurrency into ml-worker itself is capped by a
+			// semaphore in the mlworker client (internal/provider/extractor/mlworker),
+			// since that guards every caller (asynq jobs, sweep/fallback tickers,
+			// etc.), not just this one queue.
 			asynqServer = asynq.NewServer(redisOpt, asynq.Config{
 				Queues: map[string]int{
 					job.QueueCritical: 6,
 					job.QueueDefault:  3,
+					job.QueueMLWorker: 3,
 				},
 			})
 			jobStatusStore := job.NewStatusStore(deps.RDB)
@@ -494,7 +500,6 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 			s.logger.Error("failed to start asynq server", "error", err)
 		}
 	}
-
 	if s.emailSvc == nil {
 		return
 	}

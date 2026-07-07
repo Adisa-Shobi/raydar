@@ -31,6 +31,10 @@ const (
 	TypeScan      = "onboarding:scan"
 	QueueCritical = "critical"
 	QueueDefault  = "default"
+	// QueueMLWorker isolates jobs that call the ml-worker sidecar (which
+	// serializes inference behind a single lock in one process) so their
+	// concurrency can be capped independently of other job types.
+	QueueMLWorker = "ml-worker"
 )
 
 // Pipeline is the concrete implementation of the generic multiplexer for background tasks.

@@ -101,54 +101,77 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 			return nil
 		}
 
-		total = s.processWork(ctx, userID, syncPoint, work, progress)
-		return nil
+		var procErr error
+		total, procErr = s.processWork(ctx, userID, syncPoint, work, progress)
+		return procErr
 	})
 
 	return total, err
 }
 
-func (s *Service) processWork(ctx context.Context, userID string, syncPoint time.Time, work []accountWork, progress func(progress int, metadata map[string]any)) int {
+func (s *Service) processWork(ctx context.Context, userID string, syncPoint time.Time, work []accountWork, progress func(progress int, metadata map[string]any)) (int, error) {
 	log := s.logger.With("user_id", userID)
-	
+
 	var totalMessages int
 	for _, w := range work {
 		totalMessages += len(w.messages)
 	}
 
-	var totalProcessed int
-	var currentMessageCount int
+	// messagesAttempted drives progress-percentage granularity (every message
+	// counts); transactionsCreated is the actual result count returned to
+	// callers, matching what "processed" has always meant here.
+	var messagesAttempted int
+	var transactionsCreated int
+	var firstRetryErr error
 
 	for _, w := range work {
+		accountFailed := false
 		for i := 0; i < len(w.messages); i += maxMessagesPerFetch {
 			end := i + maxMessagesPerFetch
 			if end > len(w.messages) {
 				end = len(w.messages)
 			}
 			chunk := w.messages[i:end]
-			processed := s.processMessages(ctx, log, userID, w.provider, w.accessToken, chunk, w.configByEmail)
-			
-			totalProcessed += processed
-			currentMessageCount += len(chunk)
 
-			if progress != nil {
+			// Create a per-message callback that updates progress after each message
+			messageCallback := func(created bool) {
+				messagesAttempted++
+				if created {
+					transactionsCreated++
+				}
+				if progress == nil {
+					return
+				}
 				pct := 0
 				if totalMessages > 0 {
-					pct = (currentMessageCount * 100) / totalMessages
+					pct = (messagesAttempted * 100) / totalMessages
 					if pct > 99 {
 						pct = 99 // Reserve 100 for actual completion
 					}
 				}
-				progress(pct, map[string]any{"processed": totalProcessed})
+				progress(pct, map[string]any{"processed": transactionsCreated})
+			}
+
+			_, err := s.processMessages(ctx, log, userID, w.provider, w.accessToken, chunk, w.configByEmail, messageCallback)
+			if err != nil {
+				accountFailed = true
+				if firstRetryErr == nil {
+					firstRetryErr = err
+				}
 			}
 		}
 
+		if accountFailed {
+			// Don't advance last_sync: a retry needs to re-list this account's
+			// messages rather than skip past the ones that failed transiently.
+			continue
+		}
 		if err := s.oauthRepo.UpdateLastSyncTo(ctx, userID, w.provider.OAuthProvider(), syncPoint); err != nil {
 			log.ErrorContext(ctx, "failed to update last sync",
 				"provider", w.providerName, "error", err)
 		}
 	}
-	return totalProcessed
+	return transactionsCreated, firstRetryErr
 }
 
 // ResolveEmailProviderName finds the email provider whose OAuthProvider()

@@ -25,7 +25,7 @@ func (s *ScanService) EnqueueScan(ctx context.Context, userID string, lookbackDa
 	spec := job.JobSpec{
 		Type:       job.TypeScan,
 		UserID:     userID,
-		Queue:      job.QueueCritical,
+		Queue:      job.QueueMLWorker,
 		MaxRetries: 3,
 		Unique:     1 * time.Hour,
 		Metadata: map[string]any{

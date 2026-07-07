@@ -132,9 +132,15 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		return fmt.Errorf("list messages: %s", provErr)
 	}
 
-	processed := s.processMessages(ctx, log, userID, p, accessToken, messages, configByEmail)
+	processed, procErr := s.processMessages(ctx, log, userID, p, accessToken, messages, configByEmail, nil)
 	log.InfoContext(ctx, "ingestion batch complete",
 		"listed", len(messages), "processed", processed)
+
+	if procErr != nil {
+		// Transient failure (e.g. ml-worker unavailable): don't advance last_sync,
+		// so the next attempt re-lists these same messages instead of skipping them.
+		return procErr
+	}
 
 	if err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
 		return s.oauthRepo.UpdateLastSyncTo(ctx, userID, p.OAuthProvider(), syncPoint)
@@ -230,6 +236,22 @@ const (
 	parsingMethodAI       = "llm"
 )
 
+// maxTransientAttempts caps how many times a single message is retried after
+// a Retryable provider error (e.g. ml-worker timeout/unavailable) before it's
+// treated as a permanent failure, so a message that fails the same way every
+// attempt can't block an account's ingestion forever.
+const maxTransientAttempts = 3
+
+const errorTypeTransient = "transient"
+
+// isRetryable reports whether err is a ProviderError signaling a transient
+// condition (e.g. ml-worker timeout/unavailable) worth retrying, as opposed
+// to a permanent failure.
+func isRetryable(err error) bool {
+	var provErr *domain.ProviderError
+	return errors.As(err, &provErr) && provErr.Retryable
+}
+
 // processMessages fetches, parses, and persists a batch of message stubs.
 // Duplicate email_message_ids are handled by the DB unique constraint.
 //
@@ -245,8 +267,10 @@ func (s *Service) processMessages(
 	accessToken string,
 	messages []domain.EmailMessage,
 	configByEmail map[string]domain.SenderConfiguration,
-) int {
+	onMessageProcessed func(created bool),
+) (int, error) {
 	var processed int
+	var firstRetryErr error
 	templateCache := make(map[string]*domain.ParsingTemplate)
 
 	canUseAI := s.accessGate != nil && s.accessGate.CanAccess(ctx, userID, access.PlusAi)
@@ -256,12 +280,18 @@ func (s *Service) processMessages(
 		if created {
 			processed++
 		}
+		if onMessageProcessed != nil {
+			onMessageProcessed(created)
+		}
 		return err
 	}, func(stub domain.EmailMessage, err error) {
 		log.ErrorContext(ctx, "message transaction rolled back", "message_id", stub.MessageID, "error", err)
+		if firstRetryErr == nil && isRetryable(err) {
+			firstRetryErr = err
+		}
 	})
 
-	return processed
+	return processed, firstRetryErr
 }
 
 // processOneMessage handles a single message stub within its own RLS transaction
@@ -364,8 +394,25 @@ func (s *Service) processOneMessage(
 		}
 		extracted, parseErr = s.txnParser.ParseTransaction(ctx, msg.MessageID, body, msg.ReceivedAt)
 		if parseErr != nil {
-			log.WarnContext(ctx, "AI parse failed",
-				"message_id", msg.MessageID, "error", parseErr)
+			if isRetryable(parseErr) && s.failureRepo != nil {
+				// Transient (e.g. ml-worker timeout/unavailable): propagate so the
+				// job retries instead of silently dropping this message. Capped at
+				// maxTransientAttempts so a message that fails the same way every
+				// time (e.g. one that reliably exceeds ml-worker's timeout) can't
+				// freeze this account's last_sync forever.
+				priorFailures, cntErr := s.failureRepo.CountByMessage(ctx, msg.MessageID, errorTypeTransient)
+				if cntErr == nil && priorFailures < maxTransientAttempts {
+					s.recordFailure(ctx, "", senderCfg.ID, msg.MessageID, parseErr)
+					log.WarnContext(ctx, "AI parse failed transiently, job will retry",
+						"message_id", msg.MessageID, "attempt", priorFailures+1, "max_attempts", maxTransientAttempts)
+					return false, parseErr
+				}
+				log.WarnContext(ctx, "AI parse failed transiently too many times, giving up on this message",
+					"message_id", msg.MessageID, "error", parseErr)
+			} else {
+				log.WarnContext(ctx, "AI parse failed",
+					"message_id", msg.MessageID, "error", parseErr)
+			}
 			s.recordFailure(ctx, "", senderCfg.ID, msg.MessageID, parseErr)
 			return false, nil
 		}
@@ -432,6 +479,8 @@ func (s *Service) recordFailure(ctx context.Context, templateID, senderConfigID,
 	errMsg := parseErr.Error()
 	errorType := "rules"
 	switch {
+	case isRetryable(parseErr):
+		errorType = errorTypeTransient
 	case strings.HasPrefix(errMsg, "extract amount"):
 		errorType = "amount"
 	case strings.HasPrefix(errMsg, "resolve currency"):

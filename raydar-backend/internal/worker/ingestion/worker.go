@@ -45,6 +45,15 @@ func (w *Worker) Run(ctx context.Context) {
 
 		if err := w.service.ProcessJob(ctx, *job, nil); err != nil {
 			w.logger.ErrorContext(ctx, "job processing failed", "error", err)
+			// Dequeue already removed this job from the queue. A transient
+			// failure (e.g. ml-worker unavailable) needs to go back on the
+			// queue, or the message is silently dropped until the next full
+			// fallback sweep instead of being retried soon.
+			if isRetryable(err) {
+				if reErr := w.queue.Enqueue(ctx, *job); reErr != nil {
+					w.logger.ErrorContext(ctx, "failed to requeue job for retry", "error", reErr)
+				}
+			}
 		}
 	}
 }

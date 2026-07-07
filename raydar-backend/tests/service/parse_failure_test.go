@@ -26,6 +26,10 @@ func (m *mockParseFailureRepo) StatsForTemplate(_ context.Context, _ string) (pa
 	return m.stats, m.statsErr
 }
 
+func (m *mockParseFailureRepo) CountByMessage(_ context.Context, _, _ string) (int, error) {
+	return 0, nil
+}
+
 // --- Tests ---
 
 func TestParseFailureService_StatsForTemplate_ReturnsRepoStats(t *testing.T) {
