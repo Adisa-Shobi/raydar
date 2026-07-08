@@ -533,6 +533,11 @@ func diffVariant(base domain.ParsingRules, existing *domain.TypeVariant, sub dom
 	discriminator := sub.Discriminator
 	if discriminator == nil && existing != nil {
 		discriminator = existing.Discriminator
+	} else if discriminator != nil && *discriminator == "" {
+		// Explicit empty string clears a previously-set discriminator,
+		// converting this variant back into the fallback slot — nil alone
+		// is ambiguous with "field omitted" over JSON.
+		discriminator = nil
 	}
 
 	res := domain.TypeVariant{
