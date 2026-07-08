@@ -355,6 +355,13 @@ func (s *TemplateSubmissionService) AdminApprove(
 				s.logger.WarnContext(ctx, "AdminApprove rollback: failed to delete orphaned template",
 					"template_id", saved.ID, "error", errDel)
 			}
+		} else {
+			// Update already committed a new current version before this failed;
+			// leaving it live would apply unapproved rule changes in production.
+			if errRevert := s.templateSvc.RevertVersion(ctx, existing.ID, saved.ID); errRevert != nil {
+				s.logger.WarnContext(ctx, "AdminApprove rollback: failed to revert template version",
+					"old_template_id", existing.ID, "new_template_id", saved.ID, "error", errRevert)
+			}
 		}
 		if errors.Is(err, templatesubmission.ErrWrongState) {
 			s.logger.WarnContext(ctx, "approve lost race; templates cleaned up",

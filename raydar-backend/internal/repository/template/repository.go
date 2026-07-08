@@ -42,6 +42,7 @@ type Repository interface {
 	Publish(ctx context.Context, id string) (*domain.ParsingTemplate, bool, error)
 	Delete(ctx context.Context, id string) error
 	DeleteByID(ctx context.Context, id string) error
+	RevertVersion(ctx context.Context, oldID, newID string) error
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -344,6 +345,44 @@ func (r *pgRepository) DeleteByID(ctx context.Context, id string) error {
 	}
 	if result.RowsAffected() == 0 {
 		return ErrNotFound
+	}
+	return nil
+}
+
+// RevertVersion undoes an UpdateRules call whose caller failed a step after
+// it: restores oldID as the current version, retires newID, and repoints
+// sender_configurations back to oldID. newID is retired (is_current = false)
+// first so the two rows are never both current at once, which would trip
+// uq_template_current_per_bank.
+func (r *pgRepository) RevertVersion(ctx context.Context, oldID, newID string) error {
+	tx, err := database.From(ctx, r.db).Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("beginning revert template version transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx,
+		`UPDATE parsing_templates SET is_current = false WHERE id = $1`, newID,
+	); err != nil {
+		return fmt.Errorf("retiring reverted template version: %w", err)
+	}
+
+	var oldVersion int
+	if err := tx.QueryRow(ctx,
+		`UPDATE parsing_templates SET is_current = true WHERE id = $1 RETURNING version`, oldID,
+	).Scan(&oldVersion); err != nil {
+		return fmt.Errorf("restoring old template version as current: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx,
+		`UPDATE sender_configurations SET template_id = $1, template_version = $2 WHERE template_id = $3`,
+		oldID, oldVersion, newID,
+	); err != nil {
+		return fmt.Errorf("reverting sender configurations to old template version: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("committing revert template version: %w", err)
 	}
 	return nil
 }

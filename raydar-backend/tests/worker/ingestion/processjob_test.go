@@ -181,6 +181,10 @@ func (r *mockTemplateRepo) DeleteByID(_ context.Context, _ string) error {
 	return nil
 }
 
+func (r *mockTemplateRepo) RevertVersion(_ context.Context, _, _ string) error {
+	return nil
+}
+
 func (r *mockTemplateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
 	return nil, false, nil
 }

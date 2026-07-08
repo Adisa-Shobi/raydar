@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -18,10 +19,15 @@ import (
 // --- mock template.Repository for admin service tests ---
 
 type mockTplRepo struct {
-	mu        sync.Mutex
-	store     map[string]*domain.ParsingTemplate
-	nextID    int
-	createErr error
+	mu          sync.Mutex
+	store       map[string]*domain.ParsingTemplate
+	nextID      int
+	createErr   error
+	revertCalls []revertCall
+}
+
+type revertCall struct {
+	oldID, newID string
 }
 
 func newMockTplRepo() *mockTplRepo {
@@ -89,6 +95,19 @@ func (m *mockTplRepo) UpdateRules(_ context.Context, id string, t domain.Parsing
 		return existing, nil
 	}
 	return nil, nil
+}
+
+func (m *mockTplRepo) RevertVersion(_ context.Context, oldID, newID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.revertCalls = append(m.revertCalls, revertCall{oldID: oldID, newID: newID})
+	if newID != oldID {
+		delete(m.store, newID)
+	}
+	if t, ok := m.store[oldID]; ok {
+		t.IsCurrent = true
+	}
+	return nil
 }
 func (m *mockTplRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
 	return nil, false, nil
@@ -266,6 +285,47 @@ func TestAdminApprove_ConcurrentRaceCleanedUp(t *testing.T) {
 	}
 }
 
+// TestAdminApprove_UpdatePath_ApproveFailure_RevertsVersion covers a
+// non-race repo.Approve failure (e.g. a transient DB error) after the
+// template row has already been updated to a new version for a second
+// contribution on an already-existing bank template. Update commits
+// independently of Approve, so without a compensating revert the bank would
+// be left live on unapproved rules while its submission stays stuck pending.
+func TestAdminApprove_UpdatePath_ApproveFailure_RevertsVersion(t *testing.T) {
+	subRepo := tsubrepo.New()
+	subRepo.ForAdminResult = pendingSub("sub-1", "Equity Bank")
+	tplRepo := newMockTplRepo()
+	svc := newAdminSvc(subRepo, tplRepo)
+
+	created, provErr := svc.AdminApprove(context.Background(), "sub-1", "admin@raydar.io",
+		service.AdminApproveInput{BankEmail: "alerts@equitybank.co.ke", Rules: simpleRules()})
+	if provErr != nil {
+		t.Fatalf("unexpected error on first approve: %+v", provErr)
+	}
+
+	subRepo.ForAdminResult = pendingSub("sub-2", "Equity Bank")
+	subRepo.ApproveErr = errors.New("transient db error")
+	creditRules := domain.ParsingRules{
+		Variants: []domain.TypeVariant{{
+			Type:          "credit",
+			AmountPattern: ptr(`KES\s+([\d,]+\.\d{2})`),
+			Discriminator: ptr("(?i)\\bcredit\\b"),
+		}},
+	}
+	_, provErr = svc.AdminApprove(context.Background(), "sub-2", "admin@raydar.io",
+		service.AdminApproveInput{BankEmail: "alerts@equitybank.co.ke", Rules: creditRules})
+	if provErr == nil {
+		t.Fatalf("expected an error from the failed approve, got nil")
+	}
+
+	if len(tplRepo.revertCalls) != 1 {
+		t.Fatalf("expected exactly 1 revert call, got %d", len(tplRepo.revertCalls))
+	}
+	if tplRepo.revertCalls[0].oldID != created[0].ID {
+		t.Errorf("expected revert to restore the pre-existing template %s, got %s", created[0].ID, tplRepo.revertCalls[0].oldID)
+	}
+}
+
 // failSecondCreateRepo succeeds on the first Create call and fails on all subsequent ones.
 type failSecondCreateRepo struct {
 	mu      sync.Mutex
@@ -326,6 +386,9 @@ func (r *failSecondCreateRepo) UpdateRules(_ context.Context, _ string, _ domain
 }
 func (r *failSecondCreateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
 	return nil, false, nil
+}
+func (r *failSecondCreateRepo) RevertVersion(_ context.Context, _, _ string) error {
+	return nil
 }
 
 // TestAdminApprove_ConcurrentCreateRace covers the window where two admins

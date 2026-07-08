@@ -183,6 +183,17 @@ func (s *TemplateService) DeleteByID(ctx context.Context, id string) *domain.Pro
 	return nil
 }
 
+// RevertVersion undoes a prior UpdateRules call: restores oldID as the
+// current version and retires newID. Used when a downstream step after the
+// version bump (e.g. marking a submission approved) failed, so the new
+// version must not be left live for a change that was never actually approved.
+func (s *TemplateService) RevertVersion(ctx context.Context, oldID, newID string) *domain.ProviderError {
+	if err := s.repo.RevertVersion(ctx, oldID, newID); err != nil {
+		return domain.NewInternalError("template", "RevertVersion", err)
+	}
+	return nil
+}
+
 func (s *TemplateService) Publish(ctx context.Context, id string) (*domain.ParsingTemplate, bool, *domain.ProviderError) {
 	t, justPublished, err := s.repo.Publish(ctx, id)
 	if err != nil {
