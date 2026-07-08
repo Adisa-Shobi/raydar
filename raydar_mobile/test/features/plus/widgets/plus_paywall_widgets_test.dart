@@ -56,12 +56,12 @@ void main() {
         _host(PlusFeatureList(features: plusFeatures.take(3).toList())),
       );
       expect(find.text('AI auto-categorization'), findsOneWidget);
-      expect(find.text('Insights & forecasting'), findsOneWidget);
+      expect(find.text('Recurring detection'), findsOneWidget);
       // 4th feature must not render.
-      expect(find.text('Custom categories'), findsNothing);
+      expect(find.text('Insights & forecasting'), findsNothing);
     });
 
-    testWidgets('renders the full eight-feature set', (tester) async {
+    testWidgets('renders the full nine-feature set', (tester) async {
       await tester.pumpWidget(
         _host(const PlusFeatureList(features: plusFeatures)),
       );
