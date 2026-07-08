@@ -31,8 +31,8 @@ const plusFeatures = <PlusFeature>[
     flag: Flag.plusFeatureAi,
   ),
   PlusFeature(
-    icon: Icons.document_scanner_outlined,
-    title: 'Smart receipt parsing',
+    icon: Icons.mark_email_read_outlined,
+    title: 'Auto parsing',
     description: 'No templates needed to add banks.',
     flag: Flag.plusFeatureAi,
   ),
