@@ -203,6 +203,51 @@ func TestAdminApprove_Merge(t *testing.T) {
 	}
 }
 
+// TestAdminApprove_Merge_PreservesUntouchedOverrides covers resubmitting a
+// correction for a type that's already approved: a follow-up submission that
+// only fixes AmountPattern must not wipe out the Currency override the first
+// approval already set, even though the follow-up's variant leaves Currency nil.
+func TestAdminApprove_Merge_PreservesUntouchedOverrides(t *testing.T) {
+	subRepo := tsubrepo.New()
+	subRepo.ForAdminResult = pendingSub("sub-1", "Equity Bank")
+	tplRepo := newMockTplRepo()
+	svc := newAdminSvc(subRepo, tplRepo)
+
+	_, provErr := svc.AdminApprove(context.Background(), "sub-1", "admin@raydar.io",
+		service.AdminApproveInput{BankEmail: "alerts@equitybank.co.ke", Rules: simpleRules()})
+	if provErr != nil {
+		t.Fatalf("unexpected error on first approve: %+v", provErr)
+	}
+
+	subRepo.ForAdminResult = pendingSub("sub-2", "Equity Bank")
+	correction := domain.ParsingRules{
+		Variants: []domain.TypeVariant{{
+			Type:          "debit",
+			AmountPattern: ptr(`KES\s+([\d,]+\.\d{2})\s+only`),
+		}},
+	}
+	merged, provErr := svc.AdminApprove(context.Background(), "sub-2", "admin@raydar.io",
+		service.AdminApproveInput{BankEmail: "alerts@equitybank.co.ke", Rules: correction})
+	if provErr != nil {
+		t.Fatalf("unexpected error on correction approve: %+v", provErr)
+	}
+
+	var savedRules domain.ParsingRules
+	if err := json.Unmarshal(merged[0].ParsingRules, &savedRules); err != nil {
+		t.Fatalf("failed to unmarshal rules: %v", err)
+	}
+	if len(savedRules.Variants) != 1 {
+		t.Fatalf("expected 1 variant, got %d", len(savedRules.Variants))
+	}
+	v := savedRules.Variants[0]
+	if v.AmountPattern == nil || *v.AmountPattern != `KES\s+([\d,]+\.\d{2})\s+only` {
+		t.Errorf("expected corrected AmountPattern to be applied, got %v", v.AmountPattern)
+	}
+	if v.Currency == nil || *v.Currency != "KES" {
+		t.Errorf("expected pre-existing Currency override to survive the correction, got %v", v.Currency)
+	}
+}
+
 func TestAdminApprove_ConcurrentRaceCleanedUp(t *testing.T) {
 	subRepo := tsubrepo.New()
 	subRepo.ForAdminResult = pendingSub("sub-8", "Equity Bank")

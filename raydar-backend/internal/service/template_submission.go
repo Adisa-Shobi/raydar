@@ -312,13 +312,13 @@ func (s *TemplateSubmissionService) AdminApprove(
 				found := false
 				for i, existingVariant := range merged.Variants {
 					if existingVariant.Type == submittedVariant.Type {
-						merged.Variants[i] = diffVariant(merged, submittedVariant)
+						merged.Variants[i] = diffVariant(merged, &existingVariant, submittedVariant)
 						found = true
 						break
 					}
 				}
 				if !found {
-					merged.Variants = append(merged.Variants, diffVariant(merged, submittedVariant))
+					merged.Variants = append(merged.Variants, diffVariant(merged, nil, submittedVariant))
 				}
 			}
 			input.Rules = merged
@@ -516,37 +516,65 @@ func (s *TemplateSubmissionService) TestSubmissionRules(
 	return extracted, nil
 }
 
-func diffVariant(base domain.ParsingRules, sub domain.TypeVariant) domain.TypeVariant {
+// diffVariant builds the stored variant for a submission, keeping only the
+// override fields that differ from the base. existing is the variant being
+// replaced (nil for a brand-new type); any field the submission leaves unset
+// falls back to existing's value instead of silently reverting to the base,
+// so an update that only touches one field doesn't wipe out the others.
+func diffVariant(base domain.ParsingRules, existing *domain.TypeVariant, sub domain.TypeVariant) domain.TypeVariant {
+	discriminator := sub.Discriminator
+	if discriminator == nil && existing != nil {
+		discriminator = existing.Discriminator
+	}
+
 	res := domain.TypeVariant{
 		Type:          sub.Type,
-		Discriminator: sub.Discriminator,
+		Discriminator: discriminator,
 	}
 
-	if sub.AmountPattern != nil && *sub.AmountPattern != base.AmountPattern {
-		res.AmountPattern = sub.AmountPattern
+	amountPattern := sub.AmountPattern
+	if amountPattern == nil && existing != nil {
+		amountPattern = existing.AmountPattern
+	}
+	if amountPattern != nil && *amountPattern != base.AmountPattern {
+		res.AmountPattern = amountPattern
 	}
 
-	if sub.MerchantExtraction != nil {
-		if sub.MerchantExtraction.Type != base.MerchantExtraction.Type || sub.MerchantExtraction.Pattern != base.MerchantExtraction.Pattern {
-			res.MerchantExtraction = sub.MerchantExtraction
+	merchantExtraction := sub.MerchantExtraction
+	if merchantExtraction == nil && existing != nil {
+		merchantExtraction = existing.MerchantExtraction
+	}
+	if merchantExtraction != nil {
+		if merchantExtraction.Type != base.MerchantExtraction.Type || merchantExtraction.Pattern != base.MerchantExtraction.Pattern {
+			res.MerchantExtraction = merchantExtraction
 		}
 	}
 
-	if len(sub.DateFormats) > 0 {
-		if !reflect.DeepEqual(sub.DateFormats, base.DateFormats) {
-			res.DateFormats = sub.DateFormats
+	dateFormats := sub.DateFormats
+	if len(dateFormats) == 0 && existing != nil {
+		dateFormats = existing.DateFormats
+	}
+	if len(dateFormats) > 0 && !reflect.DeepEqual(dateFormats, base.DateFormats) {
+		res.DateFormats = dateFormats
+	}
+
+	currency := sub.Currency
+	if currency == nil && existing != nil {
+		currency = existing.Currency
+	}
+	if currency != nil {
+		if base.Currency == nil || *currency != *base.Currency {
+			res.Currency = currency
 		}
 	}
 
-	if sub.Currency != nil {
-		if base.Currency == nil || *sub.Currency != *base.Currency {
-			res.Currency = sub.Currency
-		}
+	currencyPattern := sub.CurrencyPattern
+	if currencyPattern == nil && existing != nil {
+		currencyPattern = existing.CurrencyPattern
 	}
-
-	if sub.CurrencyPattern != nil {
-		if base.CurrencyPattern == nil || *sub.CurrencyPattern != *base.CurrencyPattern {
-			res.CurrencyPattern = sub.CurrencyPattern
+	if currencyPattern != nil {
+		if base.CurrencyPattern == nil || *currencyPattern != *base.CurrencyPattern {
+			res.CurrencyPattern = currencyPattern
 		}
 	}
 
