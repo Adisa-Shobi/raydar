@@ -123,9 +123,8 @@ class _SaveBar extends StatelessWidget {
       buildWhen: (prev, curr) =>
           prev.isFormValid != curr.isFormValid || prev.status != curr.status,
       builder: (context, state) {
-        final isSubmitting =
-            state.status == AddSenderStatus.submitting ||
-            state.status == AddSenderStatus.scanning;
+        final isSubmitting = state.status == AddSenderStatus.submitting;
+        final isScanning = state.status == AddSenderStatus.scanning;
 
         return Container(
           decoration: BoxDecoration(
@@ -145,10 +144,10 @@ class _SaveBar extends StatelessWidget {
               child: SizedBox(
                 width: double.infinity,
                 child: AppButton(
-                  onPressed: state.isFormValid && !isSubmitting
+                  onPressed: (state.isFormValid && !isSubmitting && !isScanning)
                       ? context.read<AddSenderCubit>().submit
                       : null,
-                  label: 'Save',
+                  label: isScanning ? 'Saved' : 'Save',
                   isLoading: isSubmitting,
                 ),
               ),
