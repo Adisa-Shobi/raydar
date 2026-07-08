@@ -8,10 +8,6 @@ from app.core.cpu import detect_cpu_quota
 from app.api.routes import router
 from app.services.extractor import gliner_service
 
-logging.basicConfig(
-    level=LOG_LEVEL,
-    format="%(asctime)s %(levelname)s %(name)s %(message)s",
-)
 logger = logging.getLogger(__name__)
 
 

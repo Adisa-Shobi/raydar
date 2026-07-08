@@ -37,4 +37,4 @@ COPY --chown=appuser:appuser scripts/ ./scripts/
 EXPOSE 8763
 
 # Run the FastAPI application using uvicorn
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8763"]
+CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8763", "--log-config", "logging_config.json"]
