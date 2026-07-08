@@ -499,7 +499,10 @@ func (s *Service) recordFailure(ctx context.Context, templateID, senderConfigID,
 	if templateID != "" {
 		tID = &templateID
 	}
-	if err := s.failureRepo.Insert(ctx, parsingfailure.Failure{
+
+	// Strip the transaction so this insert survives the message's rollback
+	detachedCtx := database.WithoutTx(context.WithoutCancel(ctx))
+	if err := s.failureRepo.Insert(detachedCtx, parsingfailure.Failure{
 		TemplateID:            tID,
 		SenderConfigurationID: senderConfigID,
 		EmailMessageID:        messageID,
