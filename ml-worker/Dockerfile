@@ -31,6 +31,7 @@ RUN uv sync --frozen --no-dev --no-cache
 # Copy application source code
 COPY --chown=appuser:appuser app/ ./app/
 COPY --chown=appuser:appuser scripts/ ./scripts/
+COPY --chown=appuser:appuser logging_config.json ./
 
 
 # Expose the port matching the spike tests
