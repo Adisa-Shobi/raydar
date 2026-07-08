@@ -28,6 +28,16 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 	log := s.logger.With("user_id", userID)
 
 	var total int
+	// procErr carries a per-account retryable failure out of the closure below
+	// without returning it from inside runAsUserIfPool: that closure runs
+	// inside one ambient RLS transaction shared by every account in this
+	// batch (rls.RunInTx via runAsUserIfPool), so returning a non-nil error
+	// from it aborts that transaction — rolling back every account's
+	// UpdateLastSyncTo in the batch, not just the failing one. processWork
+	// already skips UpdateLastSyncTo for the specific account that failed;
+	// procErr only needs to reach the caller (e.g. asynq) as a retry signal,
+	// which it does via RunScan's own return value below.
+	var procErr error
 	err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
 		conns, err := s.oauthRepo.ListProviders(ctx, userID)
 		if err != nil {
@@ -101,12 +111,13 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 			return nil
 		}
 
-		var procErr error
 		total, procErr = s.processWork(ctx, userID, syncPoint, work, progress)
-		return procErr
+		return nil
 	})
-
-	return total, err
+	if err != nil {
+		return total, err
+	}
+	return total, procErr
 }
 
 func (s *Service) processWork(ctx context.Context, userID string, syncPoint time.Time, work []accountWork, progress func(progress int, metadata map[string]any)) (int, error) {
