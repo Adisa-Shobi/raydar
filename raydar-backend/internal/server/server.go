@@ -24,7 +24,7 @@ import (
 	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
 	notificationHandler "github.com/shobi/raydar-backend/internal/handler/notification"
 	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
-	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
+
 	scanHandler "github.com/shobi/raydar-backend/internal/handler/scan"
 	jobHandler "github.com/shobi/raydar-backend/internal/handler/job"
 	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
@@ -411,8 +411,6 @@ func New(deps Deps) (*Server, error) {
 			)
 			scanHandler.NewHandler(scanSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth(), scanRL)
 			jobHandler.NewHandler(jobStatusStore, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
-
-			onboardingHandler.NewHandler(uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		}
 	}
 
