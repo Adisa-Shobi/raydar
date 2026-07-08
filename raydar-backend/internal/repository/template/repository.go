@@ -248,7 +248,7 @@ func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.Pars
 	var currentIsPublished bool
 	var currentSourceSubmissionID *string
 	err = tx.QueryRow(ctx,
-		`SELECT bank_email, version, is_published, source_submission_id FROM parsing_templates WHERE id = $1 AND is_current = true`,
+		`SELECT bank_email, version, transaction_type, is_published, source_submission_id FROM parsing_templates WHERE id = $1 AND is_current = true`,
 		id,
 	).Scan(&bankEmail, &currentVersion, &currentTxType, &currentIsPublished, &currentSourceSubmissionID)
 	if err == pgx.ErrNoRows {
@@ -270,13 +270,13 @@ func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.Pars
 	err = tx.QueryRow(ctx, `
 		INSERT INTO parsing_templates
 		    (provider_name, bank_email, version, is_current, is_published, category_default, logo_url,
-		     parsing_rules, source_submission_id)
+		     parsing_rules, source_submission_id, transaction_type)
 		VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, $9)
 		RETURNING id, provider_name, bank_email, version, is_current, is_published,
 		          category_default, logo_url, parsing_rules,
 		          source_submission_id, created_at`,
 		t.ProviderName, bankEmail, currentVersion+1, currentIsPublished, t.CategoryDefault, t.LogoURL, t.ParsingRules,
-		currentTxType, currentSourceSubmissionID,
+		currentSourceSubmissionID, currentTxType,
 	).Scan(&updated.ID, &updated.ProviderName, &updated.BankEmail, &updated.Version, &updated.IsCurrent, &updated.IsPublished,
 		&updated.CategoryDefault, &updated.LogoURL, &updated.ParsingRules,
 		&updated.SourceSubmissionID, &updated.CreatedAt)
