@@ -203,7 +203,7 @@ func (r *pgRepository) Create(ctx context.Context, t domain.ParsingTemplate, reg
 		INSERT INTO parsing_templates
 		    (provider_name, bank_email, version, is_current, is_published, category_default, logo_url,
 		     parsing_rules, source_submission_id)
-		VALUES ($1, $2, 1, true, $3, $4, $5, $6, $7, $8)
+		VALUES ($1, $2, 1, true, $3, $4, $5, $6, $7)
 		RETURNING id, provider_name, bank_email, version, is_current, is_published,
 		          category_default, logo_url, parsing_rules,
 		          source_submission_id, created_at`,
