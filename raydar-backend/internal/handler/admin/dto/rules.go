@@ -12,7 +12,7 @@ type RulesRequest struct {
 }
 
 type VariantRequest struct {
-	Type               string                     `json:"type" validate:"required"`
+	Type               string                     `json:"type" validate:"required,oneof=credit debit reversal"`
 	Discriminator      *string                    `json:"discriminator"`
 	AmountPattern      *string                    `json:"amount_pattern"`
 	MerchantExtraction *domain.MerchantExtraction `json:"merchant_extraction"`
