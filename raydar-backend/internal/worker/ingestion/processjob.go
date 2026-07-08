@@ -401,7 +401,16 @@ func (s *Service) processOneMessage(
 				// time (e.g. one that reliably exceeds ml-worker's timeout) can't
 				// freeze this account's last_sync forever.
 				priorFailures, cntErr := s.failureRepo.CountByMessage(ctx, msg.MessageID, errorTypeTransient)
-				if cntErr == nil && priorFailures < maxTransientAttempts {
+				if cntErr != nil {
+					// Can't tell how many attempts this message has had, so we can't
+					// tell whether the cap was hit. Retry rather than risk silently
+					// dropping the message and advancing last_sync past it.
+					log.WarnContext(ctx, "failed to count prior transient failures, retrying job",
+						"message_id", msg.MessageID, "error", cntErr)
+					s.recordFailure(ctx, "", senderCfg.ID, msg.MessageID, parseErr)
+					return false, parseErr
+				}
+				if priorFailures < maxTransientAttempts {
 					s.recordFailure(ctx, "", senderCfg.ID, msg.MessageID, parseErr)
 					log.WarnContext(ctx, "AI parse failed transiently, job will retry",
 						"message_id", msg.MessageID, "attempt", priorFailures+1, "max_attempts", maxTransientAttempts)

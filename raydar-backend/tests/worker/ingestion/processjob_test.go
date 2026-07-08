@@ -1301,6 +1301,70 @@ func TestProcessUserScan_NeverScansSubmissionSubject(t *testing.T) {
 	}
 }
 
+// countErrFailureRepo simulates a DB error on CountByMessage (e.g. connection
+// blip), independent of how many failures have actually been recorded.
+type countErrFailureRepo struct {
+	fakeFailureRepo
+}
+
+func (r *countErrFailureRepo) CountByMessage(_ context.Context, _, _ string) (int, error) {
+	return 0, fmt.Errorf("simulated db error")
+}
+
+// TestProcessJob_TransientAIFailure_CountErrorRetriesInsteadOfDropping guards
+// against a DB error on the retry-count lookup being misread as "cap
+// exceeded": that would silently drop the message and advance last_sync past
+// it, permanently losing data. A count error must be treated as "unknown",
+// which means retry.
+func TestProcessJob_TransientAIFailure_CountErrorRetriesInsteadOfDropping(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &emailprov.Fake{
+		Messages: []domain.EmailMessage{{MessageID: "msg-poison", From: "biller@example.com"}},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			return &domain.EmailMessage{
+				MessageID: id, From: "biller@example.com",
+				Subject: "receipt", Body: "some receipt body",
+				ReceivedAt: time.Now(),
+			}, nil
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	senderRepo := &mockSenderRepo{
+		configs: []domain.SenderConfiguration{{
+			ID:           "sc-1",
+			EmailPattern: "biller@example.com",
+			TemplateID:   nil, // no template -> routes to AI fallback
+		}},
+	}
+	failureRepo := &countErrFailureRepo{}
+	extProv := &extractorprov.Fake{
+		ExtractStructuredFn: func(_ context.Context, _ string, _ map[string]interface{}, _ map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+			return nil, domain.NewUnavailableError("mlworker", "extract_structured", fmt.Errorf("timeout"))
+		},
+	}
+	txnParser := service.NewTransactionParser(extProv, nil, nil, discardLogger())
+	gate := access.NewAccessGate(nil, "", nil, discardLogger())
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo, senderRepo, &mockTransactionRepo{},
+		failureRepo, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithAI(gate, txnParser)
+
+	job := ingestion.Job{ProviderName: "gmail", EmailAddress: "user@test.com"}
+
+	if err := svc.ProcessJob(context.Background(), job, nil); err == nil {
+		t.Fatal("expected a retryable error when the failure count lookup itself errors, got nil")
+	}
+	if len(oauthRepo.lastSyncToUpdates) != 0 {
+		t.Fatalf("last_sync must not advance when we can't confirm the retry cap was hit, got %d updates", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
 // TestProcessJob_TransientAIFailure_CapsRetriesThenAdvances guards against a
 // single message that fails the same way on every AI-parse attempt (e.g. one
 // that reliably exceeds ml-worker's timeout) blocking last_sync forever: the
