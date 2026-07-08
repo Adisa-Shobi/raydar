@@ -26,11 +26,11 @@ var ErrInUse = errors.New("template is referenced by active records")
 var ErrTemplateVersionExists = errors.New("a template version already exists for this bank email and transaction type")
 
 // ErrSenderTypeExists is returned when Create would violate the
-// uq_template_sender_type_current index — there is already an active template
-// for this (bank_email) pair.
+// uq_template_current_per_bank index — there is already an active template
+// for this bank_email.
 var ErrSenderTypeExists = errors.New("an active template already exists for this bank and transaction type")
 
-const senderTypeCurrentIndex = "uq_template_sender_type_current"
+const senderTypeCurrentIndex = "uq_template_current_per_bank"
 
 type Repository interface {
 	FindByID(ctx context.Context, id string) (*domain.ParsingTemplate, error)
