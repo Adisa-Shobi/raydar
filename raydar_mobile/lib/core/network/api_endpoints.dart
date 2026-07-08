@@ -24,6 +24,9 @@ class ApiEndpoints {
   static String oauthDisconnect(String code) => '/oauth/disconnect/$code';
   static const String oauthEmailProviders = '/oauth/email-providers';
 
+  // Onboarding
+  static const String onboardingComplete = '/user/onboarding-complete';
+
   // Jobs & Scanning
   static const String scan = '/scan';
   static String jobStatus(String id) => '/job/$id';

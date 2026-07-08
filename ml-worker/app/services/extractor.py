@@ -1,7 +1,12 @@
+import logging
 import threading
+import time
+from contextlib import contextmanager
 from gliner2 import GLiNER2
-from app.core.config import MODEL_NAME
+from app.core.config import MODEL_NAME, QUANTIZE_MODEL
 from app.models.schemas import Entity
+
+logger = logging.getLogger(__name__)
 
 
 class GLiNERService:
@@ -14,18 +19,33 @@ class GLiNERService:
         self._model = None
         self._lock = threading.Lock()
 
+    @contextmanager
+    def _timed_lock(self, op: str):
+        # DEBUG-only: separates "waiting for another inference to finish"
+        # from "the model call itself was slow" - set LOG_LEVEL=debug to see
+        # these, drop back to info once you're done diagnosing.
+        wait_start = time.monotonic()
+        with self._lock:
+            wait_ms = (time.monotonic() - wait_start) * 1000
+            call_start = time.monotonic()
+            yield
+            call_ms = (time.monotonic() - call_start) * 1000
+        logger.debug(
+            "%s: waited %.1fms for lock, inference took %.1fms", op, wait_ms, call_ms
+        )
+
     def load_model(self):
         if not self._model:
             with self._lock:
                 # Double-check inside the lock to prevent a race condition
                 if not self._model:
-                    print(f"Loading {MODEL_NAME}...", flush=True)
+                    logger.info("Loading %s...", MODEL_NAME)
                     self._model = GLiNER2.from_pretrained(
                         MODEL_NAME,
                         trust_remote_code=False,
-                        quantize=True,
+                        quantize=QUANTIZE_MODEL,
                     )
-                    print("Model loaded and ready.", flush=True)
+                    logger.info("Model loaded and ready.")
 
     def unload_model(self):
         self._model = None
@@ -36,7 +56,7 @@ class GLiNERService:
     def extract_entities(
         self, text: str, schema_entities: dict, threshold: float
     ) -> dict:
-        with self._lock:
+        with self._timed_lock("extract_entities"):
             return self._model.extract_entities(
                 text,
                 schema_entities,
@@ -118,7 +138,7 @@ class GLiNERService:
 
         # 1. Initialize with first chunk
         first_chunk_text, _ = chunks[0]
-        with self._lock:
+        with self._timed_lock(f"extract chunk 1/{len(chunks)}"):
             raw_result = self._model.extract(
                 first_chunk_text, schema, threshold=threshold, include_confidence=True
             )
@@ -127,8 +147,8 @@ class GLiNERService:
         )
 
         # 2. Process remaining chunks
-        for chunk_text_str, _ in chunks[1:]:
-            with self._lock:
+        for i, (chunk_text_str, _) in enumerate(chunks[1:], start=2):
+            with self._timed_lock(f"extract chunk {i}/{len(chunks)}"):
                 raw_result = self._model.extract(
                     chunk_text_str, schema, threshold=threshold, include_confidence=True
                 )

@@ -31,6 +31,12 @@ const plusFeatures = <PlusFeature>[
     flag: Flag.plusFeatureAi,
   ),
   PlusFeature(
+    icon: Icons.mark_email_read_outlined,
+    title: 'Auto parsing',
+    description: 'No templates needed to add banks.',
+    flag: Flag.plusFeatureAi,
+  ),
+  PlusFeature(
     icon: Icons.event_repeat_outlined,
     title: 'Recurring detection',
     description: 'Spot every subscription.',

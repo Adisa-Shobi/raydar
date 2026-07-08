@@ -156,9 +156,11 @@ func run() error {
 	// are disabled for this instance (regex-only PII redaction still applies).
 	extractorProviders := provider.NewRegistry[extractor.Provider]()
 	mlworkerProv, mlErr := mlworker.New(mlworker.Config{
-		BaseURL: cfg.MLWorker.URL,
-		Token:   cfg.MLWorker.SecretToken,
-	})
+		BaseURL:     cfg.MLWorker.URL,
+		Token:       cfg.MLWorker.SecretToken,
+		Timeout:     cfg.MLWorker.Timeout,
+		Concurrency: cfg.MLWorker.JobConcurrency,
+	}, logger)
 	if mlErr != nil {
 		logger.Warn("ml-worker not configured; AI parsing and ML redaction disabled", "reason", mlErr)
 	} else {

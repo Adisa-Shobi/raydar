@@ -31,8 +31,15 @@ type Config struct {
 }
 
 type MLWorkerConfig struct {
-	URL         string `env:"ML_WORKER_URL"`
-	SecretToken string `env:"ML_WORKER_SECRET_TOKEN"`
+	URL         string        `env:"ML_WORKER_URL"`
+	SecretToken string        `env:"ML_WORKER_SECRET_TOKEN"`
+	Timeout     time.Duration `env:"ML_WORKER_TIMEOUT" envDefault:"60s"`
+	// JobConcurrency bounds in-flight requests to ml-worker across every
+	// caller in the process (asynq jobs, sweep/fallback tickers, etc.).
+	// ml-worker serializes inference behind a single lock in one process, so
+	// this must stay low; raise only once ml-worker can run inference in
+	// parallel.
+	JobConcurrency int64 `env:"ML_WORKER_JOB_CONCURRENCY" envDefault:"4"`
 }
 
 type FeatureFlagsConfig struct {

@@ -10,18 +10,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
 	"github.com/shobi/raydar-backend/internal/provider/oauth"
 	oauthrepo "github.com/shobi/raydar-backend/internal/repository/oauth"
+	"github.com/shobi/raydar-backend/internal/repository/parsingfailure"
 	senderrepo "github.com/shobi/raydar-backend/internal/repository/senderconfig"
 	templaterepo "github.com/shobi/raydar-backend/internal/repository/template"
 	txnrepo "github.com/shobi/raydar-backend/internal/repository/transaction"
 	"github.com/shobi/raydar-backend/internal/service"
 	"github.com/shobi/raydar-backend/internal/worker/ingestion"
 	"github.com/shobi/raydar-backend/tests/testhelpers/emailprov"
+	"github.com/shobi/raydar-backend/tests/testhelpers/extractorprov"
 )
 
 const testKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -110,6 +113,35 @@ func (r *mockTransactionRepo) SumByCategoryAndCurrency(_ context.Context, _ stri
 }
 
 var _ txnrepo.Repository = (*mockTransactionRepo)(nil)
+
+// --- Fake parsing-failure repo ---
+
+// fakeFailureRepo records inserted failures in memory so tests can assert on
+// CountByMessage's bounded-retry behavior without a real database.
+type fakeFailureRepo struct {
+	inserted []parsingfailure.Failure
+}
+
+func (r *fakeFailureRepo) Insert(_ context.Context, f parsingfailure.Failure) error {
+	r.inserted = append(r.inserted, f)
+	return nil
+}
+
+func (r *fakeFailureRepo) StatsForTemplate(_ context.Context, _ string) (parsingfailure.Stats, error) {
+	return parsingfailure.Stats{}, nil
+}
+
+func (r *fakeFailureRepo) CountByMessage(_ context.Context, emailMessageID, errorType string) (int, error) {
+	count := 0
+	for _, f := range r.inserted {
+		if f.EmailMessageID == emailMessageID && f.ErrorType == errorType {
+			count++
+		}
+	}
+	return count, nil
+}
+
+var _ parsingfailure.Repository = (*fakeFailureRepo)(nil)
 
 // --- Mock template repo ---
 
@@ -1266,5 +1298,135 @@ func TestProcessUserScan_NeverScansSubmissionSubject(t *testing.T) {
 	}
 	if !anyQueryContains(emailProv.CapturedQueries(), "from:sender@example.com") {
 		t.Fatalf("onboarding should still run the sender query, got %q", emailProv.CapturedQueries())
+	}
+}
+
+// countErrFailureRepo simulates a DB error on CountByMessage (e.g. connection
+// blip), independent of how many failures have actually been recorded.
+type countErrFailureRepo struct {
+	fakeFailureRepo
+}
+
+func (r *countErrFailureRepo) CountByMessage(_ context.Context, _, _ string) (int, error) {
+	return 0, fmt.Errorf("simulated db error")
+}
+
+// TestProcessJob_TransientAIFailure_CountErrorRetriesInsteadOfDropping guards
+// against a DB error on the retry-count lookup being misread as "cap
+// exceeded": that would silently drop the message and advance last_sync past
+// it, permanently losing data. A count error must be treated as "unknown",
+// which means retry.
+func TestProcessJob_TransientAIFailure_CountErrorRetriesInsteadOfDropping(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &emailprov.Fake{
+		Messages: []domain.EmailMessage{{MessageID: "msg-poison", From: "biller@example.com"}},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			return &domain.EmailMessage{
+				MessageID: id, From: "biller@example.com",
+				Subject: "receipt", Body: "some receipt body",
+				ReceivedAt: time.Now(),
+			}, nil
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	senderRepo := &mockSenderRepo{
+		configs: []domain.SenderConfiguration{{
+			ID:           "sc-1",
+			EmailPattern: "biller@example.com",
+			TemplateID:   nil, // no template -> routes to AI fallback
+		}},
+	}
+	failureRepo := &countErrFailureRepo{}
+	extProv := &extractorprov.Fake{
+		ExtractStructuredFn: func(_ context.Context, _ string, _ map[string]interface{}, _ map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+			return nil, domain.NewUnavailableError("mlworker", "extract_structured", fmt.Errorf("timeout"))
+		},
+	}
+	txnParser := service.NewTransactionParser(extProv, nil, nil, discardLogger())
+	gate := access.NewAccessGate(nil, "", nil, discardLogger())
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo, senderRepo, &mockTransactionRepo{},
+		failureRepo, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithAI(gate, txnParser)
+
+	job := ingestion.Job{ProviderName: "gmail", EmailAddress: "user@test.com"}
+
+	if err := svc.ProcessJob(context.Background(), job, nil); err == nil {
+		t.Fatal("expected a retryable error when the failure count lookup itself errors, got nil")
+	}
+	if len(oauthRepo.lastSyncToUpdates) != 0 {
+		t.Fatalf("last_sync must not advance when we can't confirm the retry cap was hit, got %d updates", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
+// TestProcessJob_TransientAIFailure_CapsRetriesThenAdvances guards against a
+// single message that fails the same way on every AI-parse attempt (e.g. one
+// that reliably exceeds ml-worker's timeout) blocking last_sync forever: the
+// job should keep returning a retryable error (and NOT advance last_sync)
+// for up to maxTransientAttempts calls, then give up on that message and
+// advance normally.
+func TestProcessJob_TransientAIFailure_CapsRetriesThenAdvances(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &emailprov.Fake{
+		Messages: []domain.EmailMessage{{MessageID: "msg-poison", From: "biller@example.com"}},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			return &domain.EmailMessage{
+				MessageID: id, From: "biller@example.com",
+				Subject: "receipt", Body: "some receipt body",
+				ReceivedAt: time.Now(),
+			}, nil
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	senderRepo := &mockSenderRepo{
+		configs: []domain.SenderConfiguration{{
+			ID:           "sc-1",
+			EmailPattern: "biller@example.com",
+			TemplateID:   nil, // no template -> routes to AI fallback
+		}},
+	}
+	failureRepo := &fakeFailureRepo{}
+	extProv := &extractorprov.Fake{
+		ExtractStructuredFn: func(_ context.Context, _ string, _ map[string]interface{}, _ map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+			return nil, domain.NewUnavailableError("mlworker", "extract_structured", fmt.Errorf("timeout"))
+		},
+	}
+	txnParser := service.NewTransactionParser(extProv, nil, nil, discardLogger())
+	gate := access.NewAccessGate(nil, "", nil, discardLogger())
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo, senderRepo, &mockTransactionRepo{},
+		failureRepo, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithAI(gate, txnParser)
+
+	job := ingestion.Job{ProviderName: "gmail", EmailAddress: "user@test.com"}
+
+	for attempt := 1; attempt <= 3; attempt++ {
+		if err := svc.ProcessJob(context.Background(), job, nil); err == nil {
+			t.Fatalf("attempt %d: expected retryable error, got nil", attempt)
+		}
+		if len(oauthRepo.lastSyncToUpdates) != 0 {
+			t.Fatalf("attempt %d: last_sync must not advance while retrying", attempt)
+		}
+	}
+
+	// One more attempt past the cap: the message is now treated as a
+	// permanent failure, and the job should succeed and advance last_sync.
+	if err := svc.ProcessJob(context.Background(), job, nil); err != nil {
+		t.Fatalf("attempt 4: expected the job to give up on the message and succeed, got %v", err)
+	}
+	if len(oauthRepo.lastSyncToUpdates) != 1 {
+		t.Fatalf("attempt 4: expected last_sync to advance once the poison message is given up on, got %d updates", len(oauthRepo.lastSyncToUpdates))
 	}
 }
