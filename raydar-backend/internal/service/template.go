@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -91,6 +92,10 @@ func marshalRules(rules domain.ParsingRules) (json.RawMessage, *domain.ProviderE
 	for _, v := range rules.Variants {
 		if v.Discriminator == nil {
 			nilCount++
+			continue
+		}
+		if _, err := regexp.Compile(*v.Discriminator); err != nil {
+			return nil, domain.NewValidationError("template", "marshalRules", fmt.Sprintf("invalid discriminator regex for type %q: %v", v.Type, err), err)
 		}
 	}
 	if nilCount > 1 {
