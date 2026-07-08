@@ -247,9 +247,8 @@ class _ImportBar extends StatelessWidget {
           prev.status != curr.status,
       builder: (context, state) {
         final count = state.selectedTemplateIds.length;
-        final isImporting =
-            state.status == TemplateLibraryStatus.importing ||
-            state.status == TemplateLibraryStatus.scanning;
+        final isImporting = state.status == TemplateLibraryStatus.importing;
+        final isScanning = state.status == TemplateLibraryStatus.scanning;
 
         return Container(
           padding: EdgeInsets.symmetric(
@@ -268,11 +267,11 @@ class _ImportBar extends StatelessWidget {
             child: SizedBox(
               width: double.infinity,
               child: AppButton(
-                label: state.status == TemplateLibraryStatus.scanning
-                    ? 'Scanning Inbox...'
+                label: isScanning
+                    ? 'Banks Added'
                     : (count > 0 ? 'Add ($count) Banks' : 'Add Banks'),
                 isLoading: isImporting,
-                onPressed: count > 0 && !isImporting
+                onPressed: (count > 0 && !isImporting && !isScanning)
                     ? context.read<TemplateLibraryCubit>().importSelected
                     : null,
               ),
