@@ -8,19 +8,17 @@ ALTER TABLE template_submissions
 -- Promote transaction_type to a first-class column for dedup and querying.
 -- Default 'debit' matches the parser's own fallback (normalizeTransactionType).
 ALTER TABLE parsing_templates
-    ADD COLUMN transaction_type TEXT NOT NULL DEFAULT 'debit'
-        CHECK (transaction_type IN ('credit', 'debit', 'reversal')),
     ADD COLUMN source_submission_id UUID REFERENCES template_submissions(id);
 
 -- Widen the version uniqueness constraint to include transaction_type so
 -- (bank_email, "debit", 1) and (bank_email, "credit", 1) can coexist.
 ALTER TABLE parsing_templates DROP CONSTRAINT uq_template_version;
 ALTER TABLE parsing_templates
-    ADD CONSTRAINT uq_template_version UNIQUE (bank_email, transaction_type, version);
+    ADD CONSTRAINT uq_template_version UNIQUE (bank_email, version);
 
--- One active template per bank per transaction type.
-CREATE UNIQUE INDEX uq_template_sender_type_current
-    ON parsing_templates (bank_email, transaction_type)
+-- One active template per bank.
+CREATE UNIQUE INDEX uq_template_current_per_bank
+    ON parsing_templates (lower(trim(bank_email)))
     WHERE is_current = true;
 
 CREATE TABLE submission_audit_log (

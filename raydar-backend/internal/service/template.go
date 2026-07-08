@@ -19,7 +19,6 @@ type CreateTemplateInput struct {
 	LogoURL            *string
 	Regions            []string
 	Rules              domain.ParsingRules
-	TransactionType    string  // "credit" | "debit" | "reversal"; defaults to "debit"
 	SourceSubmissionID *string // links template to its originating submission
 	IsPublished        bool
 }
@@ -53,14 +52,14 @@ func (s *TemplateService) Get(ctx context.Context, id string) (*domain.ParsingTe
 	return t, nil
 }
 
-func (s *TemplateService) FindByBankEmail(ctx context.Context, email, transactionType string) (*domain.ParsingTemplate, *domain.ProviderError) {
-	t, err := s.repo.FindByBankEmail(ctx, email, transactionType)
+func (s *TemplateService) FindByBankEmail(ctx context.Context, email string) (*domain.ParsingTemplate, *domain.ProviderError) {
+	t, err := s.repo.FindByBankEmail(ctx, email)
 	if err != nil {
 		return nil, domain.NewInternalError("template", "FindByBankEmail", err)
 	}
 	if t == nil {
 		return nil, domain.NewNotFoundError("template", "FindByBankEmail",
-			fmt.Errorf("no current %s template for bank email %s", transactionType, email))
+			fmt.Errorf("no current template for bank email %s", email))
 	}
 	return t, nil
 }
@@ -88,6 +87,16 @@ func (s *TemplateService) ListRegions(ctx context.Context) ([]domain.Region, *do
 }
 
 func marshalRules(rules domain.ParsingRules) (json.RawMessage, *domain.ProviderError) {
+	nilCount := 0
+	for _, v := range rules.Variants {
+		if v.Discriminator == nil {
+			nilCount++
+		}
+	}
+	if nilCount > 1 {
+		return nil, domain.NewValidationError("template", "marshalRules", "at most one nil-discriminator variant is allowed", nil)
+	}
+
 	b, err := json.Marshal(rules)
 	if err != nil {
 		return nil, domain.NewValidationError("template", "marshalRules", "invalid parsing rules", err)
@@ -102,11 +111,10 @@ func (s *TemplateService) Create(ctx context.Context, input CreateTemplateInput)
 	}
 	t := domain.ParsingTemplate{
 		ProviderName:       input.ProviderName,
-		BankEmail:          input.BankEmail,
+		BankEmail:          domain.NormalizeBankEmail(input.BankEmail),
 		CategoryDefault:    input.CategoryDefault,
 		LogoURL:            input.LogoURL,
 		ParsingRules:       rulesJSON,
-		TransactionType:    input.TransactionType,
 		SourceSubmissionID: input.SourceSubmissionID,
 		IsPublished:        input.IsPublished,
 	}

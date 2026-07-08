@@ -155,7 +155,7 @@ func (r *mockTemplateRepo) FindByID(_ context.Context, id string) (*domain.Parsi
 	}
 	return nil, nil
 }
-func (r *mockTemplateRepo) FindByBankEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
+func (r *mockTemplateRepo) FindByBankEmail(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
 func (r *mockTemplateRepo) List(_ context.Context, _, _ string, _ int, _ bool) ([]domain.ParsingTemplate, error) {
@@ -274,10 +274,14 @@ func mpesaParsingRules(t *testing.T) json.RawMessage {
 	t.Helper()
 	currency := "KES"
 	rules := domain.ParsingRules{
-		AmountPattern:      `Ksh([\d,]+\.\d{2})`,
-		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`Ksh([\d,]+\.\d{2})`),
+		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
 		DateFormats:        []string{"2/1/06"},
 		Currency:           &currency,
+	
+		}},
 	}
 	b, err := json.Marshal(rules)
 	if err != nil {
@@ -1430,3 +1434,5 @@ func TestProcessJob_TransientAIFailure_CapsRetriesThenAdvances(t *testing.T) {
 		t.Fatalf("attempt 4: expected last_sync to advance once the poison message is given up on, got %d updates", len(oauthRepo.lastSyncToUpdates))
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

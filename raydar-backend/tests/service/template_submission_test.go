@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -80,7 +81,7 @@ func TestAttachForward_MatchesActiveIntent(t *testing.T) {
 		MessageID: "msg-1",
 		From:      "alerts@equitybank.co.ke",
 		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
-		Body:      "Hi John, your account 0123456789 was debited KES 1,200.00",
+		Body:      "From: alerts@equitybank.co.ke\nHi John, your account 0123456789 was debited KES 1,200.00",
 	}
 	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
 		t.Fatalf("AttachForward err: %v", err)
@@ -105,6 +106,110 @@ func TestAttachForward_MatchesActiveIntent(t *testing.T) {
 	}
 	if !strings.Contains(body, "KES 1,200.00") {
 		t.Fatalf("amount was redacted but should survive (admin needs it for parsing): %q", body)
+	}
+}
+
+func TestAttachForward_DedupGate(t *testing.T) {
+	subRepo := tsubrepo.New()
+	tplRepo := newMockTplRepo()
+	logger := discardLog()
+	
+	// Create an existing template that covers debit
+	rulesBytes, _ := json.Marshal(simpleRules())
+	tplRepo.store["tpl-existing"] = &domain.ParsingTemplate{
+		ID:           "tpl-existing",
+		BankEmail:    "alerts@equitybank.co.ke",
+		ParsingRules: rulesBytes,
+		IsCurrent:    true,
+	}
+
+	tplSvc := service.NewTemplateService(tplRepo, logger)
+	svc := service.NewTemplateSubmissionService(subRepo, service.NewRegexPIIRedactor(), logger)
+	svc.WithAdminDeps(tplSvc, nil)
+
+	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
+		BankName: "Equity Bank", TransactionType: "debit",
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		From:      "alerts@equitybank.co.ke",
+		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
+		Body:      "From: alerts@equitybank.co.ke\nHi John, your account 0123456789 was debited KES 1,200.00",
+	}
+	
+	// The forward should succeed without error, but the submission should be system-rejected
+	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
+		t.Fatalf("AttachForward err: %v", err)
+	}
+	
+	got, provErr := svc.Get(context.Background(), "user-1", sub.ID)
+	if provErr != nil {
+		t.Fatalf("Get err: %+v", provErr)
+	}
+	if got.Status != domain.SubmissionStatusRejected {
+		t.Fatalf("expected status rejected due to dedup gate, got %s", got.Status)
+	}
+	if got.RejectionReason == nil || !strings.Contains(*got.RejectionReason, "ALREADY_COVERED") {
+		reason := "<nil>"
+		if got.RejectionReason != nil {
+			reason = *got.RejectionReason
+		}
+		t.Fatalf("expected rejection reason to mention 'ALREADY_COVERED', got %q", reason)
+	}
+}
+
+// TestAttachForward_NewTypeLetsThrough verifies the dedup gate only rejects
+// what's genuinely already covered: a bank with an existing debit-only
+// template must not block a credit contribution for the same bank.
+func TestAttachForward_NewTypeLetsThrough(t *testing.T) {
+	subRepo := tsubrepo.New()
+	tplRepo := newMockTplRepo()
+	logger := discardLog()
+
+	// Existing template only recognizes debit (a real discriminator, not a
+	// catch-all fallback) — it has no variant that covers credit.
+	kes := "KES"
+	rulesBytes, _ := json.Marshal(domain.ParsingRules{
+		Variants: []domain.TypeVariant{{
+			Type:          "debit",
+			Discriminator: ptr("(?i)\\bdebit\\b"),
+			AmountPattern: ptr(`KES\s+([\d,]+\.\d{2})`),
+			Currency:      &kes,
+		}},
+	})
+	tplRepo.store["tpl-existing"] = &domain.ParsingTemplate{
+		ID:           "tpl-existing",
+		BankEmail:    "alerts@equitybank.co.ke",
+		ParsingRules: rulesBytes,
+		IsCurrent:    true,
+	}
+
+	tplSvc := service.NewTemplateService(tplRepo, logger)
+	svc := service.NewTemplateSubmissionService(subRepo, service.NewRegexPIIRedactor(), logger)
+	svc.WithAdminDeps(tplSvc, nil)
+
+	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
+		BankName: "Equity Bank", TransactionType: "credit",
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		From:      "alerts@equitybank.co.ke",
+		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
+		Body:      "From: alerts@equitybank.co.ke\nHi John, your account 0123456789 was credited KES 1,200.00",
+	}
+
+	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
+		t.Fatalf("AttachForward err: %v", err)
+	}
+
+	got, provErr := svc.Get(context.Background(), "user-1", sub.ID)
+	if provErr != nil {
+		t.Fatalf("Get err: %+v", provErr)
+	}
+	if got.Status != domain.SubmissionStatusRedactedPreview {
+		t.Fatalf("expected status redacted_preview (new type let through), got %s (reason: %v)", got.Status, got.RejectionReason)
 	}
 }
 

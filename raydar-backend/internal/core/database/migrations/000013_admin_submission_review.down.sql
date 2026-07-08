@@ -5,7 +5,7 @@ CREATE UNIQUE INDEX template_submissions_one_approved_per_bank
 ALTER TABLE template_submissions DROP COLUMN IF EXISTS bank_email;
 
 DROP TABLE IF EXISTS submission_audit_log;
-DROP INDEX IF EXISTS uq_template_sender_type_current;
+DROP INDEX IF EXISTS uq_template_current_per_bank;
 ALTER TABLE parsing_templates DROP CONSTRAINT IF EXISTS uq_template_version;
 ALTER TABLE parsing_templates ADD CONSTRAINT uq_template_version UNIQUE (bank_email, version);
 ALTER TABLE parsing_templates
