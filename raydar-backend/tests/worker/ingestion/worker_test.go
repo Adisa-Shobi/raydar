@@ -107,7 +107,8 @@ func TestWorker_RetryableFailure_RequeuesJob(t *testing.T) {
 		close(done)
 	}()
 
-	deadline := time.After(2 * time.Second)
+	start := time.Now()
+	deadline := time.After(7 * time.Second)
 	for q.enqueuedCount() == 0 {
 		select {
 		case <-deadline:
@@ -116,11 +117,18 @@ func TestWorker_RetryableFailure_RequeuesJob(t *testing.T) {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
+	elapsed := time.Since(start)
 
 	cancel()
 	<-done
 
 	if got := q.enqueuedCount(); got != 1 {
 		t.Fatalf("expected the job to be requeued exactly once, got %d", got)
+	}
+	// Guards against reintroducing an immediate requeue: Dequeue clears the
+	// inflight dedup key before processing, so requeuing right away would let
+	// the job spin back around the loop instantly with no backoff at all.
+	if elapsed < 4*time.Second {
+		t.Fatalf("job was requeued after only %s, expected a backoff delay before retry", elapsed)
 	}
 }
