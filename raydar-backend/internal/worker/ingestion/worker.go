@@ -69,10 +69,15 @@ func (w *Worker) Run(ctx context.Context) {
 func (w *Worker) requeueAfterDelay(ctx context.Context, job Job) {
 	select {
 	case <-ctx.Done():
-		return
+		// Worker is shutting down. Skip the delay to immediately save the job!
 	case <-time.After(retryDelay):
 	}
-	if err := w.queue.Enqueue(ctx, job); err != nil {
-		w.logger.ErrorContext(ctx, "failed to requeue job for retry", "error", err)
+
+	// Detach from the cancelled context so the Enqueue doesn't abort instantly.
+	enqueueCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if err := w.queue.Enqueue(enqueueCtx, job); err != nil {
+		w.logger.ErrorContext(ctx, "failed to requeue job for retry during shutdown", "error", err)
 	}
 }
