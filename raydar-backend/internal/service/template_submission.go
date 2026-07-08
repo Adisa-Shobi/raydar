@@ -307,22 +307,23 @@ func (s *TemplateSubmissionService) AdminApprove(
 
 	if existing != nil {
 		var merged domain.ParsingRules
-		if err := json.Unmarshal(existing.ParsingRules, &merged); err == nil {
-			for _, submittedVariant := range input.Rules.Variants {
-				found := false
-				for i, existingVariant := range merged.Variants {
-					if existingVariant.Type == submittedVariant.Type {
-						merged.Variants[i] = diffVariant(merged, &existingVariant, submittedVariant)
-						found = true
-						break
-					}
-				}
-				if !found {
-					merged.Variants = append(merged.Variants, diffVariant(merged, nil, submittedVariant))
+		if err := json.Unmarshal(existing.ParsingRules, &merged); err != nil {
+			return nil, domain.NewInternalError("template_submission", "AdminApprove", fmt.Errorf("unmarshaling existing template rules: %w", err))
+		}
+		for _, submittedVariant := range input.Rules.Variants {
+			found := false
+			for i, existingVariant := range merged.Variants {
+				if existingVariant.Type == submittedVariant.Type {
+					merged.Variants[i] = diffVariant(merged, &existingVariant, submittedVariant)
+					found = true
+					break
 				}
 			}
-			input.Rules = merged
+			if !found {
+				merged.Variants = append(merged.Variants, diffVariant(merged, nil, submittedVariant))
+			}
 		}
+		input.Rules = merged
 
 		saved, provErr = s.templateSvc.Update(ctx, existing.ID, UpdateTemplateInput{
 			ProviderName:    sub.BankName,
