@@ -64,7 +64,11 @@ class _NotificationReminderBannerState
     if (!_visible) return const SizedBox.shrink();
 
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl.w),
+      padding: EdgeInsets.only(
+        left: AppSpacing.xl.w,
+        right: AppSpacing.xl.w,
+        bottom: AppSpacing.lg.h,
+      ),
       child: ActionBanner(
         message:
             'A transaction needs your review. Turn on alerts to catch '

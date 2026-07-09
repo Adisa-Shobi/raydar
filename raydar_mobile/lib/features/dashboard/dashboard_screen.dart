@@ -150,7 +150,6 @@ class _DashboardView extends StatelessWidget {
               NotificationReminderBanner(
                 reviewCount: overview.pendingReviewCount,
               ),
-              SizedBox(height: AppSpacing.lg.h),
             ],
             AllocationBar(categories: overview.categoryBreakdown),
             SizedBox(height: AppSpacing.xxl.h),
