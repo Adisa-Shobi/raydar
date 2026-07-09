@@ -37,15 +37,21 @@ class _NotificationReminderBannerState
     final osAuthorized =
         status == AuthorizationStatus.authorized ||
         status == AuthorizationStatus.provisional;
-    if (osAuthorized) return;
+    if (osAuthorized) {
+      if (mounted) setState(() => _visible = false);
+      return;
+    }
 
     final shouldShow = await sl<NotificationReminderStore>().shouldShow();
-    if (shouldShow && mounted) setState(() => _visible = true);
+    if (mounted) setState(() => _visible = shouldShow);
   }
 
   Future<void> _turnOn() async {
     await ensureNotificationPermission(context);
-    if (mounted) setState(() => _visible = false);
+    // Re-check the OS status instead of assuming success — the user may
+    // have declined the dialog or the native prompt, in which case the
+    // banner should stay up rather than silently vanish.
+    if (mounted) await _resolveVisibility();
   }
 
   Future<void> _dismiss() async {
