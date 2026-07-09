@@ -237,11 +237,11 @@ func (m *mockTemplateRepo) FindByID(_ context.Context, id string) (*domain.Parsi
 	return nil, nil
 }
 
-func (m *mockTemplateRepo) FindByBankEmail(_ context.Context, bankEmail, transactionType string) (*domain.ParsingTemplate, error) {
+func (m *mockTemplateRepo) FindByBankEmail(_ context.Context, bankEmail string) (*domain.ParsingTemplate, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.templates {
-		if m.templates[i].BankEmail == bankEmail && m.templates[i].TransactionType == transactionType && m.templates[i].IsCurrent {
+		if m.templates[i].BankEmail == bankEmail && m.templates[i].IsCurrent {
 			t := m.templates[i]
 			return &t, nil
 		}
@@ -277,6 +277,10 @@ func (m *mockTemplateRepo) Delete(_ context.Context, _ string) error {
 }
 
 func (m *mockTemplateRepo) DeleteByID(_ context.Context, _ string) error {
+	return nil
+}
+
+func (m *mockTemplateRepo) RevertVersion(_ context.Context, _, _ string) error {
 	return nil
 }
 
@@ -615,9 +619,13 @@ func TestBulkCreateSuccess(t *testing.T) {
 
 func makeTemplate(id, providerName, senderEmail string, version int) domain.ParsingTemplate {
 	rules, _ := json.Marshal(domain.ParsingRules{
-		AmountPattern:      `KES[\d,]+\.\d{2}`,
-		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `from (.+)`},
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`KES[\d,]+\.\d{2}`),
+		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `from (.+)`},
 		DateFormats:        []string{"02/01/2006"},
+	
+		}},
 	})
 	return domain.ParsingTemplate{
 		ID:           id,
@@ -752,3 +760,5 @@ func TestImportFromTemplates_ValidationError(t *testing.T) {
 		})
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

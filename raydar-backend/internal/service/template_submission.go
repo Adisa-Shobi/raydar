@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
+	"reflect"
+
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -19,7 +21,6 @@ const (
 	CodeIntentNotFound         = "INTENT_NOT_FOUND"
 	CodeWrongState             = "WRONG_STATE"
 	CodeTemplateAlreadyCovered = "TEMPLATE_ALREADY_COVERED"
-	CodeTypeAlreadyCovered     = "TYPE_ALREADY_COVERED"
 )
 
 // ErrStaleSubmissionToken signals to the worker that a forward matched no
@@ -117,21 +118,24 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 	// the intent immediately — no preview needed, no admin queue entry.
 	// Skip when bankEmail is unknown (extraction failed); admin fills it in manually.
 	if s.templateSvc != nil && bankEmail != "" {
-		_, tplErr := s.templateSvc.FindByBankEmail(ctx, bankEmail, intent.TransactionType)
+		existing, tplErr := s.templateSvc.FindByBankEmail(ctx, domain.NormalizeBankEmail(bankEmail))
 		if tplErr == nil {
-			reason := fmt.Sprintf("%s: approved template already exists for %s %s",
-				CodeTemplateAlreadyCovered, bankEmail, intent.TransactionType)
-			if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
-				if errors.Is(rejectErr, templatesubmission.ErrWrongState) {
-					// Another worker already advanced the submission past awaiting_forward;
-					// the dedup reject is moot.
-					return nil
+			extracted, parseErr := parser.Parse(msg, existing)
+			if parseErr == nil && extracted.TransactionType == intent.TransactionType {
+				reason := fmt.Sprintf("%s: approved template already exists for %s %s",
+					CodeTemplateAlreadyCovered, bankEmail, intent.TransactionType)
+				if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
+					if errors.Is(rejectErr, templatesubmission.ErrWrongState) {
+						// Another worker already advanced the submission past awaiting_forward;
+						// the dedup reject is moot.
+						return nil
+					}
+					s.logger.ErrorContext(ctx, "dedup system-reject failed",
+						"intent_id", intent.ID, "error", rejectErr)
+					return fmt.Errorf("system-reject failed: %w", rejectErr)
 				}
-				s.logger.ErrorContext(ctx, "dedup system-reject failed",
-					"intent_id", intent.ID, "error", rejectErr)
-				return fmt.Errorf("system-reject failed: %w", rejectErr)
+				return nil
 			}
-			return nil
 		} else if tplErr.Kind != domain.ErrNotFound {
 			return tplErr
 		}
@@ -264,8 +268,6 @@ func (s *TemplateSubmissionService) wrongStateErr(op string) *domain.ProviderErr
 
 // --- Admin methods ---
 
-var validTransactionTypes = []string{"credit", "debit", "reversal"}
-
 // AdminApproveInput is the payload for AdminApprove.
 type AdminApproveInput struct {
 	BankEmail       string
@@ -273,11 +275,10 @@ type AdminApproveInput struct {
 	CategoryDefault *string
 	Regions         []string
 	Rules           domain.ParsingRules
-	Types           []string // subset of {"credit","debit","reversal"}; ≥1 required
 }
 
-// AdminApprove creates one parsing template per entry in input.Types (all share
-// the same rules) and flips the submission to approved.
+// AdminApprove creates or updates the parsing template for this bank
+// and flips the submission to approved.
 func (s *TemplateSubmissionService) AdminApprove(
 	ctx context.Context,
 	submissionID, adminEmail string,
@@ -295,65 +296,74 @@ func (s *TemplateSubmissionService) AdminApprove(
 	if sub.Status != domain.SubmissionStatusPending {
 		return nil, s.wrongStateErr("AdminApprove")
 	}
-	if len(input.Types) == 0 {
-		return nil, domain.NewValidationError("template_submission", "AdminApprove",
-			"at least one transaction type is required", nil)
+
+	existing, tplErr := s.templateSvc.FindByBankEmail(ctx, domain.NormalizeBankEmail(input.BankEmail))
+	if tplErr != nil && tplErr.Kind != domain.ErrNotFound {
+		return nil, tplErr
 	}
 
-	for _, txType := range input.Types {
-		if !slices.Contains(validTransactionTypes, txType) {
-			return nil, domain.NewValidationError("template_submission", "AdminApprove",
-				fmt.Sprintf("invalid transaction type %q", txType), nil)
+	var saved *domain.ParsingTemplate
+	var provErr *domain.ProviderError
+
+	if existing != nil {
+		var merged domain.ParsingRules
+		if err := json.Unmarshal(existing.ParsingRules, &merged); err != nil {
+			return nil, domain.NewInternalError("template_submission", "AdminApprove", fmt.Errorf("unmarshaling existing template rules: %w", err))
 		}
-	}
-
-	var created []*domain.ParsingTemplate
-	var createdIDs []string
-
-	// cleanupCreated deletes any templates already created this call.
-	// Called best-effort on any failure after the loop starts.
-	cleanupCreated := func() {
-		for _, id := range createdIDs {
-			if err := s.templateSvc.DeleteByID(ctx, id); err != nil {
-				s.logger.WarnContext(ctx, "AdminApprove rollback: failed to delete orphaned template",
-					"template_id", id, "error", err)
+		for _, submittedVariant := range input.Rules.Variants {
+			found := false
+			for i, existingVariant := range merged.Variants {
+				if existingVariant.Type == submittedVariant.Type {
+					merged.Variants[i] = diffVariant(merged, &existingVariant, submittedVariant)
+					found = true
+					break
+				}
+			}
+			if !found {
+				merged.Variants = append(merged.Variants, diffVariant(merged, nil, submittedVariant))
 			}
 		}
-	}
+		input.Rules = merged
 
-	for _, txType := range input.Types {
-		rules := input.Rules
-		typeVal := txType
-		rules.TypeDefault = &typeVal
-
-		tpl, provErr := s.templateSvc.Create(ctx, CreateTemplateInput{
+		saved, provErr = s.templateSvc.Update(ctx, existing.ID, UpdateTemplateInput{
+			ProviderName:    sub.BankName,
+			CategoryDefault: input.CategoryDefault,
+			LogoURL:         input.LogoURL,
+			Regions:         input.Regions,
+			Rules:           input.Rules,
+		})
+	} else {
+		saved, provErr = s.templateSvc.Create(ctx, CreateTemplateInput{
 			ProviderName:       sub.BankName,
 			BankEmail:          input.BankEmail,
 			CategoryDefault:    input.CategoryDefault,
 			LogoURL:            input.LogoURL,
 			Regions:            input.Regions,
-			Rules:              rules,
-			TransactionType:    txType,
+			Rules:              input.Rules,
 			SourceSubmissionID: &submissionID,
 			IsPublished:        false,
 		})
-		if provErr != nil {
-			cleanupCreated()
-			if provErr.Kind == domain.ErrConflict {
-				e := domain.NewConflictError("template_submission", "AdminApprove",
-					fmt.Sprintf("an active template already exists for %s %s", sub.BankName, txType), nil)
-				e.Code = CodeTypeAlreadyCovered
-				return nil, e
-			}
-			return nil, provErr
-		}
-		created = append(created, tpl)
-		createdIDs = append(createdIDs, tpl.ID)
+	}
+
+	if provErr != nil {
+		return nil, provErr
 	}
 
 	// Atomic approve; ErrWrongState means a concurrent request beat us.
-	if err := s.repo.Approve(ctx, submissionID, adminEmail, createdIDs); err != nil {
-		cleanupCreated()
+	if err := s.repo.Approve(ctx, submissionID, adminEmail, []string{saved.ID}); err != nil {
+		if existing == nil {
+			if errDel := s.templateSvc.DeleteByID(ctx, saved.ID); errDel != nil {
+				s.logger.WarnContext(ctx, "AdminApprove rollback: failed to delete orphaned template",
+					"template_id", saved.ID, "error", errDel)
+			}
+		} else {
+			// Update already committed a new current version before this failed;
+			// leaving it live would apply unapproved rule changes in production.
+			if errRevert := s.templateSvc.RevertVersion(ctx, existing.ID, saved.ID); errRevert != nil {
+				s.logger.WarnContext(ctx, "AdminApprove rollback: failed to revert template version",
+					"old_template_id", existing.ID, "new_template_id", saved.ID, "error", errRevert)
+			}
+		}
 		if errors.Is(err, templatesubmission.ErrWrongState) {
 			s.logger.WarnContext(ctx, "approve lost race; templates cleaned up",
 				"submission_id", submissionID)
@@ -362,7 +372,12 @@ func (s *TemplateSubmissionService) AdminApprove(
 		return nil, domain.NewInternalError("template_submission", "AdminApprove", err)
 	}
 
-	return created, nil
+	// Notify if the edited row was already published
+	if existing != nil && existing.IsPublished {
+		s.NotifyContributorPublished(ctx, submissionID, sub.BankName)
+	}
+
+	return []*domain.ParsingTemplate{saved}, nil
 }
 
 // AdminReject flips the submission to rejected and notifies the contributor.
@@ -413,6 +428,33 @@ func (s *TemplateSubmissionService) NotifyContributorPublished(ctx context.Conte
 	}); dispatchErr != nil {
 		s.logger.WarnContext(ctx, "NotifyContributorPublished FCM failed (best-effort)",
 			"submission_id", submissionID, "error", dispatchErr)
+	}
+}
+
+// NotifyContributorsForPublishedTemplate fires the "template now live" push + email to
+// all approved contributors of the given template.
+func (s *TemplateSubmissionService) NotifyContributorsForPublishedTemplate(ctx context.Context, templateID, bankName string) {
+	if s.notifSvc == nil {
+		return
+	}
+	userIds, err := s.repo.GetApprovedContributorIDsForBankTemplate(ctx, templateID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "NotifyContributorsForPublishedTemplate: querying contributors failed",
+			"template_id", templateID, "error", err)
+		return
+	}
+	for _, userID := range userIds {
+		if dispatchErr := s.notifSvc.Dispatch(ctx, domain.DispatchParams{
+			UserID:   userID,
+			Category: domain.CategoryTemplateLive,
+			Title:    "Template now live",
+			Body:     fmt.Sprintf("Your %s template is now live! Thank you for contributing.", bankName),
+			Data:     map[string]string{"bank_name": bankName, "route": domain.RouteMySubmissions},
+			DedupKey: fmt.Sprintf("submission_published_template_%s_user_%s", templateID, userID),
+		}); dispatchErr != nil {
+			s.logger.WarnContext(ctx, "NotifyContributorsForPublishedTemplate FCM failed (best-effort)",
+				"user_id", userID, "error", dispatchErr)
+		}
 	}
 }
 
@@ -480,4 +522,74 @@ func (s *TemplateSubmissionService) TestSubmissionRules(
 			"parsing failed: "+parseErr.Error(), parseErr)
 	}
 	return extracted, nil
+}
+
+// diffVariant builds the stored variant for a submission, keeping only the
+// override fields that differ from the base. existing is the variant being
+// replaced (nil for a brand-new type); any field the submission leaves unset
+// falls back to existing's value instead of silently reverting to the base,
+// so an update that only touches one field doesn't wipe out the others.
+func diffVariant(base domain.ParsingRules, existing *domain.TypeVariant, sub domain.TypeVariant) domain.TypeVariant {
+	discriminator := sub.Discriminator
+	if discriminator == nil && existing != nil {
+		discriminator = existing.Discriminator
+	} else if discriminator != nil && *discriminator == "" {
+		// Explicit empty string clears a previously-set discriminator,
+		// converting this variant back into the fallback slot — nil alone
+		// is ambiguous with "field omitted" over JSON.
+		discriminator = nil
+	}
+
+	res := domain.TypeVariant{
+		Type:          sub.Type,
+		Discriminator: discriminator,
+	}
+
+	amountPattern := sub.AmountPattern
+	if amountPattern == nil && existing != nil {
+		amountPattern = existing.AmountPattern
+	}
+	if amountPattern != nil && *amountPattern != base.AmountPattern {
+		res.AmountPattern = amountPattern
+	}
+
+	merchantExtraction := sub.MerchantExtraction
+	if merchantExtraction == nil && existing != nil {
+		merchantExtraction = existing.MerchantExtraction
+	}
+	if merchantExtraction != nil {
+		if merchantExtraction.Type != base.MerchantExtraction.Type || merchantExtraction.Pattern != base.MerchantExtraction.Pattern {
+			res.MerchantExtraction = merchantExtraction
+		}
+	}
+
+	dateFormats := sub.DateFormats
+	if len(dateFormats) == 0 && existing != nil {
+		dateFormats = existing.DateFormats
+	}
+	if len(dateFormats) > 0 && !reflect.DeepEqual(dateFormats, base.DateFormats) {
+		res.DateFormats = dateFormats
+	}
+
+	currency := sub.Currency
+	if currency == nil && existing != nil {
+		currency = existing.Currency
+	}
+	if currency != nil {
+		if base.Currency == nil || *currency != *base.Currency {
+			res.Currency = currency
+		}
+	}
+
+	currencyPattern := sub.CurrencyPattern
+	if currencyPattern == nil && existing != nil {
+		currencyPattern = existing.CurrencyPattern
+	}
+	if currencyPattern != nil {
+		if base.CurrencyPattern == nil || *currencyPattern != *base.CurrencyPattern {
+			res.CurrencyPattern = currencyPattern
+		}
+	}
+
+	return res
 }

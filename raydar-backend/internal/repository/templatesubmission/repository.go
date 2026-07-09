@@ -50,6 +50,7 @@ type Repository interface {
 	// Admin-only methods (no user_id filter).
 	ListPending(ctx context.Context, sort, order string, limit, offset int) ([]domain.TemplateSubmission, int, error)
 	GetForAdmin(ctx context.Context, submissionID string) (*domain.TemplateSubmission, error)
+	GetApprovedContributorIDsForBankTemplate(ctx context.Context, templateID string) ([]string, error)
 	Approve(ctx context.Context, submissionID, adminEmail string, templateIDs []string) error
 	Reject(ctx context.Context, submissionID, adminEmail, reason string) error
 }
@@ -495,6 +496,37 @@ func (r *pgRepository) GetForAdmin(ctx context.Context, submissionID string) (*d
 	}
 	sub.Emails = emails[sub.ID]
 	return sub, nil
+}
+
+// GetApprovedContributorIDsForBankTemplate fetches all distinct user IDs that contributed
+// to any version of a given bank's template.
+func (r *pgRepository) GetApprovedContributorIDsForBankTemplate(ctx context.Context, templateID string) ([]string, error) {
+	rows, err := database.From(ctx, r.db).Query(ctx, `
+		WITH target_bank AS (
+			SELECT lower(trim(bank_email)) AS email FROM parsing_templates WHERE id = $1
+		)
+		SELECT DISTINCT ts.user_id
+		FROM submission_audit_log sal
+		JOIN parsing_templates pt ON pt.id = sal.template_id
+		JOIN template_submissions ts ON ts.id = sal.submission_id
+		JOIN target_bank tb ON lower(trim(pt.bank_email)) = tb.email
+		WHERE sal.action = 'approved'`,
+		templateID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("querying approved contributor IDs: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scanning contributor ID: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // Approve atomically flips the submission to approved and writes one audit log

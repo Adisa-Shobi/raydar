@@ -113,7 +113,7 @@ func (p *TransactionParser) ParseTransaction(ctx context.Context, messageID, ema
 	catLookup := p.getValidCategories(ctx)
 	curLookup := p.getValidCurrencies(ctx)
 	classifications := map[string][]string{
-		"transaction_type": validTransactionTypes,
+		"transaction_type": domain.ValidTransactionTypes,
 	}
 	// Worker rejects classification tasks with fewer than 2 labels.
 	if len(catLookup.names) >= 2 {
@@ -384,7 +384,7 @@ func normalizeDecimalSeparator(s string, decimals int) string {
 
 func resolveTransactionType(label string) string {
 	t := strings.ToLower(strings.TrimSpace(label))
-	if slices.Contains(validTransactionTypes, t) {
+	if slices.Contains(domain.ValidTransactionTypes, t) {
 		return t
 	}
 	return ""

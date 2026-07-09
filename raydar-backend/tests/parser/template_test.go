@@ -25,10 +25,14 @@ func makeTemplate(t *testing.T, rules domain.ParsingRules) *domain.ParsingTempla
 func TestParse_MPesa_BasicTransaction(t *testing.T) {
 	currency := "KES"
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern:      `Ksh([\d,]+\.\d{2})`,
-		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`Ksh([\d,]+\.\d{2})`),
+		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
 		DateFormats:        []string{"2/1/06"},
 		Currency:           &currency,
+	
+		}},
 	})
 
 	msg := &domain.EmailMessage{
@@ -66,7 +70,11 @@ func TestParse_MPesa_BasicTransaction(t *testing.T) {
 
 func TestParse_NoAmountMatch_ReturnsError(t *testing.T) {
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `Ksh([\d,]+\.\d{2})`,
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`Ksh([\d,]+\.\d{2})`),
+	
+		}},
 	})
 
 	msg := &domain.EmailMessage{
@@ -84,9 +92,13 @@ func TestParse_NoAmountMatch_ReturnsError(t *testing.T) {
 func TestParse_NoMerchantMatch_EmptyMerchant(t *testing.T) {
 	currency := "KES"
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern:      `Ksh([\d,]+\.\d{2})`,
-		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`Ksh([\d,]+\.\d{2})`),
+		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
 		Currency:           &currency,
+	
+		}},
 	})
 
 	msg := &domain.EmailMessage{
@@ -106,9 +118,13 @@ func TestParse_NoMerchantMatch_EmptyMerchant(t *testing.T) {
 func TestParse_NoDateMatch_FallsBackToReceivedAt(t *testing.T) {
 	currency := "USD"
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `\$([\d,]+\.\d{2})`,
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
 		DateFormats:   []string{"2006-01-02"},
 		Currency:      &currency,
+	
+		}},
 	})
 
 	receivedAt := time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC)
@@ -130,9 +146,13 @@ func TestParse_NoDateMatch_FallsBackToReceivedAt(t *testing.T) {
 func TestParse_DateFormat_WithOverlappingTokens(t *testing.T) {
 	currency := "USD"
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `\$([\d,]+\.\d{2})`,
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
 		DateFormats:   []string{"01/02/2006"},
 		Currency:      &currency,
+	
+		}},
 	})
 
 	msg := &domain.EmailMessage{
@@ -154,9 +174,13 @@ func TestParse_DateFormat_WithOverlappingTokens(t *testing.T) {
 func TestParse_DateFormat_With24HourTime(t *testing.T) {
 	currency := "USD"
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `\$([\d,]+\.\d{2})`,
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
 		DateFormats:   []string{"2006-01-02 15:04:05"},
 		Currency:      &currency,
+	
+		}},
 	})
 
 	msg := &domain.EmailMessage{
@@ -177,8 +201,12 @@ func TestParse_DateFormat_With24HourTime(t *testing.T) {
 
 func TestParse_NoCurrency_ReturnsError(t *testing.T) {
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `\$([\d,]+\.\d{2})`,
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
 		Currency:      nil,
+	
+		}},
 	})
 
 	msg := &domain.EmailMessage{
@@ -196,10 +224,14 @@ func TestParse_NoCurrency_ReturnsError(t *testing.T) {
 func TestParse_UBA_CreditAlert(t *testing.T) {
 	currencyPattern := `Transaction Currency</td>\s*<td[^>]*>([A-Z]{3})</td>`
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern:      `Transaction Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`,
-		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `Transaction Narration</td>\s*<td[^>]*>(.+?)</td>`},
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`Transaction Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`),
+		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `Transaction Narration</td>\s*<td[^>]*>(.+?)</td>`},
 		DateFormats:        []string{"02-Jan-2006 15:04"},
 		CurrencyPattern:    &currencyPattern,
+	
+		}},
 	})
 
 	msg := &domain.EmailMessage{
@@ -238,10 +270,14 @@ func TestParse_UBA_CreditAlert(t *testing.T) {
 func TestParse_UBA_USDTransaction(t *testing.T) {
 	currencyPattern := `Transaction Currency</td>\s*<td[^>]*>([A-Z]{3})</td>`
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern:      `Transaction Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`,
-		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `Transaction Narration</td>\s*<td[^>]*>(.+?)</td>`},
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`Transaction Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`),
+		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `Transaction Narration</td>\s*<td[^>]*>(.+?)</td>`},
 		DateFormats:        []string{"02-Jan-2006 15:04"},
 		CurrencyPattern:    &currencyPattern,
+	
+		}},
 	})
 
 	msg := &domain.EmailMessage{
@@ -271,9 +307,13 @@ func TestParse_CurrencyPattern_FallbackToStatic(t *testing.T) {
 	currencyPattern := `WONT_MATCH_ANYTHING_([A-Z]{3})`
 	staticCurrency := "GBP"
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern:   `\$([\d,]+\.\d{2})`,
+		Variants: []domain.TypeVariant{{
+			Type: "debit",
+		AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
 		CurrencyPattern: &currencyPattern,
 		Currency:        &staticCurrency,
+	
+		}},
 	})
 
 	msg := &domain.EmailMessage{
@@ -292,13 +332,17 @@ func TestParse_CurrencyPattern_FallbackToStatic(t *testing.T) {
 
 func TestParse_TransactionType_PatternExtractsCredit(t *testing.T) {
 	currency := "NGN"
-	typePattern := "(?i)(credit|debit)"
+	discriminator := "(?i)credit"
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern:      `Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`,
-		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `Narration</td>\s*<td[^>]*>(.+?)</td>`},
+		Variants: []domain.TypeVariant{{
+			Type: "credit",
+            Discriminator: &discriminator,
+		AmountPattern: ptr(`Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`),
+		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `Narration</td>\s*<td[^>]*>(.+?)</td>`},
 		DateFormats:        []string{"02-Jan-2006 15:04"},
 		Currency:           &currency,
-		TypePattern:        &typePattern,
+	
+		}},
 	})
 
 	msg := &domain.EmailMessage{
@@ -323,24 +367,94 @@ func TestParse_TransactionType_PatternExtractsCredit(t *testing.T) {
 	}
 }
 
-func TestParse_TransactionType_PatternExtractsDebit(t *testing.T) {
+
+func TestParse_VariantInheritsBaseFields(t *testing.T) {
 	currency := "NGN"
-	typePattern := "(?i)(credit|debit)"
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`,
-		DateFormats:   []string{"02-Jan-2006 15:04"},
-		Currency:      &currency,
-		TypePattern:   &typePattern,
+		// Base carries the shared extraction fields; the variant is thin —
+		// only a discriminator, no overrides — and must inherit all of these.
+		AmountPattern:      `Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`,
+		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `Narration</td>\s*<td[^>]*>(.+?)</td>`},
+		DateFormats:        []string{"02-Jan-2006 15:04"},
+		Currency:           &currency,
+		Variants: []domain.TypeVariant{{
+			Type:          "debit",
+			Discriminator: ptr("(?i)debit"),
+		}},
 	})
 
 	msg := &domain.EmailMessage{
-		MessageID: "msg-type-debit",
+		MessageID: "msg-inherit",
 		Body: `<table>
 <tr><td>Transaction Type</td><td>Debit</td></tr>
-<tr><td>Amount</td><td style="font-weight:bold">15,000.00</td></tr>
-<tr><td>Date</td><td style="font-weight:bold">10-Mar-2026 14:30</td></tr>
+<tr><td>Amount</td><td style="font-weight:bold">75,000.00</td></tr>
+<tr><td>Narration</td><td style="font-weight:bold">RENT PAYMENT</td></tr>
+<tr><td>Date</td><td style="font-weight:bold">11-Mar-2026 08:30</td></tr>
 </table>`,
-		ReceivedAt: time.Date(2026, 3, 10, 14, 35, 0, 0, time.UTC),
+		ReceivedAt: time.Date(2026, 3, 11, 8, 35, 0, 0, time.UTC),
+	}
+
+	result, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Amount != 75000.00 {
+		t.Errorf("amount = %v, want 75000.00 (inherited from base)", result.Amount)
+	}
+	if result.MerchantName != "RENT PAYMENT" {
+		t.Errorf("merchant = %q, want RENT PAYMENT (inherited from base)", result.MerchantName)
+	}
+	if result.Currency != "NGN" {
+		t.Errorf("currency = %q, want NGN (inherited from base)", result.Currency)
+	}
+	if result.TransactionType != "debit" {
+		t.Errorf("transaction_type = %q, want debit", result.TransactionType)
+	}
+}
+
+func TestParse_VariantOverridesBaseField(t *testing.T) {
+	currency := "NGN"
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		// Base pattern would match the wrong (base) label; the variant's own
+		// AmountPattern must win over the base for this variant.
+		AmountPattern: `Base Amount</td><td>([\d,]+\.\d{2})</td>`,
+		Currency:      &currency,
+		Variants: []domain.TypeVariant{{
+			Type:          "reversal",
+			Discriminator: ptr("(?i)reversal"),
+			AmountPattern: ptr(`Reversal Amount</td><td>([\d,]+\.\d{2})</td>`),
+		}},
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-override",
+		Body:      `Type: Reversal. <table><tr><td>Base Amount</td><td>111.11</td></tr><tr><td>Reversal Amount</td><td>222.22</td></tr></table>`,
+	}
+
+	result, err := parser.Parse(msg, tmpl)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Amount != 222.22 {
+		t.Errorf("amount = %v, want 222.22 (variant override, not base)", result.Amount)
+	}
+}
+
+func TestParse_MultiVariant_FirstMatchWins(t *testing.T) {
+	currency := "KES"
+	tmpl := makeTemplate(t, domain.ParsingRules{
+		AmountPattern: `Amount: ([\d,]+\.\d{2})`,
+		Currency:      &currency,
+		Variants: []domain.TypeVariant{
+			{Type: "credit", Discriminator: ptr("(?i)\\bcredit\\b")},
+			{Type: "debit", Discriminator: ptr("(?i)\\bdebit\\b")},
+			{Type: "reversal", Discriminator: ptr("(?i)\\breversal\\b")},
+		},
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-multi-debit",
+		Body:      "Your account was debit. Amount: 500.00",
 	}
 
 	result, err := parser.Parse(msg, tmpl)
@@ -352,39 +466,20 @@ func TestParse_TransactionType_PatternExtractsDebit(t *testing.T) {
 	}
 }
 
-func TestParse_TransactionType_StaticDefault(t *testing.T) {
-	currency := "USD"
-	typeDefault := "credit"
-	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `\$([\d,]+\.\d{2})`,
-		Currency:      &currency,
-		TypeDefault:   &typeDefault,
-	})
-
-	msg := &domain.EmailMessage{
-		MessageID: "msg-type-static",
-		Body:      "$100.00 refund processed.",
-	}
-
-	result, err := parser.Parse(msg, tmpl)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result.TransactionType != "credit" {
-		t.Errorf("transaction_type = %q, want credit", result.TransactionType)
-	}
-}
-
-func TestParse_TransactionType_FallbackToDebit(t *testing.T) {
+func TestParse_FallbackVariant_UsedWhenNoDiscriminatorMatches(t *testing.T) {
 	currency := "KES"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		AmountPattern: `Ksh([\d,]+\.\d{2})`,
 		Currency:      &currency,
+		Variants: []domain.TypeVariant{
+			{Type: "credit", Discriminator: ptr("(?i)\\bcredit\\b")},
+			{Type: "debit", Discriminator: nil}, // catch-all fallback
+		},
 	})
 
 	msg := &domain.EmailMessage{
-		MessageID: "msg-type-fallback",
-		Body:      "Ksh500.00 sent to SHOP on 5/3/26.",
+		MessageID: "msg-fallback-used",
+		Body:      "Ksh1,000.00 sent to JANE DOE.",
 	}
 
 	result, err := parser.Parse(msg, tmpl)
@@ -396,96 +491,25 @@ func TestParse_TransactionType_FallbackToDebit(t *testing.T) {
 	}
 }
 
-func TestParse_TransactionType_PatternNoMatch_FallsBackToDefault(t *testing.T) {
-	currency := "USD"
-	typePattern := "(?i)(credit|debit)"
-	typeDefault := "credit"
+func TestParse_NoVariantMatched_ReturnsError(t *testing.T) {
 	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `\$([\d,]+\.\d{2})`,
-		Currency:      &currency,
-		TypePattern:   &typePattern,
-		TypeDefault:   &typeDefault,
+		AmountPattern: `Ksh([\d,]+\.\d{2})`,
+		Variants: []domain.TypeVariant{
+			{Type: "credit", Discriminator: ptr("(?i)\\bcredit\\b")},
+			{Type: "debit", Discriminator: ptr("(?i)\\bdebit\\b")},
+			// No fallback variant — an unmatched body must error, not silently pick one.
+		},
 	})
 
 	msg := &domain.EmailMessage{
-		MessageID: "msg-type-pattern-miss",
-		Body:      "$200.00 payment received.",
+		MessageID: "msg-no-match",
+		Body:      "Ksh1,000.00 — account statement summary.",
 	}
 
-	result, err := parser.Parse(msg, tmpl)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result.TransactionType != "credit" {
-		t.Errorf("transaction_type = %q, want credit (pattern missed, fell back to type_default)", result.TransactionType)
+	_, err := parser.Parse(msg, tmpl)
+	if err == nil {
+		t.Fatal("expected 'no variant matched' error, got nil")
 	}
 }
 
-func TestParse_TransactionType_InvalidPattern_FallsBackToDebit(t *testing.T) {
-	currency := "USD"
-	typePattern := "(?i)(refund|withdrawal)"
-	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `\$([\d,]+\.\d{2})`,
-		Currency:      &currency,
-		TypePattern:   &typePattern,
-	})
-
-	msg := &domain.EmailMessage{
-		MessageID: "msg-type-invalid-pattern",
-		Body:      "$100.00 withdrawal processed.",
-	}
-
-	result, err := parser.Parse(msg, tmpl)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result.TransactionType != "debit" {
-		t.Errorf("transaction_type = %q, want debit (invalid captured value should fall back)", result.TransactionType)
-	}
-}
-
-func TestParse_TransactionType_PatternExtractsReversal(t *testing.T) {
-	currency := "USD"
-	typePattern := "(?i)(credit|debit|reversal)"
-	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `\$([\d,]+\.\d{2})`,
-		Currency:      &currency,
-		TypePattern:   &typePattern,
-	})
-
-	msg := &domain.EmailMessage{
-		MessageID: "msg-type-reversal",
-		Body:      "$50.00 reversal processed.",
-	}
-
-	result, err := parser.Parse(msg, tmpl)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result.TransactionType != "reversal" {
-		t.Errorf("transaction_type = %q, want reversal", result.TransactionType)
-	}
-}
-
-func TestParse_TransactionType_InvalidDefault_FallsBackToDebit(t *testing.T) {
-	currency := "USD"
-	typeDefault := "withdrawal"
-	tmpl := makeTemplate(t, domain.ParsingRules{
-		AmountPattern: `\$([\d,]+\.\d{2})`,
-		Currency:      &currency,
-		TypeDefault:   &typeDefault,
-	})
-
-	msg := &domain.EmailMessage{
-		MessageID: "msg-type-invalid-default",
-		Body:      "$100.00 payment sent.",
-	}
-
-	result, err := parser.Parse(msg, tmpl)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result.TransactionType != "debit" {
-		t.Errorf("transaction_type = %q, want debit (invalid type_default should fall back)", result.TransactionType)
-	}
-}
+func ptr[T any](v T) *T { return &v }

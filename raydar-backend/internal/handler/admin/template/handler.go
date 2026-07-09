@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/handler/admin/dto"
 	"github.com/shobi/raydar-backend/internal/httputil"
 	"github.com/shobi/raydar-backend/internal/repository/parsingfailure"
 	"github.com/shobi/raydar-backend/internal/service"
@@ -20,6 +21,7 @@ type parseFailureService interface {
 
 type submissionNotifier interface {
 	NotifyContributorPublished(ctx context.Context, submissionID, bankName string)
+	NotifyContributorsForPublishedTemplate(ctx context.Context, templateID, bankName string)
 }
 
 // TemplateService is satisfied by service.TemplateService.
@@ -59,31 +61,21 @@ func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handle
 
 // --- Request DTOs ---
 
-type rulesRequest struct {
-	AmountPattern      string                    `json:"amount_pattern"      validate:"required"`
-	MerchantExtraction domain.MerchantExtraction `json:"merchant_extraction"`
-	DateFormats        []string                  `json:"date_formats"`
-	Currency           *string                   `json:"currency"`
-	CurrencyPattern    *string                   `json:"currency_pattern"`
-	TypePattern        *string                   `json:"type_pattern"`
-	TypeDefault        *string                   `json:"type_default"`
-}
-
 type createRequest struct {
-	ProviderName    string       `json:"provider_name"    validate:"required"`
-	BankEmail       string       `json:"bank_email"       validate:"required,email"`
-	CategoryDefault *string      `json:"category_default"`
-	LogoURL         *string      `json:"logo_url"`
-	Regions         []string     `json:"regions"`
-	Rules           rulesRequest `json:"rules"            validate:"required"`
+	ProviderName    string           `json:"provider_name"    validate:"required"`
+	BankEmail       string           `json:"bank_email"       validate:"required,email"`
+	CategoryDefault *string          `json:"category_default"`
+	LogoURL         *string          `json:"logo_url"`
+	Regions         []string         `json:"regions"`
+	Rules           dto.RulesRequest `json:"rules"            validate:"required"`
 }
 
 type updateRequest struct {
-	ProviderName    string       `json:"provider_name"    validate:"required"`
-	CategoryDefault *string      `json:"category_default"`
-	LogoURL         *string      `json:"logo_url"`
-	Regions         []string     `json:"regions"`
-	Rules           rulesRequest `json:"rules"            validate:"required"`
+	ProviderName    string           `json:"provider_name"    validate:"required"`
+	CategoryDefault *string          `json:"category_default"`
+	LogoURL         *string          `json:"logo_url"`
+	Regions         []string         `json:"regions"`
+	Rules           dto.RulesRequest `json:"rules"            validate:"required"`
 }
 
 // testRequest mirrors domain.EmailMessage so the test endpoint runs under
@@ -171,18 +163,6 @@ func toFailureResponse(f parsingfailure.Failure) failureResponse {
 	}
 }
 
-func toRules(r rulesRequest) domain.ParsingRules {
-	return domain.ParsingRules{
-		AmountPattern:      r.AmountPattern,
-		MerchantExtraction: r.MerchantExtraction,
-		DateFormats:        r.DateFormats,
-		Currency:           r.Currency,
-		CurrencyPattern:    r.CurrencyPattern,
-		TypePattern:        r.TypePattern,
-		TypeDefault:        r.TypeDefault,
-	}
-}
-
 // --- Handlers ---
 
 func (h *Handler) List(c *fiber.Ctx) error {
@@ -243,7 +223,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 		CategoryDefault: req.CategoryDefault,
 		LogoURL:         req.LogoURL,
 		Regions:         req.Regions,
-		Rules:           toRules(req.Rules),
+		Rules:           dto.ToRules(req.Rules),
 		IsPublished:     true,
 	})
 	if provErr != nil {
@@ -263,7 +243,7 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		CategoryDefault: req.CategoryDefault,
 		LogoURL:         req.LogoURL,
 		Regions:         req.Regions,
-		Rules:           toRules(req.Rules),
+		Rules:           dto.ToRules(req.Rules),
 	})
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
@@ -277,8 +257,8 @@ func (h *Handler) Publish(c *fiber.Ctx) error {
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
-	if h.notifier != nil && justPublished && tpl.SourceSubmissionID != nil {
-		h.notifier.NotifyContributorPublished(c.Context(), *tpl.SourceSubmissionID, tpl.ProviderName)
+	if h.notifier != nil && justPublished {
+		h.notifier.NotifyContributorsForPublishedTemplate(c.Context(), tpl.ID, tpl.ProviderName)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, toTemplateResponse(tpl))
 }
