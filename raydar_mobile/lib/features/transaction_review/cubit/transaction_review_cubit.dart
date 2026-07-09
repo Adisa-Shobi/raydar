@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:decimal/decimal.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
@@ -20,7 +21,7 @@ class _PendingReview {
   final String transactionId;
   final ReviewAction action;
   final String? correctedCategory;
-  final double? correctedAmount;
+  final Decimal? correctedAmount;
 }
 
 class TransactionReviewCubit extends Cubit<TransactionReviewState> {
@@ -133,7 +134,7 @@ class TransactionReviewCubit extends Cubit<TransactionReviewState> {
   }
 
   void updateAmount(String value) {
-    final parsed = double.tryParse(value);
+    final parsed = Decimal.tryParse(value);
     emit(state.copyWith(editedAmount: parsed));
   }
 
@@ -155,7 +156,7 @@ class TransactionReviewCubit extends Cubit<TransactionReviewState> {
   void _swipeCurrent({
     required ReviewAction action,
     String? correctedCategory,
-    double? correctedAmount,
+    Decimal? correctedAmount,
   }) {
     final transaction = state.currentTransaction;
     if (transaction == null) return;

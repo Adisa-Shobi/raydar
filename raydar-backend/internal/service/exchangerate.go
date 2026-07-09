@@ -5,7 +5,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/money"
 	"github.com/shobi/raydar-backend/internal/provider/exchangerate"
 	"golang.org/x/sync/singleflight"
 )
@@ -17,12 +20,12 @@ type RateCache interface {
 }
 
 type ConvertResult struct {
-	ConvertedAmount float64
+	ConvertedAmount decimal.Decimal
 	Rate            float64
 }
 
 type ConvertBatchItem struct {
-	Amount   float64
+	Amount   decimal.Decimal
 	Currency string
 }
 
@@ -44,27 +47,29 @@ func NewExchangeRateService(provider exchangerate.ExchangeRateProvider, cache Ra
 }
 
 // Convert returns nil if the rate is unavailable (best-effort contract).
-func (s *ExchangeRateService) Convert(ctx context.Context, amount float64, from, to string) *ConvertResult {
+// targetDP is the target currency's decimal places, used for half-up rounding.
+func (s *ExchangeRateService) Convert(ctx context.Context, amount decimal.Decimal, from, to string, targetDP int32) *ConvertResult {
 	rate := s.getRate(ctx, from, to)
 	if rate == nil {
 		return nil
 	}
 	return &ConvertResult{
-		ConvertedAmount: amount * rate.Rate,
+		ConvertedAmount: money.Convert(amount, rate.Rate, targetDP),
 		Rate:            rate.Rate,
 	}
 }
 
 // ConvertBatch converts each item to the target currency.
 // Results are parallel to items; nil entries indicate unavailable rates.
-func (s *ExchangeRateService) ConvertBatch(ctx context.Context, items []ConvertBatchItem, to string) []*ConvertResult {
+// targetDP is the target currency's decimal places, used for half-up rounding.
+func (s *ExchangeRateService) ConvertBatch(ctx context.Context, items []ConvertBatchItem, to string, targetDP int32) []*ConvertResult {
 	results := make([]*ConvertResult, len(items))
 	rateBySource := map[string]*domain.ExchangeRate{}
 
 	for i, item := range items {
 		if item.Currency == to {
 			results[i] = &ConvertResult{
-				ConvertedAmount: item.Amount,
+				ConvertedAmount: item.Amount.Round(targetDP),
 				Rate:            1.0,
 			}
 			continue
@@ -81,7 +86,7 @@ func (s *ExchangeRateService) ConvertBatch(ctx context.Context, items []ConvertB
 		}
 
 		results[i] = &ConvertResult{
-			ConvertedAmount: item.Amount * rate.Rate,
+			ConvertedAmount: money.Convert(item.Amount, rate.Rate, targetDP),
 			Rate:            rate.Rate,
 		}
 	}

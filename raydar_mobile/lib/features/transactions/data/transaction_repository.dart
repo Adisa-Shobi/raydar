@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
@@ -71,7 +72,7 @@ class TransactionRepository {
   Future<Transaction> updateTransaction(
     String id, {
     String? correctedCategory,
-    double? correctedAmount,
+    Decimal? correctedAmount,
     String? correctedMerchant,
   }) async {
     try {
@@ -80,7 +81,7 @@ class TransactionRepository {
         body['corrected_category'] = correctedCategory;
       }
       if (correctedAmount != null) {
-        body['corrected_amount'] = correctedAmount;
+        body['corrected_amount'] = correctedAmount.toString();
       }
       if (correctedMerchant != null) {
         body['corrected_merchant'] = correctedMerchant;

@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -18,7 +19,7 @@ class SpendingHero extends StatelessWidget {
 
   static const double heroFontSize = 42;
 
-  final double total;
+  final Decimal total;
   final double changePercent;
   final String currencySymbol;
   final int decimalPlaces;

@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 
@@ -5,7 +6,7 @@ void main() {
   group('MonthSpending.fromJson', () {
     test('parses valid JSON', () {
       final json = {
-        'total': 1245.67,
+        'total': '1245.67',
         'currency': 'USD',
         'currency_symbol': '\$',
         'decimal_places': 2,
@@ -13,14 +14,14 @@ void main() {
 
       final ms = MonthSpending.fromJson(json);
 
-      expect(ms.total, 1245.67);
+      expect(ms.total, Decimal.parse('1245.67'));
       expect(ms.currency, 'USD');
       expect(ms.currencySymbol, '\$');
       expect(ms.decimalPlaces, 2);
     });
 
     test('falls back to currency code when symbol missing', () {
-      final json = {'total': 0, 'currency': 'KES'};
+      final json = {'total': '0', 'currency': 'KES'};
 
       final ms = MonthSpending.fromJson(json);
 
@@ -33,7 +34,7 @@ void main() {
     test('parses valid JSON', () {
       final json = {
         'category': 'Food & Drink',
-        'amount': 420.50,
+        'amount': '420.50',
         'percentage': 33.7,
         'currency': 'USD',
         'currency_symbol': '\$',
@@ -43,7 +44,7 @@ void main() {
       final cb = CategoryBreakdown.fromJson(json);
 
       expect(cb.category, 'Food & Drink');
-      expect(cb.amount, 420.50);
+      expect(cb.amount, Decimal.parse('420.50'));
       expect(cb.percentage, 33.7);
       expect(cb.currencySymbol, '\$');
       expect(cb.decimalPlaces, 2);
@@ -54,13 +55,13 @@ void main() {
     test('parses full response', () {
       final json = {
         'current_month_spending': {
-          'total': 1245.67,
+          'total': '1245.67',
           'currency': 'USD',
           'currency_symbol': '\$',
           'decimal_places': 2,
         },
         'previous_month_spending': {
-          'total': 1112.21,
+          'total': '1112.21',
           'currency': 'USD',
           'currency_symbol': '\$',
           'decimal_places': 2,
@@ -69,7 +70,7 @@ void main() {
         'category_breakdown': [
           {
             'category': 'Food & Drink',
-            'amount': 420.50,
+            'amount': '420.50',
             'percentage': 33.7,
             'currency': 'USD',
             'currency_symbol': '\$',
@@ -81,7 +82,7 @@ void main() {
             'id': 'txn-1',
             'merchant_name': 'Starbucks',
             'category': 'Food & Drink',
-            'amount': 5.45,
+            'amount': '5.45',
             'original_currency': 'USD',
             'confidence_score': 0.95,
             'transaction_date': '2026-03-25T10:30:00Z',
@@ -93,8 +94,8 @@ void main() {
 
       final overview = DashboardOverview.fromJson(json);
 
-      expect(overview.currentMonthSpending.total, 1245.67);
-      expect(overview.previousMonthSpending.total, 1112.21);
+      expect(overview.currentMonthSpending.total, Decimal.parse('1245.67'));
+      expect(overview.previousMonthSpending.total, Decimal.parse('1112.21'));
       expect(overview.monthOverMonthChangePercent, 12.0);
       expect(overview.categoryBreakdown, hasLength(1));
       expect(overview.categoryBreakdown.first.category, 'Food & Drink');
@@ -105,12 +106,12 @@ void main() {
     test('parses empty lists', () {
       final json = {
         'current_month_spending': {
-          'total': 0,
+          'total': '0',
           'currency': 'USD',
           'currency_symbol': '\$',
         },
         'previous_month_spending': {
-          'total': 0,
+          'total': '0',
           'currency': 'USD',
           'currency_symbol': '\$',
         },

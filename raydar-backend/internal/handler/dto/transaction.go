@@ -4,17 +4,20 @@ import (
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/money"
 )
 
 // TransactionResponse is the shared transaction DTO used by all handler packages.
+// Amounts are transmitted as strings, not JSON numbers — a JSON number is an
+// IEEE-754 double on the client and would silently reintroduce float imprecision.
 type TransactionResponse struct {
 	ID                    string   `json:"id"`
 	UserID                string   `json:"user_id"`
 	SenderConfigurationID string   `json:"sender_configuration_id"`
 	EmailMessageID        string   `json:"email_message_id"`
-	Amount                float64  `json:"amount"`
+	Amount                string   `json:"amount"`
 	OriginalCurrency      string   `json:"original_currency"`
-	ConvertedAmount       *float64 `json:"converted_amount,omitempty"`
+	ConvertedAmount       *string  `json:"converted_amount,omitempty"`
 	ConvertedCurrency     *string  `json:"converted_currency,omitempty"`
 	ExchangeRate          *float64 `json:"exchange_rate,omitempty"`
 	ExchangeRateSource    *string  `json:"exchange_rate_source,omitempty"`
@@ -47,14 +50,20 @@ func FormatTimePtr(t *time.Time) *string {
 }
 
 func ToTransactionResponse(txn *domain.Transaction) TransactionResponse {
+	dp := int32(txn.DecimalPlaces)
+	var convertedAmount *string
+	if txn.ConvertedAmount.Valid {
+		s := money.Format(txn.ConvertedAmount.Decimal, dp)
+		convertedAmount = &s
+	}
 	return TransactionResponse{
 		ID:                    txn.ID,
 		UserID:                txn.UserID,
 		SenderConfigurationID: txn.SenderConfigurationID,
 		EmailMessageID:        txn.EmailMessageID,
-		Amount:                txn.Amount,
+		Amount:                money.Format(txn.Amount, dp),
 		OriginalCurrency:      txn.OriginalCurrency,
-		ConvertedAmount:       txn.ConvertedAmount,
+		ConvertedAmount:       convertedAmount,
 		ConvertedCurrency:     txn.ConvertedCurrency,
 		ExchangeRate:          txn.ExchangeRate,
 		ExchangeRateSource:    txn.ExchangeRateSource,

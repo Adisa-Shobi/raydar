@@ -9,6 +9,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/handler/dto"
 	"github.com/shobi/raydar-backend/internal/httputil"
+	"github.com/shobi/raydar-backend/internal/money"
 	"github.com/shobi/raydar-backend/internal/service"
 )
 
@@ -41,19 +42,28 @@ type overviewResponse struct {
 }
 
 type monthSpendingResponse struct {
-	Total          float64 `json:"total"`
+	Total          string `json:"total"`
+	Currency       string `json:"currency"`
+	CurrencySymbol string `json:"currency_symbol"`
+	DecimalPlaces  int    `json:"decimal_places"`
+}
+
+type categoryResponse struct {
+	Category       string  `json:"category"`
+	Amount         string  `json:"amount"`
+	Percentage     float64 `json:"percentage"`
 	Currency       string  `json:"currency"`
 	CurrencySymbol string  `json:"currency_symbol"`
 	DecimalPlaces  int     `json:"decimal_places"`
 }
 
-type categoryResponse struct {
-	Category       string  `json:"category"`
-	Amount         float64 `json:"amount"`
-	Percentage     float64 `json:"percentage"`
-	Currency       string  `json:"currency"`
-	CurrencySymbol string  `json:"currency_symbol"`
-	DecimalPlaces  int     `json:"decimal_places"`
+func toMonthSpendingResponse(m domain.MonthSpending) monthSpendingResponse {
+	return monthSpendingResponse{
+		Total:          money.Format(m.Total, int32(m.DecimalPlaces)),
+		Currency:       m.Currency,
+		CurrencySymbol: m.CurrencySymbol,
+		DecimalPlaces:  m.DecimalPlaces,
+	}
 }
 
 func toOverviewResponse(o *domain.DashboardOverview) overviewResponse {
@@ -61,7 +71,7 @@ func toOverviewResponse(o *domain.DashboardOverview) overviewResponse {
 	for _, cb := range o.CategoryBreakdown {
 		categories = append(categories, categoryResponse{
 			Category:       cb.Category,
-			Amount:         cb.Amount,
+			Amount:         money.Format(cb.Amount, int32(cb.DecimalPlaces)),
 			Percentage:     cb.Percentage,
 			Currency:       cb.Currency,
 			CurrencySymbol: cb.CurrencySymbol,
@@ -75,18 +85,8 @@ func toOverviewResponse(o *domain.DashboardOverview) overviewResponse {
 	}
 
 	return overviewResponse{
-		CurrentMonthSpending: monthSpendingResponse{
-			Total:          o.CurrentMonthSpending.Total,
-			Currency:       o.CurrentMonthSpending.Currency,
-			CurrencySymbol: o.CurrentMonthSpending.CurrencySymbol,
-			DecimalPlaces:  o.CurrentMonthSpending.DecimalPlaces,
-		},
-		PreviousMonthSpending: monthSpendingResponse{
-			Total:          o.PreviousMonthSpending.Total,
-			Currency:       o.PreviousMonthSpending.Currency,
-			CurrencySymbol: o.PreviousMonthSpending.CurrencySymbol,
-			DecimalPlaces:  o.PreviousMonthSpending.DecimalPlaces,
-		},
+		CurrentMonthSpending:        toMonthSpendingResponse(o.CurrentMonthSpending),
+		PreviousMonthSpending:       toMonthSpendingResponse(o.PreviousMonthSpending),
 		MonthOverMonthChangePercent: o.MonthOverMonthChangePercent,
 		CategoryBreakdown:           categories,
 		RecentTransactions:          transactions,

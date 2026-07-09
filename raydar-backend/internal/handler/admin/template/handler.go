@@ -194,7 +194,7 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 	}
 
 	return httputil.NoCacheJSON(c, http.StatusOK, testResponse{
-		Amount:          extracted.Amount,
+		Amount:          extracted.Amount.String(),
 		Currency:        extracted.Currency,
 		MerchantName:    extracted.MerchantName,
 		RawMerchantName: extracted.RawMerchantName,
