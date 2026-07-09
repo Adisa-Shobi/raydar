@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	adminTemplateHandler "github.com/shobi/raydar-backend/internal/handler/admin/template"
@@ -551,7 +552,7 @@ func TestDelete_NotFound_Returns404(t *testing.T) {
 
 func TestTestEndpoint_Success_Returns200WithExtractedFields(t *testing.T) {
 	extracted := &domain.ExtractedTransaction{
-		Amount:          1234.56,
+		Amount:          decimal.NewFromFloat(1234.56),
 		Currency:        "KES",
 		MerchantName:    "JOHN DOE",
 		RawMerchantName: "John Doe",
@@ -573,7 +574,7 @@ func TestTestEndpoint_Success_Returns200WithExtractedFields(t *testing.T) {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
 	respBody := readJSON(resp)
-	if respBody["amount"] != float64(1234.56) {
+	if respBody["amount"] != "1234.56" {
 		t.Errorf("amount = %v, want 1234.56", respBody["amount"])
 	}
 	if respBody["currency"] != "KES" {

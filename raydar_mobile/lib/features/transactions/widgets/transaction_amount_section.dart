@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
@@ -25,7 +26,7 @@ class TransactionAmountSection extends StatelessWidget {
     final displayAmount =
         editedAmount ??
         transaction.amount.toStringAsFixed(transaction.decimalPlaces);
-    final parsedAmount = double.tryParse(displayAmount) ?? transaction.amount;
+    final parsedAmount = Decimal.tryParse(displayAmount) ?? transaction.amount;
 
     final formattedAmount = formatCurrency(
       parsedAmount,

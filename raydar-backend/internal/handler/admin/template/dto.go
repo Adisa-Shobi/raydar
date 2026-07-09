@@ -54,7 +54,7 @@ type templateResponse struct {
 }
 
 type testResponse struct {
-	Amount          float64   `json:"amount"`
+	Amount          string    `json:"amount"`
 	Currency        string    `json:"currency"`
 	MerchantName    string    `json:"merchant_name"`
 	RawMerchantName string    `json:"raw_merchant_name"`

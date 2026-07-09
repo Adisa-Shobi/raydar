@@ -10,7 +10,7 @@ void main() {
             'id': 'txn-1',
             'merchant_name': 'Starbucks',
             'category': 'Food & Drink',
-            'amount': 5.45,
+            'amount': '5.45',
             'original_currency': 'USD',
             'confidence_score': 0.95,
             'transaction_date': '2025-03-01T10:00:00Z',

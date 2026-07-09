@@ -7,6 +7,7 @@ import (
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/parser"
+	"github.com/shopspring/decimal"
 )
 
 func makeTemplate(t *testing.T, rules domain.ParsingRules) *domain.ParsingTemplate {
@@ -48,7 +49,7 @@ func TestParse_MPesa_BasicTransaction(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if result.Amount != 1234.56 {
+	if !result.Amount.Equal(decimal.NewFromFloat(1234.56)) {
 		t.Errorf("amount = %v, want 1234.56", result.Amount)
 	}
 	if result.Currency != "KES" {
@@ -252,7 +253,7 @@ func TestParse_UBA_CreditAlert(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if result.Amount != 300000.00 {
+	if !result.Amount.Equal(decimal.NewFromFloat(300000.00)) {
 		t.Errorf("amount = %v, want 300000.00", result.Amount)
 	}
 	if result.Currency != "NGN" {
@@ -398,7 +399,7 @@ func TestParse_VariantInheritsBaseFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.Amount != 75000.00 {
+	if !result.Amount.Equal(decimal.NewFromFloat(75000.00)) {
 		t.Errorf("amount = %v, want 75000.00 (inherited from base)", result.Amount)
 	}
 	if result.MerchantName != "RENT PAYMENT" {
@@ -435,7 +436,7 @@ func TestParse_VariantOverridesBaseField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.Amount != 222.22 {
+	if !result.Amount.Equal(decimal.NewFromFloat(222.22)) {
 		t.Errorf("amount = %v, want 222.22 (variant override, not base)", result.Amount)
 	}
 }

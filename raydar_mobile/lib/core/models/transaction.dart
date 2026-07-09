@@ -1,3 +1,5 @@
+import 'package:decimal/decimal.dart';
+
 /// Sentinel for nullable copyWith fields.
 const _sentinel = Object();
 
@@ -31,9 +33,9 @@ class Transaction {
   final String? merchantName;
   final String? rawMerchantName;
   final String category;
-  final double amount;
+  final Decimal amount;
   final String originalCurrency;
-  final double? convertedAmount;
+  final Decimal? convertedAmount;
   final String? convertedCurrency;
   final String? currencySymbol;
   final double? exchangeRate;
@@ -62,9 +64,11 @@ class Transaction {
       merchantName: json['merchant_name'] as String?,
       rawMerchantName: json['raw_merchant_name'] as String?,
       category: json['category'] as String,
-      amount: (json['amount'] as num).toDouble(),
+      amount: Decimal.parse(json['amount'] as String),
       originalCurrency: json['original_currency'] as String,
-      convertedAmount: (json['converted_amount'] as num?)?.toDouble(),
+      convertedAmount: json['converted_amount'] != null
+          ? Decimal.parse(json['converted_amount'] as String)
+          : null,
       convertedCurrency: json['converted_currency'] as String?,
       currencySymbol: json['currency_symbol'] as String?,
       exchangeRate: (json['exchange_rate'] as num?)?.toDouble(),
@@ -84,7 +88,7 @@ class Transaction {
   Transaction copyWith({
     String? id,
     String? category,
-    double? amount,
+    Decimal? amount,
     String? originalCurrency,
     double? confidenceScore,
     DateTime? transactionDate,
@@ -141,7 +145,7 @@ class Transaction {
           : exchangeRate as double?,
       convertedAmount: convertedAmount == _sentinel
           ? this.convertedAmount
-          : convertedAmount as double?,
+          : convertedAmount as Decimal?,
       convertedCurrency: convertedCurrency == _sentinel
           ? this.convertedCurrency
           : convertedCurrency as String?,
