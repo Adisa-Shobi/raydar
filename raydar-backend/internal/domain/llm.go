@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 type ExtractionRequest struct {
 	EmailBody   string
@@ -10,7 +14,7 @@ type ExtractionRequest struct {
 }
 
 type ExtractedTransaction struct {
-	Amount          float64
+	Amount          decimal.Decimal
 	Currency        string
 	MerchantName    string
 	RawMerchantName string
@@ -36,7 +40,7 @@ type StructuredExtraction struct {
 
 type CategorizationRequest struct {
 	MerchantName  string
-	Amount        float64
+	Amount        decimal.Decimal
 	Currency      string
 	Description   string
 	PaymentMethod string

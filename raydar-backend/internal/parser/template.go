@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/money"
 )
 
 func Parse(msg *domain.EmailMessage, tmpl *domain.ParsingTemplate) (*domain.ExtractedTransaction, error) {
@@ -126,21 +128,20 @@ func resolveCurrency(body string, eff effectiveRules) (string, error) {
 	return "", fmt.Errorf("no currency resolved: template must specify currency or currency_pattern")
 }
 
-func extractAmount(body, pattern string) (float64, error) {
+func extractAmount(body, pattern string) (decimal.Decimal, error) {
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return 0, fmt.Errorf("compile amount pattern: %w", err)
+		return decimal.Decimal{}, fmt.Errorf("compile amount pattern: %w", err)
 	}
 
 	matches := re.FindStringSubmatch(body)
 	if len(matches) < 2 {
-		return 0, fmt.Errorf("no amount match found")
+		return decimal.Decimal{}, fmt.Errorf("no amount match found")
 	}
 
-	raw := strings.ReplaceAll(matches[1], ",", "")
-	amount, err := strconv.ParseFloat(raw, 64)
+	amount, err := money.Parse(matches[1])
 	if err != nil {
-		return 0, fmt.Errorf("parse amount %q: %w", raw, err)
+		return decimal.Decimal{}, fmt.Errorf("parse amount %q: %w", matches[1], err)
 	}
 	return amount, nil
 }

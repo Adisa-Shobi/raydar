@@ -41,6 +41,7 @@ dependencies:
   firebase_crashlytics: ^5.2.4
   clock: ^1.1.2
   app_settings: ^7.0.0
+  decimal: ^3.2.4
 
 dev_dependencies:
   flutter_test:

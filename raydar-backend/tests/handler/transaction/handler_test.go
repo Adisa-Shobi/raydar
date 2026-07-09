@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
@@ -96,10 +98,10 @@ func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, lim
 		if filters.DateTo != nil && txn.TransactionDate.After(*filters.DateTo) {
 			continue
 		}
-		if filters.MinAmount != nil && txn.Amount < *filters.MinAmount {
+		if filters.MinAmount.Valid && txn.Amount.LessThan(filters.MinAmount.Decimal) {
 			continue
 		}
-		if filters.MaxAmount != nil && txn.Amount > *filters.MaxAmount {
+		if filters.MaxAmount.Valid && txn.Amount.GreaterThan(filters.MaxAmount.Decimal) {
 			continue
 		}
 		if filters.Query != "" {
@@ -143,7 +145,7 @@ func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, lim
 	return results, nil
 }
 
-func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64, correctedMerchant *string) (*domain.Transaction, error) {
+func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount decimal.NullDecimal, correctedMerchant *string) (*domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.transactions {
@@ -153,8 +155,8 @@ func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus s
 			if correctedCategory != nil {
 				m.transactions[i].Category = *correctedCategory
 			}
-			if correctedAmount != nil {
-				m.transactions[i].Amount = *correctedAmount
+			if correctedAmount.Valid {
+				m.transactions[i].Amount = correctedAmount.Decimal
 			}
 			if correctedMerchant != nil {
 				m.transactions[i].MerchantName = correctedMerchant
@@ -234,7 +236,7 @@ func (m *mockTransactionRepo) CountTransactionReview(_ context.Context, userID s
 	return count, nil
 }
 
-func (m *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
+func (m *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]decimal.Decimal, error) {
 	return nil, nil
 }
 
@@ -347,8 +349,9 @@ func makeTransaction(id, userID, senderID string, amount float64, category strin
 		UserID:                userID,
 		SenderConfigurationID: senderID,
 		EmailMessageID:        "msg-" + id,
-		Amount:                amount,
+		Amount:                decimal.NewFromFloat(amount),
 		OriginalCurrency:      "KES",
+		DecimalPlaces:         2,
 		TransactionDate:       txnDate,
 		Category:              cat,
 		Description:           &desc,
@@ -565,7 +568,7 @@ func TestGetTransaction(t *testing.T) {
 	if body["id"] != "txn-1" {
 		t.Errorf("id = %v, want %q", body["id"], "txn-1")
 	}
-	if body["amount"] != 1234.56 {
+	if body["amount"] != "1234.56" {
 		t.Errorf("amount = %v, want 1234.56", body["amount"])
 	}
 	if body["original_currency"] != "KES" {
@@ -608,7 +611,7 @@ func TestGetTransaction_WrongUser(t *testing.T) {
 
 // --- Review Tests ---
 
-func reviewBody(action string, category *string, amount *float64, merchant *string) io.Reader {
+func reviewBody(action string, category *string, amount *string, merchant *string) io.Reader {
 	m := map[string]any{"action": action}
 	if category != nil {
 		m["corrected_category"] = *category
@@ -1016,6 +1019,15 @@ func almostEqual(a, b, tolerance float64) bool {
 	return math.Abs(a-b) < tolerance
 }
 
+func parseAmountStr(t *testing.T, s any) float64 {
+	t.Helper()
+	f, err := strconv.ParseFloat(s.(string), 64)
+	if err != nil {
+		t.Fatalf("failed to parse amount %v: %v", s, err)
+	}
+	return f
+}
+
 // --- Conversion Tests ---
 
 func TestListTransactions_WithConversion(t *testing.T) {
@@ -1049,7 +1061,7 @@ func TestListTransactions_WithConversion(t *testing.T) {
 	if first["converted_currency"] != "USD" {
 		t.Errorf("converted_currency = %v, want USD", first["converted_currency"])
 	}
-	convertedAmt := first["converted_amount"].(float64)
+	convertedAmt := parseAmountStr(t, first["converted_amount"])
 	expectedAmt := 2000.0 / 130.0
 	if !almostEqual(convertedAmt, expectedAmt, 0.01) {
 		t.Errorf("converted_amount = %f, want ~%f", convertedAmt, expectedAmt)
@@ -1081,7 +1093,7 @@ func TestGetTransaction_WithConversion(t *testing.T) {
 	if body["converted_currency"] != "USD" {
 		t.Errorf("converted_currency = %v, want USD", body["converted_currency"])
 	}
-	convertedAmt := body["converted_amount"].(float64)
+	convertedAmt := parseAmountStr(t, body["converted_amount"])
 	expectedAmt := 5000.0 / 130.0
 	if !almostEqual(convertedAmt, expectedAmt, 0.01) {
 		t.Errorf("converted_amount = %f, want ~%f", convertedAmt, expectedAmt)
@@ -1155,8 +1167,8 @@ func TestListTransactions_ConversionRateUnavailable(t *testing.T) {
 
 	first := txns[0].(map[string]any)
 	// Original fields must still be present
-	if first["amount"] != 1000.0 {
-		t.Errorf("amount = %v, want 1000", first["amount"])
+	if first["amount"] != "1000.00" {
+		t.Errorf("amount = %v, want 1000.00", first["amount"])
 	}
 	// Conversion fields should be absent (omitempty)
 	if _, ok := first["converted_amount"]; ok {
@@ -1186,8 +1198,8 @@ func TestListTransactions_SameCurrency(t *testing.T) {
 	}
 
 	first := txns[0].(map[string]any)
-	if first["converted_amount"] != 500.0 {
-		t.Errorf("converted_amount = %v, want 500 (same currency)", first["converted_amount"])
+	if first["converted_amount"] != "500.00" {
+		t.Errorf("converted_amount = %v, want 500.00 (same currency)", first["converted_amount"])
 	}
 	if first["converted_currency"] != "KES" {
 		t.Errorf("converted_currency = %v, want KES", first["converted_currency"])
