@@ -9,22 +9,16 @@ import '../../../helpers/mocks.dart';
 
 void main() {
   late MockSettingsRepository settingsRepository;
-  late MockNotificationService notifications;
 
   setUp(() {
     settingsRepository = MockSettingsRepository();
-    notifications = MockNotificationService();
-    when(() => notifications.requestPermission()).thenAnswer((_) async {});
   });
 
   OnboardingPreferencesCubit buildCubit() {
     when(
       () => settingsRepository.fetchCurrencies(),
     ).thenAnswer((_) async => testCurrencies);
-    return OnboardingPreferencesCubit(
-      settingsRepository: settingsRepository,
-      notifications: notifications,
-    );
+    return OnboardingPreferencesCubit(settingsRepository: settingsRepository);
   }
 
   /// Delays act so _init() completes first.
@@ -74,10 +68,8 @@ void main() {
                 throw const ApiException(code: '500', message: 'Server error'),
           );
         },
-        build: () => OnboardingPreferencesCubit(
-          settingsRepository: settingsRepository,
-          notifications: notifications,
-        ),
+        build: () =>
+            OnboardingPreferencesCubit(settingsRepository: settingsRepository),
         wait: const Duration(milliseconds: 100),
         expect: () => [
           isA<OnboardingPreferencesState>()
@@ -240,7 +232,6 @@ void main() {
         ],
         verify: (_) {
           verify(() => settingsRepository.updateSettings(any())).called(1);
-          verify(() => notifications.requestPermission()).called(1);
         },
       );
 

@@ -65,6 +65,11 @@ class NotificationService {
     }
   }
 
+  Future<AuthorizationStatus> authorizationStatus() async {
+    final settings = await _messaging.getNotificationSettings();
+    return settings.authorizationStatus;
+  }
+
   /// Subscribes to [topic], unsubscribing the previous one.
   Future<void> attachTo(String topic) {
     if (topic.isEmpty) {
