@@ -30,6 +30,16 @@ class _NotificationReminderBannerState
     _resolveVisibility();
   }
 
+  @override
+  void didUpdateWidget(covariant NotificationReminderBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The widget instance persists across dashboard rebuilds (pull-to-refresh,
+    // etc.) even when reviewCount doesn't change, so re-check every time —
+    // otherwise a permission grant made outside the app (OS Settings) or a
+    // snooze expiring mid-session never gets picked back up.
+    _resolveVisibility();
+  }
+
   Future<void> _resolveVisibility() async {
     if (widget.reviewCount <= 0) return;
 
