@@ -44,6 +44,10 @@ func (m *mockTemplateService) Get(_ context.Context, _ string) (*domain.ParsingT
 	return m.getTemplate, m.getErr
 }
 
+func (m *mockTemplateService) FindByBankEmail(_ context.Context, _ string) (*domain.ParsingTemplate, *domain.ProviderError) {
+	return m.getTemplate, m.getErr
+}
+
 func (m *mockTemplateService) List(_ context.Context, _, _ string, _ int, _ bool) ([]domain.ParsingTemplate, bool, *domain.ProviderError) {
 	return m.listItems, m.listHasMore, m.listErr
 }
@@ -300,6 +304,35 @@ func TestGet_NotFound_Returns404(t *testing.T) {
 	app := setupApp(svc, &mockParseFailureSvc{})
 
 	resp := doRequest(app, http.MethodGet, "/templates/nonexistent", nil)
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+}
+
+// --- GetByBank ---
+
+func TestGetByBank_Found_Returns200(t *testing.T) {
+	tpl := makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke")
+	svc := &mockTemplateService{getTemplate: tpl}
+	app := setupApp(svc, &mockParseFailureSvc{})
+
+	resp := doRequest(app, http.MethodGet, "/templates/by-bank?email=mpesa@safaricom.co.ke", nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	body := readJSON(resp)
+	if body["id"] != "tpl-1" {
+		t.Errorf("id = %q, want %q", body["id"], "tpl-1")
+	}
+}
+
+func TestGetByBank_NotFound_Returns404(t *testing.T) {
+	svc := &mockTemplateService{getErr: domain.NewNotFoundError("tpl", "FindByBankEmail", nil)}
+	app := setupApp(svc, &mockParseFailureSvc{})
+
+	resp := doRequest(app, http.MethodGet, "/templates/by-bank?email=unknown@bank.com", nil)
 
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
