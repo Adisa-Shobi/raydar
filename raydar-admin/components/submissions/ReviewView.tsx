@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { TransactionCard } from "@/components/TransactionCard";
 import { Field } from "@/components/ui/Field";
 import { MonoInput } from "@/components/ui/MonoInput";
@@ -191,15 +191,20 @@ export function ReviewView({ submission }: { submission: Submission }) {
     enabled: form.emailInput.length > 0,
   });
 
+  // Seed the form from the fetched template once per bank email. Guarding on
+  // seededEmailRef (rather than re-seeding on every settle) stops a background
+  // refetch - e.g. TanStack Query's default refetchOnWindowFocus - from
+  // silently wiping edits the admin has already made.
+  const seededEmailRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!isLoadingTemplate) {
-      dispatch({
-        type: "resetFromTemplate",
-        template: existingTemplate ?? null,
-        bankEmail: form.emailInput,
-        submissionType: submission.transaction_type as TxType,
-      });
-    }
+    if (isLoadingTemplate || seededEmailRef.current === form.emailInput) return;
+    seededEmailRef.current = form.emailInput;
+    dispatch({
+      type: "resetFromTemplate",
+      template: existingTemplate ?? null,
+      bankEmail: form.emailInput,
+      submissionType: submission.transaction_type as TxType,
+    });
   }, [existingTemplate, isLoadingTemplate, form.emailInput, submission.transaction_type]);
 
   const isFirstContribution = !existingTemplate;
