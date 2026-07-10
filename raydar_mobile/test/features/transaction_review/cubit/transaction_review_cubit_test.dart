@@ -1,4 +1,5 @@
 import 'package:bloc_test/bloc_test.dart';
+import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/models/models.dart';
@@ -17,7 +18,7 @@ final _txn1 = Transaction(
   id: 'pending-1',
   merchantName: 'Shell',
   category: 'Transport',
-  amount: 45.00,
+  amount: Decimal.parse('45.00'),
   originalCurrency: 'USD',
   confidenceScore: 0.45,
   transactionDate: DateTime(2025, 1, 1),
@@ -28,7 +29,7 @@ final _txn2 = Transaction(
   id: 'pending-2',
   merchantName: 'Amazon',
   category: 'Shopping',
-  amount: 120.00,
+  amount: Decimal.parse('120.00'),
   originalCurrency: 'USD',
   confidenceScore: 0.52,
   transactionDate: DateTime(2025, 1, 2),
@@ -39,7 +40,7 @@ final _txn3 = Transaction(
   id: 'pending-3',
   merchantName: 'Uber',
   category: 'Transport',
-  amount: 18.00,
+  amount: Decimal.parse('18.00'),
   originalCurrency: 'USD',
   confidenceScore: 0.38,
   transactionDate: DateTime(2025, 1, 3),
@@ -70,7 +71,7 @@ List<Transaction> _makePending(int n) => List.generate(
   (i) => Transaction(
     id: 'gen-$i',
     category: 'Other',
-    amount: 10.0,
+    amount: Decimal.parse('10.0'),
     originalCurrency: 'USD',
     confidenceScore: 0.5,
     transactionDate: DateTime(2025, 1, i + 1),
@@ -347,7 +348,7 @@ void main() {
           transactions: _makePending(15),
           sessionTotal: 15,
           editedCategory: 'Shopping',
-          editedAmount: 50.0,
+          editedAmount: Decimal.parse('50.0'),
         ),
         act: (cubit) => cubit.approveCurrentTransaction(),
         expect: () => [
@@ -455,7 +456,7 @@ void main() {
           transactions: _makePending(15),
           sessionTotal: 15,
           editedCategory: 'Dining',
-          editedAmount: 99.0,
+          editedAmount: Decimal.parse('99.0'),
         ),
         act: (cubit) async {
           cubit
@@ -469,7 +470,7 @@ void main() {
               'gen-0',
               action: ReviewAction.correct,
               correctedCategory: 'Dining',
-              correctedAmount: 99.0,
+              correctedAmount: Decimal.parse('99.0'),
             ),
           ).called(1);
         },
@@ -594,10 +595,10 @@ void main() {
       blocTest<TransactionReviewCubit, TransactionReviewState>(
         'cancelEditing clears edits and exits edit mode',
         build: buildCubit,
-        seed: () => const TransactionReviewState(
+        seed: () => TransactionReviewState(
           isEditing: true,
           editedCategory: 'Transport',
-          editedAmount: 55.0,
+          editedAmount: Decimal.parse('55.0'),
         ),
         act: (cubit) => cubit.cancelEditing(),
         expect: () => [
@@ -611,17 +612,21 @@ void main() {
       blocTest<TransactionReviewCubit, TransactionReviewState>(
         'finishEditing exits edit mode and preserves edits',
         build: buildCubit,
-        seed: () => const TransactionReviewState(
+        seed: () => TransactionReviewState(
           isEditing: true,
           editedCategory: 'Transport',
-          editedAmount: 55.0,
+          editedAmount: Decimal.parse('55.0'),
         ),
         act: (cubit) => cubit.finishEditing(),
         expect: () => [
           isA<TransactionReviewState>()
               .having((s) => s.isEditing, 'isEditing', isFalse)
               .having((s) => s.editedCategory, 'editedCategory', 'Transport')
-              .having((s) => s.editedAmount, 'editedAmount', 55.0),
+              .having(
+                (s) => s.editedAmount,
+                'editedAmount',
+                Decimal.parse('55.0'),
+              ),
         ],
       );
     });

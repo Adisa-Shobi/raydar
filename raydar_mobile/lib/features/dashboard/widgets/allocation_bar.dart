@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
@@ -29,7 +30,7 @@ class AllocationBar extends StatefulWidget {
     final top = sorted.take(_maxSegments - 1).toList();
     final rest = sorted.skip(_maxSegments - 1);
 
-    final otherAmount = rest.fold(0.0, (sum, c) => sum + c.amount);
+    final otherAmount = rest.fold(Decimal.zero, (sum, c) => sum + c.amount);
     final otherPercentage = rest.fold(0.0, (sum, c) => sum + c.percentage);
     final currency = categories.first.currency;
     final currencySymbol = categories.first.currencySymbol;

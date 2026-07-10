@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
@@ -92,15 +93,15 @@ class TransactionDetailCubit extends Cubit<TransactionDetailState> {
       return;
     }
 
-    double? parsedAmount;
+    Decimal? parsedAmount;
     if (state.editedAmount != null) {
-      parsedAmount = double.tryParse(state.editedAmount!);
+      parsedAmount = Decimal.tryParse(state.editedAmount!);
       if (parsedAmount == null) {
         emit(state.copyWith(errorMessage: null));
         emit(state.copyWith(errorMessage: 'Invalid amount format.'));
         return;
       }
-      if (parsedAmount <= 0) {
+      if (parsedAmount.sign <= 0) {
         emit(state.copyWith(errorMessage: null));
         emit(state.copyWith(errorMessage: 'Amount must be greater than zero.'));
         return;

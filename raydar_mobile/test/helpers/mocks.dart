@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/analytics/analytics_service.dart';
@@ -203,7 +204,7 @@ final testTransactions = [
     id: 'txn-1',
     merchantName: 'Starbucks Coffee',
     category: 'Food & Drink',
-    amount: 5.45,
+    amount: Decimal.parse('5.45'),
     originalCurrency: 'USD',
     confidenceScore: 0.95,
     transactionDate: DateTime.now(),
@@ -213,7 +214,7 @@ final testTransactions = [
     id: 'txn-2',
     merchantName: 'Apple Store',
     category: 'Shopping',
-    amount: 199.00,
+    amount: Decimal.parse('199.00'),
     originalCurrency: 'USD',
     confidenceScore: 0.62,
     transactionDate: DateTime.now().subtract(const Duration(days: 1)),
@@ -221,24 +222,24 @@ final testTransactions = [
   ),
 ];
 
-const testCategoryBreakdown = [
+final testCategoryBreakdown = [
   CategoryBreakdown(
     category: 'Food & Drink',
-    amount: 420.50,
+    amount: Decimal.parse('420.50'),
     percentage: 45,
     currency: 'USD',
     currencySymbol: '\$',
   ),
   CategoryBreakdown(
     category: 'Shopping',
-    amount: 311.42,
+    amount: Decimal.parse('311.42'),
     percentage: 33,
     currency: 'USD',
     currencySymbol: '\$',
   ),
   CategoryBreakdown(
     category: 'Transport',
-    amount: 205.75,
+    amount: Decimal.parse('205.75'),
     percentage: 22,
     currency: 'USD',
     currencySymbol: '\$',
@@ -246,13 +247,13 @@ const testCategoryBreakdown = [
 ];
 
 final testDashboardOverview = DashboardOverview(
-  currentMonthSpending: const MonthSpending(
-    total: 937.67,
+  currentMonthSpending: MonthSpending(
+    total: Decimal.parse('937.67'),
     currency: 'USD',
     currencySymbol: '\$',
   ),
-  previousMonthSpending: const MonthSpending(
-    total: 1112.21,
+  previousMonthSpending: MonthSpending(
+    total: Decimal.parse('1112.21'),
     currency: 'USD',
     currencySymbol: '\$',
   ),
@@ -268,9 +269,9 @@ final testTransactionDetail = Transaction(
   rawMerchantName: 'KFC* 39201 WESTLANDS RD',
   category: 'Food & Drink',
   subcategory: 'Dining Out',
-  amount: 5000.00,
+  amount: Decimal.parse('5000.00'),
   originalCurrency: 'KES',
-  convertedAmount: 38.50,
+  convertedAmount: Decimal.parse('38.50'),
   convertedCurrency: 'USD',
   currencySymbol: 'KES',
   exchangeRate: 129.87,
@@ -377,18 +378,18 @@ final testRedactedEmail = TemplateSubmissionEmail(
   ),
 );
 
-final testEmptyDashboardOverview = const DashboardOverview(
+final testEmptyDashboardOverview = DashboardOverview(
   currentMonthSpending: MonthSpending(
-    total: 0,
+    total: Decimal.zero,
     currency: 'USD',
     currencySymbol: '\$',
   ),
   previousMonthSpending: MonthSpending(
-    total: 0,
+    total: Decimal.zero,
     currency: 'USD',
     currencySymbol: '\$',
   ),
   monthOverMonthChangePercent: 0,
-  categoryBreakdown: [],
-  recentTransactions: [],
+  categoryBreakdown: const [],
+  recentTransactions: const [],
 );

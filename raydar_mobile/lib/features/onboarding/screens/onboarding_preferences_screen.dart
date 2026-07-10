@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
-import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
-import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -24,7 +22,6 @@ class OnboardingPreferencesScreen extends StatelessWidget {
     return BlocProvider(
       create: (context) => OnboardingPreferencesCubit(
         settingsRepository: context.read<SettingsRepository>(),
-        notifications: sl<NotificationService>(),
       ),
       child: const _OnboardingPreferencesView(),
     );

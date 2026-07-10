@@ -11,6 +11,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/service"
 	"github.com/shobi/raydar-backend/tests/testhelpers/extractorprov"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,7 +48,7 @@ func TestTransactionParser_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, tx)
 	assert.Equal(t, "Amazon", tx.MerchantName)
-	assert.Equal(t, 25.50, tx.Amount)
+	assert.True(t, tx.Amount.Equal(decimal.NewFromFloat(25.50)), "Amount = %v, want 25.50", tx.Amount)
 	assert.Equal(t, "USD", tx.Currency)
 	assert.Equal(t, "debit", tx.TransactionType)
 	// avg(0.9, 0.99, 0.8) * 0.7
@@ -94,7 +95,7 @@ func TestTransactionParser_AmountWithCurrencySymbols(t *testing.T) {
 			tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent money", recentTxnTime)
 
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, tx.Amount)
+			assert.True(t, tx.Amount.Equal(decimal.NewFromFloat(tc.want)), "Amount = %v, want %v", tx.Amount, tc.want)
 		})
 	}
 }
@@ -183,7 +184,7 @@ func TestTransactionParser_AmountDecimalPlacesPerCurrency(t *testing.T) {
 			tx, err := parser.ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
 
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, tx.Amount)
+			assert.True(t, tx.Amount.Equal(decimal.NewFromFloat(tc.want)), "Amount = %v, want %v", tx.Amount, tc.want)
 		})
 	}
 }

@@ -16,6 +16,7 @@ import 'package:raydar_mobile/features/dashboard/widgets/allocation_bar.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/dashboard_skeleton.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/empty_dashboard.dart';
 import 'package:raydar_mobile/core/events/app_event_bus.dart';
+import 'package:raydar_mobile/features/dashboard/widgets/notification_reminder_banner.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/review_banner.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/spending_hero.dart';
 import 'package:raydar_mobile/features/plus/widgets/trial_banner.dart';
@@ -146,6 +147,9 @@ class _DashboardView extends StatelessWidget {
             if (overview.pendingReviewCount > 0) ...[
               ReviewBanner(reviewCount: overview.pendingReviewCount),
               SizedBox(height: AppSpacing.lg.h),
+              NotificationReminderBanner(
+                reviewCount: overview.pendingReviewCount,
+              ),
             ],
             AllocationBar(categories: overview.categoryBreakdown),
             SizedBox(height: AppSpacing.xxl.h),

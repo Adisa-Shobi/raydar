@@ -6,10 +6,11 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider/extractor"
@@ -249,7 +250,7 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 	if hasAmount {
 		tx.Amount = parseAmount(rawAmount, decimalPlacesFor(tx.Currency, curLookup))
 	}
-	if tx.Amount <= 0 {
+	if !tx.Amount.IsPositive() {
 		return nil, fmt.Errorf("AI extraction missing or unparseable required field: amount (raw=%v)", rawAmount)
 	}
 
@@ -321,17 +322,20 @@ func decimalPlacesFor(code string, curLookup currencyLookup) int {
 // email's locale (resolved by normalizeDecimalSeparator below).
 var nonAmountChars = regexp.MustCompile(`[^0-9.,\-]`)
 
-func parseAmount(val any, decimals int) float64 {
+func parseAmount(val any, decimals int) decimal.Decimal {
 	switch v := val.(type) {
 	case float64:
-		return v
+		// The LLM's JSON response is already decoded into float64 by
+		// encoding/json before it reaches here, so this boundary can't
+		// recover more precision than the stdlib gave it.
+		return decimal.NewFromFloat(v)
 	case string:
 		cleanStr := normalizeDecimalSeparator(nonAmountChars.ReplaceAllString(v, ""), decimals)
-		if parsed, err := strconv.ParseFloat(cleanStr, 64); err == nil {
+		if parsed, err := decimal.NewFromString(cleanStr); err == nil {
 			return parsed
 		}
 	}
-	return 0
+	return decimal.Zero
 }
 
 // normalizeDecimalSeparator resolves '.' vs ',' into a single Go-parseable

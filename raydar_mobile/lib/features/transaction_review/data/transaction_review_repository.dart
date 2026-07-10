@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
@@ -47,7 +48,7 @@ class TransactionReviewRepository {
     String transactionId, {
     required ReviewAction action,
     String? correctedCategory,
-    double? correctedAmount,
+    Decimal? correctedAmount,
   }) async {
     try {
       final body = <String, dynamic>{'action': action.value};
@@ -55,7 +56,7 @@ class TransactionReviewRepository {
         body['corrected_category'] = correctedCategory;
       }
       if (correctedAmount != null) {
-        body['corrected_amount'] = correctedAmount;
+        body['corrected_amount'] = correctedAmount.toString();
       }
 
       await _dio.post(

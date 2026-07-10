@@ -1,5 +1,7 @@
 package domain
 
+import "github.com/shopspring/decimal"
+
 // CategoryOther is the default category for uncategorized transactions.
 const CategoryOther = "Other"
 
@@ -15,12 +17,12 @@ func CategoryOrDefault(c *string) string {
 type CategoryCurrencySum struct {
 	Category string
 	Currency string
-	Total    float64
+	Total    decimal.Decimal
 }
 
 // MonthSpending holds the total spending for a month in a single currency.
 type MonthSpending struct {
-	Total          float64
+	Total          decimal.Decimal
 	Currency       string
 	CurrencySymbol string
 	DecimalPlaces  int
@@ -29,7 +31,7 @@ type MonthSpending struct {
 // CategoryBreakdown holds a category's spending amount and its percentage of the total.
 type CategoryBreakdown struct {
 	Category       string
-	Amount         float64
+	Amount         decimal.Decimal
 	Percentage     float64
 	Currency       string
 	CurrencySymbol string
