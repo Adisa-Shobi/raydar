@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/service"
 )
@@ -106,12 +108,12 @@ func TestConvert_SameCurrency(t *testing.T) {
 	cache := newMockRateCache()
 	svc := newTestService(prov, cache)
 
-	result := svc.Convert(t.Context(), 100.0, "USD", "USD")
+	result := svc.Convert(t.Context(), decimal.NewFromFloat(100.0), "USD", "USD", 2)
 	if result == nil {
 		t.Fatal("expected result, got nil")
 		return
 	}
-	if result.ConvertedAmount != 100.0 {
+	if result.ConvertedAmount.InexactFloat64() != 100.0 {
 		t.Errorf("ConvertedAmount = %v, want 100.0", result.ConvertedAmount)
 	}
 	if result.Rate != 1.0 {
@@ -128,12 +130,12 @@ func TestConvert_CacheHit(t *testing.T) {
 	cache.store["USD:EUR"] = &domain.ExchangeRate{From: "USD", To: "EUR", Rate: 0.85}
 	svc := newTestService(prov, cache)
 
-	result := svc.Convert(t.Context(), 100.0, "USD", "EUR")
+	result := svc.Convert(t.Context(), decimal.NewFromFloat(100.0), "USD", "EUR", 2)
 	if result == nil {
 		t.Fatal("expected result, got nil")
 		return
 	}
-	if result.ConvertedAmount != 85.0 {
+	if result.ConvertedAmount.InexactFloat64() != 85.0 {
 		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
 	}
 	if result.Rate != 0.85 {
@@ -151,7 +153,7 @@ func TestConvert_CacheHit_CrossRate(t *testing.T) {
 	cache.store["USD:EUR"] = &domain.ExchangeRate{From: "USD", To: "EUR", Rate: 0.85}
 	svc := newTestService(prov, cache)
 
-	result := svc.Convert(t.Context(), 1000.0, "KES", "EUR")
+	result := svc.Convert(t.Context(), decimal.NewFromFloat(1000.0), "KES", "EUR", 2)
 	if result == nil {
 		t.Fatal("expected result, got nil")
 		return
@@ -162,8 +164,8 @@ func TestConvert_CacheHit_CrossRate(t *testing.T) {
 		t.Errorf("Rate = %v, want %v", result.Rate, expectedRate)
 	}
 
-	expectedAmount := 1000.0 * expectedRate
-	if math.Abs(result.ConvertedAmount-expectedAmount) > 1e-6 {
+	expectedAmount := math.Round(1000.0*expectedRate*100) / 100
+	if math.Abs(result.ConvertedAmount.InexactFloat64()-expectedAmount) > 1e-6 {
 		t.Errorf("ConvertedAmount = %v, want %v", result.ConvertedAmount, expectedAmount)
 	}
 	if prov.fetchAllCount.Load() != 0 {
@@ -176,12 +178,12 @@ func TestConvert_CacheMiss(t *testing.T) {
 	cache := newMockRateCache()
 	svc := newTestService(prov, cache)
 
-	result := svc.Convert(t.Context(), 100.0, "USD", "EUR")
+	result := svc.Convert(t.Context(), decimal.NewFromFloat(100.0), "USD", "EUR", 2)
 	if result == nil {
 		t.Fatal("expected result, got nil")
 		return
 	}
-	if result.ConvertedAmount != 85.0 {
+	if result.ConvertedAmount.InexactFloat64() != 85.0 {
 		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
 	}
 	if prov.fetchAllCount.Load() != 1 {
@@ -196,7 +198,7 @@ func TestConvert_ProviderUnavailable_ReturnsNil(t *testing.T) {
 	cache := newMockRateCache()
 	svc := newTestService(prov, cache)
 
-	result := svc.Convert(t.Context(), 100.0, "USD", "EUR")
+	result := svc.Convert(t.Context(), decimal.NewFromFloat(100.0), "USD", "EUR", 2)
 	if result != nil {
 		t.Errorf("expected nil, got %+v", result)
 	}
@@ -210,12 +212,12 @@ func TestConvert_CacheError_FallsToProvider(t *testing.T) {
 
 	// Cache GET fails → lookupCrossRate returns nil → refreshCache called → cache GET still fails on retry
 	// → in-memory fallback computes the rate from fetched provider data.
-	result := svc.Convert(t.Context(), 100.0, "USD", "EUR")
+	result := svc.Convert(t.Context(), decimal.NewFromFloat(100.0), "USD", "EUR", 2)
 	if result == nil {
 		t.Fatal("expected result from in-memory fallback, got nil")
 		return
 	}
-	if result.ConvertedAmount != 85.0 {
+	if result.ConvertedAmount.InexactFloat64() != 85.0 {
 		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
 	}
 	if prov.fetchAllCount.Load() != 1 {
@@ -232,12 +234,12 @@ func TestConvert_CacheGetError_SetWorks(t *testing.T) {
 	}
 	svc := service.NewExchangeRateService(prov, cache, 24*time.Hour, discardLogger())
 
-	result := svc.Convert(t.Context(), 100.0, "USD", "EUR")
+	result := svc.Convert(t.Context(), decimal.NewFromFloat(100.0), "USD", "EUR", 2)
 	if result == nil {
 		t.Fatal("expected result, got nil")
 		return
 	}
-	if result.ConvertedAmount != 85.0 {
+	if result.ConvertedAmount.InexactFloat64() != 85.0 {
 		t.Errorf("ConvertedAmount = %v, want 85.0", result.ConvertedAmount)
 	}
 }
@@ -268,7 +270,7 @@ func TestConvert_CacheSetFails_UsesInMemoryRates(t *testing.T) {
 	svc := newTestService(prov, cache)
 
 	// Cache is empty, SetBatch fails → in-memory fallback computes the cross-rate.
-	result := svc.Convert(t.Context(), 1000.0, "KES", "EUR")
+	result := svc.Convert(t.Context(), decimal.NewFromFloat(1000.0), "KES", "EUR", 2)
 	if result == nil {
 		t.Fatal("expected result from in-memory fallback, got nil")
 		return
@@ -279,8 +281,8 @@ func TestConvert_CacheSetFails_UsesInMemoryRates(t *testing.T) {
 		t.Errorf("Rate = %v, want %v", result.Rate, expectedRate)
 	}
 
-	expectedAmount := 1000.0 * expectedRate
-	if math.Abs(result.ConvertedAmount-expectedAmount) > 1e-6 {
+	expectedAmount := math.Round(1000.0*expectedRate*100) / 100
+	if math.Abs(result.ConvertedAmount.InexactFloat64()-expectedAmount) > 1e-6 {
 		t.Errorf("ConvertedAmount = %v, want %v", result.ConvertedAmount, expectedAmount)
 	}
 	if prov.fetchAllCount.Load() != 1 {
@@ -294,14 +296,14 @@ func TestConvertBatch_GroupsBySourceCurrency(t *testing.T) {
 	svc := newTestService(prov, cache)
 
 	items := []service.ConvertBatchItem{
-		{Amount: 100, Currency: "KES"},
-		{Amount: 200, Currency: "KES"},
-		{Amount: 300, Currency: "GBP"},
-		{Amount: 400, Currency: "KES"},
-		{Amount: 500, Currency: "GBP"},
+		{Amount: decimal.NewFromInt(100), Currency: "KES"},
+		{Amount: decimal.NewFromInt(200), Currency: "KES"},
+		{Amount: decimal.NewFromInt(300), Currency: "GBP"},
+		{Amount: decimal.NewFromInt(400), Currency: "KES"},
+		{Amount: decimal.NewFromInt(500), Currency: "GBP"},
 	}
 
-	results := svc.ConvertBatch(t.Context(), items, "EUR")
+	results := svc.ConvertBatch(t.Context(), items, "EUR", 2)
 	if len(results) != 5 {
 		t.Fatalf("got %d results, want 5", len(results))
 	}
@@ -338,11 +340,11 @@ func TestConvertBatch_PartialFailure(t *testing.T) {
 	svc := newTestService(prov, cache)
 
 	items := []service.ConvertBatchItem{
-		{Amount: 100, Currency: "KES"},
-		{Amount: 200, Currency: "JPY"}, // not in provider rates
+		{Amount: decimal.NewFromInt(100), Currency: "KES"},
+		{Amount: decimal.NewFromInt(200), Currency: "JPY"}, // not in provider rates
 	}
 
-	results := svc.ConvertBatch(t.Context(), items, "EUR")
+	results := svc.ConvertBatch(t.Context(), items, "EUR", 2)
 	if len(results) != 2 {
 		t.Fatalf("got %d results, want 2", len(results))
 	}
@@ -360,7 +362,7 @@ func TestConvertBatch_Empty(t *testing.T) {
 	cache := newMockRateCache()
 	svc := newTestService(prov, cache)
 
-	results := svc.ConvertBatch(t.Context(), nil, "EUR")
+	results := svc.ConvertBatch(t.Context(), nil, "EUR", 2)
 	if len(results) != 0 {
 		t.Errorf("got %d results, want 0", len(results))
 	}
@@ -375,22 +377,45 @@ func TestConvertBatch_SameCurrencySkipsProvider(t *testing.T) {
 	svc := newTestService(prov, cache)
 
 	items := []service.ConvertBatchItem{
-		{Amount: 100, Currency: "EUR"},
-		{Amount: 200, Currency: "EUR"},
+		{Amount: decimal.NewFromInt(100), Currency: "EUR"},
+		{Amount: decimal.NewFromInt(200), Currency: "EUR"},
 	}
 
-	results := svc.ConvertBatch(t.Context(), items, "EUR")
+	results := svc.ConvertBatch(t.Context(), items, "EUR", 2)
 	if len(results) != 2 {
 		t.Fatalf("got %d results, want 2", len(results))
 	}
-	if results[0].ConvertedAmount != 100.0 {
+	if results[0].ConvertedAmount.InexactFloat64() != 100.0 {
 		t.Errorf("results[0].ConvertedAmount = %v, want 100.0", results[0].ConvertedAmount)
 	}
-	if results[1].ConvertedAmount != 200.0 {
+	if results[1].ConvertedAmount.InexactFloat64() != 200.0 {
 		t.Errorf("results[1].ConvertedAmount = %v, want 200.0", results[1].ConvertedAmount)
 	}
 	if prov.fetchAllCount.Load() != 0 {
 		t.Errorf("FetchAllRates called %d times, want 0", prov.fetchAllCount.Load())
+	}
+}
+
+// TestConvertBatch_SameCurrencyRoundsToTargetDecimalPlaces guards against the
+// same-currency shortcut skipping money.Convert's rounding: an amount with
+// more precision than the currency's decimal places must round (half-up),
+// not truncate, so it matches what the cross-currency path would produce.
+func TestConvertBatch_SameCurrencyRoundsToTargetDecimalPlaces(t *testing.T) {
+	prov := &mockExchangeRateProvider{}
+	cache := newMockRateCache()
+	svc := newTestService(prov, cache)
+
+	items := []service.ConvertBatchItem{
+		{Amount: decimal.NewFromFloat(10.005), Currency: "EUR"},
+	}
+
+	results := svc.ConvertBatch(t.Context(), items, "EUR", 2)
+	if len(results) != 1 {
+		t.Fatalf("got %d results, want 1", len(results))
+	}
+	want := decimal.NewFromFloat(10.01)
+	if !results[0].ConvertedAmount.Equal(want) {
+		t.Errorf("ConvertedAmount = %v, want %v (rounded, not truncated)", results[0].ConvertedAmount, want)
 	}
 }
 
@@ -412,7 +437,7 @@ func TestConcurrentConvert_SingleFlight(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			results[i] = svc.Convert(context.Background(), 100, "KES", "EUR")
+			results[i] = svc.Convert(context.Background(), decimal.NewFromInt(100), "KES", "EUR", 2)
 		}()
 	}
 	close(start)
@@ -449,7 +474,7 @@ func TestConcurrentConvert_CallerCancelledDoesNotBreakOthers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // cancel immediately
 
-	result := svc.Convert(ctx, 100, "KES", "EUR")
+	result := svc.Convert(ctx, decimal.NewFromInt(100), "KES", "EUR", 2)
 	if result == nil {
 		t.Fatal("expected result even with cancelled caller context, got nil")
 		return

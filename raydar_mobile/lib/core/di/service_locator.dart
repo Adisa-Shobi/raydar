@@ -90,6 +90,9 @@ Future<void> setupDependencies() async {
   sl.registerLazySingleton<ConversionPromptStore>(
     () => ConversionPromptStore(sl<SharedPreferences>()),
   );
+  sl.registerLazySingleton<NotificationReminderStore>(
+    () => NotificationReminderStore(sl<SharedPreferences>()),
+  );
   sl.registerLazySingleton<ConversionPromptCubit>(
     () => ConversionPromptCubit(store: sl<ConversionPromptStore>()),
   );
@@ -246,6 +249,11 @@ Future<void> setupDependencies() async {
       await sl<ConversionPromptStore>().clear();
     } catch (err, stack) {
       AppLogger.error('Conversion store clear failed', err, stack);
+    }
+    try {
+      await sl<NotificationReminderStore>().clear();
+    } catch (err, stack) {
+      AppLogger.error('Notification reminder store clear failed', err, stack);
     }
     // Flush in-memory cubit state — the singleton survives across logins so
     // active banners and queued requests must be cleared to prevent cross-user

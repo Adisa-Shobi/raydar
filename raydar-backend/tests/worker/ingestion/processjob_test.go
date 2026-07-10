@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -93,7 +95,7 @@ func (r *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ doma
 	return nil, nil
 }
 
-func (r *mockTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64, _ *string) (*domain.Transaction, error) {
+func (r *mockTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ decimal.NullDecimal, _ *string) (*domain.Transaction, error) {
 	return nil, nil
 }
 
@@ -104,7 +106,7 @@ func (r *mockTransactionRepo) CountTransactionReview(_ context.Context, _ string
 	return 0, nil
 }
 
-func (r *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
+func (r *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]decimal.Decimal, error) {
 	return nil, nil
 }
 
@@ -422,7 +424,7 @@ func TestProcessJob_TemplateParseAndPersist(t *testing.T) {
 	}
 
 	txn := txnRepo.created[0]
-	if txn.Amount != 1234.56 {
+	if !txn.Amount.Equal(decimal.NewFromFloat(1234.56)) {
 		t.Errorf("amount = %v, want 1234.56", txn.Amount)
 	}
 	if txn.OriginalCurrency != "KES" {
@@ -549,7 +551,7 @@ func TestProcessJob_ParseFailure_ContinuesToNext(t *testing.T) {
 	if len(txnRepo.created) != 1 {
 		t.Fatalf("expected 1 transaction (bad skipped, good persisted), got %d", len(txnRepo.created))
 	}
-	if txnRepo.created[0].Amount != 500.00 {
+	if !txnRepo.created[0].Amount.Equal(decimal.NewFromFloat(500.00)) {
 		t.Errorf("amount = %v, want 500.00", txnRepo.created[0].Amount)
 	}
 }
@@ -848,7 +850,7 @@ func (r *conflictTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _
 func (r *conflictTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }
-func (r *conflictTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64, _ *string) (*domain.Transaction, error) {
+func (r *conflictTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ decimal.NullDecimal, _ *string) (*domain.Transaction, error) {
 	return nil, nil
 }
 func (r *conflictTransactionRepo) ListTransactionReview(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
@@ -857,7 +859,7 @@ func (r *conflictTransactionRepo) ListTransactionReview(_ context.Context, _, _ 
 func (r *conflictTransactionRepo) CountTransactionReview(_ context.Context, _ string) (int, error) {
 	return 0, nil
 }
-func (r *conflictTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
+func (r *conflictTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]decimal.Decimal, error) {
 	return nil, nil
 }
 func (r *conflictTransactionRepo) SumByCategoryAndCurrency(_ context.Context, _ string, _, _ time.Time) ([]domain.CategoryCurrencySum, error) {

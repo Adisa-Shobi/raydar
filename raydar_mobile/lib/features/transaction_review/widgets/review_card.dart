@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/intl.dart';
@@ -26,7 +27,7 @@ class ReviewCard extends StatelessWidget {
   final ValueChanged<String> onCategoryChanged;
   final ValueChanged<String> onAmountChanged;
   final String? editedCategory;
-  final double? editedAmount;
+  final Decimal? editedAmount;
 
   @override
   Widget build(BuildContext context) {

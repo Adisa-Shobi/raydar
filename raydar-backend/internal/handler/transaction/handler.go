@@ -4,15 +4,16 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/handler/dto"
 	"github.com/shobi/raydar-backend/internal/httputil"
+	"github.com/shobi/raydar-backend/internal/money"
 	"github.com/shobi/raydar-backend/internal/service"
 )
 
@@ -42,10 +43,10 @@ type listResponse struct {
 }
 
 type reviewRequest struct {
-	Action            string   `json:"action" validate:"required"`
-	CorrectedCategory *string  `json:"corrected_category" validate:"omitempty,min=1"`
-	CorrectedAmount   *float64 `json:"corrected_amount" validate:"omitempty,gt=0"`
-	CorrectedMerchant *string  `json:"corrected_merchant" validate:"omitempty,min=1"`
+	Action            string  `json:"action" validate:"required"`
+	CorrectedCategory *string `json:"corrected_category" validate:"omitempty,min=1"`
+	CorrectedAmount   *string `json:"corrected_amount" validate:"omitempty"`
+	CorrectedMerchant *string `json:"corrected_merchant" validate:"omitempty,min=1"`
 }
 
 // --- Handlers ---
@@ -70,18 +71,18 @@ func parseTransactionFilters(c *fiber.Ctx) (domain.TransactionFilters, error) {
 		filters.DateTo = &t
 	}
 	if v := c.Query("min_amount"); v != "" {
-		f, err := strconv.ParseFloat(v, 64)
+		d, err := money.Parse(v)
 		if err != nil {
 			return filters, fmt.Errorf("invalid min_amount")
 		}
-		filters.MinAmount = &f
+		filters.MinAmount = decimal.NullDecimal{Decimal: d, Valid: true}
 	}
 	if v := c.Query("max_amount"); v != "" {
-		f, err := strconv.ParseFloat(v, 64)
+		d, err := money.Parse(v)
 		if err != nil {
 			return filters, fmt.Errorf("invalid max_amount")
 		}
-		filters.MaxAmount = &f
+		filters.MaxAmount = decimal.NullDecimal{Decimal: d, Valid: true}
 	}
 
 	return filters, nil
@@ -201,10 +202,21 @@ func (h *Handler) Review(c *fiber.Ctx) error {
 		})
 	}
 
+	var correctedAmount decimal.NullDecimal
+	if req.CorrectedAmount != nil {
+		d, err := money.Parse(*req.CorrectedAmount)
+		if err != nil || !d.IsPositive() {
+			return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
+				Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "corrected_amount must be a positive number"},
+			})
+		}
+		correctedAmount = decimal.NullDecimal{Decimal: d, Valid: true}
+	}
+
 	params := domain.ReviewTransactionParams{
 		Action:            action,
 		CorrectedCategory: req.CorrectedCategory,
-		CorrectedAmount:   req.CorrectedAmount,
+		CorrectedAmount:   correctedAmount,
 		CorrectedMerchant: req.CorrectedMerchant,
 	}
 

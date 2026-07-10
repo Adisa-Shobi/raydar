@@ -1,4 +1,5 @@
 import 'package:bloc_test/bloc_test.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/network/network.dart';
@@ -9,13 +10,20 @@ import '../../../helpers/mocks.dart';
 
 void main() {
   late MockSettingsRepository repository;
+  late MockNotificationService notifications;
 
   setUp(() {
     repository = MockSettingsRepository();
+    notifications = MockNotificationService();
+    when(
+      () => notifications.authorizationStatus(),
+    ).thenAnswer((_) async => AuthorizationStatus.authorized);
   });
 
-  NotificationSettingsCubit buildCubit() =>
-      NotificationSettingsCubit(repository: repository);
+  NotificationSettingsCubit buildCubit() => NotificationSettingsCubit(
+    repository: repository,
+    notifications: notifications,
+  );
 
   void stubLoadSuccess() {
     when(
@@ -56,7 +64,28 @@ void main() {
               )
               .having((s) => s.original, 'original', isNotNull)
               .having((s) => s.current, 'current', isNotNull)
-              .having((s) => s.currencySymbol, 'currencySymbol', '\$'),
+              .having((s) => s.currencySymbol, 'currencySymbol', '\$')
+              .having((s) => s.osAuthorized, 'osAuthorized', isTrue),
+        ],
+      );
+
+      blocTest<NotificationSettingsCubit, NotificationSettingsState>(
+        'reflects OS permission when denied',
+        setUp: () {
+          stubLoadSuccess();
+          when(
+            () => notifications.authorizationStatus(),
+          ).thenAnswer((_) async => AuthorizationStatus.denied);
+        },
+        build: buildCubit,
+        act: (cubit) => cubit.loadSettings(),
+        skip: 1,
+        expect: () => [
+          isA<NotificationSettingsState>().having(
+            (s) => s.osAuthorized,
+            'osAuthorized',
+            isFalse,
+          ),
         ],
       );
 
@@ -260,6 +289,26 @@ void main() {
         },
         skip: 2,
         expect: () => [],
+      );
+    });
+
+    group('refreshOsStatus', () {
+      blocTest<NotificationSettingsCubit, NotificationSettingsState>(
+        'updates osStatus from the OS',
+        setUp: () {
+          when(
+            () => notifications.authorizationStatus(),
+          ).thenAnswer((_) async => AuthorizationStatus.denied);
+        },
+        build: buildCubit,
+        act: (cubit) => cubit.refreshOsStatus(),
+        expect: () => [
+          isA<NotificationSettingsState>().having(
+            (s) => s.osAuthorized,
+            'osAuthorized',
+            isFalse,
+          ),
+        ],
       );
     });
   });

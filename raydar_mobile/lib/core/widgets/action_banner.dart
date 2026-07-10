@@ -11,6 +11,7 @@ class ActionBanner extends StatelessWidget {
     required this.onAction,
     this.icon = Icons.info_outline,
     this.isLocked = false,
+    this.onDismiss,
     super.key,
   });
 
@@ -22,6 +23,9 @@ class ActionBanner extends StatelessWidget {
   /// Mutes the accent color and pins a PLUS pill to the top-right corner;
   /// purely visual, caller owns [onAction].
   final bool isLocked;
+
+  /// Optional close (×) affordance for dismissible banners. Null hides it.
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -53,22 +57,62 @@ class ActionBanner extends StatelessWidget {
       ],
     );
 
+    // Dismiss is its own tap target next to the action, not an overlay badge
+    // on top of it — the two must never compete for the same touch area.
+    final dismissButton = onDismiss == null
+        ? null
+        : Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onDismiss,
+              borderRadius: BorderRadius.circular(999),
+              child: Padding(
+                padding: EdgeInsets.all(AppSpacing.xs.w),
+                child: Icon(
+                  Icons.close,
+                  color: colors.onSurfaceVariant,
+                  size: 16.r,
+                ),
+              ),
+            ),
+          );
+
     return Material(
       color: accent.withValues(alpha: 0.05),
       borderRadius: BorderRadius.circular(12.r),
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
-          InkWell(
-            onTap: onAction,
-            splashColor: isLocked ? Colors.transparent : null,
-            highlightColor: isLocked ? Colors.transparent : null,
-            child: Padding(
-              padding: EdgeInsets.all(AppSpacing.lg.w),
-              // Dimming (not just recoloring) is what actually reads as
-              // "inactive" — a plain color swap still looks tappable.
-              child: isLocked ? Opacity(opacity: 0.5, child: content) : content,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: onAction,
+                  splashColor: isLocked ? Colors.transparent : null,
+                  highlightColor: isLocked ? Colors.transparent : null,
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      left: AppSpacing.lg.w,
+                      top: AppSpacing.lg.w,
+                      bottom: AppSpacing.lg.w,
+                      right: dismissButton == null
+                          ? AppSpacing.lg.w
+                          : AppSpacing.sm.w,
+                    ),
+                    // Dimming (not just recoloring) is what actually reads
+                    // as "inactive" — a plain color swap still looks tappable.
+                    child: isLocked
+                        ? Opacity(opacity: 0.5, child: content)
+                        : content,
+                  ),
+                ),
+              ),
+              if (dismissButton != null)
+                Padding(
+                  padding: EdgeInsets.only(right: AppSpacing.sm.w),
+                  child: dismissButton,
+                ),
+            ],
           ),
           if (isLocked)
             Positioned(

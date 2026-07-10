@@ -12,6 +12,7 @@ import 'package:raydar_mobile/features/onboarding/cubit/welcome_sync_state.dart'
 import 'package:raydar_mobile/core/data/job_repository.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/jobs/job_poller.dart';
+import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 
@@ -31,8 +32,23 @@ class WelcomeSyncScreen extends StatelessWidget {
   }
 }
 
-class _WelcomeSyncView extends StatelessWidget {
+class _WelcomeSyncView extends StatefulWidget {
   const _WelcomeSyncView();
+
+  @override
+  State<_WelcomeSyncView> createState() => _WelcomeSyncViewState();
+}
+
+class _WelcomeSyncViewState extends State<_WelcomeSyncView> {
+  @override
+  void initState() {
+    super.initState();
+    // Fire-and-forget: dialog (if any) overlays the scan animation, no need
+    // to block on the user's response.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ensureNotificationPermission(context);
+    });
+  }
 
   String _subtitleFor(WelcomeSyncState state) {
     return switch (state.status) {

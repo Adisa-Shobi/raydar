@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/core/database"
@@ -104,6 +105,15 @@ func (s *TransactionService) lookupCurrencyMeta(ctx context.Context, code string
 }
 
 func (s *TransactionService) applyConversion(ctx context.Context, userID string, txns []domain.Transaction) {
+	// CurrencySymbol/DecimalPlaces describe the transaction's own currency and
+	// must be set regardless of whether base-currency conversion is available,
+	// since dto.ToTransactionResponse uses them to format the original Amount.
+	for i := range txns {
+		meta := s.lookupCurrencyMeta(ctx, txns[i].OriginalCurrency)
+		txns[i].CurrencySymbol = meta.Symbol
+		txns[i].DecimalPlaces = meta.DecimalPlaces
+	}
+
 	if s.exchangeRateSvc == nil || s.userSettingsSvc == nil {
 		return
 	}
@@ -117,20 +127,19 @@ func (s *TransactionService) applyConversion(ctx context.Context, userID string,
 		return
 	}
 
-	meta := s.lookupCurrencyMeta(ctx, settings.BaseCurrency)
+	baseMeta := s.lookupCurrencyMeta(ctx, settings.BaseCurrency)
 
 	items := make([]ConvertBatchItem, len(txns))
 	for i := range txns {
 		items[i] = ConvertBatchItem{Amount: txns[i].Amount, Currency: txns[i].OriginalCurrency}
 	}
 
-	results := s.exchangeRateSvc.ConvertBatch(ctx, items, settings.BaseCurrency)
+	results := s.exchangeRateSvc.ConvertBatch(ctx, items, settings.BaseCurrency, int32(baseMeta.DecimalPlaces))
 	for i, r := range results {
-		txns[i].CurrencySymbol = meta.Symbol
-		txns[i].DecimalPlaces = meta.DecimalPlaces
 		if r != nil {
-			txns[i].ConvertedAmount = &r.ConvertedAmount
+			txns[i].ConvertedAmount = decimal.NullDecimal{Decimal: r.ConvertedAmount, Valid: true}
 			txns[i].ConvertedCurrency = &settings.BaseCurrency
+			txns[i].ConvertedDecimalPlaces = baseMeta.DecimalPlaces
 			txns[i].ExchangeRate = &r.Rate
 		}
 	}
@@ -179,7 +188,7 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 			fmt.Errorf("transaction %s not found", id))
 	}
 
-	if params.Action == domain.ReviewActionCorrect && params.CorrectedCategory == nil && params.CorrectedAmount == nil && params.CorrectedMerchant == nil {
+	if params.Action == domain.ReviewActionCorrect && params.CorrectedCategory == nil && !params.CorrectedAmount.Valid && params.CorrectedMerchant == nil {
 		return nil, domain.NewValidationError("transaction", "Review",
 			"correct action requires at least one of corrected_category, corrected_amount, or corrected_merchant", nil)
 	}
@@ -197,7 +206,7 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 	// commits when the handler returns, so the goroutine must detach and
 	// reopen its own user-scoped tx — otherwise the spending lookups race the
 	// commit and fail against FORCE-RLS tables.
-	if params.CorrectedAmount != nil && s.notificationSvc != nil {
+	if params.CorrectedAmount.Valid && s.notificationSvc != nil {
 		bgCtx := database.WithoutTx(context.WithoutCancel(ctx))
 		go func() {
 			_ = s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
@@ -301,11 +310,11 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 		return
 	}
 
-	if *convertedAmount < prefs.Thresholds.LargeTransactionThreshold {
+	if convertedAmount.LessThan(decimal.NewFromFloat(prefs.Thresholds.LargeTransactionThreshold)) {
 		return
 	}
 
-	body := fmt.Sprintf("A transaction of %.2f %s was recorded", *convertedAmount, settings.BaseCurrency)
+	body := fmt.Sprintf("A transaction of %s %s was recorded", convertedAmount.StringFixed(2), settings.BaseCurrency)
 	if txn.MerchantName != nil && *txn.MerchantName != "" {
 		body += " at " + *txn.MerchantName
 	}
@@ -318,7 +327,7 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 		Data: map[string]string{
 			"type":           "large_transaction",
 			"transaction_id": txn.ID,
-			"amount":         fmt.Sprintf("%.2f", *convertedAmount),
+			"amount":         convertedAmount.StringFixed(2),
 			"route":          "/transactions",
 		},
 		DedupKey: fmt.Sprintf("raydar:txn_alert:%s:%s", userID, txn.ID),
@@ -353,7 +362,7 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		return
 	}
 
-	var convertedAmount *float64
+	var convertedAmount *decimal.Decimal
 	if !forceColdStart {
 		convertedAmount = s.convertToBase(ctx, txn.Amount, txn.OriginalCurrency, settings.BaseCurrency)
 		if convertedAmount == nil {
@@ -372,6 +381,7 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 	ttlToEndOfMonth := time.Until(monthEnd.Add(24 * time.Hour))
 
 	baseCurrency := settings.BaseCurrency
+	dp := int32(s.lookupCurrencyMeta(ctx, baseCurrency).DecimalPlaces)
 
 	if forceColdStart {
 		if delErr := s.spendingTracker.Delete(ctx, userID, baseCurrency, month); delErr != nil {
@@ -379,18 +389,18 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		}
 	}
 
-	cachedTotal, found, getErr := s.spendingTracker.Get(ctx, userID, baseCurrency, month)
+	cachedTotal, found, getErr := s.spendingTracker.Get(ctx, userID, baseCurrency, month, dp)
 	if getErr != nil {
 		log.WarnContext(ctx, "failed to get spending total", "error", getErr)
 		return
 	}
 
-	var newTotal float64
+	var newTotal decimal.Decimal
 
 	if !found {
 		sfKey := fmt.Sprintf("seed_spend:%s:%s:%s", userID, baseCurrency, month)
 		result, sfErr, _ := s.seedSF.Do(sfKey, func() (interface{}, error) {
-			if cachedTotal, ok, err := s.spendingTracker.Get(ctx, userID, baseCurrency, month); err == nil && ok {
+			if cachedTotal, ok, err := s.spendingTracker.Get(ctx, userID, baseCurrency, month, dp); err == nil && ok {
 				return cachedTotal, nil
 			}
 
@@ -399,7 +409,7 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 				return nil, sumErr
 			}
 
-			var seedTotal float64
+			seedTotal := decimal.Zero
 			if len(sums) > 0 {
 				items := make([]ConvertBatchItem, 0, len(sums))
 				for currency, amount := range sums {
@@ -408,15 +418,15 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 				if s.exchangeRateSvc == nil {
 					return nil, fmt.Errorf("exchange rate service unavailable")
 				}
-				results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency)
+				results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency, dp)
 				for _, r := range results {
 					if r != nil {
-						seedTotal += r.ConvertedAmount
+						seedTotal = seedTotal.Add(r.ConvertedAmount)
 					}
 				}
 			}
 
-			if setErr := s.spendingTracker.Set(ctx, userID, baseCurrency, month, seedTotal, ttlToEndOfMonth); setErr != nil {
+			if setErr := s.spendingTracker.Set(ctx, userID, baseCurrency, month, seedTotal, dp, ttlToEndOfMonth); setErr != nil {
 				log.WarnContext(ctx, "failed to cache seeded spending total", "error", setErr)
 			}
 			return seedTotal, nil
@@ -425,40 +435,40 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 			log.WarnContext(ctx, "failed to seed monthly spending", "error", sfErr)
 			return
 		}
-		newTotal = result.(float64)
+		newTotal = result.(decimal.Decimal)
 	} else if forceColdStart {
 		// Concurrent process re-seeded after our Delete — use fresh total directly.
 		newTotal = cachedTotal
 	} else {
 		var addErr error
-		newTotal, addErr = s.spendingTracker.Add(ctx, userID, baseCurrency, month, *convertedAmount)
+		newTotal, addErr = s.spendingTracker.Add(ctx, userID, baseCurrency, month, *convertedAmount, dp)
 		if addErr != nil {
 			log.WarnContext(ctx, "failed to add to spending total", "error", addErr)
 			return
 		}
 	}
 
-	limit := prefs.Thresholds.MonthlySpendingLimit
+	limit := decimal.NewFromFloat(prefs.Thresholds.MonthlySpendingLimit)
 	var level string
 	switch {
-	case newTotal >= limit:
+	case newTotal.GreaterThanOrEqual(limit):
 		level = "exceeded"
-	case newTotal >= limit*0.80:
+	case newTotal.GreaterThanOrEqual(limit.Mul(decimal.NewFromFloat(0.80))):
 		level = "approaching"
 	default:
 		return
 	}
 
-	percentage := (newTotal / limit) * 100
+	percentage, _ := newTotal.Div(limit).Mul(decimal.NewFromInt(100)).Float64()
 	if err := s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
 		UserID:   userID,
 		Category: domain.CategoryMonthlySpending,
 		Title:    "Monthly Spending Alert",
-		Body:     fmt.Sprintf("You've spent %.2f of your %.2f %s monthly limit (%.0f%%)", newTotal, limit, baseCurrency, percentage),
+		Body:     fmt.Sprintf("You've spent %s of your %s %s monthly limit (%.0f%%)", newTotal.StringFixed(2), limit.StringFixed(2), baseCurrency, percentage),
 		Data: map[string]string{
 			"type":  "monthly_spending",
-			"total": fmt.Sprintf("%.2f", newTotal),
-			"limit": fmt.Sprintf("%.2f", limit),
+			"total": newTotal.StringFixed(2),
+			"limit": limit.StringFixed(2),
 			"level": level,
 			"route": "/transactions",
 		},
@@ -470,14 +480,16 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 
 // convertToBase converts an amount to the user's base currency.
 // Returns nil if conversion is unavailable.
-func (s *TransactionService) convertToBase(ctx context.Context, amount float64, from, to string) *float64 {
+func (s *TransactionService) convertToBase(ctx context.Context, amount decimal.Decimal, from, to string) *decimal.Decimal {
+	targetDP := int32(s.lookupCurrencyMeta(ctx, to).DecimalPlaces)
 	if from == to {
-		return &amount
+		rounded := amount.Round(targetDP)
+		return &rounded
 	}
 	if s.exchangeRateSvc == nil {
 		return nil
 	}
-	result := s.exchangeRateSvc.Convert(ctx, amount, from, to)
+	result := s.exchangeRateSvc.Convert(ctx, amount, from, to, targetDP)
 	if result == nil {
 		return nil
 	}
@@ -506,7 +518,7 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 
 	// Run independent queries concurrently.
 	type prevResult struct {
-		sums map[string]float64
+		sums map[string]decimal.Decimal
 		err  error
 	}
 	type catResult struct {
@@ -579,31 +591,31 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 	// Convert category breakdown to base currency and compute current month total
 	// (no separate SumByCurrency call for current month — the category breakdown
 	// already contains all the data to derive it).
-	categoryTotals := make(map[string]float64)
+	categoryTotals := make(map[string]decimal.Decimal)
 	for _, cs := range cat.sums {
 		converted := s.convertToBase(ctx, cs.Total, cs.Currency, baseCurrency)
 		if converted != nil {
-			categoryTotals[cs.Category] += *converted
+			categoryTotals[cs.Category] = categoryTotals[cs.Category].Add(*converted)
 		}
 	}
 
-	var curTotal float64
+	curTotal := decimal.Zero
 	for _, amount := range categoryTotals {
-		curTotal += amount
+		curTotal = curTotal.Add(amount)
 	}
 
 	// Compute month-over-month change
 	var changePercent float64
-	if prevTotal > 0 {
-		changePercent = (curTotal - prevTotal) / prevTotal * 100
+	if prevTotal.IsPositive() {
+		changePercent, _ = curTotal.Sub(prevTotal).Div(prevTotal).Mul(decimal.NewFromInt(100)).Float64()
 	}
 
 	// Build category breakdown with percentages
 	breakdown := make([]domain.CategoryBreakdown, 0, len(categoryTotals))
 	for cat, amount := range categoryTotals {
 		var pct float64
-		if curTotal > 0 {
-			pct = amount / curTotal * 100
+		if curTotal.IsPositive() {
+			pct, _ = amount.Div(curTotal).Mul(decimal.NewFromInt(100)).Float64()
 		}
 		breakdown = append(breakdown, domain.CategoryBreakdown{
 			Category:       cat,
@@ -626,26 +638,27 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 }
 
 // sumToBaseCurrency converts a map of currency → total to a single total in the base currency.
-func (s *TransactionService) sumToBaseCurrency(ctx context.Context, sums map[string]float64, baseCurrency string) float64 {
+func (s *TransactionService) sumToBaseCurrency(ctx context.Context, sums map[string]decimal.Decimal, baseCurrency string) decimal.Decimal {
 	if len(sums) == 0 {
-		return 0
+		return decimal.Zero
 	}
 	items := make([]ConvertBatchItem, 0, len(sums))
 	for currency, amount := range sums {
 		items = append(items, ConvertBatchItem{Amount: amount, Currency: currency})
 	}
 	if s.exchangeRateSvc == nil {
-		var total float64
+		total := decimal.Zero
 		for _, amount := range sums {
-			total += amount
+			total = total.Add(amount)
 		}
 		return total
 	}
-	results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency)
-	var total float64
+	targetDP := int32(s.lookupCurrencyMeta(ctx, baseCurrency).DecimalPlaces)
+	results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency, targetDP)
+	total := decimal.Zero
 	for _, r := range results {
 		if r != nil {
-			total += r.ConvertedAmount
+			total = total.Add(r.ConvertedAmount)
 		}
 	}
 	return total

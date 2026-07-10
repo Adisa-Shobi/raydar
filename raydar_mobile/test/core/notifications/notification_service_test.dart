@@ -11,6 +11,13 @@ class _MockLocalNotifications extends Mock
 
 class _FakeNotificationSettings extends Fake implements NotificationSettings {}
 
+class _AuthStatusSettings extends Fake implements NotificationSettings {
+  _AuthStatusSettings(this.authorizationStatus);
+
+  @override
+  final AuthorizationStatus authorizationStatus;
+}
+
 void main() {
   late _MockFirebaseMessaging messaging;
   late _MockLocalNotifications localNotifications;
@@ -95,6 +102,17 @@ void main() {
       await service.requestPermission();
 
       verify(() => messaging.requestPermission()).called(1);
+    });
+  });
+
+  group('NotificationService.authorizationStatus', () {
+    test('returns the OS authorization status', () async {
+      final service = buildService();
+      when(() => messaging.getNotificationSettings()).thenAnswer(
+        (_) async => _AuthStatusSettings(AuthorizationStatus.denied),
+      );
+
+      expect(await service.authorizationStatus(), AuthorizationStatus.denied);
     });
   });
 

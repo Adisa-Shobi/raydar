@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	adminTemplateHandler "github.com/shobi/raydar-backend/internal/handler/admin/template"
@@ -41,6 +42,10 @@ type mockTemplateService struct {
 }
 
 func (m *mockTemplateService) Get(_ context.Context, _ string) (*domain.ParsingTemplate, *domain.ProviderError) {
+	return m.getTemplate, m.getErr
+}
+
+func (m *mockTemplateService) FindByBankEmail(_ context.Context, _ string) (*domain.ParsingTemplate, *domain.ProviderError) {
 	return m.getTemplate, m.getErr
 }
 
@@ -306,6 +311,35 @@ func TestGet_NotFound_Returns404(t *testing.T) {
 	}
 }
 
+// --- GetByBank ---
+
+func TestGetByBank_Found_Returns200(t *testing.T) {
+	tpl := makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke")
+	svc := &mockTemplateService{getTemplate: tpl}
+	app := setupApp(svc, &mockParseFailureSvc{})
+
+	resp := doRequest(app, http.MethodGet, "/templates/by-bank?email=mpesa@safaricom.co.ke", nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	body := readJSON(resp)
+	if body["id"] != "tpl-1" {
+		t.Errorf("id = %q, want %q", body["id"], "tpl-1")
+	}
+}
+
+func TestGetByBank_NotFound_Returns404(t *testing.T) {
+	svc := &mockTemplateService{getErr: domain.NewNotFoundError("tpl", "FindByBankEmail", nil)}
+	app := setupApp(svc, &mockParseFailureSvc{})
+
+	resp := doRequest(app, http.MethodGet, "/templates/by-bank?email=unknown@bank.com", nil)
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+}
+
 // --- Create ---
 
 func TestCreate_Success_Returns201(t *testing.T) {
@@ -518,7 +552,7 @@ func TestDelete_NotFound_Returns404(t *testing.T) {
 
 func TestTestEndpoint_Success_Returns200WithExtractedFields(t *testing.T) {
 	extracted := &domain.ExtractedTransaction{
-		Amount:          1234.56,
+		Amount:          decimal.NewFromFloat(1234.56),
 		Currency:        "KES",
 		MerchantName:    "JOHN DOE",
 		RawMerchantName: "John Doe",
@@ -540,7 +574,7 @@ func TestTestEndpoint_Success_Returns200WithExtractedFields(t *testing.T) {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
 	respBody := readJSON(resp)
-	if respBody["amount"] != float64(1234.56) {
+	if respBody["amount"] != "1234.56" {
 		t.Errorf("amount = %v, want 1234.56", respBody["amount"])
 	}
 	if respBody["currency"] != "KES" {

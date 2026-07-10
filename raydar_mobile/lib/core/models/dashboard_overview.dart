@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:raydar_mobile/core/models/transaction.dart';
 
 class MonthSpending {
@@ -8,14 +9,14 @@ class MonthSpending {
     this.decimalPlaces = 2,
   });
 
-  final double total;
+  final Decimal total;
   final String currency;
   final String currencySymbol;
   final int decimalPlaces;
 
   factory MonthSpending.fromJson(Map<String, dynamic> json) {
     return MonthSpending(
-      total: (json['total'] as num).toDouble(),
+      total: Decimal.parse(json['total'] as String),
       currency: json['currency'] as String,
       currencySymbol:
           json['currency_symbol'] as String? ?? json['currency'] as String,
@@ -35,7 +36,7 @@ class CategoryBreakdown {
   });
 
   final String category;
-  final double amount;
+  final Decimal amount;
   final double percentage;
   final String currency;
   final String currencySymbol;
@@ -44,7 +45,7 @@ class CategoryBreakdown {
   factory CategoryBreakdown.fromJson(Map<String, dynamic> json) {
     return CategoryBreakdown(
       category: json['category'] as String,
-      amount: (json['amount'] as num).toDouble(),
+      amount: Decimal.parse(json['amount'] as String),
       percentage: (json['percentage'] as num).toDouble(),
       currency: json['currency'] as String,
       currencySymbol:
