@@ -49,7 +49,7 @@ export interface TemplateListResponse {
 }
 
 export interface TestResult {
-  amount: number;
+  amount: string;
   currency: string;
   merchant_name: string;
   raw_merchant_name: string;

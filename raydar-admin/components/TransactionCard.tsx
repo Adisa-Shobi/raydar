@@ -39,7 +39,7 @@ export function TransactionCard({
         </div>
         <div className="px-6 pt-6 pb-5">
           <p className="text-3xl font-semibold text-primary tracking-tight tabular">
-            {result.currency} {result.amount.toFixed(2)}
+            {result.currency} {Number(result.amount).toFixed(2)}
           </p>
           <p className="text-base text-on-surface mt-2">{result.merchant_name}</p>
           {date && <p className="text-sm text-on-surface-variant mt-0.5">{date}</p>}
