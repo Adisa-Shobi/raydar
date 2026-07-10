@@ -147,7 +147,7 @@ export default function PrivacyPage() {
             <h2>4. How We Use Your Data</h2>
             <ul>
               <li><strong>Service delivery</strong> — to build and display your spending dashboard.</li>
-              <li><strong>AI categorisation</strong> — to classify transactions into spending categories.</li>
+              <li><strong>AI categorisation</strong> — to classify transactions into spending categories, performed in-house by Raydar's own extraction service.</li>
               <li><strong>Security</strong> — to detect suspicious activity and protect your account.</li>
               <li><strong>Legal obligations</strong> — to comply with applicable law, including responding to
                 lawful requests from regulators.</li>
