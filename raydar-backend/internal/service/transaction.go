@@ -139,6 +139,7 @@ func (s *TransactionService) applyConversion(ctx context.Context, userID string,
 		if r != nil {
 			txns[i].ConvertedAmount = decimal.NullDecimal{Decimal: r.ConvertedAmount, Valid: true}
 			txns[i].ConvertedCurrency = &settings.BaseCurrency
+			txns[i].ConvertedSymbol = baseMeta.Symbol
 			txns[i].ConvertedDecimalPlaces = baseMeta.DecimalPlaces
 			txns[i].ExchangeRate = &r.Rate
 		}

@@ -1,7 +1,4 @@
 {
-  "env": {
-    "ANTHROPIC_BASE_URL": "http://127.0.0.1:8787"
-  },
   "permissions": {
     "allow": [
       "mcp__headroom__headroom_retrieve",
@@ -11,5 +8,8 @@
       "Bash(echo \"exit:$?\")",
       "Bash(go vet *)"
     ]
+  },
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:8787"
   }
 }

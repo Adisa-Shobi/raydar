@@ -19,7 +19,7 @@ class TransactionTile extends StatelessWidget {
     final formattedAmount = formatCurrency(
       displayAmount,
       symbol: transaction.displaySymbol,
-      decimalDigits: transaction.decimalPlaces,
+      decimalDigits: transaction.displayDecimalPlaces,
     );
 
     final isPositive =
