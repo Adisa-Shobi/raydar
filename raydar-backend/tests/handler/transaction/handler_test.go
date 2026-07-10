@@ -1121,6 +1121,14 @@ func TestListTransactions_WithConversion(t *testing.T) {
 	if !almostEqual(exchangeRate, expectedRate, 0.0001) {
 		t.Errorf("exchange_rate = %f, want ~%f", exchangeRate, expectedRate)
 	}
+	// currencyRepo is nil in this test setup, so lookupCurrencyMeta falls back
+	// to the code itself as the symbol.
+	if first["converted_symbol"] != "USD" {
+		t.Errorf("converted_symbol = %v, want USD", first["converted_symbol"])
+	}
+	if first["converted_decimal_places"] != 2.0 {
+		t.Errorf("converted_decimal_places = %v, want 2", first["converted_decimal_places"])
+	}
 }
 
 func TestGetTransaction_WithConversion(t *testing.T) {
@@ -1224,6 +1232,12 @@ func TestListTransactions_ConversionRateUnavailable(t *testing.T) {
 	if _, ok := first["converted_amount"]; ok {
 		t.Errorf("converted_amount should be absent when rate unavailable, got %v", first["converted_amount"])
 	}
+	if _, ok := first["converted_symbol"]; ok {
+		t.Errorf("converted_symbol should be absent when rate unavailable, got %v", first["converted_symbol"])
+	}
+	if _, ok := first["converted_decimal_places"]; ok {
+		t.Errorf("converted_decimal_places should be absent when rate unavailable, got %v", first["converted_decimal_places"])
+	}
 }
 
 func TestListTransactions_SameCurrency(t *testing.T) {
@@ -1256,6 +1270,12 @@ func TestListTransactions_SameCurrency(t *testing.T) {
 	}
 	if first["exchange_rate"] != 1.0 {
 		t.Errorf("exchange_rate = %v, want 1.0", first["exchange_rate"])
+	}
+	if first["converted_symbol"] != "KES" {
+		t.Errorf("converted_symbol = %v, want KES", first["converted_symbol"])
+	}
+	if first["converted_decimal_places"] != 2.0 {
+		t.Errorf("converted_decimal_places = %v, want 2", first["converted_decimal_places"])
 	}
 }
 

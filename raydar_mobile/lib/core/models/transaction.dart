@@ -23,6 +23,8 @@ class Transaction {
     this.exchangeRate,
     this.convertedAmount,
     this.convertedCurrency,
+    this.convertedSymbol,
+    this.convertedDecimalPlaces,
     this.currencySymbol,
     this.decimalPlaces = 2,
   });
@@ -37,6 +39,8 @@ class Transaction {
   final String originalCurrency;
   final Decimal? convertedAmount;
   final String? convertedCurrency;
+  final String? convertedSymbol;
+  final int? convertedDecimalPlaces;
   final String? currencySymbol;
   final double? exchangeRate;
   final double confidenceScore;
@@ -50,9 +54,16 @@ class Transaction {
   final String? parsingMethod;
   final String? subcategory;
 
-  /// Returns the best available display symbol for the amount.
-  String get displaySymbol =>
-      currencySymbol ?? convertedCurrency ?? originalCurrency;
+  /// Returns the best available display symbol for the amount actually shown
+  /// (the converted amount when present, otherwise the original amount).
+  String get displaySymbol => convertedAmount != null
+      ? (convertedSymbol ?? convertedCurrency ?? originalCurrency)
+      : (currencySymbol ?? originalCurrency);
+
+  /// Returns the decimal places matching [displaySymbol]'s amount.
+  int get displayDecimalPlaces => convertedAmount != null
+      ? (convertedDecimalPlaces ?? decimalPlaces)
+      : decimalPlaces;
 
   /// Whether the transaction involves a currency conversion.
   bool get isMultiCurrency =>
@@ -70,6 +81,8 @@ class Transaction {
           ? Decimal.parse(json['converted_amount'] as String)
           : null,
       convertedCurrency: json['converted_currency'] as String?,
+      convertedSymbol: json['converted_symbol'] as String?,
+      convertedDecimalPlaces: json['converted_decimal_places'] as int?,
       currencySymbol: json['currency_symbol'] as String?,
       exchangeRate: (json['exchange_rate'] as num?)?.toDouble(),
       confidenceScore: (json['confidence_score'] as num).toDouble(),
@@ -105,6 +118,8 @@ class Transaction {
     Object? exchangeRate = _sentinel,
     Object? convertedAmount = _sentinel,
     Object? convertedCurrency = _sentinel,
+    Object? convertedSymbol = _sentinel,
+    Object? convertedDecimalPlaces = _sentinel,
     Object? currencySymbol = _sentinel,
   }) {
     return Transaction(
@@ -149,6 +164,12 @@ class Transaction {
       convertedCurrency: convertedCurrency == _sentinel
           ? this.convertedCurrency
           : convertedCurrency as String?,
+      convertedSymbol: convertedSymbol == _sentinel
+          ? this.convertedSymbol
+          : convertedSymbol as String?,
+      convertedDecimalPlaces: convertedDecimalPlaces == _sentinel
+          ? this.convertedDecimalPlaces
+          : convertedDecimalPlaces as int?,
       currencySymbol: currencySymbol == _sentinel
           ? this.currencySymbol
           : currencySymbol as String?,

@@ -16,6 +16,7 @@ type Transaction struct {
 	OriginalCurrency       string
 	ConvertedAmount        decimal.NullDecimal
 	ConvertedCurrency      *string
+	ConvertedSymbol        string
 	ConvertedDecimalPlaces int
 	ExchangeRate           *float64
 	ExchangeRateSource     *string

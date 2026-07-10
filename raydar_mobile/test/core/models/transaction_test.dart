@@ -13,6 +13,8 @@ void main() {
         'original_currency': 'USD',
         'converted_amount': '5.45',
         'converted_currency': 'USD',
+        'converted_symbol': '\$',
+        'converted_decimal_places': 2,
         'confidence_score': 0.95,
         'transaction_date': '2026-03-25T10:30:00Z',
         'review_status': 'approved',
@@ -28,6 +30,8 @@ void main() {
       expect(txn.originalCurrency, 'USD');
       expect(txn.convertedAmount, Decimal.parse('5.45'));
       expect(txn.convertedCurrency, 'USD');
+      expect(txn.convertedSymbol, '\$');
+      expect(txn.convertedDecimalPlaces, 2);
       expect(txn.confidenceScore, 0.95);
       expect(txn.reviewStatus, 'approved');
       expect(txn.decimalPlaces, 2);
@@ -227,6 +231,71 @@ void main() {
       );
       expect(txn.isMultiCurrency, isFalse);
     });
+  });
+
+  group('Transaction.displaySymbol / displayDecimalPlaces', () {
+    test(
+      'uses converted symbol and decimal places when a conversion exists',
+      () {
+        final txn = Transaction(
+          id: 't',
+          category: 'c',
+          amount: Decimal.fromInt(1000),
+          originalCurrency: 'JPY',
+          currencySymbol: '¥',
+          decimalPlaces: 0,
+          convertedAmount: Decimal.parse('11.23'),
+          convertedCurrency: 'USD',
+          convertedSymbol: '\$',
+          convertedDecimalPlaces: 2,
+          confidenceScore: 0.9,
+          transactionDate: DateTime.now(),
+          reviewStatus: 'pending',
+        );
+        expect(txn.displaySymbol, '\$');
+        expect(txn.displayDecimalPlaces, 2);
+      },
+    );
+
+    test(
+      'falls back to original symbol and decimal places without a conversion',
+      () {
+        final txn = Transaction(
+          id: 't',
+          category: 'c',
+          amount: Decimal.fromInt(1000),
+          originalCurrency: 'JPY',
+          currencySymbol: '¥',
+          decimalPlaces: 0,
+          confidenceScore: 0.9,
+          transactionDate: DateTime.now(),
+          reviewStatus: 'pending',
+        );
+        expect(txn.displaySymbol, '¥');
+        expect(txn.displayDecimalPlaces, 0);
+      },
+    );
+
+    test(
+      'falls back to converted currency code when convertedSymbol is missing',
+      () {
+        final txn = Transaction(
+          id: 't',
+          category: 'c',
+          amount: Decimal.fromInt(1000),
+          originalCurrency: 'JPY',
+          currencySymbol: '¥',
+          decimalPlaces: 0,
+          convertedAmount: Decimal.parse('11.23'),
+          convertedCurrency: 'USD',
+          confidenceScore: 0.9,
+          transactionDate: DateTime.now(),
+          reviewStatus: 'pending',
+        );
+        expect(txn.displaySymbol, 'USD');
+        expect(txn.displayDecimalPlaces, 0);
+      },
+    );
   });
 
   group('ConfidenceLevel.fromScore', () {
