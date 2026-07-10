@@ -22,6 +22,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/domain"
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
 	"github.com/shobi/raydar-backend/internal/httputil"
+	"github.com/shobi/raydar-backend/internal/repository/currency"
 	"github.com/shobi/raydar-backend/internal/repository/merchant"
 	"github.com/shobi/raydar-backend/internal/repository/user"
 	"github.com/shobi/raydar-backend/internal/service"
@@ -1015,6 +1016,55 @@ func setupAppWithConversion(repo *mockTransactionRepo, uRepo *mockUserRepo, cach
 	return app
 }
 
+// mockCurrencyRepo is an in-memory currency.Repository keyed by currency code.
+type mockCurrencyRepo struct {
+	currencies map[string]domain.Currency
+}
+
+func (m *mockCurrencyRepo) List(_ context.Context) ([]domain.Currency, error) {
+	out := make([]domain.Currency, 0, len(m.currencies))
+	for _, c := range m.currencies {
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func (m *mockCurrencyRepo) FindByCode(_ context.Context, code string) (*domain.Currency, error) {
+	c, ok := m.currencies[code]
+	if !ok {
+		return nil, nil
+	}
+	return &c, nil
+}
+
+var _ currency.Repository = (*mockCurrencyRepo)(nil)
+
+// setupAppWithCurrencies is setupAppWithConversion plus a currency repo, for
+// tests that need per-currency decimal places (e.g. JPY=0 vs USD=2) rather
+// than the fallback 2-decimal-places default.
+func setupAppWithCurrencies(repo *mockTransactionRepo, uRepo *mockUserRepo, cache *mockRateCache, erProv *mockExchangeRateProvider, curRepo *mockCurrencyRepo) *fiber.App {
+	usSvc := service.NewUserSettingsService(uRepo, discardLogger())
+	erSvc := service.NewExchangeRateService(erProv, cache, 10*time.Minute, discardLogger())
+	txnSvc := service.NewTransactionService(repo, &mockMerchantRepo{}, curRepo, erSvc, usSvc, nil, nil, nil, discardLogger())
+	h := transactionHandler.NewHandler(txnSvc, discardLogger())
+
+	app := fiber.New()
+	fakeAuth := func(c *fiber.Ctx) error {
+		c.Locals("user", &domain.AuthUser{ID: "user-1", Email: "test@example.com"})
+		return c.Next()
+	}
+	h.RegisterRoutes(app.Group("/api/v1"), fakeAuth)
+	return app
+}
+
+// makeTransactionCurrency is makeTransaction with an overridable currency,
+// for conversion tests that need something other than the hardcoded KES.
+func makeTransactionCurrency(id, userID, senderID string, amount float64, curr, category string, txnDate time.Time) domain.Transaction {
+	txn := makeTransaction(id, userID, senderID, amount, category, txnDate)
+	txn.OriginalCurrency = curr
+	return txn
+}
+
 func almostEqual(a, b, tolerance float64) bool {
 	return math.Abs(a-b) < tolerance
 }
@@ -1418,6 +1468,62 @@ func TestSearchTransactions_NoResults(t *testing.T) {
 	txns := body["transactions"].([]any)
 	if len(txns) != 0 {
 		t.Errorf("len(transactions) = %d, want 0", len(txns))
+	}
+}
+
+// --- Decimal Places Regression Tests ---
+
+func TestGetTransaction_NoBaseCurrency_PreservesOriginalPrecision(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed(makeTransactionCurrency("txn-1", "user-1", "sc-1", 12.34, "KES", "food", time.Now()))
+
+	uRepo := &mockUserRepo{settings: &domain.UserSettings{BaseCurrency: ""}}
+	cache := newMockRateCache()
+	erProv := &mockExchangeRateProvider{}
+	curRepo := &mockCurrencyRepo{currencies: map[string]domain.Currency{
+		"KES": {Code: "KES", Symbol: "KSh", DecimalPlaces: 2},
+	}}
+	app := setupAppWithCurrencies(repo, uRepo, cache, erProv, curRepo)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/txn-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	if body["amount"] != "12.34" {
+		t.Errorf("amount = %v, want 12.34 (no base currency configured must not zero out decimal places)", body["amount"])
+	}
+}
+
+func TestGetTransaction_ConvertedAmount_UsesTargetCurrencyPrecision(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed(makeTransactionCurrency("txn-1", "user-1", "sc-1", 15000, "JPY", "food", time.Now()))
+
+	cache := newMockRateCache()
+	cache.seed(domain.ExchangeRate{From: "USD", To: "JPY", Rate: 150.0})
+
+	uRepo := &mockUserRepo{settings: &domain.UserSettings{BaseCurrency: "USD"}}
+	erProv := &mockExchangeRateProvider{}
+	curRepo := &mockCurrencyRepo{currencies: map[string]domain.Currency{
+		"JPY": {Code: "JPY", Symbol: "¥", DecimalPlaces: 0},
+		"USD": {Code: "USD", Symbol: "$", DecimalPlaces: 2},
+	}}
+	app := setupAppWithCurrencies(repo, uRepo, cache, erProv, curRepo)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/txn-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	// Original amount is JPY (0 decimal places) and must not borrow USD's precision.
+	if body["amount"] != "15000" {
+		t.Errorf("amount = %v, want 15000 (JPY has 0 decimal places, must not use base currency's precision)", body["amount"])
+	}
+	// Converted amount is USD (2 decimal places): 15000 JPY / 150 = 100.00 USD.
+	if body["converted_amount"] != "100.00" {
+		t.Errorf("converted_amount = %v, want 100.00", body["converted_amount"])
 	}
 }
 

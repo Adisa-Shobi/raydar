@@ -105,6 +105,15 @@ func (s *TransactionService) lookupCurrencyMeta(ctx context.Context, code string
 }
 
 func (s *TransactionService) applyConversion(ctx context.Context, userID string, txns []domain.Transaction) {
+	// CurrencySymbol/DecimalPlaces describe the transaction's own currency and
+	// must be set regardless of whether base-currency conversion is available,
+	// since dto.ToTransactionResponse uses them to format the original Amount.
+	for i := range txns {
+		meta := s.lookupCurrencyMeta(ctx, txns[i].OriginalCurrency)
+		txns[i].CurrencySymbol = meta.Symbol
+		txns[i].DecimalPlaces = meta.DecimalPlaces
+	}
+
 	if s.exchangeRateSvc == nil || s.userSettingsSvc == nil {
 		return
 	}
@@ -118,20 +127,19 @@ func (s *TransactionService) applyConversion(ctx context.Context, userID string,
 		return
 	}
 
-	meta := s.lookupCurrencyMeta(ctx, settings.BaseCurrency)
+	baseMeta := s.lookupCurrencyMeta(ctx, settings.BaseCurrency)
 
 	items := make([]ConvertBatchItem, len(txns))
 	for i := range txns {
 		items[i] = ConvertBatchItem{Amount: txns[i].Amount, Currency: txns[i].OriginalCurrency}
 	}
 
-	results := s.exchangeRateSvc.ConvertBatch(ctx, items, settings.BaseCurrency, int32(meta.DecimalPlaces))
+	results := s.exchangeRateSvc.ConvertBatch(ctx, items, settings.BaseCurrency, int32(baseMeta.DecimalPlaces))
 	for i, r := range results {
-		txns[i].CurrencySymbol = meta.Symbol
-		txns[i].DecimalPlaces = meta.DecimalPlaces
 		if r != nil {
 			txns[i].ConvertedAmount = decimal.NullDecimal{Decimal: r.ConvertedAmount, Valid: true}
 			txns[i].ConvertedCurrency = &settings.BaseCurrency
+			txns[i].ConvertedDecimalPlaces = baseMeta.DecimalPlaces
 			txns[i].ExchangeRate = &r.Rate
 		}
 	}

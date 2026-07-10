@@ -53,7 +53,7 @@ func ToTransactionResponse(txn *domain.Transaction) TransactionResponse {
 	dp := int32(txn.DecimalPlaces)
 	var convertedAmount *string
 	if txn.ConvertedAmount.Valid {
-		s := money.Format(txn.ConvertedAmount.Decimal, dp)
+		s := money.Format(txn.ConvertedAmount.Decimal, int32(txn.ConvertedDecimalPlaces))
 		convertedAmount = &s
 	}
 	return TransactionResponse{

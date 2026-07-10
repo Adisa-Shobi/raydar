@@ -7,35 +7,36 @@ import (
 )
 
 type Transaction struct {
-	ID                    string
-	UserID                string
-	SenderConfigurationID string
-	TemplateID            *string
-	EmailMessageID        string
-	Amount                decimal.Decimal
-	OriginalCurrency      string
-	ConvertedAmount       decimal.NullDecimal
-	ConvertedCurrency     *string
-	ExchangeRate          *float64
-	ExchangeRateSource    *string
-	RateTimestamp         *time.Time
-	CurrencySymbol        string
-	DecimalPlaces         int
-	RawMerchantName       *string
-	MerchantName          *string
-	Description           *string
-	TransactionDate       time.Time
-	Category              string
-	Subcategory           *string
-	PaymentMethod         string
-	IsRecurring           bool
-	TransactionType       string
-	ConfidenceScore       float64
-	ParsingMethod         string
-	ReviewStatus string
-	ReviewedAt   *time.Time
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	ID                     string
+	UserID                 string
+	SenderConfigurationID  string
+	TemplateID             *string
+	EmailMessageID         string
+	Amount                 decimal.Decimal
+	OriginalCurrency       string
+	ConvertedAmount        decimal.NullDecimal
+	ConvertedCurrency      *string
+	ConvertedDecimalPlaces int
+	ExchangeRate           *float64
+	ExchangeRateSource     *string
+	RateTimestamp          *time.Time
+	CurrencySymbol         string
+	DecimalPlaces          int
+	RawMerchantName        *string
+	MerchantName           *string
+	Description            *string
+	TransactionDate        time.Time
+	Category               string
+	Subcategory            *string
+	PaymentMethod          string
+	IsRecurring            bool
+	TransactionType        string
+	ConfidenceScore        float64
+	ParsingMethod          string
+	ReviewStatus           string
+	ReviewedAt             *time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 type TransactionFilters struct {
