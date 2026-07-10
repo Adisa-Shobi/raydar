@@ -21,7 +21,7 @@ export default function Footer() {
           <a href="mailto:support@raydarhq.com" className={styles.link}>support@raydarhq.com</a>
         </nav>
 
-        <p className={styles.copy}>© {year} Raydar Ltd. All rights reserved.</p>
+        <p className={styles.copy}>© {year} Raydar. All rights reserved.</p>
       </div>
     </footer>
   );

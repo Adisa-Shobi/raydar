@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   },
   description:
     "Turn the transaction alerts you already receive into a clear, automatic spending overview. Every purchase tracked, every currency supported.",
-  authors: [{ name: "Raydar Ltd" }],
+  authors: [{ name: "Raydar" }],
   openGraph: {
     type: "website",
     locale: "en_US",
