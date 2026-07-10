@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "https://raydarhq.com/privacy" },
 };
 
-const LAST_UPDATED = "13 April 2026";
+const LAST_UPDATED = "11 July 2026";
 
 const TOC = [
   { id: "controller", label: "Data Controller" },
@@ -17,7 +17,7 @@ const TOC = [
   { id: "third-parties", label: "Third-Party Processing" },
   { id: "security", label: "Data Storage & Security" },
   { id: "retention", label: "Data Retention" },
-  { id: "transfers", label: "Cross-Border Transfers" },
+  { id: "transfers", label: "Cross-Border Data Transfers" },
   { id: "rights", label: "Your Rights" },
   { id: "cookies", label: "Cookies" },
   { id: "children", label: "Children's Privacy" },
@@ -53,9 +53,9 @@ export default function PrivacyPage() {
           <section id="controller" className={styles.section}>
             <h2>1. Data Controller</h2>
             <p>
-              Raydar Ltd ("<strong>Raydar</strong>", "<strong>we</strong>", "<strong>our</strong>") is the data
-              controller responsible for your personal data. If you have questions about this policy or how we
-              handle your data, contact us at{" "}
+              Raydar ("<strong>we</strong>", "<strong>our</strong>") is responsible for your personal data.
+              Raydar is operated independently and is not currently incorporated as a company. If you have
+              questions about this policy or how we handle your data, contact us at{" "}
               <a href="mailto:support@raydarhq.com">support@raydarhq.com</a>.
             </p>
           </section>
@@ -80,8 +80,12 @@ export default function PrivacyPage() {
                 parsed from those emails. This is the core dataset powering your dashboard.
               </li>
               <li>
-                <strong>Usage data</strong> — anonymised app activity (e.g. features used, error events) used
-                to improve the service.
+                <strong>Usage data</strong> — app activity and crash/error events, collected via Firebase
+                Analytics and Crashlytics and linked to your account, used to improve the service and fix bugs.
+              </li>
+              <li>
+                <strong>Subscription status</strong> — your entitlement and subscription state, synced with
+                RevenueCat, used to determine which features you can access.
               </li>
             </ul>
             <p>
@@ -127,11 +131,10 @@ export default function PrivacyPage() {
               </p>
               <p>
                 <strong>Sharing of Google user data:</strong> We do not transfer or disclose your Google
-                user data to third parties except as described here. Stripped transaction text (with all
-                personally identifiable information removed — no email addresses, names, or account numbers)
-                may be sent to <strong>OpenAI</strong> solely to categorise transactions where our template
-                parser cannot identify a format. Raw email content is never transmitted to any third party.
-                Google user data is not sold to or shared with any other party for any purpose.
+                user data to third parties. Transaction extraction and categorisation are performed by
+                Raydar's own extraction service — email content is never sent to any external AI provider.
+                Raw email content is never transmitted to any third party. Google user data is not sold to
+                or shared with any other party for any purpose.
               </p>
             </div>
             <p>
@@ -149,23 +152,22 @@ export default function PrivacyPage() {
               <li><strong>Legal obligations</strong> — to comply with applicable law, including responding to
                 lawful requests from regulators.</li>
             </ul>
-            <p>
-              <strong>Legal basis (GDPR):</strong> processing is based on your consent given during sign-up,
-              and on our legitimate interest in providing and improving the service.
-            </p>
           </section>
 
           <section id="third-parties" className={styles.section}>
             <h2>5. Third-Party Processing</h2>
             <p>
-              <strong>OpenAI</strong> — we use OpenAI's API to categorise transactions where our template
-              parser cannot identify a format. Before sending any text to OpenAI, we strip all personally
-              identifiable information (email addresses, account numbers). Only the minimum necessary text
-              snippet is transmitted. Per OpenAI's API data usage policy (effective March 2023), data sent
-              via the API is not used to train OpenAI models.{" "}
-              <a href="https://openai.com/policies/privacy-policy" target="_blank" rel="noopener noreferrer">
-                OpenAI Privacy Policy ↗
+              <strong>Google Firebase</strong> — we use Firebase Analytics and Crashlytics to understand
+              app usage and diagnose crashes. This data is linked to your account and is not used for
+              advertising or sold to third parties.{" "}
+              <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener noreferrer">
+                Firebase Privacy Policy ↗
               </a>
+            </p>
+            <p>
+              <strong>RevenueCat</strong> — we use RevenueCat to manage and verify subscription
+              entitlements. Your account identifier and subscription status are shared with RevenueCat
+              for this purpose only.
             </p>
             <p>
               <strong>Resend</strong> — we use Resend to deliver transactional emails (account
@@ -206,56 +208,58 @@ export default function PrivacyPage() {
           <section id="transfers" className={styles.section}>
             <h2>8. Cross-Border Data Transfers</h2>
             <p>
-              Your data is stored on infrastructure within a secure cloud region. When transaction text is
-              sent to OpenAI for categorisation, this constitutes a cross-border transfer to the United
-              States. We mitigate this by stripping all PII before transmission and obtaining your explicit
-              consent to AI processing during onboarding.
+              Your data is stored on infrastructure within a secure cloud region. Transaction extraction
+              and categorisation are performed in-house and never leave Raydar's own infrastructure. Some
+              third-party processors we use (Google Firebase, RevenueCat) operate on infrastructure in the
+              United States, which constitutes a cross-border transfer for the limited data described in
+              Section 5.
             </p>
             <p>
               For users in Rwanda, cross-border transfers are conducted in accordance with Rwanda Law
-              No. 048/2018 and any applicable authorisations from the National Cyber Security Authority.
+              No. 058/2021 and any applicable authorisations from the National Cyber Security Authority
+              (NCSA).
             </p>
           </section>
 
           <section id="rights" className={styles.section}>
             <h2>9. Your Rights</h2>
             <p>
-              To exercise any of these rights, email{" "}
+              Regardless of where you live, you can exercise any of the following by emailing{" "}
               <a href="mailto:support@raydarhq.com">support@raydarhq.com</a>. We target a response time of
               48 hours.
             </p>
-            <p><strong>Under GDPR (EU/UK users):</strong></p>
             <ul>
               <li>Right of access — obtain a copy of your personal data.</li>
               <li>Right to rectification — correct inaccurate data.</li>
               <li>Right to erasure — delete your account and all associated data.</li>
               <li>Right to data portability — export your data as JSON or CSV.</li>
               <li>Right to restrict processing — limit how we use your data.</li>
-              <li>Right to object — object to processing based on legitimate interest.</li>
+              <li>Right to object — object to how we use your data.</li>
               <li>Right to withdraw consent — at any time, without affecting prior processing.</li>
             </ul>
-            <p><strong>Under Rwanda Law No. 048/2018:</strong></p>
-            <ul>
-              <li>Right to access and data portability.</li>
-              <li>Right to correction of inaccurate data.</li>
-              <li>Right to lodge a complaint with the Rwanda Data Protection Authority (RDPA).</li>
-            </ul>
-            <p><strong>Under CCPA (California residents):</strong></p>
-            <ul>
-              <li>Right to know what personal information is collected and how it is used.</li>
-              <li>Right to delete personal information.</li>
-              <li>Right to opt out of the sale of personal information. <strong>Raydar does not sell
-                personal information.</strong></li>
-              <li>Right to non-discrimination for exercising your privacy rights.</li>
-            </ul>
+            <p>
+              <strong>Raydar does not sell personal information</strong>, to anyone, for any reason.
+            </p>
+            <p>
+              <strong>Rwanda residents</strong> additionally have the right to lodge a complaint with the
+              National Cyber Security Authority (NCSA) under Law No. 058/2021.
+            </p>
           </section>
 
           <section id="cookies" className={styles.section}>
             <h2>10. Cookies</h2>
             <p>
-              Raydar uses session cookies only — these are strictly necessary to keep you logged in and
-              expire when you close your browser. We do not use tracking cookies, advertising cookies, or
-              third-party analytics at this time.
+              Our website uses session cookies only — these are strictly necessary to keep you logged in
+              and expire when you close your browser. We do not use tracking cookies or advertising
+              cookies on the website.
+            </p>
+            <p>
+              The Raydar app uses Firebase Analytics and Crashlytics to understand usage and diagnose
+              crashes, as described in Section 5. This is not used for advertising or cross-site tracking.
+            </p>
+            <p>
+              Because we do not track your activity across third-party sites, browser "Do Not Track"
+              signals have no effect on our website — there is nothing for them to opt you out of.
             </p>
           </section>
 
@@ -284,9 +288,8 @@ export default function PrivacyPage() {
               <a href="mailto:support@raydarhq.com">support@raydarhq.com</a>.
             </p>
             <p>
-              If you are unsatisfied with our response, you have the right to lodge a complaint with your
-              relevant supervisory authority — the Rwanda Data Protection Authority (RDPA) for Rwandan
-              residents, or your national data protection authority for EU/UK residents.
+              If you are unsatisfied with our response and you are a Rwandan resident, you have the right
+              to lodge a complaint with the National Cyber Security Authority (NCSA).
             </p>
           </section>
 

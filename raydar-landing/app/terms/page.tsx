@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "https://raydarhq.com/terms" },
 };
 
-const LAST_UPDATED = "6 April 2026";
+const LAST_UPDATED = "10 July 2026";
 
 const TOC = [
   { id: "acceptance", label: "Acceptance" },
@@ -61,8 +61,9 @@ export default function TermsPage() {
               you meet this requirement.
             </p>
             <p>
-              These Terms form a binding agreement between you and Raydar Ltd
-              ("<strong>Raydar</strong>", "<strong>we</strong>", "<strong>our</strong>").
+              These Terms form a binding agreement between you and the operator of Raydar
+              ("<strong>Raydar</strong>", "<strong>we</strong>", "<strong>our</strong>"), currently
+              operated independently and not incorporated as a company.
             </p>
           </section>
 
@@ -150,7 +151,7 @@ export default function TermsPage() {
           <section id="ip" className={styles.section}>
             <h2>7. Intellectual Property</h2>
             <p>
-              Raydar Ltd owns all rights to the Service, including its software, design, and branding.
+              We own all rights to the Service, including its software, design, and branding.
               Nothing in these Terms grants you any rights to use Raydar's intellectual property other
               than to use the Service as intended.
             </p>
@@ -205,11 +206,6 @@ export default function TermsPage() {
             <p>
               These Terms are governed by the laws of Rwanda. Any dispute arising from these Terms shall
               be subject to the exclusive jurisdiction of the courts of Rwanda.
-            </p>
-            <p>
-              Nothing in these Terms limits any statutory rights you may have under GDPR (if you are in
-              the EU or UK) or the CCPA (if you are a California resident). Those rights apply regardless
-              of this governing law clause.
             </p>
           </section>
 
