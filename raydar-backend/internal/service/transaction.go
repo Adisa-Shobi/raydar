@@ -527,7 +527,7 @@ func (s *TransactionService) NotifyScanComplete(ctx context.Context, userID, job
 	}
 	if err := s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
 		UserID:   userID,
-		Category: domain.CategoryAccount,
+		Category: domain.CategoryUpdates,
 		Title:    "Scan complete",
 		Body:     body,
 		Data: map[string]string{

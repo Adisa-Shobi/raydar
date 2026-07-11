@@ -298,8 +298,8 @@ func TestNewScanProcessor_DispatchesCompletionAndInvalidatesCache(t *testing.T) 
 		t.Fatalf("expected exactly 1 completion notification, got %d", got)
 	}
 	last := prov.last()
-	if last.Category != domain.CategoryAccount {
-		t.Errorf("category = %q, want %q", last.Category, domain.CategoryAccount)
+	if last.Category != domain.CategoryUpdates {
+		t.Errorf("category = %q, want %q", last.Category, domain.CategoryUpdates)
 	}
 	if last.DedupKey == "" {
 		t.Error("expected a non-empty dedup key so a retry can't double-send")

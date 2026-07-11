@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"regexp"
 
 	"time"
 
@@ -152,6 +153,8 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 		return err
 	}
 
+	redactedBody = maskForwardedRecipients(msg.Body, redactedBody, &meta)
+
 	var receivedAt *time.Time
 	if !msg.ReceivedAt.IsZero() {
 		t := msg.ReceivedAt
@@ -192,6 +195,28 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 	s.logger.InfoContext(ctx, "forwarded email attached to intent",
 		"intent_id", intent.ID, "message_id", msg.MessageID)
 	return nil
+}
+
+// maskForwardedRecipients masks every occurrence of the forwarded message's
+// To: recipient(s) — the contributor's own address, not the bank's — in the
+// already-redacted body, and records the count in meta. The bank's From
+// address is extracted separately and deliberately left untouched.
+func maskForwardedRecipients(plainBody, redactedBody string, meta *domain.RedactionMetadata) string {
+	for _, recipient := range ExtractForwardedRecipients(plainBody) {
+		re := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(recipient) + `\b`)
+		n := 0
+		redactedBody = re.ReplaceAllStringFunc(redactedBody, func(string) string {
+			n++
+			return maskEmail(recipient)
+		})
+		if n > 0 {
+			meta.Counts["RECIPIENT_EMAIL"] += n
+		}
+	}
+	if _, ok := meta.Counts["RECIPIENT_EMAIL"]; ok {
+		meta.Rules = sortedKeys(meta.Counts)
+	}
+	return redactedBody
 }
 
 // HasActiveIntent reports whether the user has a live awaiting_forward intent.
