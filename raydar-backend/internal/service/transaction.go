@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/middleware/rls"
+	"github.com/shobi/raydar-backend/internal/money"
 	"github.com/shobi/raydar-backend/internal/repository/currency"
 	"github.com/shobi/raydar-backend/internal/repository/merchant"
 	"github.com/shobi/raydar-backend/internal/repository/transaction"
@@ -283,13 +285,30 @@ func (s *TransactionService) ListTransactionReview(ctx context.Context, userID, 
 	return lr.items, hasMore, cr.count, nil
 }
 
+// largeTransactionMaxAge bounds how old a transaction can be and still
+// trigger a large-txn alert. Live sync and the fallback sweep can surface a
+// delayed email days after the fact; without this guard, that stale message
+// reads as "a transaction was just recorded" about spending the user already
+// knows about, which breaks the "this just happened" contract the alert makes.
+const largeTransactionMaxAge = 72 * time.Hour
+
 // CheckLargeTransaction sends a push notification if the transaction amount
 // exceeds the user's configured threshold. Best-effort: errors are logged, never returned.
+// Debit-only: a large credit (salary, refund, transfer in) isn't spending,
+// so it doesn't belong in a spend alert.
 func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID string, txn *domain.Transaction) {
 	if s.notificationSvc == nil {
 		return
 	}
 	log := s.logger.With("user_id", userID, "txn_id", txn.ID)
+
+	if txn.TransactionType != domain.TxTypeDebit {
+		return
+	}
+
+	if time.Since(txn.TransactionDate) > largeTransactionMaxAge {
+		return
+	}
 
 	if s.accessGate != nil && !s.accessGate.CanAccess(ctx, userID, access.PlusBudgetAlerts) {
 		return
@@ -315,7 +334,7 @@ func (s *TransactionService) CheckLargeTransaction(ctx context.Context, userID s
 		return
 	}
 
-	body := fmt.Sprintf("A transaction of %s %s was recorded", convertedAmount.StringFixed(2), settings.BaseCurrency)
+	body := fmt.Sprintf("A transaction of %s was recorded", money.FormatDisplay(*convertedAmount, settings.BaseCurrency))
 	if txn.MerchantName != nil && *txn.MerchantName != "" {
 		body += " at " + *txn.MerchantName
 	}
@@ -365,6 +384,12 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 
 	var convertedAmount *decimal.Decimal
 	if !forceColdStart {
+		// Mirrors SumByCurrency's SQL CASE (debit +amount, reversal -amount,
+		// credit excluded): a credit is money in, not spending, so it neither
+		// moves the monthly total nor can trigger a spend alert.
+		if txn.TransactionType != domain.TxTypeDebit && txn.TransactionType != domain.TxTypeReversal {
+			return
+		}
 		convertedAmount = s.convertToBase(ctx, txn.Amount, txn.OriginalCurrency, settings.BaseCurrency)
 		if convertedAmount == nil {
 			return
@@ -441,8 +466,12 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		// Concurrent process re-seeded after our Delete — use fresh total directly.
 		newTotal = cachedTotal
 	} else {
+		delta := *convertedAmount
+		if txn.TransactionType == domain.TxTypeReversal {
+			delta = delta.Neg()
+		}
 		var addErr error
-		newTotal, addErr = s.spendingTracker.Add(ctx, userID, baseCurrency, month, *convertedAmount, dp)
+		newTotal, addErr = s.spendingTracker.Add(ctx, userID, baseCurrency, month, delta, dp)
 		if addErr != nil {
 			log.WarnContext(ctx, "failed to add to spending total", "error", addErr)
 			return
@@ -465,7 +494,7 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		UserID:   userID,
 		Category: domain.CategoryMonthlySpending,
 		Title:    "Monthly Spending Alert",
-		Body:     fmt.Sprintf("You've spent %s of your %s %s monthly limit (%.0f%%)", newTotal.StringFixed(2), limit.StringFixed(2), baseCurrency, percentage),
+		Body:     fmt.Sprintf("You've spent %s of your %s monthly limit (%.0f%%)", money.FormatDisplay(newTotal, baseCurrency), money.FormatDisplay(limit, baseCurrency), percentage),
 		Data: map[string]string{
 			"type":  "monthly_spending",
 			"total": newTotal.StringFixed(2),
@@ -476,6 +505,64 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		DedupKey: fmt.Sprintf("raydar:monthly_alert:%s:%s:%s", userID, month, level),
 	}); err != nil {
 		s.logger.WarnContext(ctx, "monthly spending notification dispatch failed", "user_id", userID, "error", err)
+	}
+}
+
+// NotifyScanComplete sends the single post-scan notification that replaces
+// the per-transaction alerts suppressed during a backfill scan (onboarding /
+// adding a new datasource): a light summary, not an alarm, since everything
+// it describes already happened. jobID makes the DedupKey stable per scan so
+// an asynq retry can't double-send.
+func (s *TransactionService) NotifyScanComplete(ctx context.Context, userID, jobID string, count int) {
+	if s.notificationSvc == nil {
+		return
+	}
+	body := "No new transactions found."
+	if count > 0 {
+		noun := "transaction"
+		if count != 1 {
+			noun = "transactions"
+		}
+		body = fmt.Sprintf("Imported %d %s", count, noun)
+	}
+	if err := s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
+		UserID:   userID,
+		Category: domain.CategoryAccount,
+		Title:    "Scan complete",
+		Body:     body,
+		Data: map[string]string{
+			"type":  "scan_complete",
+			"count": strconv.Itoa(count),
+			"route": "/dashboard",
+		},
+		DedupKey: fmt.Sprintf("raydar:scan_complete:%s", jobID),
+	}); err != nil {
+		s.logger.WarnContext(ctx, "scan complete notification dispatch failed", "user_id", userID, "error", err)
+	}
+}
+
+// InvalidateCurrentMonthSpend clears the cached current-month spending total
+// so the next live transaction reseeds it from SQL (via SumByCurrency, which
+// will now include any current-month transactions the scan just imported).
+// Deliberately doesn't reuse CheckMonthlySpending(forceColdStart=true): that
+// reseeds AND evaluates the threshold, which would fire a spend alert about
+// spending the user already knows about.
+func (s *TransactionService) InvalidateCurrentMonthSpend(ctx context.Context, userID string) {
+	if s.spendingTracker == nil {
+		return
+	}
+	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+	if provErr != nil {
+		s.logger.WarnContext(ctx, "failed to get user settings for spend cache invalidation", "user_id", userID, "error", provErr)
+		return
+	}
+	loc, locErr := time.LoadLocation(settings.Timezone)
+	if locErr != nil {
+		loc = time.UTC
+	}
+	month := time.Now().In(loc).Format("2006-01")
+	if err := s.spendingTracker.Delete(ctx, userID, settings.BaseCurrency, month); err != nil {
+		s.logger.WarnContext(ctx, "failed to invalidate spending cache", "user_id", userID, "error", err)
 	}
 }
 
