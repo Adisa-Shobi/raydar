@@ -2,17 +2,12 @@ package service
 
 import (
 	"bytes"
-	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/text/unicode/norm"
-)
-
-var (
-	// zeroWidthRegex matches common zero-width spaces and invisible control characters.
-	zeroWidthRegex = regexp.MustCompile(`[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\x{200b}-\x{200f}\x{feff}]`)
 )
 
 const maxDepth = 1000
@@ -52,8 +47,13 @@ func NormalizeForNLP(text string) string {
 	// Apply NFKC normalization
 	text = norm.NFKC.String(text)
 
-	// Strip invisible control characters
-	text = zeroWidthRegex.ReplaceAllString(text, "")
+	// Strip invisible control characters (keep Graphic characters and whitespace)
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsGraphic(r) || unicode.IsSpace(r) {
+			return r
+		}
+		return -1
+	}, text)
 
 	// Sanitize pipes
 	text = strings.ReplaceAll(text, "|", "-")
