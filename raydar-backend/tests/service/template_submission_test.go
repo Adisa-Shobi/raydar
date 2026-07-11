@@ -109,6 +109,90 @@ func TestAttachForward_MatchesActiveIntent(t *testing.T) {
 	}
 }
 
+// TestAttachForward_RedactsRecipientKeepsSender pins the distinction between
+// the bank's From address (kept — admins need it) and the contributor's own
+// To address (their PII — must be masked).
+func TestAttachForward_RedactsRecipientKeepsSender(t *testing.T) {
+	repo := tsubrepo.New()
+	svc := newSvc(repo)
+	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
+		BankName: "Equity Bank", TransactionType: "debit",
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		From:      "alerts@equitybank.co.ke",
+		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
+		Body: "---------- Forwarded message ---------\n" +
+			"From: Equity Bank <alerts@equitybank.co.ke>\n" +
+			"To: John Doe <john@personal.com>\n" +
+			"Hi John, your account 0123456789 was debited KES 1,200.00\n" +
+			"cc notjohn@personal.com for questions",
+	}
+	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
+		t.Fatalf("AttachForward err: %v", err)
+	}
+
+	got, provErr := svc.Get(context.Background(), "user-1", sub.ID)
+	if provErr != nil {
+		t.Fatalf("Get err: %+v", provErr)
+	}
+	body := got.Emails[0].Body
+	if strings.Contains(body, "<john@personal.com>") {
+		t.Fatalf("recipient email leaked: %q", body)
+	}
+	if !strings.Contains(body, "alerts@equitybank.co.ke") {
+		t.Fatalf("bank sender address should survive (admin needs it): %q", body)
+	}
+	if !strings.Contains(body, "KES 1,200.00") {
+		t.Fatalf("amount was redacted but should survive: %q", body)
+	}
+	if !strings.Contains(body, "notjohn@personal.com") {
+		t.Fatalf("unrelated address containing the recipient as a substring should survive intact: %q", body)
+	}
+	if got.Emails[0].RedactionMetadata.Counts["RECIPIENT_EMAIL"] != 1 {
+		t.Fatalf("expected RECIPIENT_EMAIL count 1, got metadata %+v", got.Emails[0].RedactionMetadata)
+	}
+}
+
+// TestAttachForward_RedactsRecipientRegardlessOfCase pins that masking is
+// case-insensitive: the To: header and any other occurrence of the same
+// address elsewhere in the body may differ in case (email addresses are
+// case-insensitive) and must all be caught.
+func TestAttachForward_RedactsRecipientRegardlessOfCase(t *testing.T) {
+	repo := tsubrepo.New()
+	svc := newSvc(repo)
+	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
+		BankName: "Equity Bank", TransactionType: "debit",
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		From:      "alerts@equitybank.co.ke",
+		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
+		Body: "---------- Forwarded message ---------\n" +
+			"From: Equity Bank <alerts@equitybank.co.ke>\n" +
+			"To: <JOHN@PERSONAL.COM>\n" +
+			"Hi John, your account 0123456789 was debited KES 1,200.00\n" +
+			"Regards, sent from john@personal.com",
+	}
+	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
+		t.Fatalf("AttachForward err: %v", err)
+	}
+
+	got, provErr := svc.Get(context.Background(), "user-1", sub.ID)
+	if provErr != nil {
+		t.Fatalf("Get err: %+v", provErr)
+	}
+	body := got.Emails[0].Body
+	if strings.Contains(strings.ToLower(body), "john@personal.com") {
+		t.Fatalf("recipient email leaked in some case variant: %q", body)
+	}
+	if got.Emails[0].RedactionMetadata.Counts["RECIPIENT_EMAIL"] != 2 {
+		t.Fatalf("expected RECIPIENT_EMAIL count 2 (header + signature occurrence), got metadata %+v", got.Emails[0].RedactionMetadata)
+	}
+}
+
 func TestAttachForward_DedupGate(t *testing.T) {
 	subRepo := tsubrepo.New()
 	tplRepo := newMockTplRepo()
