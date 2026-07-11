@@ -140,9 +140,10 @@ func applyRedactionsToAST(mappings []NodeMapping, cleanText string, entities []d
 			overlapStart := max(m.Start, startIdx)
 			overlapEnd := min(m.End, endIdx)
 			
-			// Safety bounds check
-			if overlapStart < overlapEnd && overlapEnd <= len(cleanText) {
-				overlappingSubStr := cleanText[overlapStart:overlapEnd]
+			// Safety bounds check. Since mappings use rune offsets, slice the text as runes.
+			runes := []rune(cleanText)
+			if overlapStart < overlapEnd && overlapEnd <= len(runes) {
+				overlappingSubStr := string(runes[overlapStart:overlapEnd])
 				
 				// Ensure it's not a generic whitespace boundary that got caught
 				if strings.TrimSpace(overlappingSubStr) != "" {

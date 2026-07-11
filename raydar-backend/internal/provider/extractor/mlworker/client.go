@@ -31,7 +31,10 @@ const ProviderName = "mlworker"
 const maxErrBodyBytes = 4096
 
 // defaultConcurrency is used when Config.Concurrency is unset.
-const defaultConcurrency = 4
+// We default to 1 because the ML worker uses a threading lock and processes
+// one request at a time using all CPU cores. Sending multiple concurrent requests
+// leads to connection blocking and thread starvation.
+const defaultConcurrency = 1
 
 type client struct {
 	baseURL    string
@@ -177,41 +180,77 @@ func (c *client) doPost(ctx context.Context, op, endpoint string, reqBody, dst a
 	return lastErr
 }
 
-// doPostAttempt performs a single POST attempt. The concurrency semaphore is
-// acquired only for the duration of this attempt (not the backoff waits
-// between retries in doPost), so a slow/unavailable ml-worker can't tie up a
-// concurrency slot for the entire multi-attempt retry window.
+// doPostAttempt performs a single POST attempt. It isolates the concurrency slot
+// acquisition, HTTP execution, and response decoding into modular steps.
 func (c *client) doPostAttempt(ctx context.Context, op, url string, body []byte, attempt int, dst any) *domain.ProviderError {
-	if err := c.sem.Acquire(ctx, 1); err != nil {
+	if err := c.acquireConcurrencySlot(ctx, op); err != nil {
+		return err
+	}
+	defer c.sem.Release(1)
+
+	resp, reqErr := c.executeHTTPRequest(ctx, op, url, body, attempt)
+	if reqErr != nil {
+		return reqErr
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+
+	if err := c.handleHTTPStatus(ctx, op, resp); err != nil {
+		return err
+	}
+
+	return c.decodeJSONResponse(ctx, op, resp, dst)
+}
+
+// acquireConcurrencySlot attempts to acquire the semaphore with a strict fail-fast timeout.
+// This prevents background ingestion workers from indefinitely blocking when the ML worker is busy.
+func (c *client) acquireConcurrencySlot(ctx context.Context, op string) *domain.ProviderError {
+	// Fail-fast timeout: Do not block for longer than 5 seconds.
+	acquireCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if err := c.sem.Acquire(acquireCtx, 1); err != nil {
 		c.logger.WarnContext(ctx, "ml-worker request aborted waiting for concurrency slot",
 			"operation", op, "error", err.Error())
 		return domain.NewUnavailableError(ProviderName, op, fmt.Errorf("acquire concurrency slot: %w", err))
 	}
-	defer c.sem.Release(1)
+	return nil
+}
 
+// executeHTTPRequest builds and sends the POST request to the ML worker.
+func (c *client) executeHTTPRequest(ctx context.Context, op, url string, body []byte, attempt int) (*http.Response, *domain.ProviderError) {
 	c.logger.DebugContext(ctx, "ml-worker request starting",
 		"operation", op,
 		"url", url,
 		"attempt", attempt,
 		"request_size_bytes", len(body))
 
-	req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if reqErr != nil {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
 		c.logger.ErrorContext(ctx, "ml-worker request creation failed",
-			"operation", op, "url", url, "error", reqErr.Error())
-		return domain.NewInternalError(ProviderName, op, fmt.Errorf("create request: %w", reqErr))
+			"operation", op, "url", url, "error", err.Error())
+		return nil, domain.NewInternalError(ProviderName, op, fmt.Errorf("create request: %w", err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Internal-Token", c.token)
 
-	resp, doErr := c.httpClient.Do(req)
-	if doErr != nil {
-		return domain.NewUnavailableError(ProviderName, op, fmt.Errorf("request failed: %w", doErr))
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, domain.NewUnavailableError(ProviderName, op, fmt.Errorf("request failed: %w", err))
 	}
 
+	return resp, nil
+}
+
+// handleHTTPStatus processes the HTTP status code, converting errors into domain ProviderErrors.
+func (c *client) handleHTTPStatus(ctx context.Context, op string, resp *http.Response) *domain.ProviderError {
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrBodyBytes))
 	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrBodyBytes))
-		_ = resp.Body.Close()
 		if resp.StatusCode == http.StatusTooManyRequests {
 			return domain.NewRateLimitedError(ProviderName, op,
 				fmt.Errorf("ml-worker returned %d: %s", resp.StatusCode, raw))
@@ -220,27 +259,22 @@ func (c *client) doPostAttempt(ctx context.Context, op, url string, body []byte,
 			fmt.Errorf("ml-worker returned %d: %s", resp.StatusCode, raw))
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrBodyBytes))
-		_ = resp.Body.Close()
-		c.logger.WarnContext(ctx, "ml-worker returned non-200 status",
-			"operation", op,
-			"status_code", resp.StatusCode,
-			"response_body", string(raw))
-		return domain.NewInternalError(ProviderName, op,
-			fmt.Errorf("ml-worker returned %d: %s", resp.StatusCode, raw))
-	}
+	c.logger.WarnContext(ctx, "ml-worker returned non-200 status",
+		"operation", op,
+		"status_code", resp.StatusCode,
+		"response_body", string(raw))
+	return domain.NewInternalError(ProviderName, op,
+		fmt.Errorf("ml-worker returned %d: %s", resp.StatusCode, raw))
+}
 
-	decodeErr := json.NewDecoder(resp.Body).Decode(dst)
-	_ = resp.Body.Close()
-	if decodeErr != nil {
+// decodeJSONResponse parses the JSON body into the destination struct.
+func (c *client) decodeJSONResponse(ctx context.Context, op string, resp *http.Response, dst any) *domain.ProviderError {
+	if err := json.NewDecoder(resp.Body).Decode(dst); err != nil {
 		c.logger.ErrorContext(ctx, "ml-worker response decode failed",
-			"operation", op,
-			"error", decodeErr.Error())
-		return domain.NewInternalError(ProviderName, op, fmt.Errorf("parse response: %w", decodeErr))
+			"operation", op, "error", err.Error())
+		return domain.NewInternalError(ProviderName, op, fmt.Errorf("parse response: %w", err))
 	}
 
-	c.logger.DebugContext(ctx, "ml-worker request succeeded",
-		"operation", op, "attempt", attempt)
+	c.logger.DebugContext(ctx, "ml-worker request succeeded", "operation", op)
 	return nil
 }

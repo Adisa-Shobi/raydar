@@ -89,6 +89,7 @@ type categoryLookup struct {
 type currencyLookup struct {
 	byLabel       map[string]string // uppercased code or symbol -> canonical code; ambiguous symbols shared by >1 currency are omitted
 	decimalPlaces map[string]int    // canonical code -> minor-unit decimal places (USD=2, JPY=0, KWD=3, ...)
+	allSymbols    []string          // all known symbols and codes (including ambiguous ones) for the heuristic
 }
 
 // NewTransactionParser creates a new ML-driven transaction parser.
@@ -122,6 +123,13 @@ func (p *TransactionParser) ParseTransaction(ctx context.Context, messageID, ema
 	}
 
 	_, cleanText, _ := CleanForNLP(emailBody)
+
+	// Ultra-conservative heuristic: if it lacks either digits or a currency symbol/code,
+	// it's mathematically impossible for it to be a valid transaction per our schema.
+	if !IsLikelyTransaction(cleanText, curLookup) {
+		p.logger.DebugContext(ctx, "skipping ml extraction: email failed transaction heuristics", "message_id", messageID)
+		return nil, fmt.Errorf("email failed fast heuristics: likely marketing or spam")
+	}
 
 	p.logger.DebugContext(ctx, "ml extraction request", "message_id", messageID, "text", cleanText)
 
@@ -203,6 +211,8 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 	byLabel := make(map[string]string, len(currencies)*2)
 	decimalPlaces := make(map[string]int, len(currencies))
 	ambiguous := make(map[string]bool)
+	uniqueSymbols := make(map[string]bool)
+
 	for _, c := range currencies {
 		code := strings.ToUpper(strings.TrimSpace(c.Code))
 		if code == "" {
@@ -210,10 +220,14 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 		}
 		byLabel[code] = code
 		decimalPlaces[code] = c.DecimalPlaces
+		uniqueSymbols[code] = true
+
 		sym := strings.ToUpper(strings.TrimSpace(c.Symbol))
 		if sym == "" || sym == code {
 			continue // symbol equal to the code adds nothing beyond the code entry
 		}
+		uniqueSymbols[sym] = true
+
 		if existing, ok := byLabel[sym]; ok && existing != code {
 			ambiguous[sym] = true // e.g. "¥" is shared by JPY and CNY — can't tell which one was meant
 			continue
@@ -223,7 +237,13 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 	for sym := range ambiguous {
 		delete(byLabel, sym)
 	}
-	p.curLookup = currencyLookup{byLabel: byLabel, decimalPlaces: decimalPlaces}
+	
+	allSymbols := make([]string, 0, len(uniqueSymbols))
+	for sym := range uniqueSymbols {
+		allSymbols = append(allSymbols, sym)
+	}
+
+	p.curLookup = currencyLookup{byLabel: byLabel, decimalPlaces: decimalPlaces, allSymbols: allSymbols}
 	return p.curLookup
 }
 

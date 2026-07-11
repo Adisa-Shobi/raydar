@@ -159,3 +159,38 @@ func TestClient_ConcurrencySlotFreedDuringBackoff(t *testing.T) {
 	assert.Less(t, elapsed, 300*time.Millisecond,
 		"second request should acquire the freed slot during the first request's backoff, not wait out its whole retry sequence")
 }
+
+func TestClient_SemaphoreTimeout_ReturnsTransientError(t *testing.T) {
+	// A server that hangs until instructed to stop, to lock the single concurrency slot
+	blockCh := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-blockCh
+	}))
+	defer srv.Close()
+	defer close(blockCh) // Ensure the hanging request is released on test end
+
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	client, err := mlworker.New(mlworker.Config{BaseURL: srv.URL, Token: "token", Concurrency: 1}, logger)
+	require.NoError(t, err)
+
+	// Occupy the only slot
+	go func() {
+		_, _ = client.ExtractStructured(context.Background(), "text", nil, nil)
+	}()
+
+	// Give the goroutine time to acquire the semaphore
+	time.Sleep(50 * time.Millisecond)
+
+	// Pass a very small context timeout.
+	// The semaphore acquire will fail, and doWithRetries will attempt to sleep but immediately
+	// abort because the context is already done.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	
+	_, pErr := client.ExtractStructured(ctx, "text2", nil, nil)
+	
+	require.NotNil(t, pErr)
+	assert.Equal(t, domain.ErrUnavailable, pErr.Kind, "semaphore acquisition timeout must be a transient error so the worker retries it")
+	assert.True(t, pErr.Retryable, "must be retryable")
+	assert.Contains(t, pErr.Cause.Error(), "context deadline exceeded")
+}

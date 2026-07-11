@@ -90,3 +90,26 @@ func TestNodeMappingAlignmentWithTrimSpace(t *testing.T) {
 	// 2nd mapping should slice exactly to "World"
 	assert.Equal(t, "World", result[mappings[1].Start:mappings[1].End])
 }
+
+func TestNLPBuffer_RuneLength(t *testing.T) {
+	// Verifies that nlpBuffer returns lengths in runes rather than bytes.
+	htmlStr := "<div>👋 John</div>"
+	
+	_, result, mappings := CleanForNLP(htmlStr)
+	
+	// Result should be "👋 John"
+	assert.Equal(t, "👋 John", result)
+	
+	// Mappings should represent character offsets in the rune array.
+	require.Len(t, mappings, 1)
+	
+	// Start is 0.
+	assert.Equal(t, 0, mappings[0].Start)
+	
+	// Length in runes is 6 (1 for emoji, 1 for space, 4 for John).
+	assert.Equal(t, 6, mappings[0].End)
+	
+	// Convert rune offsets back to substring safely.
+	runes := []rune(result)
+	assert.Equal(t, "👋 John", string(runes[mappings[0].Start:mappings[0].End]))
+}

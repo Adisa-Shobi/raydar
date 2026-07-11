@@ -169,3 +169,27 @@ func TestMLRedactor_WhitespaceAgnostic(t *testing.T) {
 	assert.Equal(t, "Hello [NAME]. Meet [NAME] and [NAME].", redacted)
 	assert.Equal(t, map[string]int{"NAME": 3}, meta.Counts)
 }
+
+func TestMLRedactor_EmojiOffset(t *testing.T) {
+	fakeExt := &extractorprov.Fake{
+		ExtractEntitiesFn: func(ctx context.Context, text string, labels map[string]string) ([]domain.ExtractedEntity, *domain.ProviderError) {
+			// Buffer: "👋 John Doe"
+			// The waving hand emoji "👋" requires 4 bytes in UTF-8, but 1 rune in Go.
+			// Text slicing by the ML model operates on characters, not bytes.
+			// '👋' is at index 0. ' ' is at index 1. "John Doe" is at index 2 to 10.
+			return []domain.ExtractedEntity{
+				{Text: "John Doe", Start: 2, End: 10},
+			}, nil
+		},
+	}
+
+	mlRedactor := service.NewMLPIIRedactor(fakeExt)
+
+	text := "👋 John Doe"
+	redacted, meta, err := mlRedactor.Redact(context.Background(), text)
+
+	require.NoError(t, err)
+	// Ensures offset slicing matches character length rather than byte length.
+	assert.Equal(t, "👋 [NAME]", redacted)
+	assert.Equal(t, map[string]int{"NAME": 1}, meta.Counts)
+}

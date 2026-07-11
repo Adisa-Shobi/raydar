@@ -92,7 +92,7 @@ func TestTransactionParser_AmountWithCurrencySymbols(t *testing.T) {
 			}
 
 			parser := service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-			tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent money", recentTxnTime)
+			tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent 1 USD", recentTxnTime)
 
 			require.NoError(t, err)
 			assert.True(t, tx.Amount.Equal(decimal.NewFromFloat(tc.want)), "Amount = %v, want %v", tx.Amount, tc.want)
@@ -118,7 +118,7 @@ func TestTransactionParser_UnparseableAmountErrorIncludesRawValue(t *testing.T) 
 	}
 
 	parser := service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent money", recentTxnTime)
+	tx, err := parser.ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 
 	require.Error(t, err)
 	assert.Nil(t, tx)
@@ -181,7 +181,7 @@ func TestTransactionParser_AmountDecimalPlacesPerCurrency(t *testing.T) {
 				},
 			}
 			parser := service.NewTransactionParser(fakeExt, nil, curService, slog.New(slog.NewTextHandler(io.Discard, nil)))
-			tx, err := parser.ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+			tx, err := parser.ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 
 			require.NoError(t, err)
 			assert.True(t, tx.Amount.Equal(decimal.NewFromFloat(tc.want)), "Amount = %v, want %v", tx.Amount, tc.want)
@@ -220,31 +220,31 @@ func TestTransactionParser_CurrencyValidation(t *testing.T) {
 	}
 
 	t.Run("known code passes through", func(t *testing.T) {
-		tx, err := newParser("usd").ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+		tx, err := newParser("usd").ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 		require.NoError(t, err)
 		assert.Equal(t, "USD", tx.Currency)
 	})
 
 	t.Run("unsupported code is rejected", func(t *testing.T) {
-		_, err := newParser("XYZ").ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+		_, err := newParser("XYZ").ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "currency")
 	})
 
 	t.Run("symbol resolves to its code", func(t *testing.T) {
-		tx, err := newParser("$").ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+		tx, err := newParser("$").ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 		require.NoError(t, err)
 		assert.Equal(t, "USD", tx.Currency)
 	})
 
 	t.Run("symbol matching is case-insensitive", func(t *testing.T) {
-		tx, err := newParser("ksh").ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+		tx, err := newParser("ksh").ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 		require.NoError(t, err)
 		assert.Equal(t, "KES", tx.Currency)
 	})
 
 	t.Run("symbol shared by multiple currencies is rejected", func(t *testing.T) {
-		_, err := newParser("¥").ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+		_, err := newParser("¥").ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "currency")
 	})
@@ -349,32 +349,32 @@ func TestTransactionParser_TransactionDateFallback(t *testing.T) {
 	}
 
 	t.Run("missing date falls back to email received time", func(t *testing.T) {
-		tx, err := newParser(nil).ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+		tx, err := newParser(nil).ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 		require.NoError(t, err)
 		assert.WithinDuration(t, recentTxnTime, tx.TransactionDate, time.Second)
 	})
 
 	t.Run("empty date falls back to email received time", func(t *testing.T) {
-		tx, err := newParser("").ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+		tx, err := newParser("").ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 		require.NoError(t, err)
 		assert.WithinDuration(t, recentTxnTime, tx.TransactionDate, time.Second)
 	})
 
 	t.Run("unparseable date falls back to email received time", func(t *testing.T) {
-		tx, err := newParser("not a date").ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+		tx, err := newParser("not a date").ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 		require.NoError(t, err)
 		assert.WithinDuration(t, recentTxnTime, tx.TransactionDate, time.Second)
 	})
 
 	t.Run("valid model date takes precedence over email received time", func(t *testing.T) {
 		modelDate := recentTxnTime.Add(-48 * time.Hour)
-		tx, err := newParser(modelDate.Format(time.RFC3339)).ParseTransaction(context.Background(), "msg1", "text", recentTxnTime)
+		tx, err := newParser(modelDate.Format(time.RFC3339)).ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 		require.NoError(t, err)
 		assert.WithinDuration(t, modelDate, tx.TransactionDate, time.Second)
 	})
 
 	t.Run("missing date and zero email time is rejected", func(t *testing.T) {
-		_, err := newParser(nil).ParseTransaction(context.Background(), "msg1", "text", time.Time{})
+		_, err := newParser(nil).ParseTransaction(context.Background(), "msg1", "1 USD", time.Time{})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "transaction_date")
 	})
