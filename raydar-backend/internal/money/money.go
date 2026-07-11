@@ -5,7 +5,6 @@ package money
 import (
 	"strings"
 
-	"github.com/bojanz/currency"
 	"github.com/shopspring/decimal"
 )
 
@@ -42,27 +41,4 @@ func Format(d decimal.Decimal, decimalPlaces int32) string {
 // Rate is a ratio, not money, so it stays float64.
 func Convert(amount decimal.Decimal, rate float64, decimalPlaces int32) decimal.Decimal {
 	return amount.Mul(decimal.NewFromFloat(rate)).Round(decimalPlaces)
-}
-
-// displayLocale fixes symbol placement, grouping, and decimal separator for
-// FormatDisplay. The app has no per-user locale setting today, so this
-// matches the US-style formatting already used elsewhere (e.g. dashboard tiles).
-var displayLocale = currency.NewLocale("en-US")
-
-// FormatDisplay renders amount as human-readable copy for notification/UI
-// text — e.g. FormatDisplay(1234.5, "USD") -> "$1,234.50",
-// FormatDisplay(1234, "JPY") -> "¥1,234". Delegates symbol placement,
-// digit grouping, and per-currency decimal places (JPY=0, BHD=3, ...) to
-// bojanz/currency's CLDR data instead of hand-rolled formatting, and stays
-// off float64 the whole way: the decimal.Decimal's exact string goes
-// straight into an apd-backed currency.Amount.
-// Falls back to a plain "<amount> <code>" string for an unrecognized
-// currency code, so a formatting edge case never blocks a notification.
-func FormatDisplay(d decimal.Decimal, currencyCode string) string {
-	amt, err := currency.NewAmount(d.String(), currencyCode)
-	if err != nil {
-		return d.StringFixed(2) + " " + currencyCode
-	}
-	amt = amt.Round()
-	return currency.NewFormatter(displayLocale).Format(amt)
 }
