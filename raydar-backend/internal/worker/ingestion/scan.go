@@ -14,7 +14,7 @@ import (
 type accountWork struct {
 	providerName  string
 	provider      email.EmailProvider
-	accessToken   string
+	tokenSource   *TokenSource
 	messages      []domain.EmailMessage
 	configByEmail map[string]domain.SenderConfiguration
 }
@@ -66,10 +66,17 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 				continue
 			}
 
-			accessToken, provErr := s.oauthSvc.GetAccessToken(ctx, userID, p.OAuthProvider(), false)
-			if provErr != nil {
+			ts, tsErr := NewTokenSource(ctx, s.oauthSvc, userID, p.OAuthProvider())
+			if tsErr != nil {
+				log.ErrorContext(ctx, "failed to initialize token source",
+					"provider", emailProvName, "error", tsErr)
+				continue
+			}
+
+			token, err := ts.Token(ctx, false)
+			if err != nil {
 				log.ErrorContext(ctx, "failed to get access token",
-					"provider", emailProvName, "error", provErr)
+					"provider", emailProvName, "error", err)
 				continue
 			}
 
@@ -87,7 +94,7 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 				continue
 			}
 
-			messages, listErr := p.ListMessages(ctx, accessToken, query, scanMaxMessages)
+			messages, listErr := p.ListMessages(ctx, token, query, scanMaxMessages)
 			if listErr != nil {
 				log.ErrorContext(ctx, "failed to list messages",
 					"provider", emailProvName, "error", listErr)
@@ -101,7 +108,7 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 			work = append(work, accountWork{
 				providerName:  emailProvName,
 				provider:      p,
-				accessToken:   accessToken,
+				tokenSource:   ts,
 				messages:      messages,
 				configByEmail: configByEmail,
 			})
@@ -163,7 +170,7 @@ func (s *Service) processWork(ctx context.Context, userID string, syncPoint time
 				progress(pct, map[string]any{"processed": transactionsCreated})
 			}
 
-			_, err := s.processMessages(ctx, log, userID, w.provider, w.accessToken, chunk, w.configByEmail, messageCallback)
+			_, err := s.processMessages(ctx, log, userID, w.provider, w.tokenSource, chunk, w.configByEmail, messageCallback)
 			if err != nil {
 				accountFailed = true
 				if firstRetryErr == nil {
