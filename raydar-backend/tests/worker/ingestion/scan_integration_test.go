@@ -150,7 +150,7 @@ func TestRunScan_OneAccountFailingTransientlyDoesNotRollBackAnother(t *testing.T
 		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
 			return &domain.EmailMessage{
 				MessageID: id, From: "biller@example.com",
-				Subject: "receipt", Body: "some receipt body",
+				Subject: "receipt", Body: "some receipt body 50",
 				ReceivedAt: time.Now(),
 			}, nil
 		},
