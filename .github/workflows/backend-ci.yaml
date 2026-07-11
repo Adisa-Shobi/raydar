@@ -18,6 +18,7 @@ jobs:
           version: v2.12.2
 
   test:
+    needs: lint
     runs-on: ubuntu-latest
     services:
       postgres:

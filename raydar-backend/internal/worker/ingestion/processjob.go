@@ -136,7 +136,7 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		return fmt.Errorf("list messages: %s", provErr)
 	}
 
-	processed, procErr := s.processMessages(ctx, log, userID, p, tokenSource, messages, configByEmail, nil, true)
+	processed, procErr := s.processMessages(ctx, log, userID, p, tokenSource, messages, configByEmail, nil)
 	log.InfoContext(ctx, "ingestion batch complete",
 		"listed", len(messages), "processed", processed)
 
@@ -290,7 +290,6 @@ func (s *Service) processMessages(
 	messages []domain.EmailMessage,
 	configByEmail map[string]domain.SenderConfiguration,
 	onMessageProcessed func(created bool),
-	dispatchAlerts bool,
 ) (int, error) {
 	var processed int
 	var firstRetryErr error
@@ -299,7 +298,7 @@ func (s *Service) processMessages(
 	canUseAI := s.accessGate != nil && s.accessGate.CanAccess(ctx, userID, access.PlusAi)
 
 	rls.RunEachInTx(ctx, s.pool, userID, messages, func(ctx context.Context, stub domain.EmailMessage) error {
-		created, err := s.processOneMessage(ctx, log, userID, p, tokenSource, stub, configByEmail, templateCache, canUseAI, dispatchAlerts)
+		created, err := s.processOneMessage(ctx, log, userID, p, tokenSource, stub, configByEmail, templateCache, canUseAI)
 		if created {
 			processed++
 		}
@@ -331,7 +330,6 @@ func (s *Service) processOneMessage(
 	configByEmail map[string]domain.SenderConfiguration,
 	templateCache map[string]*domain.ParsingTemplate,
 	canUseAI bool,
-	dispatchAlerts bool,
 ) (created bool, err error) {
 	// Short-circuit: skip fetching and parsing if already in DB
 	exists, err := s.transactionRepo.ExistsByEmailMessageID(ctx, userID, stub.MessageID)
@@ -493,7 +491,7 @@ func (s *Service) processOneMessage(
 		return false, fmt.Errorf("create transaction: %w", createErr)
 	}
 
-	if txn != nil && s.txnSvc != nil && dispatchAlerts {
+	if txn != nil && s.txnSvc != nil {
 		// Detach the tx — this message's own RunInTx commits when
 		// processOneMessage returns, before these goroutines finish. Each
 		// goroutine reopens its own user-scoped tx so the spending queries pass RLS.
