@@ -58,3 +58,81 @@ func TestExtractForwardedFrom(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractForwardedRecipients(t *testing.T) {
+	cases := []struct {
+		name  string
+		plain string
+		want  []string
+	}{
+		{
+			name:  "english",
+			plain: "---------- Forwarded message ---------\nFrom: Bank <bank@example.com>\nTo: John Doe <john@personal.com>\nSubject: Transaction\n",
+			want:  []string{"john@personal.com"},
+		},
+		{
+			name:  "german_an",
+			plain: "Begin forwarded message:\nVon: bank@example.com\nAn: john@personal.com\n",
+			want:  []string{"john@personal.com"},
+		},
+		{
+			name:  "french_a_accent",
+			plain: "---------- Message transféré ---------\nDe : bank@example.com\nÀ : john@personal.com\n",
+			want:  []string{"john@personal.com"},
+		},
+		{
+			name:  "russian_komu",
+			plain: "---------- Forwarded message ---------\nОт: bank@example.com\nКому: john@personal.com\n",
+			want:  []string{"john@personal.com"},
+		},
+		{
+			name:  "japanese",
+			plain: "---------- Forwarded message ---------\n差出人: bank@example.com\n送信先: john@personal.com\n",
+			want:  []string{"john@personal.com"},
+		},
+		{
+			name:  "swedish_till_not_shadowed_by_til",
+			plain: "---------- Vidarebefordrat meddelande ---------\nFrån: bank@example.com\nTill: john@personal.com\n",
+			want:  []string{"john@personal.com"},
+		},
+		{
+			name:  "multiple_recipients",
+			plain: "---------- Forwarded message ---------\nFrom: bank@example.com\nTo: john@personal.com, jane@personal.com\n",
+			want:  []string{"john@personal.com", "jane@personal.com"},
+		},
+		{
+			name:  "uppercase_normalized",
+			plain: "---------- Forwarded message ---------\nFrom: bank@example.com\nTo: <JOHN@PERSONAL.COM>\n",
+			want:  []string{"john@personal.com"},
+		},
+		{
+			name:  "no_marker_fallback",
+			plain: "To: john@personal.com\nSubject: Transaction",
+			want:  []string{"john@personal.com"},
+		},
+		{
+			name:  "no_to_line",
+			plain: "---------- Forwarded message ---------\nFrom: bank@example.com\nSubject: hi\n",
+			want:  nil,
+		},
+		{
+			name:  "empty_input",
+			plain: "",
+			want:  nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := service.ExtractForwardedRecipients(tc.plain)
+			if len(got) != len(tc.want) {
+				t.Fatalf("ExtractForwardedRecipients() = %v, want %v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Errorf("ExtractForwardedRecipients()[%d] = %q, want %q", i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
