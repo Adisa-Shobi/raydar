@@ -170,7 +170,7 @@ func (s *Service) processWork(ctx context.Context, userID string, syncPoint time
 				progress(pct, map[string]any{"processed": transactionsCreated})
 			}
 
-			_, err := s.processMessages(ctx, log, userID, w.provider, w.tokenSource, chunk, w.configByEmail, messageCallback)
+			_, err := s.processMessages(ctx, log, userID, w.provider, w.tokenSource, chunk, w.configByEmail, messageCallback, false)
 			if err != nil {
 				accountFailed = true
 				if firstRetryErr == nil {
