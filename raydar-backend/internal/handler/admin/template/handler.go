@@ -59,8 +59,6 @@ func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handle
 	g.Post("/:id/test", h.Test)
 }
 
-
-
 func (h *Handler) List(c *fiber.Ctx) error {
 	pp := httputil.ParsePagination(c)
 	if err := httputil.ValidateCursor(pp.Cursor); err != nil {

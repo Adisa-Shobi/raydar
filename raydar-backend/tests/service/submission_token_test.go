@@ -53,7 +53,7 @@ func TestExtractSubmissionToken(t *testing.T) {
 		{"lowercase echo", "fwd: " + strings.ToLower(tok), tok},
 		{"between words", "Your token is " + tok + " — keep safe", tok},
 		{"no match", "Just an ordinary subject", ""},
-		{"malformed", "RDR-ABC-DEFG-WXYZ", ""},               // wrong segment lengths
+		{"malformed", "RDR-ABC-DEFG-WXYZ", ""},                // wrong segment lengths
 		{"forbidden char in token", "RDR-AAA1-AAAA-AAAA", ""}, // 1 is not in base32 alphabet
 		{"too short (old 2-group format)", "RDR-AAAA-AAAA", ""},
 	}
@@ -66,4 +66,3 @@ func TestExtractSubmissionToken(t *testing.T) {
 		})
 	}
 }
-

@@ -216,4 +216,3 @@ func TestNewRejectsShortUserIDSecret(t *testing.T) {
 		})
 	}
 }
-

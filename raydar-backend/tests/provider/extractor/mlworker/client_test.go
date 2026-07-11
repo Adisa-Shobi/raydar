@@ -186,9 +186,9 @@ func TestClient_SemaphoreTimeout_ReturnsTransientError(t *testing.T) {
 	// abort because the context is already done.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	
+
 	_, pErr := client.ExtractStructured(ctx, "text2", nil, nil)
-	
+
 	require.NotNil(t, pErr)
 	assert.Equal(t, domain.ErrUnavailable, pErr.Kind, "semaphore acquisition timeout must be a transient error so the worker retries it")
 	assert.True(t, pErr.Retryable, "must be retryable")

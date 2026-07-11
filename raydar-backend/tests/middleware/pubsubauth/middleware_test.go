@@ -80,7 +80,7 @@ func TestPubSubAuth(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			app := fiber.New()
 			mw := pubsubauth.NewWithValidator("test-audience", tc.validator, discardLogger())
-			
+
 			app.Post("/test", mw, func(c *fiber.Ctx) error {
 				return c.SendStatus(http.StatusOK)
 			})

@@ -294,12 +294,11 @@ func mpesaParsingRules(t *testing.T) json.RawMessage {
 	currency := "KES"
 	rules := domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`Ksh([\d,]+\.\d{2})`),
-		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
-		DateFormats:        []string{"2/1/06"},
-		Currency:           &currency,
-	
+			Type:               "debit",
+			AmountPattern:      ptr(`Ksh([\d,]+\.\d{2})`),
+			MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
+			DateFormats:        []string{"2/1/06"},
+			Currency:           &currency,
 		}},
 	}
 	b, err := json.Marshal(rules)
@@ -1553,7 +1552,7 @@ func TestProcessJob_TransientAIFailure_CountErrorRetriesInsteadOfDropping(t *tes
 			return nil, domain.NewUnavailableError("mlworker", "extract_structured", fmt.Errorf("timeout"))
 		},
 	}
-	txnParser := service.NewTransactionParser(extProv, nil, nil, discardLogger())
+	txnParser := service.NewTransactionParser(extProv, nil, nil, discardLogger(), nil)
 	gate := access.NewAccessGate(nil, "", nil, discardLogger())
 
 	svc := ingestion.NewService(
@@ -1608,7 +1607,7 @@ func TestProcessJob_TransientAIFailure_CapsRetriesThenAdvances(t *testing.T) {
 			return nil, domain.NewUnavailableError("mlworker", "extract_structured", fmt.Errorf("timeout"))
 		},
 	}
-	txnParser := service.NewTransactionParser(extProv, nil, nil, discardLogger())
+	txnParser := service.NewTransactionParser(extProv, nil, nil, discardLogger(), nil)
 	gate := access.NewAccessGate(nil, "", nil, discardLogger())
 
 	svc := ingestion.NewService(

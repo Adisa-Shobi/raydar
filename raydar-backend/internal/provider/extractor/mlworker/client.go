@@ -19,9 +19,9 @@ import (
 )
 
 type Config struct {
-	BaseURL string
-	Token   string
-	Timeout time.Duration
+	BaseURL     string
+	Token       string
+	Timeout     time.Duration
 	Concurrency int64
 }
 

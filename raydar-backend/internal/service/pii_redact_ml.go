@@ -71,7 +71,7 @@ func (m *mlRedactor) Redact(ctx context.Context, body string) (string, domain.Re
 
 	applyRedactionsToAST(mappings, cleanText, validNames, &meta)
 	meta.Rules = sortedKeys(meta.Counts)
-	
+
 	// Render the safely mutated AST back to an HTML string
 	var finalBuf bytes.Buffer
 	if err := renderRedacted(&finalBuf, doc, body); err != nil {
@@ -81,7 +81,7 @@ func (m *mlRedactor) Redact(ctx context.Context, body string) (string, domain.Re
 		// Fallback to original body if render fails
 		return body, meta, nil
 	}
-	
+
 	return finalBuf.String(), meta, nil
 }
 
@@ -123,7 +123,7 @@ func applyRedactionsToAST(mappings []NodeMapping, cleanText string, entities []d
 	for _, entity := range entities {
 		startIdx := entity.Start
 		endIdx := entity.End
-		
+
 		// Use binary search to quickly find the first overlapping NodeMapping
 		firstOverlap := sort.Search(len(mappings), func(i int) bool {
 			return mappings[i].End > startIdx
@@ -135,20 +135,20 @@ func applyRedactionsToAST(mappings []NodeMapping, cleanText string, entities []d
 			if m.Start >= endIdx {
 				break
 			}
-			
+
 			// Calculate the exact string intersection from the clean text buffer.
 			overlapStart := max(m.Start, startIdx)
 			overlapEnd := min(m.End, endIdx)
-			
+
 			// Safety bounds check. Since mappings use rune offsets, slice the text as runes.
 			runes := []rune(cleanText)
 			if overlapStart < overlapEnd && overlapEnd <= len(runes) {
 				overlappingSubStr := string(runes[overlapStart:overlapEnd])
-				
+
 				// Ensure it's not a generic whitespace boundary that got caught
 				if strings.TrimSpace(overlappingSubStr) != "" {
 					nodeNormText := NormalizeForNLP(m.Node.Data)
-					
+
 					// Case-insensitive regex replacement for the specific overlapping substring
 					escaped := regexp.QuoteMeta(overlappingSubStr)
 					pattern := strings.ReplaceAll(escaped, " ", "\\s+")

@@ -140,4 +140,3 @@ func (s *StatusStore) DeleteActiveJob(ctx context.Context, userID string, jobTyp
 	key := fmt.Sprintf("job:active:%s:%s", userID, jobType)
 	return s.rdb.Del(ctx, key).Err()
 }
-

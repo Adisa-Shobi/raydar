@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"context"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v2"
 	"github.com/redis/go-redis/v9"
@@ -15,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"log/slog"
-	"context"
 )
 
 func TestJobHandler(t *testing.T) {
@@ -33,7 +33,7 @@ func TestJobHandler(t *testing.T) {
 		c.Locals("user", &domain.AuthUser{ID: "test-user"})
 		return c.Next()
 	})
-	
+
 	handler.RegisterRoutes(app, func(c *fiber.Ctx) error { return c.Next() })
 
 	t.Run("Get Nonexistent Job", func(t *testing.T) {
@@ -45,11 +45,11 @@ func TestJobHandler(t *testing.T) {
 
 	t.Run("Get Existing Job", func(t *testing.T) {
 		st := job.JobStatus{
-			JobID:     "job-1",
-			Type:      "test",
-			UserID:    "test-user",
-			Status:    job.StatusRunning,
-			Progress:  10,
+			JobID:    "job-1",
+			Type:     "test",
+			UserID:   "test-user",
+			Status:   job.StatusRunning,
+			Progress: 10,
 		}
 		require.NoError(t, store.Set(ctx, st))
 
@@ -67,10 +67,10 @@ func TestJobHandler(t *testing.T) {
 
 	t.Run("Get Other Users Job", func(t *testing.T) {
 		st := job.JobStatus{
-			JobID:     "job-2",
-			Type:      "test",
-			UserID:    "other-user",
-			Status:    job.StatusRunning,
+			JobID:  "job-2",
+			Type:   "test",
+			UserID: "other-user",
+			Status: job.StatusRunning,
 		}
 		require.NoError(t, store.Set(ctx, st))
 

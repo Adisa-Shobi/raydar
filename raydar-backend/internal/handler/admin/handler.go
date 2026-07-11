@@ -18,10 +18,10 @@ type Handler struct {
 }
 
 func NewHandler(
-	authSvc    *service.AdminAuthService,
-	tplSvc     templatesubhandler.TemplateService,
+	authSvc *service.AdminAuthService,
+	tplSvc templatesubhandler.TemplateService,
 	failureSvc *service.ParseFailureService,
-	submSvc    *service.TemplateSubmissionService,
+	submSvc *service.TemplateSubmissionService,
 ) *Handler {
 	return &Handler{
 		auth:       authsubhandler.NewHandler(authSvc),

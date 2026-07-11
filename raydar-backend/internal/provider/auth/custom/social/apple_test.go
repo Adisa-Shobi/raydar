@@ -91,9 +91,9 @@ func TestAppleClientSecretGeneration(t *testing.T) {
 	_ = privPEM // ensure the PEM encoding works (used by NewAppleVerifier)
 }
 
-
 // type roundTripFunc func(req *http.Request) *http.Response
 type roundTripFunc func(req *http.Request) *http.Response
+
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req), nil
 }
@@ -103,7 +103,7 @@ func TestAppleVerify_FastFail(t *testing.T) {
 	v := &appleVerifier{
 		clientIDs: []string{"com.example.app"},
 	}
-	
+
 	ctx := context.Background()
 
 	t.Run("invalid id token fails fast", func(t *testing.T) {
@@ -115,22 +115,22 @@ func TestAppleVerify_FastFail(t *testing.T) {
 			t.Errorf("expected parsing error, got: %v", err)
 		}
 	})
-	
+
 	// Creating a valid JWT just to verify it overrides targetClientID correctly
-	// requires mocking the oidcVerifier which makes it complex. 
+	// requires mocking the oidcVerifier which makes it complex.
 	// The fast-fail behavior is the most critical to cover.
 }
 
 func TestAppleRevoke_Precision(t *testing.T) {
 	privKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	
+
 	v := &appleVerifier{
 		clientIDs:  []string{"com.example.app", "com.example.app.staging"},
 		teamID:     "TEAM123",
 		keyID:      "KEY123",
 		privateKey: privKey,
 	}
-	
+
 	ctx := context.Background()
 
 	t.Run("invalid format fails fast", func(t *testing.T) {
@@ -159,7 +159,7 @@ func TestAppleRevoke_Precision(t *testing.T) {
 		mockTransport := roundTripFunc(func(req *http.Request) *http.Response {
 			reqCount++
 			body, _ := io.ReadAll(req.Body)
-			
+
 			// Verify the request form values
 			if !strings.Contains(string(body), "client_id=com.example.app.staging") {
 				t.Errorf("expected client_id in body, got: %s", string(body))
@@ -167,20 +167,20 @@ func TestAppleRevoke_Precision(t *testing.T) {
 			if !strings.Contains(string(body), "token=real_token") {
 				t.Errorf("expected token in body, got: %s", string(body))
 			}
-			
+
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Body:       io.NopCloser(strings.NewReader("")),
 			}
 		})
-		
+
 		v.httpClient = &http.Client{Transport: mockTransport}
 
 		err := v.Revoke(ctx, "com.example.app.staging:real_token")
 		if err != nil {
 			t.Fatalf("expected nil, got: %v", err)
 		}
-		
+
 		if reqCount != 1 {
 			t.Errorf("expected exactly 1 HTTP request, got %d", reqCount)
 		}

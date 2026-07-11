@@ -41,6 +41,8 @@ var FlagSubmitNewBank = Flag{Key: "enable_submit_new_bank", Default: false}
 var (
 	FlagConversionBus    = Flag{Key: "enable_conversion_bus", Default: false}
 	FlagConversionTenure = Flag{Key: "enable_conversion_tenure", Default: false}
+
+	FlagRobustCurrencyHeuristic = Flag{Key: "enable_robust_currency_heuristic", Default: false}
 )
 
 var AllFlags = []Flag{
@@ -56,6 +58,7 @@ var AllFlags = []Flag{
 	FlagSubmitNewBank,
 	FlagConversionBus,
 	FlagConversionTenure,
+	FlagRobustCurrencyHeuristic,
 }
 
 type EvalContext struct {

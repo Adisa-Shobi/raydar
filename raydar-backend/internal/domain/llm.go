@@ -7,10 +7,10 @@ import (
 )
 
 type ExtractionRequest struct {
-	EmailBody   string
-	BankEmail   string
-	SenderName  string
-	Subject     string
+	EmailBody  string
+	BankEmail  string
+	SenderName string
+	Subject    string
 }
 
 type ExtractedTransaction struct {

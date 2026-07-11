@@ -88,7 +88,7 @@ func TestWorker_RetryableFailure_RequeuesJob(t *testing.T) {
 			return nil, domain.NewUnavailableError("mlworker", "extract_structured", fmt.Errorf("timeout"))
 		},
 	}
-	txnParser := service.NewTransactionParser(extProv, nil, nil, discardLogger())
+	txnParser := service.NewTransactionParser(extProv, nil, nil, discardLogger(), nil)
 	gate := access.NewAccessGate(nil, "", nil, discardLogger())
 
 	svc := ingestion.NewService(

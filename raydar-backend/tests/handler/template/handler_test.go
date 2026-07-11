@@ -168,14 +168,13 @@ func parseJSON(t *testing.T, resp *http.Response) map[string]any {
 func makeTemplate(id, providerName, senderEmail string, version int, regions []string) domain.ParsingTemplate {
 	rules, _ := json.Marshal(domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`KES[\d,]+\.\d{2}`),
-		MerchantExtraction: &domain.MerchantExtraction{
-			Type:    "regex",
-			Pattern: `from (.+)`,
-		},
-		DateFormats: []string{"02/01/2006"},
-	
+			Type:          "debit",
+			AmountPattern: ptr(`KES[\d,]+\.\d{2}`),
+			MerchantExtraction: &domain.MerchantExtraction{
+				Type:    "regex",
+				Pattern: `from (.+)`,
+			},
+			DateFormats: []string{"02/01/2006"},
 		}},
 	})
 	logoURL := "https://example.com/logos/" + providerName + ".png"

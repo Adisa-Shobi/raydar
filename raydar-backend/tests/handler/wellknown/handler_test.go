@@ -85,12 +85,12 @@ func TestAppleAppSiteAssociation_AppIDs(t *testing.T) {
 		if detail["appID"] != wantAppID {
 			t.Errorf("entry %d: appID = %v, want %q", i, detail["appID"], wantAppID)
 		}
-		
+
 		appIDs, ok := detail["appIDs"].([]any)
 		if !ok || len(appIDs) != 1 || appIDs[0] != wantAppID {
 			t.Errorf("entry %d: appIDs = %v, want [%q]", i, detail["appIDs"], wantAppID)
 		}
-		
+
 		paths, ok := detail["paths"].([]any)
 		if !ok || len(paths) != 1 || paths[0] != "*" {
 			t.Errorf("entry %d: paths = %v, want [*]", i, detail["paths"])

@@ -168,13 +168,13 @@ func walkDOM(n *html.Node, buf *nlpBuffer, mappings *[]NodeMapping, skip bool, d
 				start := buf.Len()
 				buf.WriteString(normText)
 				end := buf.Len()
-				
+
 				*mappings = append(*mappings, NodeMapping{
 					Node:  n,
 					Start: start,
 					End:   end,
 				})
-				
+
 				buf.WriteString(" ")
 			}
 		}
@@ -229,7 +229,7 @@ func linearizeTable(n *html.Node, buf *nlpBuffer, mappings *[]NodeMapping, depth
 func collectTableRows(n *html.Node, depth int) [][]*html.Node {
 	var rows [][]*html.Node
 	var collect func(*html.Node, int)
-	
+
 	collect = func(node *html.Node, curDepth int) {
 		if curDepth > maxDepth {
 			return
@@ -253,7 +253,7 @@ func collectTableRows(n *html.Node, depth int) [][]*html.Node {
 			collect(c, curDepth+1)
 		}
 	}
-	
+
 	collect(n, depth)
 	return rows
 }
@@ -271,7 +271,7 @@ func extractCellTextAndMappings(cell *html.Node, depth int) (string, []NodeMappi
 func appendMappingText(buf *nlpBuffer, destMappings *[]NodeMapping, text string, srcMappings []NodeMapping) {
 	startOffset := buf.Len()
 	buf.WriteString(text)
-	
+
 	for _, m := range srcMappings {
 		mLen := m.End - m.Start
 		*destMappings = append(*destMappings, NodeMapping{
@@ -316,7 +316,7 @@ func formatColumnarTable(rows [][]*html.Node, buf *nlpBuffer, mappings *[]NodeMa
 		text string
 		maps []NodeMapping
 	}
-	
+
 	headers := make([]Header, len(rows[0]))
 	for i, cell := range rows[0] {
 		text, maps := extractCellTextAndMappings(cell, depth)
@@ -346,7 +346,7 @@ func formatKVTable(rows [][]*html.Node, buf *nlpBuffer, mappings *[]NodeMapping,
 	for _, row := range rows {
 		key, keyMaps := extractCellTextAndMappings(row[0], depth)
 		val, valMaps := extractCellTextAndMappings(row[1], depth)
-		
+
 		if key != "" && val != "" {
 			buf.WriteString("The ")
 			appendMappingText(buf, mappings, key, keyMaps)

@@ -42,21 +42,21 @@ var forwardMarker = regexp.MustCompile(`(?i)` +
 // crisp-oss/email-forward-parser and captures the address value.
 // "de la" must appear before "de" so Romanian "De la:" doesn't consume "de".
 var fromLabel = regexp.MustCompile(`(?i)^(?:` +
-	`from|` +      // English
-	`de la|` +     // Romanian (must precede "de")
-	`de|` +        // French, Spanish, Portuguese
-	`von|` +       // German
-	`van|` +       // Dutch
-	`da|` +        // Italian
-	`från|` +      // Swedish
-	`fra|` +       // Norwegian, Danish
+	`from|` + // English
+	`de la|` + // Romanian (must precede "de")
+	`de|` + // French, Spanish, Portuguese
+	`von|` + // German
+	`van|` + // Dutch
+	`da|` + // Italian
+	`från|` + // Swedish
+	`fra|` + // Norwegian, Danish
 	`lähettäjä|` + // Finnish
-	`kimden|` +    // Turkish
-	`od|` +        // Croatian, Czech, Slovak, Polish
-	`feladó|` +    // Hungarian
-	`від|` +       // Ukrainian
-	`от|` +        // Russian
-	`差出人` +       // Japanese
+	`kimden|` + // Turkish
+	`od|` + // Croatian, Czech, Slovak, Polish
+	`feladó|` + // Hungarian
+	`від|` + // Ukrainian
+	`от|` + // Russian
+	`差出人` + // Japanese
 	`)\s*:\s*(.+)`)
 
 // ExtractForwardedFrom parses the bank's real sender address out of a

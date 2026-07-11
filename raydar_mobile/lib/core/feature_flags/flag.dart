@@ -61,4 +61,8 @@ class Flag {
     key: 'enable_conversion_tenure',
     defaultValue: false,
   );
+  static const robustCurrencyHeuristic = Flag(
+    key: 'enable_robust_currency_heuristic',
+    defaultValue: false,
+  );
 }

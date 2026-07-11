@@ -65,11 +65,11 @@ type testResponse struct {
 }
 
 type failureResponse struct {
-	ID              string    `json:"id"`
-	EmailMessageID  string    `json:"email_message_id"`
-	ErrorType       string    `json:"error_type"`
-	ErrorMessage    string    `json:"error_message"`
-	CreatedAt       time.Time `json:"created_at"`
+	ID             string    `json:"id"`
+	EmailMessageID string    `json:"email_message_id"`
+	ErrorType      string    `json:"error_type"`
+	ErrorMessage   string    `json:"error_message"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 type statsResponse struct {

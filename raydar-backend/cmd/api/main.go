@@ -20,14 +20,14 @@ import (
 	"github.com/shobi/raydar-backend/internal/provider/email/gmail"
 	"github.com/shobi/raydar-backend/internal/provider/exchangerate"
 	oxr "github.com/shobi/raydar-backend/internal/provider/exchangerate/openexchangerates"
+	"github.com/shobi/raydar-backend/internal/provider/extractor"
+	"github.com/shobi/raydar-backend/internal/provider/extractor/mlworker"
 	"github.com/shobi/raydar-backend/internal/provider/mailer"
 	"github.com/shobi/raydar-backend/internal/provider/mailer/resend"
 	"github.com/shobi/raydar-backend/internal/provider/notification"
 	"github.com/shobi/raydar-backend/internal/provider/notification/fcm"
 	"github.com/shobi/raydar-backend/internal/provider/oauth"
 	googleOAuth "github.com/shobi/raydar-backend/internal/provider/oauth/google"
-	"github.com/shobi/raydar-backend/internal/provider/extractor"
-	"github.com/shobi/raydar-backend/internal/provider/extractor/mlworker"
 	"github.com/shobi/raydar-backend/internal/server"
 )
 

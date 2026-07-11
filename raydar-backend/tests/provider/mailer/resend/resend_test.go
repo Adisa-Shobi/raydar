@@ -16,7 +16,7 @@ import (
 func newTestServer(handler http.HandlerFunc) (*httptest.Server, *resend.Provider) {
 	srv := httptest.NewServer(handler)
 	p := resend.NewWithBaseURL(config.ResendConfig{
-		APIKey:      "test-api-key",
+		APIKey: "test-api-key",
 	}, srv.URL)
 	return srv, p
 }
@@ -167,7 +167,7 @@ func TestSendNetworkError(t *testing.T) {
 	srv.Close()
 
 	p := resend.NewWithBaseURL(config.ResendConfig{
-		APIKey:      "test-api-key",
+		APIKey: "test-api-key",
 	}, url)
 
 	_, provErr := p.Send(t.Context(), testMsg())

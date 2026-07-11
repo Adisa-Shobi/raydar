@@ -29,8 +29,8 @@ const AppRole = "raydar_app"
 // already be open; SET LOCAL ties the settings to its lifetime.
 //
 // userID="" leaves app.current_user_id unset (RunAsAdmin). A pooled connection
-// can reset that GUC to '' (not NULL) at tx end, so policies cast via
-// NULLIF(current_setting(...), '')::uuid to avoid a 22P02 on ''::uuid. See migration 000010.
+// can reset that GUC to ” (not NULL) at tx end, so policies cast via
+// NULLIF(current_setting(...), ”)::uuid to avoid a 22P02 on ”::uuid. See migration 000010.
 func SetContext(ctx context.Context, tx pgx.Tx, userID string, admin bool) error {
 	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+AppRole); err != nil {
 		return err

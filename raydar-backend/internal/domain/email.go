@@ -31,5 +31,3 @@ type ProcessOptions struct {
 	AfterEpoch  int64 // override the lookback; 0 = use default (lastSync / start-of-day)
 	MaxMessages int   // override maxMessagesPerFetch; 0 = use default (20)
 }
-
-

@@ -30,11 +30,11 @@ var ErrStaleSubmissionToken = errors.New("submission token matches no active int
 const tokenRetries = 3
 
 type TemplateSubmissionService struct {
-	repo         templatesubmission.Repository
-	redactor     PIIRedactor
-	templateSvc  *TemplateService
-	notifSvc     *NotificationService
-	logger       *slog.Logger
+	repo        templatesubmission.Repository
+	redactor    PIIRedactor
+	templateSvc *TemplateService
+	notifSvc    *NotificationService
+	logger      *slog.Logger
 }
 
 func NewTemplateSubmissionService(repo templatesubmission.Repository, redactor PIIRedactor, logger *slog.Logger) *TemplateSubmissionService {

@@ -42,7 +42,7 @@ func TestTransactionParser_Success(t *testing.T) {
 		},
 	}
 
-	parser := service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	parser := service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent $25.50 at Amazon", recentTxnTime)
 
 	require.NoError(t, err)
@@ -91,7 +91,7 @@ func TestTransactionParser_AmountWithCurrencySymbols(t *testing.T) {
 				},
 			}
 
-			parser := service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			parser := service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 			tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent 1 USD", recentTxnTime)
 
 			require.NoError(t, err)
@@ -117,7 +117,7 @@ func TestTransactionParser_UnparseableAmountErrorIncludesRawValue(t *testing.T) 
 		},
 	}
 
-	parser := service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	parser := service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	tx, err := parser.ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 
 	require.Error(t, err)
@@ -180,7 +180,7 @@ func TestTransactionParser_AmountDecimalPlacesPerCurrency(t *testing.T) {
 					}, nil
 				},
 			}
-			parser := service.NewTransactionParser(fakeExt, nil, curService, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			parser := service.NewTransactionParser(fakeExt, nil, curService, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 			tx, err := parser.ParseTransaction(context.Background(), "msg1", "1 USD", recentTxnTime)
 
 			require.NoError(t, err)
@@ -216,7 +216,7 @@ func TestTransactionParser_CurrencyValidation(t *testing.T) {
 				}, nil
 			},
 		}
-		return service.NewTransactionParser(fakeExt, nil, curService, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		return service.NewTransactionParser(fakeExt, nil, curService, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	}
 
 	t.Run("known code passes through", func(t *testing.T) {
@@ -279,7 +279,7 @@ func TestTransactionParser_CategoryCache(t *testing.T) {
 		},
 	}
 
-	parser := service.NewTransactionParser(fakeExt, catService, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	parser := service.NewTransactionParser(fakeExt, catService, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	for i := 0; i < 3; i++ {
 		_, err := parser.ParseTransaction(context.Background(), "msg1", "You spent $25.50 at Amazon", recentTxnTime)
 		require.NoError(t, err)
@@ -316,7 +316,7 @@ func TestTransactionParser_CategoryCache_BacksOffOnFetchError(t *testing.T) {
 		},
 	}
 
-	parser := service.NewTransactionParser(fakeExt, catService, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	parser := service.NewTransactionParser(fakeExt, catService, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	for i := 0; i < 3; i++ {
 		_, err := parser.ParseTransaction(context.Background(), "msg1", "You spent $25.50 at Amazon", recentTxnTime)
 		require.NoError(t, err)
@@ -345,7 +345,7 @@ func TestTransactionParser_TransactionDateFallback(t *testing.T) {
 				}, nil
 			},
 		}
-		return service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		return service.NewTransactionParser(fakeExt, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	}
 
 	t.Run("missing date falls back to email received time", func(t *testing.T) {
@@ -381,7 +381,7 @@ func TestTransactionParser_TransactionDateFallback(t *testing.T) {
 }
 
 func TestTransactionParser_NilProvider(t *testing.T) {
-	parser := service.NewTransactionParser(nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	parser := service.NewTransactionParser(nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent $25.50 at Amazon", recentTxnTime)
 
 	require.Error(t, err)

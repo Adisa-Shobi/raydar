@@ -25,8 +25,9 @@ import (
 	notificationHandler "github.com/shobi/raydar-backend/internal/handler/notification"
 	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
 
-	scanHandler "github.com/shobi/raydar-backend/internal/handler/scan"
+	"github.com/shobi/raydar-backend/internal/core/access"
 	jobHandler "github.com/shobi/raydar-backend/internal/handler/job"
+	scanHandler "github.com/shobi/raydar-backend/internal/handler/scan"
 	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
 	templatesubmissionHandler "github.com/shobi/raydar-backend/internal/handler/templatesubmission"
@@ -35,7 +36,6 @@ import (
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	wellknownHandler "github.com/shobi/raydar-backend/internal/handler/wellknown"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
-	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/middleware/originauth"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/otp"
@@ -96,13 +96,13 @@ func New(deps Deps) (*Server, error) {
 	// Rejects requests that didn't pass through our Cloudflare zone.
 	// Cloudflare Transform Rules inject CF_ORIGIN_TOKEN as X-Raydar-Origin-Token on every forwarded request.
 	app.Use(originauth.New(originauth.Config{
-		Secret:    deps.Config.Server.CFOriginToken,
+		Secret: deps.Config.Server.CFOriginToken,
 		SkipPaths: []string{
-				"/health",
-				"/.well-known/apple-app-site-association",
-				"/.well-known/assetlinks.json",
-			},
-		Logger:    deps.Logger,
+			"/health",
+			"/.well-known/apple-app-site-association",
+			"/.well-known/assetlinks.json",
+		},
+		Logger: deps.Logger,
 	}))
 
 	wellknownHandler.NewHandler(deps.Config.Server, deps.Config.Auth.AppleTeamID).RegisterRoutes(app)
@@ -378,7 +378,7 @@ func New(deps Deps) (*Server, error) {
 				Name:       "gmail",
 				Middleware: authMw,
 			})
-			
+
 			redisOpt, err := asynq.ParseRedisURI(deps.Config.Redis.URL)
 			if err != nil {
 				return nil, fmt.Errorf("failed to parse redis URI for asynq: %w", err)
@@ -403,7 +403,7 @@ func New(deps Deps) (*Server, error) {
 
 			jobPipeline := job.NewPipeline(asynqClient, jobStatusStore)
 			scanSvc := service.NewScanService(jobPipeline)
-			
+
 			scanRLFactory := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger)
 			scanRL := scanRLFactory.Build("scan", deps.Config.RateLimit.ScanLimit, deps.Config.RateLimit.ScanWindow,
 				func(c *fiber.Ctx) string { return c.Locals("user").(*domain.AuthUser).ID },
@@ -428,7 +428,7 @@ func New(deps Deps) (*Server, error) {
 			accessGate := access.NewAccessGate(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger)
 			txnSvc.WithAccessGate(accessGate)
 			if ingestionSvc != nil {
-				transactionParser := service.NewTransactionParser(extProv, catSvc, curSvc, deps.Logger)
+				transactionParser := service.NewTransactionParser(extProv, catSvc, curSvc, deps.Logger, deps.FeatureFlags)
 				ingestionSvc.WithAI(accessGate, transactionParser)
 			}
 		}

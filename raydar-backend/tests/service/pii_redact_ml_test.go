@@ -78,7 +78,7 @@ func TestMLRedactor_NilProvider(t *testing.T) {
 func TestMLRedactor_ASTMapping_CrossNode(t *testing.T) {
 	// A name split across multiple tags
 	htmlBody := `<td><span>Tim</span> <span>Cook</span></td>`
-	
+
 	// The NLP extraction returns the index of "Tim Cook" in the normalized buffer.
 	// Buffer: "Tim Cook" (T is 0, k is 8)
 	fakeExt := &extractorprov.Fake{
@@ -89,7 +89,7 @@ func TestMLRedactor_ASTMapping_CrossNode(t *testing.T) {
 		},
 	}
 	r := service.NewMLPIIRedactor(fakeExt)
-	
+
 	res, meta, err := r.Redact(context.Background(), htmlBody)
 	assert.NoError(t, err)
 	// We expect the text nodes to be individually redacted, perfectly preserving the span tags!
@@ -100,7 +100,7 @@ func TestMLRedactor_ASTMapping_CrossNode(t *testing.T) {
 func TestMLRedactor_ASTMapping_Whitespace(t *testing.T) {
 	// Complex whitespace and stylized fonts.
 	htmlBody := `<span>𝒯𝒾𝓂</span> <span>   Cook sent you $2</span>`
-	
+
 	// Buffer will be: "Tim Cook sent you $2"
 	// "Tim Cook" spans 0 to 8.
 	fakeExt := &extractorprov.Fake{
@@ -111,7 +111,7 @@ func TestMLRedactor_ASTMapping_Whitespace(t *testing.T) {
 		},
 	}
 	r := service.NewMLPIIRedactor(fakeExt)
-	
+
 	res, _, err := r.Redact(context.Background(), htmlBody)
 	assert.NoError(t, err)
 	// The leading spaces are stripped and font normalized by the replacement logic.
@@ -138,7 +138,7 @@ func TestMLRedactor_HTMLPreservation(t *testing.T) {
 	redacted, meta, err := mlRedactor.Redact(context.Background(), htmlStr)
 
 	require.NoError(t, err)
-	
+
 	// The <body> tag and its attributes should NOT be touched.
 	// Only the visible text should be redacted.
 	expected := `<html><head></head><body class="body"><p>Hello [NAME], your [NAME] looks great.</p></body></html>`
