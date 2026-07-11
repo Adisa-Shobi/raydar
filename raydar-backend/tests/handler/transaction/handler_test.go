@@ -923,7 +923,7 @@ func (m *mockUserRepo) Insert(_ context.Context, _, _, _ string) (string, error)
 func (m *mockUserRepo) InsertSocialUser(_ context.Context, _, _, _, _ string) (string, error) {
 	return "", nil
 }
-func (m *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error { return nil }
+func (m *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error         { return nil }
 func (m *mockUserRepo) SetEmailVerified(_ context.Context, _ string, _ bool) error      { return nil }
 func (m *mockUserRepo) SetOnboardingComplete(_ context.Context, _ string, _ bool) error { return nil }
 func (m *mockUserRepo) GetSettings(_ context.Context, _ string) (*domain.UserSettings, error) {
@@ -933,8 +933,8 @@ func (m *mockUserRepo) UpdateSettings(_ context.Context, _ string, _ domain.Upda
 	return m.settings, nil
 }
 
-func (m *mockUserRepo) SoftDelete(_ context.Context, _ string) error        { return nil }
-func (m *mockUserRepo) Reactivate(_ context.Context, _ string) error        { return nil }
+func (m *mockUserRepo) SoftDelete(_ context.Context, _ string) error { return nil }
+func (m *mockUserRepo) Reactivate(_ context.Context, _ string) error { return nil }
 func (m *mockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
 	return nil, nil
 }
@@ -1546,4 +1546,3 @@ func TestGetTransaction_ConvertedAmount_UsesTargetCurrencyPrecision(t *testing.T
 		t.Errorf("converted_amount = %v, want 100.00", body["converted_amount"])
 	}
 }
-

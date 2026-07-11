@@ -22,23 +22,23 @@ import (
 // --- Mock TemplateService ---
 
 type mockTemplateService struct {
-	getTemplate  *domain.ParsingTemplate
-	getErr       *domain.ProviderError
-	listItems    []domain.ParsingTemplate
-	listHasMore  bool
-	listErr      *domain.ProviderError
-	regions      []domain.Region
-	regionsErr   *domain.ProviderError
-	created      *domain.ParsingTemplate
-	createErr    *domain.ProviderError
-	updated      *domain.ParsingTemplate
-	updateErr    *domain.ProviderError
-	deleteErr      *domain.ProviderError
-	publishResult  *domain.ParsingTemplate
-	publishJust    bool
-	publishErr     *domain.ProviderError
-	testResult     *domain.ExtractedTransaction
-	testErr        *domain.ProviderError
+	getTemplate   *domain.ParsingTemplate
+	getErr        *domain.ProviderError
+	listItems     []domain.ParsingTemplate
+	listHasMore   bool
+	listErr       *domain.ProviderError
+	regions       []domain.Region
+	regionsErr    *domain.ProviderError
+	created       *domain.ParsingTemplate
+	createErr     *domain.ProviderError
+	updated       *domain.ParsingTemplate
+	updateErr     *domain.ProviderError
+	deleteErr     *domain.ProviderError
+	publishResult *domain.ParsingTemplate
+	publishJust   bool
+	publishErr    *domain.ProviderError
+	testResult    *domain.ExtractedTransaction
+	testErr       *domain.ProviderError
 }
 
 func (m *mockTemplateService) Get(_ context.Context, _ string) (*domain.ParsingTemplate, *domain.ProviderError) {
@@ -118,10 +118,9 @@ func readJSON(resp *http.Response) map[string]any {
 func makeTemplate(id, provider, senderEmail string) *domain.ParsingTemplate {
 	rules, _ := json.Marshal(domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`KES([\d,]+\.\d{2})`),
-		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `to (.+)`},
-	
+			Type:               "debit",
+			AmountPattern:      ptr(`KES([\d,]+\.\d{2})`),
+			MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `to (.+)`},
 		}},
 	})
 	return &domain.ParsingTemplate{

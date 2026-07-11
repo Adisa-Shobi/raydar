@@ -210,7 +210,6 @@ func TestRedact_USDAmount_NotRedacted(t *testing.T) {
 	}
 }
 
-
 // --- HTML preservation tests ------------------------------------------------
 
 const gtbankHTML = `<html><head><style>body { color: #1a2b3c }</style></head>` +
@@ -416,7 +415,6 @@ func TestRedact_FullWidthDigitsPANBypass(t *testing.T) {
 		t.Fatalf("PAN rule should fire after NFKC fold, meta=%+v", meta.Counts)
 	}
 }
-
 
 func TestRedact_HTML_FragmentDoesNotGetWrapped(t *testing.T) {
 	r := newRedactor()

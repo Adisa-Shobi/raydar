@@ -34,7 +34,7 @@ func TestCreateIntent_HappyPath(t *testing.T) {
 	svc := newSvc(repo)
 
 	sub, provErr := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity Bank",
+		BankName:        "Equity Bank",
 		TransactionType: "debit",
 	})
 	if provErr != nil {
@@ -113,7 +113,7 @@ func TestAttachForward_DedupGate(t *testing.T) {
 	subRepo := tsubrepo.New()
 	tplRepo := newMockTplRepo()
 	logger := discardLog()
-	
+
 	// Create an existing template that covers debit
 	rulesBytes, _ := json.Marshal(simpleRules())
 	tplRepo.store["tpl-existing"] = &domain.ParsingTemplate{
@@ -137,12 +137,12 @@ func TestAttachForward_DedupGate(t *testing.T) {
 		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
 		Body:      "From: alerts@equitybank.co.ke\nHi John, your account 0123456789 was debited KES 1,200.00",
 	}
-	
+
 	// The forward should succeed without error, but the submission should be system-rejected
 	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
 		t.Fatalf("AttachForward err: %v", err)
 	}
-	
+
 	got, provErr := svc.Get(context.Background(), "user-1", sub.ID)
 	if provErr != nil {
 		t.Fatalf("Get err: %+v", provErr)

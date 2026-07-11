@@ -69,7 +69,7 @@ func (p *Pipeline) Dispatch(ctx context.Context, spec JobSpec) (string, error) {
 		if getErr == nil && winnerID != "" {
 			return winnerID, nil
 		}
-		// Wrap transient retrieval errors in ErrDuplicateTask to ensure the upstream HTTP 
+		// Wrap transient retrieval errors in ErrDuplicateTask to ensure the upstream HTTP
 		// handler correctly translates this into a 409 Conflict rather than a 500 error.
 		if getErr != nil {
 			return "", fmt.Errorf("%w: duplicate task detected, but couldn't resolve active job: %v", asynq.ErrDuplicateTask, getErr)

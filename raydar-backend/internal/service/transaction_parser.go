@@ -12,6 +12,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider/extractor"
 )
@@ -61,6 +62,7 @@ type TransactionParser struct {
 	categoryService *CategoryService
 	currencyService *CurrencyService
 	logger          *slog.Logger
+	ff              featureflags.FeatureFlags
 
 	catMu           sync.Mutex
 	catLookup       categoryLookup
@@ -69,6 +71,7 @@ type TransactionParser struct {
 
 	curMu           sync.Mutex
 	curLookup       currencyLookup
+	heuristicCache  *CurrencyHeuristic
 	curFetchedAt    time.Time
 	curLastFetchErr bool
 }
@@ -92,12 +95,13 @@ type currencyLookup struct {
 }
 
 // NewTransactionParser creates a new ML-driven transaction parser.
-func NewTransactionParser(ext extractor.Provider, catService *CategoryService, curService *CurrencyService, logger *slog.Logger) *TransactionParser {
+func NewTransactionParser(ext extractor.Provider, catService *CategoryService, curService *CurrencyService, logger *slog.Logger, ff featureflags.FeatureFlags) *TransactionParser {
 	return &TransactionParser{
 		extractor:       ext,
 		categoryService: catService,
 		currencyService: curService,
 		logger:          logger,
+		ff:              ff,
 	}
 }
 
@@ -112,7 +116,7 @@ func (p *TransactionParser) ParseTransaction(ctx context.Context, messageID, ema
 	}
 
 	catLookup := p.getValidCategories(ctx)
-	curLookup := p.getValidCurrencies(ctx)
+	curLookup, heuristic := p.getValidCurrencies(ctx)
 	classifications := map[string][]string{
 		"transaction_type": domain.ValidTransactionTypes,
 	}
@@ -122,6 +126,18 @@ func (p *TransactionParser) ParseTransaction(ctx context.Context, messageID, ema
 	}
 
 	_, cleanText, _ := CleanForNLP(emailBody)
+
+	useRobustRegex := false
+	if p.ff != nil {
+		useRobustRegex = p.ff.IsEnabled(ctx, featureflags.FlagRobustCurrencyHeuristic, featureflags.EvalContext{})
+	}
+
+	// Ultra-conservative heuristic: if it lacks either digits or a currency symbol/code,
+	// it's mathematically impossible for it to be a valid transaction per our schema.
+	if heuristic != nil && !heuristic.IsLikelyTransaction(cleanText, useRobustRegex) {
+		p.logger.DebugContext(ctx, "skipping ml extraction: email failed transaction heuristics", "message_id", messageID)
+		return nil, fmt.Errorf("email failed fast heuristics: likely marketing or spam")
+	}
 
 	p.logger.DebugContext(ctx, "ml extraction request", "message_id", messageID, "text", cleanText)
 
@@ -180,9 +196,9 @@ func (p *TransactionParser) getValidCategories(ctx context.Context) categoryLook
 // refresh). When currencyService is nil (not wired, or the deployment
 // doesn't restrict currencies), resolveCurrency treats an empty codes list as
 // "no allow-list" and passes the model's raw value through.
-func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLookup {
+func (p *TransactionParser) getValidCurrencies(ctx context.Context) (currencyLookup, *CurrencyHeuristic) {
 	if p.currencyService == nil {
-		return currencyLookup{}
+		return currencyLookup{}, &CurrencyHeuristic{}
 	}
 	p.curMu.Lock()
 	defer p.curMu.Unlock()
@@ -191,18 +207,20 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 		ttl = referenceDataFailureBackoff
 	}
 	if !p.curFetchedAt.IsZero() && time.Since(p.curFetchedAt) < ttl {
-		return p.curLookup
+		return p.curLookup, p.heuristicCache
 	}
 	currencies, err := p.currencyService.List(ctx)
 	p.curFetchedAt = time.Now()
 	p.curLastFetchErr = err != nil
 	if err != nil {
 		p.logger.WarnContext(ctx, "failed to refresh currency list; serving stale lookup", "error", err)
-		return p.curLookup // serve stale (possibly zero-value) rather than dropping currency validation
+		return p.curLookup, p.heuristicCache // serve stale (possibly zero-value) rather than dropping currency validation
 	}
 	byLabel := make(map[string]string, len(currencies)*2)
 	decimalPlaces := make(map[string]int, len(currencies))
 	ambiguous := make(map[string]bool)
+	uniqueSymbols := make(map[string]bool)
+
 	for _, c := range currencies {
 		code := strings.ToUpper(strings.TrimSpace(c.Code))
 		if code == "" {
@@ -210,10 +228,14 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 		}
 		byLabel[code] = code
 		decimalPlaces[code] = c.DecimalPlaces
+		uniqueSymbols[code] = true
+
 		sym := strings.ToUpper(strings.TrimSpace(c.Symbol))
 		if sym == "" || sym == code {
 			continue // symbol equal to the code adds nothing beyond the code entry
 		}
+		uniqueSymbols[sym] = true
+
 		if existing, ok := byLabel[sym]; ok && existing != code {
 			ambiguous[sym] = true // e.g. "¥" is shared by JPY and CNY — can't tell which one was meant
 			continue
@@ -223,8 +245,14 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) currencyLook
 	for sym := range ambiguous {
 		delete(byLabel, sym)
 	}
-	p.curLookup = currencyLookup{byLabel: byLabel, decimalPlaces: decimalPlaces}
-	return p.curLookup
+
+	p.curLookup = currencyLookup{
+		byLabel:       byLabel,
+		decimalPlaces: decimalPlaces,
+	}
+	p.heuristicCache = NewCurrencyHeuristic(uniqueSymbols)
+
+	return p.curLookup, p.heuristicCache
 }
 
 // parseStructuredResult resolves each required field and validates it

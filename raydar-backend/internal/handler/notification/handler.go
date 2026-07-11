@@ -134,4 +134,3 @@ func (h *Handler) Archive(c *fiber.Ctx) error {
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{Message: "ok"})
 }
-

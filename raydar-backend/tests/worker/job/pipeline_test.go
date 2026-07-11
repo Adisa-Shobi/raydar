@@ -33,7 +33,7 @@ func TestPipeline_DispatchRaceCondition(t *testing.T) {
 		const numConcurrent = 20
 		results := make(chan string, numConcurrent)
 		errors := make(chan error, numConcurrent)
-		
+
 		var wg sync.WaitGroup
 		wg.Add(numConcurrent)
 

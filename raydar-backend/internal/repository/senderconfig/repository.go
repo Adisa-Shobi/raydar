@@ -8,8 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/shobi/raydar-backend/internal/core/pgerr"
 	"github.com/shobi/raydar-backend/internal/core/database"
+	"github.com/shobi/raydar-backend/internal/core/pgerr"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
 )

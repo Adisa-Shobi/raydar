@@ -12,23 +12,23 @@ import (
 
 // Failure represents a single parse failure event.
 type Failure struct {
-	ID                   string
-	TemplateID           *string
+	ID                    string
+	TemplateID            *string
 	SenderConfigurationID string
-	EmailMessageID       string
-	ErrorType            string
-	ErrorMessage         string
-	CreatedAt            time.Time
+	EmailMessageID        string
+	ErrorType             string
+	ErrorMessage          string
+	CreatedAt             time.Time
 }
 
 // Stats holds aggregate health metrics for a single template.
 type Stats struct {
-	TotalParsed     int
-	Corrected       int
-	Rejected        int
-	Failures7d      int
-	Failures30d     int
-	RecentFailures  []Failure
+	TotalParsed    int
+	Corrected      int
+	Rejected       int
+	Failures7d     int
+	Failures30d    int
+	RecentFailures []Failure
 }
 
 type Repository interface {

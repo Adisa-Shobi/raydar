@@ -8,8 +8,8 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"github.com/shobi/raydar-backend/internal/money"
 	goredis "github.com/redis/go-redis/v9"
+	"github.com/shobi/raydar-backend/internal/money"
 )
 
 type SpendingTracker interface {

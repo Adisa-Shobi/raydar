@@ -140,10 +140,9 @@ func simpleRules() domain.ParsingRules {
 	kes := "KES"
 	return domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`KES\s+([\d,]+\.\d{2})`),
-		Currency:      &kes,
-	
+			Type:          "debit",
+			AmountPattern: ptr(`KES\s+([\d,]+\.\d{2})`),
+			Currency:      &kes,
 		}},
 	}
 }
@@ -158,8 +157,8 @@ func TestAdminApprove_HappyPath_SingleType(t *testing.T) {
 
 	created, provErr := svc.AdminApprove(context.Background(), "sub-1", "admin@raydar.io",
 		service.AdminApproveInput{
-			BankEmail:   "alerts@equitybank.co.ke",
-			Rules:       simpleRules(),
+			BankEmail: "alerts@equitybank.co.ke",
+			Rules:     simpleRules(),
 		})
 	if provErr != nil {
 		t.Fatalf("unexpected error: %+v", provErr)
@@ -181,8 +180,8 @@ func TestAdminApprove_Merge(t *testing.T) {
 	// Step 1: Approve debit variant.
 	created, provErr := svc.AdminApprove(context.Background(), "sub-1", "admin@raydar.io",
 		service.AdminApproveInput{
-			BankEmail:   "alerts@equitybank.co.ke",
-			Rules:       simpleRules(),
+			BankEmail: "alerts@equitybank.co.ke",
+			Rules:     simpleRules(),
 		})
 	if provErr != nil {
 		t.Fatalf("unexpected error on first approve: %+v", provErr)
@@ -199,8 +198,8 @@ func TestAdminApprove_Merge(t *testing.T) {
 	}
 	merged, provErr := svc.AdminApprove(context.Background(), "sub-2", "admin@raydar.io",
 		service.AdminApproveInput{
-			BankEmail:   "alerts@equitybank.co.ke",
-			Rules:       creditRules,
+			BankEmail: "alerts@equitybank.co.ke",
+			Rules:     creditRules,
 		})
 	if provErr != nil {
 		t.Fatalf("unexpected error on second approve: %+v", provErr)
@@ -328,10 +327,10 @@ func TestAdminApprove_UpdatePath_ApproveFailure_RevertsVersion(t *testing.T) {
 
 // failSecondCreateRepo succeeds on the first Create call and fails on all subsequent ones.
 type failSecondCreateRepo struct {
-	mu      sync.Mutex
-	store   map[string]*domain.ParsingTemplate
-	calls   int
-	nextID  int
+	mu     sync.Mutex
+	store  map[string]*domain.ParsingTemplate
+	calls  int
+	nextID int
 }
 
 func (r *failSecondCreateRepo) Create(_ context.Context, t domain.ParsingTemplate, _ []string) (*domain.ParsingTemplate, error) {

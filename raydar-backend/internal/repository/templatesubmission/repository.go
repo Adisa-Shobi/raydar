@@ -66,7 +66,7 @@ type CreateIntentParams struct {
 
 type AttachEmailParams struct {
 	Subject           string
-	Body              string // redacted
+	Body              string  // redacted
 	BankEmail         *string // nil when extraction failed; stored as NULL so dedup index ignores it
 	ReceivedAt        *time.Time
 	RedactionMetadata domain.RedactionMetadata

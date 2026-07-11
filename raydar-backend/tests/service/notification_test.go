@@ -36,7 +36,7 @@ type mockNotificationProvider struct {
 
 // --- notification.NotificationProvider (Send is unused: the worker isn't run) ---
 
-func (m *mockNotificationProvider) Name() string                              { return "mock" }
+func (m *mockNotificationProvider) Name() string                                { return "mock" }
 func (m *mockNotificationProvider) SupportsType(_ domain.NotificationType) bool { return true }
 
 func (m *mockNotificationProvider) Send(_ context.Context, _ domain.Notification) (*domain.DeliveryReceipt, *domain.ProviderError) {
@@ -89,10 +89,12 @@ func (m *mockNotificationProvider) MarkFailed(_ context.Context, _ string, _ int
 func (m *mockNotificationProvider) List(_ context.Context, _, _ string, _ int) ([]notifrepo.Item, error) {
 	return nil, nil
 }
-func (m *mockNotificationProvider) UnreadCount(_ context.Context, _ string) (int, error) { return 0, nil }
-func (m *mockNotificationProvider) MarkRead(_ context.Context, _, _ string) error        { return nil }
-func (m *mockNotificationProvider) MarkAllRead(_ context.Context, _ string) error         { return nil }
-func (m *mockNotificationProvider) Archive(_ context.Context, _, _ string) error          { return nil }
+func (m *mockNotificationProvider) UnreadCount(_ context.Context, _ string) (int, error) {
+	return 0, nil
+}
+func (m *mockNotificationProvider) MarkRead(_ context.Context, _, _ string) error { return nil }
+func (m *mockNotificationProvider) MarkAllRead(_ context.Context, _ string) error { return nil }
+func (m *mockNotificationProvider) Archive(_ context.Context, _, _ string) error  { return nil }
 
 // --- assertion helpers ---
 
@@ -230,8 +232,8 @@ func (r *notifMockUserRepo) SetOnboardingComplete(_ context.Context, _ string, _
 	return nil
 }
 
-func (r *notifMockUserRepo) SoftDelete(_ context.Context, _ string) error        { return nil }
-func (r *notifMockUserRepo) Reactivate(_ context.Context, _ string) error        { return nil }
+func (r *notifMockUserRepo) SoftDelete(_ context.Context, _ string) error { return nil }
+func (r *notifMockUserRepo) Reactivate(_ context.Context, _ string) error { return nil }
 func (r *notifMockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
 	return nil, nil
 }
@@ -414,8 +416,8 @@ func TestCheckLargeTransaction_ConvertsCurrency(t *testing.T) {
 	cache := newMockRateCache()
 
 	txn := baseTxn()
-	txn.Amount = decimal.NewFromFloat(20000)           // 20000 KES
-	txn.OriginalCurrency = "KES" // ~130 USD at 153.50
+	txn.Amount = decimal.NewFromFloat(20000) // 20000 KES
+	txn.OriginalCurrency = "KES"             // ~130 USD at 153.50
 
 	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)

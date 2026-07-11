@@ -70,7 +70,7 @@ type senderResponse struct {
 }
 
 type listResponse struct {
-	Senders    []senderResponse   `json:"senders"`
+	Senders    []senderResponse    `json:"senders"`
 	Pagination httputil.Pagination `json:"pagination"`
 }
 

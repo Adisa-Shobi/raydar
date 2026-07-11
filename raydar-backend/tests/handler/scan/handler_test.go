@@ -48,14 +48,14 @@ func TestScanHandler_Scan(t *testing.T) {
 		c.Locals("user", &domain.AuthUser{ID: "test-user"})
 		return c.Next()
 	})
-	
+
 	handler.RegisterRoutes(app, func(c *fiber.Ctx) error { return c.Next() }, func(c *fiber.Ctx) error { return c.Next() })
 
 	t.Run("Enqueue Scan Success", func(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"lookback_days": 10})
 		req := httptest.NewRequest(http.MethodPost, "/scan", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		
+
 		resp, err := app.Test(req)
 		require.NoError(t, err)
 		assert.Equal(t, http.StatusAccepted, resp.StatusCode)
@@ -64,7 +64,7 @@ func TestScanHandler_Scan(t *testing.T) {
 
 	t.Run("Enqueue Duplicate Scan Is Idempotent", func(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"lookback_days": 10})
-		
+
 		// First scan
 		req1 := httptest.NewRequest(http.MethodPost, "/scan", bytes.NewReader(body))
 		req1.Header.Set("Content-Type", "application/json")
@@ -81,7 +81,7 @@ func TestScanHandler_Scan(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, http.StatusAccepted, resp2.StatusCode)
 		loc2 := resp2.Header.Get("Location")
-		
+
 		// Both should point to the exact same JobID
 		assert.Equal(t, loc1, loc2)
 	})
@@ -90,7 +90,7 @@ func TestScanHandler_Scan(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"lookback_days": 100}) // max is 90
 		req := httptest.NewRequest(http.MethodPost, "/scan", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		
+
 		resp, err := app.Test(req)
 		require.NoError(t, err)
 		b, _ := io.ReadAll(resp.Body)

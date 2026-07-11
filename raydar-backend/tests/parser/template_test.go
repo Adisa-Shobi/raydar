@@ -27,12 +27,11 @@ func TestParse_MPesa_BasicTransaction(t *testing.T) {
 	currency := "KES"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`Ksh([\d,]+\.\d{2})`),
-		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
-		DateFormats:        []string{"2/1/06"},
-		Currency:           &currency,
-	
+			Type:               "debit",
+			AmountPattern:      ptr(`Ksh([\d,]+\.\d{2})`),
+			MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
+			DateFormats:        []string{"2/1/06"},
+			Currency:           &currency,
 		}},
 	})
 
@@ -72,9 +71,8 @@ func TestParse_MPesa_BasicTransaction(t *testing.T) {
 func TestParse_NoAmountMatch_ReturnsError(t *testing.T) {
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`Ksh([\d,]+\.\d{2})`),
-	
+			Type:          "debit",
+			AmountPattern: ptr(`Ksh([\d,]+\.\d{2})`),
 		}},
 	})
 
@@ -94,11 +92,10 @@ func TestParse_NoMerchantMatch_EmptyMerchant(t *testing.T) {
 	currency := "KES"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`Ksh([\d,]+\.\d{2})`),
-		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
-		Currency:           &currency,
-	
+			Type:               "debit",
+			AmountPattern:      ptr(`Ksh([\d,]+\.\d{2})`),
+			MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `sent to ([A-Z ]+) on`},
+			Currency:           &currency,
 		}},
 	})
 
@@ -120,11 +117,10 @@ func TestParse_NoDateMatch_FallsBackToReceivedAt(t *testing.T) {
 	currency := "USD"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
-		DateFormats:   []string{"2006-01-02"},
-		Currency:      &currency,
-	
+			Type:          "debit",
+			AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
+			DateFormats:   []string{"2006-01-02"},
+			Currency:      &currency,
 		}},
 	})
 
@@ -148,11 +144,10 @@ func TestParse_DateFormat_WithOverlappingTokens(t *testing.T) {
 	currency := "USD"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
-		DateFormats:   []string{"01/02/2006"},
-		Currency:      &currency,
-	
+			Type:          "debit",
+			AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
+			DateFormats:   []string{"01/02/2006"},
+			Currency:      &currency,
 		}},
 	})
 
@@ -176,11 +171,10 @@ func TestParse_DateFormat_With24HourTime(t *testing.T) {
 	currency := "USD"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
-		DateFormats:   []string{"2006-01-02 15:04:05"},
-		Currency:      &currency,
-	
+			Type:          "debit",
+			AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
+			DateFormats:   []string{"2006-01-02 15:04:05"},
+			Currency:      &currency,
 		}},
 	})
 
@@ -203,10 +197,9 @@ func TestParse_DateFormat_With24HourTime(t *testing.T) {
 func TestParse_NoCurrency_ReturnsError(t *testing.T) {
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
-		Currency:      nil,
-	
+			Type:          "debit",
+			AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
+			Currency:      nil,
 		}},
 	})
 
@@ -226,12 +219,11 @@ func TestParse_UBA_CreditAlert(t *testing.T) {
 	currencyPattern := `Transaction Currency</td>\s*<td[^>]*>([A-Z]{3})</td>`
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`Transaction Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`),
-		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `Transaction Narration</td>\s*<td[^>]*>(.+?)</td>`},
-		DateFormats:        []string{"02-Jan-2006 15:04"},
-		CurrencyPattern:    &currencyPattern,
-	
+			Type:               "debit",
+			AmountPattern:      ptr(`Transaction Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`),
+			MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `Transaction Narration</td>\s*<td[^>]*>(.+?)</td>`},
+			DateFormats:        []string{"02-Jan-2006 15:04"},
+			CurrencyPattern:    &currencyPattern,
 		}},
 	})
 
@@ -272,12 +264,11 @@ func TestParse_UBA_USDTransaction(t *testing.T) {
 	currencyPattern := `Transaction Currency</td>\s*<td[^>]*>([A-Z]{3})</td>`
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`Transaction Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`),
-		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `Transaction Narration</td>\s*<td[^>]*>(.+?)</td>`},
-		DateFormats:        []string{"02-Jan-2006 15:04"},
-		CurrencyPattern:    &currencyPattern,
-	
+			Type:               "debit",
+			AmountPattern:      ptr(`Transaction Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`),
+			MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `Transaction Narration</td>\s*<td[^>]*>(.+?)</td>`},
+			DateFormats:        []string{"02-Jan-2006 15:04"},
+			CurrencyPattern:    &currencyPattern,
 		}},
 	})
 
@@ -309,11 +300,10 @@ func TestParse_CurrencyPattern_FallbackToStatic(t *testing.T) {
 	staticCurrency := "GBP"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "debit",
-		AmountPattern: ptr(`\$([\d,]+\.\d{2})`),
-		CurrencyPattern: &currencyPattern,
-		Currency:        &staticCurrency,
-	
+			Type:            "debit",
+			AmountPattern:   ptr(`\$([\d,]+\.\d{2})`),
+			CurrencyPattern: &currencyPattern,
+			Currency:        &staticCurrency,
 		}},
 	})
 
@@ -336,13 +326,12 @@ func TestParse_TransactionType_PatternExtractsCredit(t *testing.T) {
 	discriminator := "(?i)credit"
 	tmpl := makeTemplate(t, domain.ParsingRules{
 		Variants: []domain.TypeVariant{{
-			Type: "credit",
-            Discriminator: &discriminator,
-		AmountPattern: ptr(`Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`),
-		MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `Narration</td>\s*<td[^>]*>(.+?)</td>`},
-		DateFormats:        []string{"02-Jan-2006 15:04"},
-		Currency:           &currency,
-	
+			Type:               "credit",
+			Discriminator:      &discriminator,
+			AmountPattern:      ptr(`Amount</td>\s*<td[^>]*>([\d,]+\.\d{2})</td>`),
+			MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `Narration</td>\s*<td[^>]*>(.+?)</td>`},
+			DateFormats:        []string{"02-Jan-2006 15:04"},
+			Currency:           &currency,
 		}},
 	})
 
@@ -367,7 +356,6 @@ func TestParse_TransactionType_PatternExtractsCredit(t *testing.T) {
 		t.Errorf("transaction_type = %q, want credit", result.TransactionType)
 	}
 }
-
 
 func TestParse_VariantInheritsBaseFields(t *testing.T) {
 	currency := "NGN"

@@ -33,6 +33,6 @@ func newProvider(cfg config.GmailConfig, baseURL string) *Provider {
 	}
 }
 
-func (p *Provider) Name() string         { return ProviderName }
+func (p *Provider) Name() string { return ProviderName }
 
 func (p *Provider) OAuthProvider() string { return OAuthProviderName }

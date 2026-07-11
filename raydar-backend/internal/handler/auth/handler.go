@@ -370,7 +370,6 @@ func (h *Handler) Reactivate(c *fiber.Ctx) error {
 
 // --- Helpers ---
 
-
 func toTokenResponse(t *domain.AuthToken) tokenResponse {
 	return tokenResponse{
 		AccessToken:  t.AccessToken,

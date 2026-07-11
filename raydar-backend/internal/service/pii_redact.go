@@ -410,7 +410,6 @@ func maskContextAccount(match string, groups []string) string {
 	return groups[1] + groups[2] + strings.Repeat("X", len(groups[3]))
 }
 
-
 // luhnValid filters PAN false positives: a 16-digit account that doesn't
 // luhn-validate falls through to the ACCOUNT rule.
 func luhnValid(s string) bool {

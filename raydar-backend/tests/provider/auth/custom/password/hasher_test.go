@@ -144,7 +144,7 @@ func TestValidatePassword(t *testing.T) {
 		{"7 chars", "abcdefg", true},
 		{"too long", strings.Repeat("a", 73), true},
 		{"unicode counted as runes", "日本語のパスワード", false}, // 8 runes
-		{"unicode too short", "日本語", true},                     // 3 runes
+		{"unicode too short", "日本語", true},               // 3 runes
 	}
 
 	for _, tt := range tests {

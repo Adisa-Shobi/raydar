@@ -28,7 +28,7 @@ func Parse(msg *domain.EmailMessage, tmpl *domain.ParsingTemplate) (*domain.Extr
 			fallbackVariant = v
 			continue
 		}
-		
+
 		re, err := regexp.Compile(*v.Discriminator)
 		if err == nil && re.MatchString(msg.Body) {
 			selectedVariant = v

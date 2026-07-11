@@ -246,8 +246,8 @@ func TestConvert_CacheGetError_SetWorks(t *testing.T) {
 
 // failOnceThenSucceedCache fails Get for the first N calls, then delegates to inner.
 type failOnceThenSucceedCache struct {
-	inner    *mockRateCache
-	calls    int
+	inner     *mockRateCache
+	calls     int
 	failCount int
 }
 

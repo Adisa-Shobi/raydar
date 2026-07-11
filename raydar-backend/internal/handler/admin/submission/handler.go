@@ -37,9 +37,9 @@ type testRequest struct {
 }
 
 type approveRequest struct {
-	BankEmail       string       `json:"bank_email"       validate:"required,email"`
-	LogoURL         *string      `json:"logo_url"`
-	CategoryDefault *string      `json:"category_default"`
+	BankEmail       string           `json:"bank_email"       validate:"required,email"`
+	LogoURL         *string          `json:"logo_url"`
+	CategoryDefault *string          `json:"category_default"`
 	Regions         []string         `json:"regions"`
 	Rules           dto.RulesRequest `json:"rules"            validate:"required"`
 }
@@ -51,11 +51,11 @@ type rejectRequest struct {
 // --- Response DTOs ---
 
 type emailResponse struct {
-	ID          string  `json:"id"`
-	Subject     string  `json:"subject"`
-	Body        string  `json:"body"`
-	BankEmail   string  `json:"bank_email"`
-	ReceivedAt  *string `json:"received_at"`
+	ID         string  `json:"id"`
+	Subject    string  `json:"subject"`
+	Body       string  `json:"body"`
+	BankEmail  string  `json:"bank_email"`
+	ReceivedAt *string `json:"received_at"`
 }
 
 type submissionResponse struct {
@@ -91,11 +91,11 @@ func toSubmissionResponse(s *domain.TemplateSubmission) submissionResponse {
 			recAt = &formatted
 		}
 		emails[i] = emailResponse{
-			ID:          e.ID,
-			Subject:     e.Subject,
-			Body:        e.Body,
-			BankEmail:   e.BankEmail,
-			ReceivedAt:  recAt,
+			ID:         e.ID,
+			Subject:    e.Subject,
+			Body:       e.Body,
+			BankEmail:  e.BankEmail,
+			ReceivedAt: recAt,
 		}
 	}
 	var reviewedAt *string

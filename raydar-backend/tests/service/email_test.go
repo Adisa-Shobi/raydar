@@ -65,8 +65,10 @@ var _ email.EmailProvider = (*mockEmailProvider)(nil)
 
 type mockEmailOAuthProvider struct{}
 
-func (m *mockEmailOAuthProvider) Name() string                    { return "google" }
-func (m *mockEmailOAuthProvider) GetAuthURL(state string) string  { return "https://example.com?state=" + state }
+func (m *mockEmailOAuthProvider) Name() string { return "google" }
+func (m *mockEmailOAuthProvider) GetAuthURL(state string) string {
+	return "https://example.com?state=" + state
+}
 func (m *mockEmailOAuthProvider) ExchangeCode(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
 	return nil, nil
 }

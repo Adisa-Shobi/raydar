@@ -33,12 +33,12 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 // --- Response DTOs ---
 
 type overviewResponse struct {
-	CurrentMonthSpending        monthSpendingResponse    `json:"current_month_spending"`
-	PreviousMonthSpending       monthSpendingResponse    `json:"previous_month_spending"`
-	MonthOverMonthChangePercent float64                  `json:"month_over_month_change_percent"`
-	CategoryBreakdown           []categoryResponse       `json:"category_breakdown"`
+	CurrentMonthSpending        monthSpendingResponse     `json:"current_month_spending"`
+	PreviousMonthSpending       monthSpendingResponse     `json:"previous_month_spending"`
+	MonthOverMonthChangePercent float64                   `json:"month_over_month_change_percent"`
+	CategoryBreakdown           []categoryResponse        `json:"category_breakdown"`
 	RecentTransactions          []dto.TransactionResponse `json:"recent_transactions"`
-	PendingReviewCount          int                      `json:"pending_review_count"`
+	PendingReviewCount          int                       `json:"pending_review_count"`
 }
 
 type monthSpendingResponse struct {

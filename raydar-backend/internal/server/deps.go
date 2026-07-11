@@ -29,9 +29,9 @@ type Deps struct {
 	Pool   *pgxpool.Pool
 	RDB    *goredis.Client
 
-	AuthProvider           auth.AuthProvider
-	GoogleIDTokenVerifier  social.IDTokenVerifier
-	FeatureFlags           featureflags.FeatureFlags
+	AuthProvider          auth.AuthProvider
+	GoogleIDTokenVerifier social.IDTokenVerifier
+	FeatureFlags          featureflags.FeatureFlags
 
 	OAuthProviders        *provider.Registry[oauth.OAuthProvider]
 	EmailProviders        *provider.Registry[email.EmailProvider]
