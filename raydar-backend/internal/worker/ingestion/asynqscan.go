@@ -23,10 +23,24 @@ func NewScanProcessor(svc *Service, logger *slog.Logger) job.ProcessFunc {
 		logger.InfoContext(ctx, "processing scan task", "job_id", st.JobID, "user_id", st.UserID)
 
 		afterEpoch := time.Now().Add(-time.Duration(lookbackDays) * 24 * time.Hour).Unix()
-		_, err := svc.RunScan(ctx, st.UserID, afterEpoch, progress)
+		count, err := svc.RunScan(ctx, st.UserID, afterEpoch, progress)
 
 		if err != nil {
 			return err
+		}
+
+		// Per-transaction alerts are suppressed during the scan (see
+		// processMessages' dispatchAlerts=false in processWork); this single
+		// completion notification is the payoff instead. RunScan's RLS tx has
+		// already closed by the time it returns, so reopen a user-scoped one.
+		if svc.txnSvc != nil {
+			if rlsErr := svc.runAsUserIfPool(ctx, st.UserID, func(c context.Context) error {
+				svc.txnSvc.NotifyScanComplete(c, st.UserID, st.JobID, count)
+				svc.txnSvc.InvalidateCurrentMonthSpend(c, st.UserID)
+				return nil
+			}); rlsErr != nil {
+				logger.WarnContext(ctx, "post-scan notification/cache invalidation failed", "job_id", st.JobID, "user_id", st.UserID, "error", rlsErr)
+			}
 		}
 
 		// The wrapper will mark the job as completed (progress 100%).

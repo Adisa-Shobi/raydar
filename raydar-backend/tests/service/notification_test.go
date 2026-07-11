@@ -332,6 +332,7 @@ func baseTxn() *domain.Transaction {
 		OriginalCurrency: "USD",
 		MerchantName:     &merchant,
 		TransactionDate:  time.Now(),
+		TransactionType:  domain.TxTypeDebit,
 	}
 }
 
@@ -487,6 +488,58 @@ func TestCheckLargeTransaction_IncludesMerchant(t *testing.T) {
 	body := prov.lastSent().Body
 	if !strings.Contains(body, "Naivas Supermarket") {
 		t.Errorf("body should include merchant name, got: %q", body)
+	}
+}
+
+func TestCheckLargeTransaction_Credit_NoAlert(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.TransactionType = domain.TxTypeCredit
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert for a large credit, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_Reversal_NoAlert(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.TransactionType = domain.TxTypeReversal
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert for a reversal, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_StaleTransaction_NoAlert(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.TransactionDate = time.Now().Add(-73 * time.Hour)
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert for a transaction older than 72h, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_RecentTransaction_Alerts(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.TransactionDate = time.Now().Add(-1 * time.Hour)
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert for a recent transaction, got %d", prov.sentCount())
 	}
 }
 
@@ -875,6 +928,54 @@ func TestCheckMonthlySpending_ForceColdStart_ConcurrentReseed(t *testing.T) {
 	}
 	if prov.lastSent().Data["level"] != "exceeded" {
 		t.Errorf("level = %q, want %q", prov.lastSent().Data["level"], "exceeded")
+	}
+}
+
+func TestCheckMonthlySpending_Credit_NoAlertNoTrackerChange(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+	tracker.totals[spendKey("user-1", "USD", month)] = 900.0
+	tracker.found[spendKey("user-1", "USD", month)] = true
+
+	txn := baseTxn()
+	txn.TransactionType = domain.TxTypeCredit
+	txn.Amount = decimal.NewFromFloat(500.0) // would push well over the limit if wrongly counted
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert for a credit, got %d", prov.sentCount())
+	}
+	total, _, _ := tracker.Get(t.Context(), "user-1", "USD", month, 2)
+	if !total.Equal(decimal.NewFromFloat(900.0)) {
+		t.Errorf("expected tracker total unchanged at 900, got %s", total.String())
+	}
+}
+
+func TestCheckMonthlySpending_Reversal_SubtractsFromTotal(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+	tracker.totals[spendKey("user-1", "USD", month)] = 900.0
+	tracker.found[spendKey("user-1", "USD", month)] = true
+
+	txn := baseTxn()
+	txn.TransactionType = domain.TxTypeReversal
+	txn.Amount = decimal.NewFromFloat(200.0)
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert once a reversal drops the total below threshold, got %d", prov.sentCount())
+	}
+	total, _, _ := tracker.Get(t.Context(), "user-1", "USD", month, 2)
+	if !total.Equal(decimal.NewFromFloat(700.0)) {
+		t.Errorf("expected tracker total 700 after reversal, got %s", total.String())
 	}
 }
 
