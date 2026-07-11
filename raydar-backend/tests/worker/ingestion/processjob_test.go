@@ -246,14 +246,19 @@ var _ oauthrepo.Repository = (*processJobOAuthRepo)(nil)
 
 // --- Mock OAuthProvider ---
 
-type mockOAuthProvider struct{}
+type mockOAuthProvider struct {
+	RefreshTokenFn func(ctx context.Context, refreshToken string) (*domain.OAuthToken, *domain.ProviderError)
+}
 
 func (m *mockOAuthProvider) Name() string                   { return "google" }
 func (m *mockOAuthProvider) GetAuthURL(state string) string { return "" }
 func (m *mockOAuthProvider) ExchangeCode(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
 	return nil, nil
 }
-func (m *mockOAuthProvider) RefreshToken(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
+func (m *mockOAuthProvider) RefreshToken(ctx context.Context, refreshToken string) (*domain.OAuthToken, *domain.ProviderError) {
+	if m.RefreshTokenFn != nil {
+		return m.RefreshTokenFn(ctx, refreshToken)
+	}
 	return nil, nil
 }
 func (m *mockOAuthProvider) RevokeToken(_ context.Context, _ string) *domain.ProviderError {
@@ -266,13 +271,21 @@ var _ oauth.OAuthProvider = (*mockOAuthProvider)(nil)
 
 func newOAuthSvc(t *testing.T, oauthRepo oauthrepo.Repository) *service.OAuthService {
 	t.Helper()
+	return newOAuthSvcWithProvider(t, oauthRepo, &mockOAuthProvider{})
+}
+
+// newOAuthSvcWithProvider is newOAuthSvc with a caller-supplied OAuthProvider,
+// for tests that need to control RefreshToken's behavior (e.g. mid-batch
+// token expiry).
+func newOAuthSvcWithProvider(t *testing.T, oauthRepo oauthrepo.Repository, oauthProv oauth.OAuthProvider) *service.OAuthService {
+	t.Helper()
 	enc, err := crypto.NewAESEncryptor(testKeyHex)
 	if err != nil {
 		t.Fatal(err)
 		return nil
 	}
 	oauthReg := provider.NewRegistry[oauth.OAuthProvider]()
-	_ = oauthReg.Register("google", &mockOAuthProvider{})
+	_ = oauthReg.Register("google", oauthProv)
 	return service.NewOAuthService(oauthReg, oauthRepo, enc, slog.New(slog.DiscardHandler))
 }
 
@@ -633,6 +646,130 @@ func (r *failOnceTransactionRepo) Create(ctx context.Context, params domain.Crea
 		return nil, fmt.Errorf("simulated db error")
 	}
 	return r.mockTransactionRepo.Create(ctx, params)
+}
+
+// TestProcessJob_TokenExpiredMidBatch_RefreshesAndContinues guards against a
+// batch outliving its access token: the first GetMessage call for msg-2 hits
+// a 401, the token is refreshed once, and the retried call succeeds — no
+// message is skipped.
+func TestProcessJob_TokenExpiredMidBatch_RefreshesAndContinues(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthProv := &mockOAuthProvider{
+		RefreshTokenFn: func(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
+			return &domain.OAuthToken{AccessToken: "refreshed-token", ExpiresAt: time.Now().Add(time.Hour)}, nil
+		},
+	}
+	oauthSvc := newOAuthSvcWithProvider(t, oauthRepo, oauthProv)
+
+	tplID := "tpl-mpesa-001"
+	tplRepo := &mockTemplateRepo{
+		templates: map[string]*domain.ParsingTemplate{
+			tplID: {ID: tplID, ParsingRules: mpesaParsingRules(t)},
+		},
+	}
+	tplSvc := service.NewTemplateService(tplRepo, slog.New(slog.DiscardHandler))
+
+	var expiredOnce bool
+	emailProv := &emailprov.Fake{
+		Messages: []domain.EmailMessage{{MessageID: "msg-1", From: "mpesa@safaricom.co.ke"}},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			if !expiredOnce {
+				expiredOnce = true
+				return nil, domain.NewAuthenticationError("gmail", "GetMessage", fmt.Errorf("token expired"))
+			}
+			return &domain.EmailMessage{
+				MessageID: id, From: "mpesa@safaricom.co.ke",
+				Subject: "test", Body: "Ksh500.00 sent to JANE DOE on 5/3/26",
+				ReceivedAt: time.Now(),
+			}, nil
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	txnRepo := &mockTransactionRepo{}
+	senderRepo := &mockSenderRepo{
+		configs: []domain.SenderConfiguration{{
+			ID:           "sc-1",
+			EmailPattern: "mpesa@safaricom.co.ke",
+			TemplateID:   &tplID,
+		}},
+	}
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+
+	if len(txnRepo.created) != 1 {
+		t.Fatalf("expected msg-1 to be persisted after token refresh, got %d created", len(txnRepo.created))
+	}
+	if len(oauthRepo.lastSyncToUpdates) != 1 {
+		t.Errorf("expected last_sync to advance after a successful refresh, got %d updates", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
+// TestProcessJob_TokenRefreshFails_HaltsBatchWithoutAdvancingLastSync guards
+// against the original bug: a dead token used to be treated as "not found"
+// (message skipped, batch kept going, last_sync advanced past the rest of the
+// inbox). It must instead halt the batch as retryable so the caller retries
+// once the user reconnects.
+func TestProcessJob_TokenRefreshFails_HaltsBatchWithoutAdvancingLastSync(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthProv := &mockOAuthProvider{
+		RefreshTokenFn: func(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
+			return nil, domain.NewAuthenticationError("google", "RefreshToken", fmt.Errorf("refresh token revoked"))
+		},
+	}
+	oauthSvc := newOAuthSvcWithProvider(t, oauthRepo, oauthProv)
+
+	emailProv := &emailprov.Fake{
+		Messages: []domain.EmailMessage{
+			{MessageID: "msg-1", From: "mpesa@safaricom.co.ke"},
+			{MessageID: "msg-2", From: "mpesa@safaricom.co.ke"},
+		},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			return nil, domain.NewAuthenticationError("gmail", "GetMessage", fmt.Errorf("token expired"))
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	txnRepo := &mockTransactionRepo{}
+	senderRepo := &mockSenderRepo{
+		configs: []domain.SenderConfiguration{{
+			ID:           "sc-1",
+			EmailPattern: "mpesa@safaricom.co.ke",
+		}},
+	}
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	)
+
+	err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil)
+	if err == nil {
+		t.Fatal("expected ProcessJob to return an error when the token can't be refreshed")
+	}
+	if len(oauthRepo.lastSyncToUpdates) != 0 {
+		t.Errorf("last_sync must not advance past an inbox we couldn't fetch, got %d updates", len(oauthRepo.lastSyncToUpdates))
+	}
+	if len(txnRepo.created) != 0 {
+		t.Errorf("expected no messages processed, got %d", len(txnRepo.created))
+	}
 }
 
 // TestProcessJob_SyncPointBeforeProcessing verifies that UpdateLastSyncTo is
@@ -1086,6 +1223,66 @@ func TestProcessJob_SubmissionFork_StaleTokenIsBenign(t *testing.T) {
 	}
 	if len(txnRepo.created) != 0 {
 		t.Fatalf("stale tokens must not fall through to txn parser, got %d txns", len(txnRepo.created))
+	}
+}
+
+// TestProcessJob_SubmissionScan_TokenExpiredMidScan_RefreshesAndContinues
+// mirrors TestProcessJob_TokenExpiredMidBatch_RefreshesAndContinues for the
+// submission-scan fork: a 401 on GetMessage must refresh the token once and
+// retry, not silently drop the forwarded email.
+func TestProcessJob_SubmissionScan_TokenExpiredMidScan_RefreshesAndContinues(t *testing.T) {
+	const token = "RDR-AAAA-BBBB-CCCC"
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthProv := &mockOAuthProvider{
+		RefreshTokenFn: func(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
+			return &domain.OAuthToken{AccessToken: "refreshed-token", ExpiresAt: time.Now().Add(time.Hour)}, nil
+		},
+	}
+	oauthSvc := newOAuthSvcWithProvider(t, oauthRepo, oauthProv)
+
+	var expiredOnce bool
+	emailProv := &emailprov.Fake{
+		Messages: []domain.EmailMessage{{MessageID: "m1", From: "alerts@bank.com"}},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			if !expiredOnce {
+				expiredOnce = true
+				return nil, domain.NewAuthenticationError("gmail", "GetMessage", fmt.Errorf("token expired"))
+			}
+			return &domain.EmailMessage{
+				MessageID:  id,
+				From:       "alerts@bank.com",
+				Subject:    "Fwd: " + token,
+				Body:       "Hi, your account was debited.",
+				ReceivedAt: time.Now(),
+			}, nil
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	txnRepo := &mockTransactionRepo{}
+	// No sender configs: the transaction scan's query is empty and it never
+	// touches GetMessage, so the 401 below is guaranteed to happen on the
+	// submission scan's own fetch, not get consumed by the other path first.
+	senderRepo := &mockSenderRepo{}
+	ingester := &recordingSubmissionIngester{activeIntent: true}
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithSubmissions(ingester, service.ExtractSubmissionToken)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail", EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob: %v", err)
+	}
+	if len(ingester.calls) != 1 {
+		t.Fatalf("expected the forwarded email to reach AttachForward after token refresh, got %d calls", len(ingester.calls))
+	}
+	if ingester.calls[0].token != token {
+		t.Fatalf("token: got %q want %q", ingester.calls[0].token, token)
 	}
 }
 

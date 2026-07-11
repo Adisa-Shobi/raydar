@@ -74,18 +74,18 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		return nil
 	}
 
-	var accessToken string
+	var tokenSource *TokenSource
 	var configByEmail map[string]domain.SenderConfiguration
 	var addresses []string
 	var afterEpoch int64
 
 	prepErr := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
-		tok, provErr := s.oauthSvc.GetAccessToken(ctx, userID, p.OAuthProvider(), false)
-		if provErr != nil {
-			log.ErrorContext(ctx, "failed to get access token", "error", provErr)
-			return fmt.Errorf("get access token: %s", provErr)
+		ts, err := NewTokenSource(ctx, s.oauthSvc, userID, p.OAuthProvider())
+		if err != nil {
+			log.ErrorContext(ctx, "failed to initialize token source", "error", err)
+			return err
 		}
-		accessToken = tok
+		tokenSource = ts
 
 		configs, err := s.senderRepo.ListActiveConfigs(ctx, userID, job.ProviderName)
 		if err != nil {
@@ -126,13 +126,17 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 	}
 
 	syncPoint := time.Now()
-	messages, provErr := p.ListMessages(ctx, accessToken, query, maxMessages)
+	token, err := tokenSource.Token(ctx, false)
+	if err != nil {
+		return err
+	}
+	messages, provErr := p.ListMessages(ctx, token, query, maxMessages)
 	if provErr != nil {
 		log.ErrorContext(ctx, "failed to list messages", "error", provErr)
 		return fmt.Errorf("list messages: %s", provErr)
 	}
 
-	processed, procErr := s.processMessages(ctx, log, userID, p, accessToken, messages, configByEmail, nil)
+	processed, procErr := s.processMessages(ctx, log, userID, p, tokenSource, messages, configByEmail, nil)
 	log.InfoContext(ctx, "ingestion batch complete",
 		"listed", len(messages), "processed", processed)
 
@@ -175,9 +179,14 @@ func (s *Service) scanSubmissions(ctx context.Context, log *slog.Logger, provide
 		log.ErrorContext(ctx, "unknown provider in submission scan", "error", err)
 		return
 	}
-	accessToken, provErr := s.oauthSvc.GetAccessToken(ctx, userID, p.OAuthProvider(), false)
-	if provErr != nil {
-		log.ErrorContext(ctx, "failed to get access token for submission scan", "error", provErr)
+	tokenSource, err := NewTokenSource(ctx, s.oauthSvc, userID, p.OAuthProvider())
+	if err != nil {
+		log.ErrorContext(ctx, "failed to initialize token source for submission scan", "error", err)
+		return
+	}
+	accessToken, err := tokenSource.Token(ctx, false)
+	if err != nil {
+		log.ErrorContext(ctx, "failed to get access token for submission scan", "error", err)
 		return
 	}
 
@@ -193,6 +202,15 @@ func (s *Service) scanSubmissions(ctx context.Context, log *slog.Logger, provide
 	}
 	for _, stub := range messages {
 		msg, provErr := p.GetMessage(ctx, accessToken, stub.MessageID)
+		if provErr != nil && provErr.Kind == domain.ErrAuthentication {
+			log.DebugContext(ctx, "access token expired mid-scan, refreshing", "message_id", stub.MessageID)
+			accessToken, err = tokenSource.Token(ctx, true)
+			if err != nil {
+				log.ErrorContext(ctx, "failed to refresh access token for submission scan", "error", err)
+				return
+			}
+			msg, provErr = p.GetMessage(ctx, accessToken, stub.MessageID)
+		}
 		if provErr != nil {
 			if provErr.Kind == domain.ErrNotFound {
 				continue
@@ -244,12 +262,16 @@ const maxTransientAttempts = 3
 
 const errorTypeTransient = "transient"
 
-// isRetryable reports whether err is a ProviderError signaling a transient
-// condition (e.g. ml-worker timeout/unavailable) worth retrying, as opposed
-// to a permanent failure.
+// isRetryable reports whether err is a batch-level failure the job should retry
+// later without advancing last_sync: a transient provider error (e.g. ml-worker
+// timeout/unavailable) or a dead access token. A 401 must halt the batch so the
+// rest of the inbox isn't skipped before the user reconnects.
 func isRetryable(err error) bool {
 	var provErr *domain.ProviderError
-	return errors.As(err, &provErr) && provErr.Retryable
+	if !errors.As(err, &provErr) {
+		return false
+	}
+	return provErr.Retryable || provErr.Kind == domain.ErrAuthentication
 }
 
 // processMessages fetches, parses, and persists a batch of message stubs.
@@ -264,7 +286,7 @@ func (s *Service) processMessages(
 	log *slog.Logger,
 	userID string,
 	p email.EmailProvider,
-	accessToken string,
+	tokenSource *TokenSource,
 	messages []domain.EmailMessage,
 	configByEmail map[string]domain.SenderConfiguration,
 	onMessageProcessed func(created bool),
@@ -276,7 +298,7 @@ func (s *Service) processMessages(
 	canUseAI := s.accessGate != nil && s.accessGate.CanAccess(ctx, userID, access.PlusAi)
 
 	rls.RunEachInTx(ctx, s.pool, userID, messages, func(ctx context.Context, stub domain.EmailMessage) error {
-		created, err := s.processOneMessage(ctx, log, userID, p, accessToken, stub, configByEmail, templateCache, canUseAI)
+		created, err := s.processOneMessage(ctx, log, userID, p, tokenSource, stub, configByEmail, templateCache, canUseAI)
 		if created {
 			processed++
 		}
@@ -303,7 +325,7 @@ func (s *Service) processOneMessage(
 	log *slog.Logger,
 	userID string,
 	p email.EmailProvider,
-	accessToken string,
+	tokenSource *TokenSource,
 	stub domain.EmailMessage,
 	configByEmail map[string]domain.SenderConfiguration,
 	templateCache map[string]*domain.ParsingTemplate,
@@ -319,7 +341,25 @@ func (s *Service) processOneMessage(
 		return true, nil // Treat as processed so we don't stall
 	}
 
-	msg, provErr := p.GetMessage(ctx, accessToken, stub.MessageID)
+	token, err := tokenSource.Token(ctx, false)
+	if err != nil {
+		log.ErrorContext(ctx, "failed to get access token", "error", err)
+		return false, err
+	}
+
+	msg, provErr := p.GetMessage(ctx, token, stub.MessageID)
+	if provErr != nil {
+		if provErr.Kind == domain.ErrAuthentication {
+			log.DebugContext(ctx, "access token expired mid-batch, refreshing", "message_id", stub.MessageID)
+			token, err = tokenSource.Token(ctx, true)
+			if err != nil {
+				log.ErrorContext(ctx, "failed to refresh access token", "error", err)
+				return false, err
+			}
+			msg, provErr = p.GetMessage(ctx, token, stub.MessageID)
+		}
+	}
+
 	if provErr != nil {
 		if provErr.Kind == domain.ErrNotFound {
 			log.WarnContext(ctx, "message deleted before fetch",
@@ -328,7 +368,7 @@ func (s *Service) processOneMessage(
 		}
 		log.ErrorContext(ctx, "failed to get message",
 			"message_id", stub.MessageID, "error", provErr)
-		return false, nil
+		return false, provErr
 	}
 
 	// Security: Drop messages exceeding the size limit to prevent HTML parsing bombs / memory exhaustion.
