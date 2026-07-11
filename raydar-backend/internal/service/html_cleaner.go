@@ -16,6 +16,15 @@ const maxDepth = 1000
 // malicious payloads. Bank emails are typically <50KB.
 const MaxForwardBodyBytes = 256 * 1024
 
+var invisibleGraphicMarks = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{0x034F, 0x034F, 1}, // Combining grapheme joiner
+		{0x115F, 0x1160, 1}, // Hangul fillers
+		{0x3164, 0x3164, 1}, // Hangul filler
+		{0xFFA0, 0xFFA0, 1}, // Halfwidth Hangul filler
+	},
+}
+
 // truncateUTF8 trims s to at most maxBytes while never splitting a rune.
 func truncateUTF8(s string, maxBytes int) string {
 	if len(s) <= maxBytes {
@@ -49,6 +58,10 @@ func NormalizeForNLP(text string) string {
 
 	// Strip invisible control characters (keep Graphic characters and whitespace)
 	text = strings.Map(func(r rune) rune {
+		// Explicitly drop known invisible marks that Unicode considers "Graphic"
+		if unicode.Is(invisibleGraphicMarks, r) || unicode.Is(unicode.Variation_Selector, r) {
+			return -1
+		}
 		if unicode.IsGraphic(r) || unicode.IsSpace(r) {
 			return r
 		}
