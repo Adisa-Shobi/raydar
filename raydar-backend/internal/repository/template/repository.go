@@ -23,12 +23,12 @@ var ErrInUse = errors.New("template is referenced by active records")
 
 // ErrTemplateVersionExists is returned when Create is called for a bank_email that
 // already has at least one template version in the database.
-var ErrTemplateVersionExists = errors.New("a template version already exists for this bank email and transaction type")
+var ErrTemplateVersionExists = errors.New("a template version already exists for this bank email")
 
 // ErrSenderTypeExists is returned when Create would violate the
 // uq_template_current_per_bank index — there is already an active template
 // for this bank_email.
-var ErrSenderTypeExists = errors.New("an active template already exists for this bank and transaction type")
+var ErrSenderTypeExists = errors.New("an active template already exists for this bank")
 
 const senderTypeCurrentIndex = "uq_template_current_per_bank"
 
@@ -244,14 +244,14 @@ func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.Pars
 
 	// Fetch current template to get bank_email, version, is_published,
 	// and source_submission_id.
-	var bankEmail, currentTxType string
+	var bankEmail string
 	var currentVersion int
 	var currentIsPublished bool
 	var currentSourceSubmissionID *string
 	err = tx.QueryRow(ctx,
-		`SELECT bank_email, version, transaction_type, is_published, source_submission_id FROM parsing_templates WHERE id = $1 AND is_current = true`,
+		`SELECT bank_email, version, is_published, source_submission_id FROM parsing_templates WHERE id = $1 AND is_current = true`,
 		id,
-	).Scan(&bankEmail, &currentVersion, &currentTxType, &currentIsPublished, &currentSourceSubmissionID)
+	).Scan(&bankEmail, &currentVersion, &currentIsPublished, &currentSourceSubmissionID)
 	if err == pgx.ErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -271,13 +271,13 @@ func (r *pgRepository) UpdateRules(ctx context.Context, id string, t domain.Pars
 	err = tx.QueryRow(ctx, `
 		INSERT INTO parsing_templates
 		    (provider_name, bank_email, version, is_current, is_published, category_default, logo_url,
-		     parsing_rules, source_submission_id, transaction_type)
-		VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, $9)
+		     parsing_rules, source_submission_id)
+		VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8)
 		RETURNING id, provider_name, bank_email, version, is_current, is_published,
 		          category_default, logo_url, parsing_rules,
 		          source_submission_id, created_at`,
 		t.ProviderName, bankEmail, currentVersion+1, currentIsPublished, t.CategoryDefault, t.LogoURL, t.ParsingRules,
-		currentSourceSubmissionID, currentTxType,
+		currentSourceSubmissionID,
 	).Scan(&updated.ID, &updated.ProviderName, &updated.BankEmail, &updated.Version, &updated.IsCurrent, &updated.IsPublished,
 		&updated.CategoryDefault, &updated.LogoURL, &updated.ParsingRules,
 		&updated.SourceSubmissionID, &updated.CreatedAt)
