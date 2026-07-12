@@ -118,7 +118,7 @@ func (a *appleVerifier) Verify(ctx context.Context, code, idToken string) (*Iden
 		"code":          {code},
 		"grant_type":    {"authorization_code"},
 	}
-	
+
 	if a.redirectURL != "" {
 		data.Set("redirect_uri", a.redirectURL)
 	}

@@ -97,3 +97,9 @@ flags:
     owner: adisa-shobi
     consumer_ticket: "#N/A"
     removal_target: "N/A"
+  - key: enable_robust_currency_heuristic
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#N/A"
+    removal_target: "N/A"

@@ -41,7 +41,7 @@ type templateResponse struct {
 }
 
 type listTemplatesResponse struct {
-	Templates  []templateResponse `json:"templates"`
+	Templates  []templateResponse  `json:"templates"`
 	Pagination httputil.Pagination `json:"pagination"`
 }
 

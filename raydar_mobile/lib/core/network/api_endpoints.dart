@@ -25,7 +25,11 @@ class ApiEndpoints {
   static const String oauthEmailProviders = '/oauth/email-providers';
 
   // Onboarding
-  static const String onboardingScan = '/onboarding/scan';
+  static const String onboardingComplete = '/user/onboarding-complete';
+
+  // Jobs & Scanning
+  static const String scan = '/scan';
+  static String jobStatus(String id) => '/job/$id';
 
   // Senders
   static const String senders = '/senders';

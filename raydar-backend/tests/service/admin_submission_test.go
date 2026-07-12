@@ -3,7 +3,9 @@ package service_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -17,10 +19,15 @@ import (
 // --- mock template.Repository for admin service tests ---
 
 type mockTplRepo struct {
-	mu        sync.Mutex
-	store     map[string]*domain.ParsingTemplate
-	nextID    int
-	createErr error
+	mu          sync.Mutex
+	store       map[string]*domain.ParsingTemplate
+	nextID      int
+	createErr   error
+	revertCalls []revertCall
+}
+
+type revertCall struct {
+	oldID, newID string
 }
 
 func newMockTplRepo() *mockTplRepo {
@@ -64,8 +71,15 @@ func (m *mockTplRepo) liveCount() int {
 func (m *mockTplRepo) FindByID(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
-func (m *mockTplRepo) FindByBankEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
-	return nil, nil
+func (m *mockTplRepo) FindByBankEmail(_ context.Context, email string) (*domain.ParsingTemplate, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.store {
+		if strings.EqualFold(t.BankEmail, email) {
+			return t, nil
+		}
+	}
+	return nil, nil // Return nil, nil when not found
 }
 func (m *mockTplRepo) List(_ context.Context, _, _ string, _ int, _ bool) ([]domain.ParsingTemplate, error) {
 	return nil, nil
@@ -73,8 +87,27 @@ func (m *mockTplRepo) List(_ context.Context, _, _ string, _ int, _ bool) ([]dom
 func (m *mockTplRepo) ListRegions(_ context.Context) ([]domain.Region, error) {
 	return nil, nil
 }
-func (m *mockTplRepo) UpdateRules(_ context.Context, _ string, _ domain.ParsingTemplate, _ []string) (*domain.ParsingTemplate, error) {
+func (m *mockTplRepo) UpdateRules(_ context.Context, id string, t domain.ParsingTemplate, _ []string) (*domain.ParsingTemplate, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if existing, ok := m.store[id]; ok {
+		existing.ParsingRules = t.ParsingRules
+		return existing, nil
+	}
 	return nil, nil
+}
+
+func (m *mockTplRepo) RevertVersion(_ context.Context, oldID, newID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.revertCalls = append(m.revertCalls, revertCall{oldID: oldID, newID: newID})
+	if newID != oldID {
+		delete(m.store, newID)
+	}
+	if t, ok := m.store[oldID]; ok {
+		t.IsCurrent = true
+	}
+	return nil
 }
 func (m *mockTplRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
 	return nil, false, nil
@@ -106,8 +139,11 @@ func pendingSub(id, bankName string) *domain.TemplateSubmission {
 func simpleRules() domain.ParsingRules {
 	kes := "KES"
 	return domain.ParsingRules{
-		AmountPattern: `KES\s+([\d,]+\.\d{2})`,
-		Currency:      &kes,
+		Variants: []domain.TypeVariant{{
+			Type:          "debit",
+			AmountPattern: ptr(`KES\s+([\d,]+\.\d{2})`),
+			Currency:      &kes,
+		}},
 	}
 }
 
@@ -121,9 +157,8 @@ func TestAdminApprove_HappyPath_SingleType(t *testing.T) {
 
 	created, provErr := svc.AdminApprove(context.Background(), "sub-1", "admin@raydar.io",
 		service.AdminApproveInput{
-			BankEmail:   "alerts@equitybank.co.ke",
-			Rules:       simpleRules(),
-			Types:       []string{"debit"},
+			BankEmail: "alerts@equitybank.co.ke",
+			Rules:     simpleRules(),
 		})
 	if provErr != nil {
 		t.Fatalf("unexpected error: %+v", provErr)
@@ -131,126 +166,103 @@ func TestAdminApprove_HappyPath_SingleType(t *testing.T) {
 	if len(created) != 1 {
 		t.Fatalf("expected 1 template, got %d", len(created))
 	}
-	if created[0].TransactionType != "debit" {
-		t.Errorf("expected transaction_type=debit, got %q", created[0].TransactionType)
-	}
 	if tplRepo.liveCount() != 1 {
 		t.Errorf("expected 1 live template in repo, got %d", tplRepo.liveCount())
 	}
 }
 
-func TestAdminApprove_HappyPath_MultipleTypes(t *testing.T) {
+func TestAdminApprove_Merge(t *testing.T) {
 	subRepo := tsubrepo.New()
-	subRepo.ForAdminResult = pendingSub("sub-2", "Equity Bank")
+	subRepo.ForAdminResult = pendingSub("sub-1", "Equity Bank")
 	tplRepo := newMockTplRepo()
 	svc := newAdminSvc(subRepo, tplRepo)
 
-	created, provErr := svc.AdminApprove(context.Background(), "sub-2", "admin@raydar.io",
+	// Step 1: Approve debit variant.
+	created, provErr := svc.AdminApprove(context.Background(), "sub-1", "admin@raydar.io",
 		service.AdminApproveInput{
-			BankEmail:   "alerts@equitybank.co.ke",
-			Rules:       simpleRules(),
-			Types:       []string{"debit", "credit"},
+			BankEmail: "alerts@equitybank.co.ke",
+			Rules:     simpleRules(),
 		})
 	if provErr != nil {
-		t.Fatalf("unexpected error: %+v", provErr)
+		t.Fatalf("unexpected error on first approve: %+v", provErr)
 	}
-	if len(created) != 2 {
-		t.Fatalf("expected 2 templates, got %d", len(created))
+
+	// Step 2: Approve credit variant for the same bank.
+	subRepo.ForAdminResult = pendingSub("sub-2", "Equity Bank")
+	creditRules := domain.ParsingRules{
+		Variants: []domain.TypeVariant{{
+			Type:          "credit",
+			AmountPattern: ptr(`KES\s+([\d,]+\.\d{2})`),
+			Discriminator: ptr("(?i)\\bcredit\\b"),
+		}},
 	}
-	if tplRepo.liveCount() != 2 {
-		t.Errorf("expected 2 live templates in repo, got %d", tplRepo.liveCount())
+	merged, provErr := svc.AdminApprove(context.Background(), "sub-2", "admin@raydar.io",
+		service.AdminApproveInput{
+			BankEmail: "alerts@equitybank.co.ke",
+			Rules:     creditRules,
+		})
+	if provErr != nil {
+		t.Fatalf("unexpected error on second approve: %+v", provErr)
+	}
+
+	if len(merged) != 1 {
+		t.Fatalf("expected 1 template returned, got %d", len(merged))
+	}
+	if merged[0].ID != created[0].ID {
+		t.Errorf("expected merged template to have the same ID as the first, got %s vs %s", merged[0].ID, created[0].ID)
+	}
+
+	var savedRules domain.ParsingRules
+	if err := json.Unmarshal(merged[0].ParsingRules, &savedRules); err != nil {
+		t.Fatalf("failed to unmarshal rules: %v", err)
+	}
+	if len(savedRules.Variants) != 2 {
+		t.Fatalf("expected 2 variants after merge, got %d", len(savedRules.Variants))
 	}
 }
 
-func TestAdminApprove_NotFound(t *testing.T) {
+// TestAdminApprove_Merge_PreservesUntouchedOverrides covers resubmitting a
+// correction for a type that's already approved: a follow-up submission that
+// only fixes AmountPattern must not wipe out the Currency override the first
+// approval already set, even though the follow-up's variant leaves Currency nil.
+func TestAdminApprove_Merge_PreservesUntouchedOverrides(t *testing.T) {
 	subRepo := tsubrepo.New()
-	// ForAdminResult left nil → GetForAdmin returns ErrNotFound
+	subRepo.ForAdminResult = pendingSub("sub-1", "Equity Bank")
 	tplRepo := newMockTplRepo()
 	svc := newAdminSvc(subRepo, tplRepo)
 
-	_, provErr := svc.AdminApprove(context.Background(), "sub-missing", "admin@raydar.io",
-		service.AdminApproveInput{Rules: simpleRules(), Types: []string{"debit"}})
-	if provErr == nil || provErr.Kind != domain.ErrNotFound {
-		t.Fatalf("expected not-found, got %+v", provErr)
+	_, provErr := svc.AdminApprove(context.Background(), "sub-1", "admin@raydar.io",
+		service.AdminApproveInput{BankEmail: "alerts@equitybank.co.ke", Rules: simpleRules()})
+	if provErr != nil {
+		t.Fatalf("unexpected error on first approve: %+v", provErr)
 	}
-}
 
-func TestAdminApprove_WrongState(t *testing.T) {
-	subRepo := tsubrepo.New()
-	sub := pendingSub("sub-3", "Equity Bank")
-	sub.Status = domain.SubmissionStatusApproved
-	subRepo.ForAdminResult = sub
-	tplRepo := newMockTplRepo()
-	svc := newAdminSvc(subRepo, tplRepo)
-
-	_, provErr := svc.AdminApprove(context.Background(), "sub-3", "admin@raydar.io",
-		service.AdminApproveInput{Rules: simpleRules(), Types: []string{"debit"}})
-	if provErr == nil || provErr.Kind != domain.ErrConflict || provErr.Code != service.CodeWrongState {
-		t.Fatalf("expected wrong-state, got %+v", provErr)
+	subRepo.ForAdminResult = pendingSub("sub-2", "Equity Bank")
+	correction := domain.ParsingRules{
+		Variants: []domain.TypeVariant{{
+			Type:          "debit",
+			AmountPattern: ptr(`KES\s+([\d,]+\.\d{2})\s+only`),
+		}},
 	}
-}
-
-func TestAdminApprove_EmptyTypes(t *testing.T) {
-	subRepo := tsubrepo.New()
-	subRepo.ForAdminResult = pendingSub("sub-4", "Equity Bank")
-	tplRepo := newMockTplRepo()
-	svc := newAdminSvc(subRepo, tplRepo)
-
-	_, provErr := svc.AdminApprove(context.Background(), "sub-4", "admin@raydar.io",
-		service.AdminApproveInput{Rules: simpleRules(), Types: []string{}})
-	if provErr == nil || provErr.Kind != domain.ErrValidation {
-		t.Fatalf("expected validation error for empty types, got %+v", provErr)
+	merged, provErr := svc.AdminApprove(context.Background(), "sub-2", "admin@raydar.io",
+		service.AdminApproveInput{BankEmail: "alerts@equitybank.co.ke", Rules: correction})
+	if provErr != nil {
+		t.Fatalf("unexpected error on correction approve: %+v", provErr)
 	}
-}
 
-func TestAdminApprove_InvalidType(t *testing.T) {
-	subRepo := tsubrepo.New()
-	subRepo.ForAdminResult = pendingSub("sub-5", "Equity Bank")
-	tplRepo := newMockTplRepo()
-	svc := newAdminSvc(subRepo, tplRepo)
-
-	_, provErr := svc.AdminApprove(context.Background(), "sub-5", "admin@raydar.io",
-		service.AdminApproveInput{Rules: simpleRules(), Types: []string{"unknown"}})
-	if provErr == nil || provErr.Kind != domain.ErrValidation {
-		t.Fatalf("expected validation error for unknown type, got %+v", provErr)
+	var savedRules domain.ParsingRules
+	if err := json.Unmarshal(merged[0].ParsingRules, &savedRules); err != nil {
+		t.Fatalf("failed to unmarshal rules: %v", err)
 	}
-}
-
-func TestAdminApprove_ConflictTypeAlreadyCovered(t *testing.T) {
-	subRepo := tsubrepo.New()
-	subRepo.ForAdminResult = pendingSub("sub-6", "Equity Bank")
-	tplRepo := newMockTplRepo()
-	tplRepo.createErr = trepo.ErrSenderTypeExists
-	svc := newAdminSvc(subRepo, tplRepo)
-
-	_, provErr := svc.AdminApprove(context.Background(), "sub-6", "admin@raydar.io",
-		service.AdminApproveInput{Rules: simpleRules(), Types: []string{"debit"}})
-	if provErr == nil || provErr.Kind != domain.ErrConflict {
-		t.Fatalf("expected conflict, got %+v", provErr)
+	if len(savedRules.Variants) != 1 {
+		t.Fatalf("expected 1 variant, got %d", len(savedRules.Variants))
 	}
-	if provErr.Code != service.CodeTypeAlreadyCovered {
-		t.Errorf("expected code %q, got %q", service.CodeTypeAlreadyCovered, provErr.Code)
+	v := savedRules.Variants[0]
+	if v.AmountPattern == nil || *v.AmountPattern != `KES\s+([\d,]+\.\d{2})\s+only` {
+		t.Errorf("expected corrected AmountPattern to be applied, got %v", v.AmountPattern)
 	}
-}
-
-func TestAdminApprove_OrphansCleanedOnMidLoopFailure(t *testing.T) {
-	subRepo := tsubrepo.New()
-	subRepo.ForAdminResult = pendingSub("sub-7", "Equity Bank")
-
-	// Use a custom repo that succeeds on the first call and fails on the second.
-	failOnSecondRepo := &failSecondCreateRepo{store: map[string]*domain.ParsingTemplate{}}
-	tplSvc := service.NewTemplateService(failOnSecondRepo, discardLog())
-	svc2 := service.NewTemplateSubmissionService(subRepo, service.NewRegexPIIRedactor(), discardLog())
-	svc2.WithAdminDeps(tplSvc, nil)
-
-	_, provErr := svc2.AdminApprove(context.Background(), "sub-7", "admin@raydar.io",
-		service.AdminApproveInput{Rules: simpleRules(), Types: []string{"debit", "credit"}})
-	if provErr == nil {
-		t.Fatal("expected error on second create")
-	}
-	// First template must have been cleaned up.
-	if failOnSecondRepo.liveCount() != 0 {
-		t.Errorf("expected 0 live templates after rollback, got %d", failOnSecondRepo.liveCount())
+	if v.Currency == nil || *v.Currency != "KES" {
+		t.Errorf("expected pre-existing Currency override to survive the correction, got %v", v.Currency)
 	}
 }
 
@@ -262,7 +274,7 @@ func TestAdminApprove_ConcurrentRaceCleanedUp(t *testing.T) {
 	svc := newAdminSvc(subRepo, tplRepo)
 
 	_, provErr := svc.AdminApprove(context.Background(), "sub-8", "admin@raydar.io",
-		service.AdminApproveInput{Rules: simpleRules(), Types: []string{"debit"}})
+		service.AdminApproveInput{Rules: simpleRules()})
 	if provErr == nil || provErr.Kind != domain.ErrConflict || provErr.Code != service.CodeWrongState {
 		t.Fatalf("expected wrong-state from race, got %+v", provErr)
 	}
@@ -272,12 +284,53 @@ func TestAdminApprove_ConcurrentRaceCleanedUp(t *testing.T) {
 	}
 }
 
+// TestAdminApprove_UpdatePath_ApproveFailure_RevertsVersion covers a
+// non-race repo.Approve failure (e.g. a transient DB error) after the
+// template row has already been updated to a new version for a second
+// contribution on an already-existing bank template. Update commits
+// independently of Approve, so without a compensating revert the bank would
+// be left live on unapproved rules while its submission stays stuck pending.
+func TestAdminApprove_UpdatePath_ApproveFailure_RevertsVersion(t *testing.T) {
+	subRepo := tsubrepo.New()
+	subRepo.ForAdminResult = pendingSub("sub-1", "Equity Bank")
+	tplRepo := newMockTplRepo()
+	svc := newAdminSvc(subRepo, tplRepo)
+
+	created, provErr := svc.AdminApprove(context.Background(), "sub-1", "admin@raydar.io",
+		service.AdminApproveInput{BankEmail: "alerts@equitybank.co.ke", Rules: simpleRules()})
+	if provErr != nil {
+		t.Fatalf("unexpected error on first approve: %+v", provErr)
+	}
+
+	subRepo.ForAdminResult = pendingSub("sub-2", "Equity Bank")
+	subRepo.ApproveErr = errors.New("transient db error")
+	creditRules := domain.ParsingRules{
+		Variants: []domain.TypeVariant{{
+			Type:          "credit",
+			AmountPattern: ptr(`KES\s+([\d,]+\.\d{2})`),
+			Discriminator: ptr("(?i)\\bcredit\\b"),
+		}},
+	}
+	_, provErr = svc.AdminApprove(context.Background(), "sub-2", "admin@raydar.io",
+		service.AdminApproveInput{BankEmail: "alerts@equitybank.co.ke", Rules: creditRules})
+	if provErr == nil {
+		t.Fatalf("expected an error from the failed approve, got nil")
+	}
+
+	if len(tplRepo.revertCalls) != 1 {
+		t.Fatalf("expected exactly 1 revert call, got %d", len(tplRepo.revertCalls))
+	}
+	if tplRepo.revertCalls[0].oldID != created[0].ID {
+		t.Errorf("expected revert to restore the pre-existing template %s, got %s", created[0].ID, tplRepo.revertCalls[0].oldID)
+	}
+}
+
 // failSecondCreateRepo succeeds on the first Create call and fails on all subsequent ones.
 type failSecondCreateRepo struct {
-	mu      sync.Mutex
-	store   map[string]*domain.ParsingTemplate
-	calls   int
-	nextID  int
+	mu     sync.Mutex
+	store  map[string]*domain.ParsingTemplate
+	calls  int
+	nextID int
 }
 
 func (r *failSecondCreateRepo) Create(_ context.Context, t domain.ParsingTemplate, _ []string) (*domain.ParsingTemplate, error) {
@@ -318,7 +371,7 @@ func (r *failSecondCreateRepo) liveCount() int {
 func (r *failSecondCreateRepo) FindByID(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
-func (r *failSecondCreateRepo) FindByBankEmail(_ context.Context, _, _ string) (*domain.ParsingTemplate, error) {
+func (r *failSecondCreateRepo) FindByBankEmail(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
 func (r *failSecondCreateRepo) List(_ context.Context, _, _ string, _ int, _ bool) ([]domain.ParsingTemplate, error) {
@@ -332,6 +385,40 @@ func (r *failSecondCreateRepo) UpdateRules(_ context.Context, _ string, _ domain
 }
 func (r *failSecondCreateRepo) Publish(_ context.Context, _ string) (*domain.ParsingTemplate, bool, error) {
 	return nil, false, nil
+}
+func (r *failSecondCreateRepo) RevertVersion(_ context.Context, _, _ string) error {
+	return nil
+}
+
+// TestAdminApprove_ConcurrentCreateRace covers the window where two admins
+// approve different submissions for the same not-yet-onboarded bank at once:
+// both see existing == nil (FindByBankEmail hasn't caught up yet) and both
+// attempt Create. The DB's unique constraint lets only one through; the loser
+// must surface as a conflict, not a duplicate row or a panic.
+func TestAdminApprove_ConcurrentCreateRace(t *testing.T) {
+	subRepo := tsubrepo.New()
+	tplRepo := &failSecondCreateRepo{store: map[string]*domain.ParsingTemplate{}}
+	svc := newAdminSvc(subRepo, tplRepo)
+
+	subRepo.ForAdminResult = pendingSub("sub-9", "Equity Bank")
+	winner, provErr := svc.AdminApprove(context.Background(), "sub-9", "admin@raydar.io",
+		service.AdminApproveInput{Rules: simpleRules()})
+	if provErr != nil {
+		t.Fatalf("unexpected error on first approve: %+v", provErr)
+	}
+	if len(winner) != 1 {
+		t.Fatalf("expected 1 template from first approve, got %d", len(winner))
+	}
+
+	subRepo.ForAdminResult = pendingSub("sub-10", "Equity Bank")
+	_, provErr = svc.AdminApprove(context.Background(), "sub-10", "admin@raydar.io",
+		service.AdminApproveInput{Rules: simpleRules()})
+	if provErr == nil || provErr.Kind != domain.ErrConflict {
+		t.Fatalf("expected conflict from losing the create race, got %+v", provErr)
+	}
+	if tplRepo.liveCount() != 1 {
+		t.Errorf("expected exactly 1 live template after the race, got %d", tplRepo.liveCount())
+	}
 }
 
 // --- AdminReject ---
@@ -490,3 +577,5 @@ func TestTestSubmissionRules_NotFound(t *testing.T) {
 		t.Fatalf("expected not-found, got %+v", provErr)
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

@@ -1,22 +1,30 @@
+import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/senders/cubit/template_library_cubit.dart';
 import 'package:raydar_mobile/features/senders/cubit/template_library_state.dart';
+import 'package:raydar_mobile/core/events/app_event.dart';
 
 import '../../../helpers/mocks.dart';
 
 void main() {
   late MockSenderRepository repository;
+  late MockJobRepository jobRepository;
+  late MockAppEventBus appEventBus;
 
   setUp(() {
     repository = MockSenderRepository();
+    jobRepository = MockJobRepository();
+    appEventBus = MockAppEventBus();
   });
 
   /// Builds cubit with stubs for _init(). The constructor calls _init()
   /// which fetches regions + templates asynchronously.
-  TemplateLibraryCubit buildCubit() {
+  TemplateLibraryCubit buildCubit({JobPoller? jobPoller}) {
     when(() => repository.fetchRegions()).thenAnswer((_) async => testRegions);
     when(
       () => repository.fetchTemplates(region: any(named: 'region')),
@@ -24,7 +32,22 @@ void main() {
     when(
       () => repository.fetchTemplates(),
     ).thenAnswer((_) async => testTemplates);
-    return TemplateLibraryCubit(repository: repository);
+    when(() => jobRepository.startScan()).thenAnswer((_) async => 'job-123');
+    when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
+      (_) async => JobStatus(
+        jobId: 'job-123',
+        type: 'scan',
+        userId: 'user',
+        status: 'completed',
+        progress: 100,
+      ),
+    );
+    return TemplateLibraryCubit(
+      repository: repository,
+      jobRepository: jobRepository,
+      appEventBus: appEventBus,
+      jobPoller: jobPoller ?? JobPoller(repository: jobRepository),
+    );
   }
 
   /// Delays act so _init() completes first, preventing race conditions.
@@ -74,7 +97,12 @@ void main() {
                 throw const ApiException(code: '500', message: 'Server error'),
           );
         },
-        build: () => TemplateLibraryCubit(repository: repository),
+        build: () => TemplateLibraryCubit(
+          repository: repository,
+          jobRepository: jobRepository,
+          appEventBus: appEventBus,
+          jobPoller: JobPoller(repository: jobRepository),
+        ),
         wait: const Duration(milliseconds: 100),
         expect: () => [
           isA<TemplateLibraryState>()
@@ -104,7 +132,12 @@ void main() {
           when(
             () => repository.fetchTemplates(region: 'us'),
           ).thenAnswer((_) async => [testTemplates.first]);
-          return TemplateLibraryCubit(repository: repository);
+          return TemplateLibraryCubit(
+            repository: repository,
+            jobRepository: jobRepository,
+            appEventBus: appEventBus,
+            jobPoller: JobPoller(repository: jobRepository),
+          );
         },
         act: actAfterInit((cubit) => cubit.selectRegion('us')),
         wait: const Duration(milliseconds: 200),
@@ -271,9 +304,19 @@ void main() {
           isA<TemplateLibraryState>().having(
             (s) => s.status,
             'status',
+            TemplateLibraryStatus.scanning,
+          ),
+          isA<TemplateLibraryState>().having(
+            (s) => s.status,
+            'status',
             TemplateLibraryStatus.success,
           ),
         ],
+        verify: (_) {
+          verify(
+            () => appEventBus.emit(const DataRefreshRequestedEvent()),
+          ).called(1);
+        },
       );
 
       blocTest<TemplateLibraryCubit, TemplateLibraryState>(
@@ -306,6 +349,139 @@ void main() {
           isA<TemplateLibraryState>()
               .having((s) => s.status, 'status', TemplateLibraryStatus.failure)
               .having((s) => s.errorMessage, 'errorMessage', 'Import failed'),
+        ],
+      );
+
+      blocTest<TemplateLibraryCubit, TemplateLibraryState>(
+        'emits [importing, scanning, scanFailed] when the scan job fails',
+        setUp: () {
+          when(
+            () => repository.fetchRegions(),
+          ).thenAnswer((_) async => testRegions);
+          when(
+            () => repository.fetchTemplates(region: any(named: 'region')),
+          ).thenAnswer((_) async => testTemplates);
+          when(
+            () => repository.fetchTemplates(),
+          ).thenAnswer((_) async => testTemplates);
+          when(
+            () => repository.importFromTemplates(
+              templateIds: any(named: 'templateIds'),
+              emailProvider: any(named: 'emailProvider'),
+            ),
+          ).thenAnswer((_) async => [testSender]);
+          when(
+            () => jobRepository.startScan(),
+          ).thenAnswer((_) async => 'job-123');
+          when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
+            (_) async => JobStatus(
+              jobId: 'job-123',
+              type: 'scan',
+              userId: 'user',
+              status: 'failed',
+              progress: 0,
+              error: 'Inbox scan failed',
+            ),
+          );
+        },
+        build: () => TemplateLibraryCubit(
+          repository: repository,
+          jobRepository: jobRepository,
+          appEventBus: appEventBus,
+          jobPoller: JobPoller(repository: jobRepository),
+        ),
+        seed: () => TemplateLibraryState(
+          templates: testTemplates,
+          selectedTemplateIds: const {'tmpl-1'},
+          isLoadingTemplates: false,
+        ),
+        act: actAfterInit((cubit) => cubit.importSelected()),
+        wait: const Duration(milliseconds: 200),
+        skip: 1,
+        expect: () => [
+          isA<TemplateLibraryState>().having(
+            (s) => s.status,
+            'status',
+            TemplateLibraryStatus.importing,
+          ),
+          isA<TemplateLibraryState>().having(
+            (s) => s.status,
+            'status',
+            TemplateLibraryStatus.scanning,
+          ),
+          isA<TemplateLibraryState>()
+              .having(
+                (s) => s.status,
+                'status',
+                TemplateLibraryStatus.scanFailed,
+              )
+              .having(
+                (s) => s.errorMessage,
+                'errorMessage',
+                'Inbox scan failed',
+              ),
+        ],
+        verify: (_) {
+          verifyNever(
+            () => appEventBus.emit(const DataRefreshRequestedEvent()),
+          );
+        },
+      );
+    });
+
+    group('scan progress', () {
+      late MockJobPoller mockJobPoller;
+      late StreamController<JobStatus> statusController;
+
+      setUp(() {
+        mockJobPoller = MockJobPoller();
+        statusController = StreamController<JobStatus>.broadcast();
+        when(
+          () => mockJobPoller.statusStream,
+        ).thenAnswer((_) => statusController.stream);
+        when(() => mockJobPoller.start(any())).thenAnswer((_) {});
+      });
+
+      tearDown(() {
+        statusController.close();
+      });
+
+      blocTest<TemplateLibraryCubit, TemplateLibraryState>(
+        'updates progress and processed messages from poller',
+        setUp: () {
+          when(
+            () => repository.fetchRegions(),
+          ).thenAnswer((_) async => testRegions);
+          when(
+            () => repository.fetchTemplates(region: any(named: 'region')),
+          ).thenAnswer((_) async => testTemplates);
+          when(
+            () => repository.fetchTemplates(),
+          ).thenAnswer((_) async => testTemplates);
+        },
+        build: () => buildCubit(jobPoller: mockJobPoller),
+        act: actAfterInit((cubit) {
+          statusController.add(
+            JobStatus(
+              jobId: '123',
+              type: 'scan',
+              userId: 'user',
+              status: 'running',
+              progress: 50,
+              metadata: {'processed': 42},
+            ),
+          );
+        }),
+        wait: const Duration(milliseconds: 100),
+        skip: 1, // Skip init state
+        expect: () => [
+          isA<TemplateLibraryState>()
+              .having((s) => s.scanProgress, 'scanProgress', 50)
+              .having(
+                (s) => s.scanProcessedMessages,
+                'scanProcessedMessages',
+                42,
+              ),
         ],
       );
     });

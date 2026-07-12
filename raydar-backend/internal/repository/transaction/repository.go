@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -17,11 +18,12 @@ import (
 type Repository interface {
 	Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error)
 	FindByID(ctx context.Context, id string) (*domain.Transaction, error)
+	ExistsByEmailMessageID(ctx context.Context, userID, emailMessageID string) (bool, error)
 	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
-	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64, correctedMerchant *string) (*domain.Transaction, error)
+	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount decimal.NullDecimal, correctedMerchant *string) (*domain.Transaction, error)
 	ListTransactionReview(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
 	CountTransactionReview(ctx context.Context, userID string) (int, error)
-	SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error)
+	SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]decimal.Decimal, error)
 	SumByCategoryAndCurrency(ctx context.Context, userID string, from, to time.Time) ([]domain.CategoryCurrencySum, error)
 }
 
@@ -111,6 +113,15 @@ func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.Transac
 	return txn, nil
 }
 
+func (r *pgRepository) ExistsByEmailMessageID(ctx context.Context, userID, emailMessageID string) (bool, error) {
+	var exists bool
+	err := database.From(ctx, r.db).QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM transactions WHERE user_id = $1 AND email_message_id = $2)`, userID, emailMessageID).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("checking transaction existence: %w", err)
+	}
+	return exists, nil
+}
+
 func escapeLike(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `%`, `\%`)
@@ -128,7 +139,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 		return fmt.Sprintf("$%d", argIdx)
 	}
 
-	query := `SELECT ` + txnColumns + ` FROM transactions WHERE user_id = ` + nextArg(userID)
+	query := `SELECT ` + txnColumns + ` FROM transactions WHERE user_id = ` + nextArg(userID) + ` AND review_status != 'rejected'`
 
 	if filters.SenderConfigurationID != "" {
 		query += ` AND sender_configuration_id = ` + nextArg(filters.SenderConfigurationID)
@@ -142,11 +153,11 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 	if filters.DateTo != nil {
 		query += ` AND transaction_date <= ` + nextArg(*filters.DateTo)
 	}
-	if filters.MinAmount != nil {
-		query += ` AND COALESCE(corrected_amount, amount) >= ` + nextArg(*filters.MinAmount)
+	if filters.MinAmount.Valid {
+		query += ` AND COALESCE(corrected_amount, amount) >= ` + nextArg(filters.MinAmount.Decimal)
 	}
-	if filters.MaxAmount != nil {
-		query += ` AND COALESCE(corrected_amount, amount) <= ` + nextArg(*filters.MaxAmount)
+	if filters.MaxAmount.Valid {
+		query += ` AND COALESCE(corrected_amount, amount) <= ` + nextArg(filters.MaxAmount.Decimal)
 	}
 	if filters.Query != "" {
 		pattern := "%" + escapeLike(filters.Query) + "%"
@@ -183,7 +194,13 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 	return results, rows.Err()
 }
 
-func (r *pgRepository) UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64, correctedMerchant *string) (*domain.Transaction, error) {
+func (r *pgRepository) UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount decimal.NullDecimal, correctedMerchant *string) (*domain.Transaction, error) {
+	// pgx encodes decimal.Decimal via the registered codec, but not the sql.Null
+	// wrapper directly — pass nil explicitly for "no correction" instead.
+	var amountArg any
+	if correctedAmount.Valid {
+		amountArg = correctedAmount.Decimal
+	}
 	row := database.From(ctx, r.db).QueryRow(ctx, `
 		UPDATE transactions
 		SET review_status = $2,
@@ -193,7 +210,7 @@ func (r *pgRepository) UpdateReview(ctx context.Context, id, reviewStatus string
 		    reviewed_at = NOW()
 		WHERE id = $1
 		RETURNING `+txnColumns,
-		id, reviewStatus, correctedCategory, correctedAmount, correctedMerchant,
+		id, reviewStatus, correctedCategory, amountArg, correctedMerchant,
 	)
 	txn, err := scanTransaction(row)
 	if err == pgx.ErrNoRows {
@@ -263,7 +280,7 @@ func (r *pgRepository) CountTransactionReview(ctx context.Context, userID string
 	return count, nil
 }
 
-func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error) {
+func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]decimal.Decimal, error) {
 	rows, err := database.From(ctx, r.db).Query(ctx, `
 		SELECT original_currency, COALESCE(SUM(
 			CASE 
@@ -283,10 +300,10 @@ func (r *pgRepository) SumByCurrency(ctx context.Context, userID string, from, t
 	}
 	defer rows.Close()
 
-	result := make(map[string]float64)
+	result := make(map[string]decimal.Decimal)
 	for rows.Next() {
 		var currency string
-		var total float64
+		var total decimal.Decimal
 		if err := rows.Scan(&currency, &total); err != nil {
 			return nil, fmt.Errorf("scanning currency sum: %w", err)
 		}

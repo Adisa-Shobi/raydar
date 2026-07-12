@@ -27,8 +27,10 @@ type mockOAuthProvider struct {
 	refreshDelay time.Duration
 }
 
-func (m *mockOAuthProvider) Name() string                  { return "gmail" }
-func (m *mockOAuthProvider) GetAuthURL(state string) string { return "https://example.com?state=" + state }
+func (m *mockOAuthProvider) Name() string { return "gmail" }
+func (m *mockOAuthProvider) GetAuthURL(state string) string {
+	return "https://example.com?state=" + state
+}
 func (m *mockOAuthProvider) ExchangeCode(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
 	return nil, nil
 }

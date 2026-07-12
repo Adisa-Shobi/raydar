@@ -17,5 +17,6 @@ type Provider interface {
 
 	// ExtractStructured parses unstructured text into a clean JSON dictionary matching the requested schema.
 	// schema is a map describing the expected fields (e.g., {"Sender": {"name": {"type": "str", "description": "..."}}}).
-	ExtractStructured(ctx context.Context, text string, schema map[string]any) (map[string]any, *domain.ProviderError)
+	// classifications is a map of task name to candidate labels.
+	ExtractStructured(ctx context.Context, text string, schema map[string]any, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError)
 }

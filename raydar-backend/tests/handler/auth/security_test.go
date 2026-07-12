@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v2"
 	"github.com/shobi/raydar-backend/internal/domain"
 	authhandler "github.com/shobi/raydar-backend/internal/handler/auth"
 	"github.com/shobi/raydar-backend/internal/provider/auth"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom"
 	"github.com/shobi/raydar-backend/internal/service"
-	"github.com/gofiber/fiber/v2"
 )
 
 func setupSecurityApp(mock auth.AuthProvider) *fiber.App {
@@ -31,15 +31,15 @@ type mockSecurityAuthProvider struct {
 
 func (m *mockSecurityAuthProvider) Signup(_ context.Context, name, email, password string) (*domain.AuthUser, *domain.AuthToken, *domain.ProviderError) {
 	m.lastSignupName = name
-	
+
 	// Simulate duplicate email enumeration protection
 	if email == "existing@example.com" {
 		return nil, nil, custom.ErrSignupFailed(nil) // Returns ErrInternal under the hood
 	}
 
-	return &domain.AuthUser{ID: "u1", Email: email, Name: name, Provider: "custom"}, 
-		   &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"}, 
-		   nil
+	return &domain.AuthUser{ID: "u1", Email: email, Name: name, Provider: "custom"},
+		&domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"},
+		nil
 }
 
 // Claim A: SQL Injection & XSS via Name Payload
@@ -47,9 +47,9 @@ func (m *mockSecurityAuthProvider) Signup(_ context.Context, name, email, passwo
 func TestSignupNamePayloadPassedIntact(t *testing.T) {
 	mock := &mockSecurityAuthProvider{}
 	app := setupSecurityApp(mock)
-	
+
 	maliciousPayload := "'; DROP TABLE users; --"
-	
+
 	resp := doRequest(app, http.MethodPost, "/api/v1/auth/signup", jsonBody(map[string]string{
 		"name":     maliciousPayload,
 		"email":    "new@example.com",

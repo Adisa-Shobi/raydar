@@ -29,8 +29,8 @@ const AppRole = "raydar_app"
 // already be open; SET LOCAL ties the settings to its lifetime.
 //
 // userID="" leaves app.current_user_id unset (RunAsAdmin). A pooled connection
-// can reset that GUC to '' (not NULL) at tx end, so policies cast via
-// NULLIF(current_setting(...), '')::uuid to avoid a 22P02 on ''::uuid. See migration 000010.
+// can reset that GUC to ” (not NULL) at tx end, so policies cast via
+// NULLIF(current_setting(...), ”)::uuid to avoid a 22P02 on ”::uuid. See migration 000010.
 func SetContext(ctx context.Context, tx pgx.Tx, userID string, admin bool) error {
 	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+AppRole); err != nil {
 		return err
@@ -68,6 +68,36 @@ func RunInTx(ctx context.Context, pool *pgxpool.Pool, userID string, fn func(ctx
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// RunEachInTx runs fn once per item, each inside its own fresh user-scoped RLS
+// transaction, instead of one transaction for the whole batch. A failure in
+// one item's transaction is reported via onErr; it cannot abort or roll back
+// any other item's transaction, unlike wrapping the whole batch in a single
+// RunInTx call, where one bad item poisons every item after it and the final
+// Commit silently discards every item committed before it. When pool is nil
+// (tests), fn runs directly on ctx with no transaction.
+//
+// Items are processed sequentially on the calling goroutine, never
+// concurrently, so fn and onErr may freely close over and mutate shared
+// state (running counters, caches) without synchronization. onErr may be nil.
+func RunEachInTx[T any](ctx context.Context, pool *pgxpool.Pool, userID string, items []T, fn func(ctx context.Context, item T) error, onErr func(item T, err error)) {
+	if onErr == nil {
+		onErr = func(T, error) {}
+	}
+	for _, item := range items {
+		var err error
+		if pool == nil {
+			err = fn(ctx, item)
+		} else {
+			err = RunInTx(ctx, pool, userID, func(ctx context.Context) error {
+				return fn(ctx, item)
+			})
+		}
+		if err != nil {
+			onErr(item, err)
+		}
+	}
 }
 
 // RunAsAdmin opens an admin-scoped tx for cross-user maintenance work

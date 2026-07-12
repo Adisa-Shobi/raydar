@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 
 enum TransactionReviewStatus { initial, loading, loaded, failure }
@@ -32,7 +33,7 @@ class TransactionReviewState {
   final int reviewedCount;
   final bool isEditing;
   final String? editedCategory;
-  final double? editedAmount;
+  final Decimal? editedAmount;
   final String? errorMessage;
   final List<TransactionCategory> categories;
   final Transaction? undoTransaction;
@@ -85,7 +86,7 @@ class TransactionReviewState {
           : editedCategory as String?,
       editedAmount: editedAmount == _sentinel
           ? this.editedAmount
-          : editedAmount as double?,
+          : editedAmount as Decimal?,
       errorMessage: errorMessage == _sentinel
           ? this.errorMessage
           : errorMessage as String?,

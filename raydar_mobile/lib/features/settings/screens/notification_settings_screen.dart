@@ -1,8 +1,14 @@
+import 'dart:async';
+
+import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/models.dart';
+import 'package:raydar_mobile/core/notifications/notifications.dart';
+import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/core/billing/billing.dart';
@@ -22,6 +28,7 @@ class NotificationSettingsScreen extends StatelessWidget {
     return BlocProvider(
       create: (context) => NotificationSettingsCubit(
         repository: context.read<SettingsRepository>(),
+        notifications: sl<NotificationService>(),
       )..loadSettings(),
       child: const _NotificationSettingsView(),
     );
@@ -45,7 +52,8 @@ class _NotificationSettingsView extends StatelessWidget {
             prev.status != curr.status ||
             prev.current != curr.current ||
             prev.isLoaded != curr.isLoaded ||
-            prev.currencySymbol != curr.currencySymbol,
+            prev.currencySymbol != curr.currencySymbol ||
+            prev.osStatus != curr.osStatus,
         listener: (context, state) {
           if (state.status == NotificationSettingsStatus.saved) {
             ScaffoldMessenger.of(
@@ -97,10 +105,18 @@ class _NotificationSettingsView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     AppSpacing.verticalXl,
-                    _NotificationToggles(
-                      prefs: prefs,
-                      cubit: cubit,
-                      currencyPrefix: prefix,
+                    _NotificationMasterToggle(osAuthorized: state.osAuthorized),
+                    AppSpacing.verticalLg,
+                    IgnorePointer(
+                      ignoring: !state.osAuthorized,
+                      child: Opacity(
+                        opacity: state.osAuthorized ? 1 : 0.4,
+                        child: _NotificationToggles(
+                          prefs: prefs,
+                          cubit: cubit,
+                          currencyPrefix: prefix,
+                        ),
+                      ),
                     ),
                     AppSpacing.verticalXl,
                   ],
@@ -153,6 +169,90 @@ class _SaveBar extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+// Status row, not a Switch: OS permission can only be granted from here —
+// revoking it is only possible in the OS Settings app — so a toggle would
+// silently no-op when tapped off. "Manage" deep-links there instead.
+class _NotificationMasterToggle extends StatelessWidget {
+  const _NotificationMasterToggle({required this.osAuthorized});
+
+  final bool osAuthorized;
+
+  Future<void> _onTurnOn(BuildContext context) async {
+    await ensureNotificationPermission(context);
+    if (context.mounted) {
+      unawaited(context.read<NotificationSettingsCubit>().refreshOsStatus());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final text = context.textTheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.15),
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12.r),
+          onTap: osAuthorized
+              ? () => AppSettings.openAppSettings(
+                  type: AppSettingsType.notification,
+                )
+              : () => _onTurnOn(context),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg.w,
+              vertical: AppSpacing.md.h,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Notifications',
+                        style: text.bodyMedium?.copyWith(
+                          color: colors.onSurface,
+                        ),
+                      ),
+                      SizedBox(height: 2.h),
+                      Text(
+                        osAuthorized
+                            ? 'On for this device'
+                            : 'Off for this device',
+                        style: text.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: AppSpacing.sm.w),
+                Text(
+                  osAuthorized ? 'Manage' : 'Turn on',
+                  style: text.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.accentBlue,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

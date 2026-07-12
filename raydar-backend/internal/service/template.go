@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -19,7 +20,6 @@ type CreateTemplateInput struct {
 	LogoURL            *string
 	Regions            []string
 	Rules              domain.ParsingRules
-	TransactionType    string  // "credit" | "debit" | "reversal"; defaults to "debit"
 	SourceSubmissionID *string // links template to its originating submission
 	IsPublished        bool
 }
@@ -53,14 +53,14 @@ func (s *TemplateService) Get(ctx context.Context, id string) (*domain.ParsingTe
 	return t, nil
 }
 
-func (s *TemplateService) FindByBankEmail(ctx context.Context, email, transactionType string) (*domain.ParsingTemplate, *domain.ProviderError) {
-	t, err := s.repo.FindByBankEmail(ctx, email, transactionType)
+func (s *TemplateService) FindByBankEmail(ctx context.Context, email string) (*domain.ParsingTemplate, *domain.ProviderError) {
+	t, err := s.repo.FindByBankEmail(ctx, email)
 	if err != nil {
 		return nil, domain.NewInternalError("template", "FindByBankEmail", err)
 	}
 	if t == nil {
 		return nil, domain.NewNotFoundError("template", "FindByBankEmail",
-			fmt.Errorf("no current %s template for bank email %s", transactionType, email))
+			fmt.Errorf("no current template for bank email %s", email))
 	}
 	return t, nil
 }
@@ -88,6 +88,20 @@ func (s *TemplateService) ListRegions(ctx context.Context) ([]domain.Region, *do
 }
 
 func marshalRules(rules domain.ParsingRules) (json.RawMessage, *domain.ProviderError) {
+	nilCount := 0
+	for _, v := range rules.Variants {
+		if v.Discriminator == nil {
+			nilCount++
+			continue
+		}
+		if _, err := regexp.Compile(*v.Discriminator); err != nil {
+			return nil, domain.NewValidationError("template", "marshalRules", fmt.Sprintf("invalid discriminator regex for type %q: %v", v.Type, err), err)
+		}
+	}
+	if nilCount > 1 {
+		return nil, domain.NewValidationError("template", "marshalRules", "at most one nil-discriminator variant is allowed", nil)
+	}
+
 	b, err := json.Marshal(rules)
 	if err != nil {
 		return nil, domain.NewValidationError("template", "marshalRules", "invalid parsing rules", err)
@@ -102,11 +116,10 @@ func (s *TemplateService) Create(ctx context.Context, input CreateTemplateInput)
 	}
 	t := domain.ParsingTemplate{
 		ProviderName:       input.ProviderName,
-		BankEmail:          input.BankEmail,
+		BankEmail:          domain.NormalizeBankEmail(input.BankEmail),
 		CategoryDefault:    input.CategoryDefault,
 		LogoURL:            input.LogoURL,
 		ParsingRules:       rulesJSON,
-		TransactionType:    input.TransactionType,
 		SourceSubmissionID: input.SourceSubmissionID,
 		IsPublished:        input.IsPublished,
 	}
@@ -171,6 +184,17 @@ func (s *TemplateService) DeleteByID(ctx context.Context, id string) *domain.Pro
 			return domain.NewConflictError("template", "DeleteByID", "template is in use and cannot be deleted", err)
 		}
 		return domain.NewInternalError("template", "DeleteByID", err)
+	}
+	return nil
+}
+
+// RevertVersion undoes a prior UpdateRules call: restores oldID as the
+// current version and retires newID. Used when a downstream step after the
+// version bump (e.g. marking a submission approved) failed, so the new
+// version must not be left live for a change that was never actually approved.
+func (s *TemplateService) RevertVersion(ctx context.Context, oldID, newID string) *domain.ProviderError {
+	if err := s.repo.RevertVersion(ctx, oldID, newID); err != nil {
+		return domain.NewInternalError("template", "RevertVersion", err)
 	}
 	return nil
 }

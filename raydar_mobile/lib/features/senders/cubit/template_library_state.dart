@@ -1,6 +1,13 @@
 import 'package:raydar_mobile/core/models/models.dart';
 
-enum TemplateLibraryStatus { initial, importing, success, failure }
+enum TemplateLibraryStatus {
+  initial,
+  importing,
+  scanning,
+  success,
+  scanFailed,
+  failure,
+}
 
 class TemplateLibraryState {
   const TemplateLibraryState({
@@ -11,6 +18,8 @@ class TemplateLibraryState {
     this.selectedTemplateIds = const {},
     this.searchQuery = '',
     this.isLoadingTemplates = true,
+    this.scanProgress = 0,
+    this.scanProcessedMessages = 0,
     this.errorMessage,
   });
 
@@ -21,6 +30,8 @@ class TemplateLibraryState {
   final Set<String> selectedTemplateIds;
   final String searchQuery;
   final bool isLoadingTemplates;
+  final int scanProgress;
+  final int scanProcessedMessages;
   final String? errorMessage;
 
   List<SenderTemplate> get filteredTemplates {
@@ -39,6 +50,8 @@ class TemplateLibraryState {
     Set<String>? selectedTemplateIds,
     String? searchQuery,
     bool? isLoadingTemplates,
+    int? scanProgress,
+    int? scanProcessedMessages,
     String? errorMessage,
   }) {
     return TemplateLibraryState(
@@ -51,6 +64,9 @@ class TemplateLibraryState {
       selectedTemplateIds: selectedTemplateIds ?? this.selectedTemplateIds,
       searchQuery: searchQuery ?? this.searchQuery,
       isLoadingTemplates: isLoadingTemplates ?? this.isLoadingTemplates,
+      scanProgress: scanProgress ?? this.scanProgress,
+      scanProcessedMessages:
+          scanProcessedMessages ?? this.scanProcessedMessages,
       errorMessage: errorMessage,
     );
   }

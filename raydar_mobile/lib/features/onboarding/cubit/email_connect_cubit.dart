@@ -6,20 +6,71 @@ import 'package:raydar_mobile/core/analytics/analytics_events.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_state.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
+import 'package:raydar_mobile/core/events/app_event.dart';
 
 class EmailConnectCubit extends Cubit<EmailConnectState>
     with WidgetsBindingObserver {
-  EmailConnectCubit({required OnboardingRepository repository})
-    : _repository = repository,
-      super(const EmailConnectState()) {
+  EmailConnectCubit({
+    required OnboardingRepository repository,
+    required JobRepository jobRepository,
+    required AppEventBus appEventBus,
+    required JobPoller jobPoller,
+    this.triggerScanOnSuccess = true,
+  }) : _repository = repository,
+       _jobRepository = jobRepository,
+       _appEventBus = appEventBus,
+       _jobPoller = jobPoller,
+       super(const EmailConnectState()) {
     WidgetsBinding.instance.addObserver(this);
+
+    _jobPoller.statusStream.listen(
+      (status) {
+        if (isClosed) return;
+        if (status.status != 'completed' && status.status != 'failed') {
+          emit(
+            state.copyWith(
+              scanProgress: status.progress,
+              scanProcessedMessages: status.metadata['processed'] as int? ?? 0,
+            ),
+          );
+        }
+
+        if (status.status == 'completed' || status.status == 'failed') {
+          if (status.status == 'completed') {
+            _appEventBus.emit(const DataRefreshRequestedEvent());
+          }
+          emit(
+            state.copyWith(
+              status: EmailConnectStatus.initial,
+              isScanning: false,
+              scanProgress: 0,
+              scanProcessedMessages: 0,
+            ),
+          );
+        }
+      },
+      onError: (e) {
+        if (isClosed) return;
+        emit(
+          state.copyWith(status: EmailConnectStatus.initial, isScanning: false),
+        );
+      },
+    );
+
     _init();
   }
 
   final OnboardingRepository _repository;
+  final JobRepository _jobRepository;
+  final AppEventBus _appEventBus;
+  final JobPoller _jobPoller;
+  final bool triggerScanOnSuccess;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -87,6 +138,9 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
             AnalyticsParams.provider: oauthCode,
           }),
         );
+        await _startScan();
+      } else {
+        emit(state.copyWith(status: EmailConnectStatus.initial));
       }
     } on ApiException catch (e) {
       emit(
@@ -103,6 +157,30 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
           errorMessage: 'Something went wrong. Please try again.',
         ),
       );
+    }
+  }
+
+  Future<void> _startScan() async {
+    if (!triggerScanOnSuccess) return;
+    emit(state.copyWith(status: EmailConnectStatus.scanning, isScanning: true));
+    try {
+      final jobId = await _jobRepository.startScan();
+      if (isClosed) return;
+
+      _jobPoller.start(jobId);
+    } on ApiException catch (e) {
+      if (e.code == 'CONFLICT') {
+        // Scan already running, just clear the scanning state so user can proceed
+        AppLogger.info('Scan already running, ignoring 409');
+        emit(
+          state.copyWith(status: EmailConnectStatus.initial, isScanning: false),
+        );
+      } else {
+        AppLogger.warning('Inbox scan failed to start: ${e.message}');
+        emit(
+          state.copyWith(status: EmailConnectStatus.initial, isScanning: false),
+        );
+      }
     }
   }
 
@@ -131,12 +209,16 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
       final connected = await _repository.checkConnectionStatus();
       if (isClosed) return;
 
-      emit(
-        state.copyWith(
-          status: EmailConnectStatus.initial,
-          connectedProviders: List.unmodifiable(connected),
-        ),
-      );
+      if (!state.isScanning) {
+        emit(
+          state.copyWith(
+            status: EmailConnectStatus.initial,
+            connectedProviders: List.unmodifiable(connected),
+          ),
+        );
+      } else {
+        emit(state.copyWith(connectedProviders: List.unmodifiable(connected)));
+      }
     } on ApiException catch (e) {
       if (isClosed) return;
       emit(
@@ -187,6 +269,7 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
   @override
   Future<void> close() {
     WidgetsBinding.instance.removeObserver(this);
+    _jobPoller.dispose();
     return super.close();
   }
 }

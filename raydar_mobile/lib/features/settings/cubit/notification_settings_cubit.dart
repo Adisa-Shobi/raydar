@@ -1,15 +1,20 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/settings/cubit/notification_settings_state.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 
 class NotificationSettingsCubit extends Cubit<NotificationSettingsState> {
-  NotificationSettingsCubit({required SettingsRepository repository})
-    : _repo = repository,
-      super(const NotificationSettingsState());
+  NotificationSettingsCubit({
+    required SettingsRepository repository,
+    required NotificationService notifications,
+  }) : _repo = repository,
+       _notifications = notifications,
+       super(const NotificationSettingsState());
 
   final SettingsRepository _repo;
+  final NotificationService _notifications;
 
   Future<void> loadSettings() async {
     emit(state.copyWith(status: NotificationSettingsStatus.loading));
@@ -32,12 +37,16 @@ class NotificationSettingsCubit extends Cubit<NotificationSettingsState> {
       }
       if (isClosed) return;
 
+      final osStatus = await _notifications.authorizationStatus();
+      if (isClosed) return;
+
       emit(
         state.copyWith(
           status: NotificationSettingsStatus.loaded,
           original: settings.notificationPreferences,
           current: settings.notificationPreferences,
           currencySymbol: symbol,
+          osStatus: osStatus,
         ),
       );
     } on ApiException catch (e) {
@@ -49,6 +58,12 @@ class NotificationSettingsCubit extends Cubit<NotificationSettingsState> {
         ),
       );
     }
+  }
+
+  Future<void> refreshOsStatus() async {
+    final osStatus = await _notifications.authorizationStatus();
+    if (isClosed) return;
+    emit(state.copyWith(osStatus: osStatus));
   }
 
   void toggleWeeklyBrief() {

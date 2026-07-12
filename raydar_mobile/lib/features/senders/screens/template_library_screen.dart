@@ -11,6 +11,9 @@ import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/senders/cubit/template_library_cubit.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/events/app_event_bus.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/features/senders/cubit/template_library_state.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 
@@ -20,8 +23,12 @@ class TemplateLibraryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) =>
-          TemplateLibraryCubit(repository: context.read<SenderRepository>()),
+      create: (context) => TemplateLibraryCubit(
+        repository: context.read<SenderRepository>(),
+        jobRepository: context.read<JobRepository>(),
+        appEventBus: sl<AppEventBus>(),
+        jobPoller: sl<JobPoller>(),
+      ),
       child: const _TemplateLibraryView(),
     );
   }
@@ -43,14 +50,18 @@ class _TemplateLibraryView extends StatelessWidget {
         listener: (context, state) {
           if (state.status == TemplateLibraryStatus.success) {
             context.pop(true);
+            return;
           }
-          if (state.errorMessage != null) {
+          if (state.status != TemplateLibraryStatus.scanFailed &&
+              state.errorMessage != null) {
             ScaffoldMessenger.of(
               context,
             ).showSnackBar(SnackBar(content: Text(state.errorMessage!)));
           }
         },
         builder: (context, state) {
+          final isScanning = state.status == TemplateLibraryStatus.scanning;
+
           return SingleChildScrollView(
             padding: EdgeInsets.symmetric(
               horizontal: AppSpacing.xl.w,
@@ -58,6 +69,25 @@ class _TemplateLibraryView extends StatelessWidget {
             ),
             child: Column(
               children: [
+                if (state.status == TemplateLibraryStatus.scanFailed) ...[
+                  const ErrorBanner(
+                    message:
+                        "Banks added, but we couldn't finish scanning your "
+                        'inbox. You can retry the scan from Settings.',
+                  ),
+                  SizedBox(height: AppSpacing.lg.h),
+                ],
+                if (isScanning) ...[
+                  LinearStatusIndicator(
+                    title: 'Scanning inbox...',
+                    subtitle:
+                        'Processed ${state.scanProcessedMessages} messages',
+                    progress: state.scanProgress / 100.0,
+                    disclaimer:
+                        'You can safely leave this screen. Scanning will continue in the background.',
+                  ),
+                  AppSpacing.verticalLg,
+                ],
                 AppTextField(
                   hint: 'Search banks...',
                   prefixIcon: const Icon(Icons.search),
@@ -218,6 +248,7 @@ class _ImportBar extends StatelessWidget {
       builder: (context, state) {
         final count = state.selectedTemplateIds.length;
         final isImporting = state.status == TemplateLibraryStatus.importing;
+        final isScanning = state.status == TemplateLibraryStatus.scanning;
 
         return Container(
           padding: EdgeInsets.symmetric(
@@ -236,9 +267,11 @@ class _ImportBar extends StatelessWidget {
             child: SizedBox(
               width: double.infinity,
               child: AppButton(
-                label: count > 0 ? 'Add ($count) Banks' : 'Add Banks',
+                label: isScanning
+                    ? 'Banks Added'
+                    : (count > 0 ? 'Add ($count) Banks' : 'Add Banks'),
                 isLoading: isImporting,
-                onPressed: count > 0 && !isImporting
+                onPressed: (count > 0 && !isImporting && !isScanning)
                     ? context.read<TemplateLibraryCubit>().importSelected
                     : null,
               ),

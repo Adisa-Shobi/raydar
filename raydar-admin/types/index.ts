@@ -3,14 +3,23 @@ export interface MerchantExtraction {
   pattern: string;
 }
 
+export interface TypeVariant {
+  type: TxType;
+  discriminator?: string;
+  amount_pattern?: string;
+  merchant_extraction?: MerchantExtraction;
+  date_formats?: string[];
+  currency?: string;
+  currency_pattern?: string;
+}
+
 export interface ParsingRules {
   amount_pattern: string;
   merchant_extraction: MerchantExtraction;
   date_formats?: string[];
   currency?: string;
   currency_pattern?: string;
-  type_pattern?: string;
-  type_default?: string;
+  variants: TypeVariant[];
 }
 
 export interface Template {
@@ -40,7 +49,7 @@ export interface TemplateListResponse {
 }
 
 export interface TestResult {
-  amount: number;
+  amount: string;
   currency: string;
   merchant_name: string;
   raw_merchant_name: string;
@@ -90,15 +99,7 @@ export interface CreateTemplateInput {
   category_default?: string;
   logo_url?: string;
   regions: string[];
-  rules: {
-    amount_pattern: string;
-    merchant_extraction: MerchantExtraction;
-    date_formats: string[];
-    currency?: string;
-    currency_pattern?: string;
-    type_pattern?: string;
-    type_default?: string;
-  };
+  rules: ParsingRules;
 }
 
 export interface UpdateTemplateInput {
@@ -106,7 +107,7 @@ export interface UpdateTemplateInput {
   category_default?: string;
   logo_url?: string;
   regions: string[];
-  rules: CreateTemplateInput["rules"];
+  rules: ParsingRules;
 }
 
 export interface ApiError {
@@ -147,8 +148,7 @@ export interface ApproveInput {
   logo_url?: string;
   category_default?: string;
   regions: string[];
-  rules: CreateTemplateInput["rules"];
-  types: TxType[];
+  rules: ParsingRules;
 }
 
 export interface RejectInput {
@@ -157,5 +157,5 @@ export interface RejectInput {
 
 export interface TestRulesInput {
   email_index?: number;
-  rules: CreateTemplateInput["rules"];
+  rules: ParsingRules;
 }

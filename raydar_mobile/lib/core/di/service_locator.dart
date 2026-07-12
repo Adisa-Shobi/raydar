@@ -14,6 +14,8 @@ import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/core/routing/app_router.dart';
@@ -88,6 +90,9 @@ Future<void> setupDependencies() async {
   sl.registerLazySingleton<ConversionPromptStore>(
     () => ConversionPromptStore(sl<SharedPreferences>()),
   );
+  sl.registerLazySingleton<NotificationReminderStore>(
+    () => NotificationReminderStore(sl<SharedPreferences>()),
+  );
   sl.registerLazySingleton<ConversionPromptCubit>(
     () => ConversionPromptCubit(store: sl<ConversionPromptStore>()),
   );
@@ -129,6 +134,15 @@ Future<void> setupDependencies() async {
 
   sl.registerLazySingleton<OnboardingRepository>(
     () => OnboardingRepository(dio: sl<DioClient>().dio),
+  );
+
+  sl.registerLazySingleton<JobRepository>(
+    () => JobRepository(dioClient: sl<DioClient>()),
+  );
+
+  // Transient: each cubit polling a job gets its own instance.
+  sl.registerFactory<JobPoller>(
+    () => JobPoller(repository: sl<JobRepository>()),
   );
 
   sl.registerLazySingleton<SenderRepository>(
@@ -235,6 +249,11 @@ Future<void> setupDependencies() async {
       await sl<ConversionPromptStore>().clear();
     } catch (err, stack) {
       AppLogger.error('Conversion store clear failed', err, stack);
+    }
+    try {
+      await sl<NotificationReminderStore>().clear();
+    } catch (err, stack) {
+      AppLogger.error('Notification reminder store clear failed', err, stack);
     }
     // Flush in-memory cubit state — the singleton survives across logins so
     // active banners and queued requests must be cleared to prevent cross-user

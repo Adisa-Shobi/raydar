@@ -39,7 +39,7 @@ type mockOAuthProvider struct {
 	revokeErr   *domain.ProviderError
 }
 
-func (m *mockOAuthProvider) Name() string                { return m.name }
+func (m *mockOAuthProvider) Name() string                   { return m.name }
 func (m *mockOAuthProvider) GetAuthURL(state string) string { return m.authURL + "?state=" + state }
 func (m *mockOAuthProvider) ExchangeCode(_ context.Context, _ string) (*domain.OAuthToken, *domain.ProviderError) {
 	return m.exchangeTok, m.exchangeErr

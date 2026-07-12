@@ -7,6 +7,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/handler/admin/dto"
 	"github.com/shobi/raydar-backend/internal/httputil"
 	"github.com/shobi/raydar-backend/internal/service"
 )
@@ -30,28 +31,17 @@ func (h *Handler) RegisterRoutes(router fiber.Router, middleware ...fiber.Handle
 
 // --- Request DTOs ---
 
-type rulesRequest struct {
-	AmountPattern      string                    `json:"amount_pattern"      validate:"required"`
-	MerchantExtraction domain.MerchantExtraction `json:"merchant_extraction"`
-	DateFormats        []string                  `json:"date_formats"`
-	Currency           *string                   `json:"currency"`
-	CurrencyPattern    *string                   `json:"currency_pattern"`
-	TypePattern        *string                   `json:"type_pattern"`
-	TypeDefault        *string                   `json:"type_default"`
-}
-
 type testRequest struct {
-	EmailIndex *int         `json:"email_index"`
-	Rules      rulesRequest `json:"rules" validate:"required"`
+	EmailIndex *int             `json:"email_index"`
+	Rules      dto.RulesRequest `json:"rules" validate:"required"`
 }
 
 type approveRequest struct {
-	BankEmail       string       `json:"bank_email"       validate:"required,email"`
-	LogoURL         *string      `json:"logo_url"`
-	CategoryDefault *string      `json:"category_default"`
-	Regions         []string     `json:"regions"`
-	Rules           rulesRequest `json:"rules"            validate:"required"`
-	Types           []string     `json:"types"            validate:"required,min=1"`
+	BankEmail       string           `json:"bank_email"       validate:"required,email"`
+	LogoURL         *string          `json:"logo_url"`
+	CategoryDefault *string          `json:"category_default"`
+	Regions         []string         `json:"regions"`
+	Rules           dto.RulesRequest `json:"rules"            validate:"required"`
 }
 
 type rejectRequest struct {
@@ -61,11 +51,11 @@ type rejectRequest struct {
 // --- Response DTOs ---
 
 type emailResponse struct {
-	ID          string  `json:"id"`
-	Subject     string  `json:"subject"`
-	Body        string  `json:"body"`
-	BankEmail   string  `json:"bank_email"`
-	ReceivedAt  *string `json:"received_at"`
+	ID         string  `json:"id"`
+	Subject    string  `json:"subject"`
+	Body       string  `json:"body"`
+	BankEmail  string  `json:"bank_email"`
+	ReceivedAt *string `json:"received_at"`
 }
 
 type submissionResponse struct {
@@ -82,7 +72,7 @@ type submissionResponse struct {
 }
 
 type testResponse struct {
-	Amount          float64   `json:"amount"`
+	Amount          string    `json:"amount"`
 	Currency        string    `json:"currency"`
 	MerchantName    string    `json:"merchant_name"`
 	RawMerchantName string    `json:"raw_merchant_name"`
@@ -101,11 +91,11 @@ func toSubmissionResponse(s *domain.TemplateSubmission) submissionResponse {
 			recAt = &formatted
 		}
 		emails[i] = emailResponse{
-			ID:          e.ID,
-			Subject:     e.Subject,
-			Body:        e.Body,
-			BankEmail:   e.BankEmail,
-			ReceivedAt:  recAt,
+			ID:         e.ID,
+			Subject:    e.Subject,
+			Body:       e.Body,
+			BankEmail:  e.BankEmail,
+			ReceivedAt: recAt,
 		}
 	}
 	var reviewedAt *string
@@ -124,18 +114,6 @@ func toSubmissionResponse(s *domain.TemplateSubmission) submissionResponse {
 		ReviewedByEmail: s.ReviewedByEmail,
 		RejectionReason: s.RejectionReason,
 		Emails:          emails,
-	}
-}
-
-func toRules(r rulesRequest) domain.ParsingRules {
-	return domain.ParsingRules{
-		AmountPattern:      r.AmountPattern,
-		MerchantExtraction: r.MerchantExtraction,
-		DateFormats:        r.DateFormats,
-		Currency:           r.Currency,
-		CurrencyPattern:    r.CurrencyPattern,
-		TypePattern:        r.TypePattern,
-		TypeDefault:        r.TypeDefault,
 	}
 }
 
@@ -183,12 +161,12 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 		emailIndex = *req.EmailIndex
 	}
 
-	extracted, provErr := h.svc.TestSubmissionRules(c.Context(), c.Params("id"), emailIndex, toRules(req.Rules))
+	extracted, provErr := h.svc.TestSubmissionRules(c.Context(), c.Params("id"), emailIndex, dto.ToRules(req.Rules))
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, testResponse{
-		Amount:          extracted.Amount,
+		Amount:          extracted.Amount.String(),
 		Currency:        extracted.Currency,
 		MerchantName:    extracted.MerchantName,
 		RawMerchantName: extracted.RawMerchantName,
@@ -212,20 +190,18 @@ func (h *Handler) Approve(c *fiber.Ctx) error {
 		LogoURL:         req.LogoURL,
 		CategoryDefault: req.CategoryDefault,
 		Regions:         req.Regions,
-		Rules:           toRules(req.Rules),
-		Types:           req.Types,
+		Rules:           dto.ToRules(req.Rules),
 	})
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
 
 	type tplSummary struct {
-		ID              string `json:"id"`
-		TransactionType string `json:"transaction_type"`
+		ID string `json:"id"`
 	}
 	summaries := make([]tplSummary, len(templates))
 	for i, t := range templates {
-		summaries[i] = tplSummary{ID: t.ID, TransactionType: t.TransactionType}
+		summaries[i] = tplSummary{ID: t.ID}
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, fiber.Map{"templates": summaries})
 }

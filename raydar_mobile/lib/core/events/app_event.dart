@@ -9,6 +9,10 @@ class TransactionUpdatedEvent extends AppEvent {
   final Transaction transaction;
 }
 
+class DataRefreshRequestedEvent extends AppEvent {
+  const DataRefreshRequestedEvent();
+}
+
 class TemplateSubmissionUpdatedEvent extends AppEvent {
   const TemplateSubmissionUpdatedEvent();
 }

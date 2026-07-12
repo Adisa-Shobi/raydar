@@ -49,7 +49,7 @@ func (m *mockUserRepo) Insert(_ context.Context, _, _, _ string) (string, error)
 func (m *mockUserRepo) InsertSocialUser(_ context.Context, _, _, _, _ string) (string, error) {
 	return "", nil
 }
-func (m *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error { return nil }
+func (m *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error         { return nil }
 func (m *mockUserRepo) SetEmailVerified(_ context.Context, _ string, _ bool) error      { return nil }
 func (m *mockUserRepo) SetOnboardingComplete(_ context.Context, _ string, _ bool) error { return nil }
 
@@ -93,8 +93,8 @@ func (m *mockUserRepo) UpdateSettings(_ context.Context, userID string, params d
 	return &cp, nil
 }
 
-func (m *mockUserRepo) SoftDelete(_ context.Context, _ string) error        { return nil }
-func (m *mockUserRepo) Reactivate(_ context.Context, _ string) error        { return nil }
+func (m *mockUserRepo) SoftDelete(_ context.Context, _ string) error { return nil }
+func (m *mockUserRepo) Reactivate(_ context.Context, _ string) error { return nil }
 func (m *mockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
 	return nil, nil
 }
@@ -633,4 +633,3 @@ func TestUpdateSettings_CountriesOfBanking_WhitespaceTrimmed(t *testing.T) {
 		t.Errorf("countries_of_banking = %v, want [US NG]", banking)
 	}
 }
-

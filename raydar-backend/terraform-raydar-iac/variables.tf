@@ -75,9 +75,9 @@ variable "environment" {
 }
 
 variable "region" {
-  description = "DigitalOcean region slug"
+  description = "DigitalOcean App Platform region slug (region-level, e.g. fra — not fra1)"
   type        = string
-  default     = "fra1"
+  default     = "fra"
 }
 
 variable "app_instance_size" {
@@ -89,7 +89,7 @@ variable "app_instance_size" {
 variable "registry_tier" {
   description = "Container registry subscription tier"
   type        = string
-  default     = "starter"
+  default     = "basic"
 
   validation {
     condition     = contains(["starter", "basic", "professional"], var.registry_tier)

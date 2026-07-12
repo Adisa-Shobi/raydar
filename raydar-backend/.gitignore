@@ -32,4 +32,6 @@ env_files/
 ec_private.pem
 ec_public.pem
 
+api
+
 # End of https://www.toptal.com/developers/gitignore/api/go

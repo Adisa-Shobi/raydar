@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
@@ -15,7 +16,6 @@ import (
 	"github.com/shobi/raydar-backend/internal/repository/senderconfig"
 	"github.com/shobi/raydar-backend/internal/repository/transaction"
 	"github.com/shobi/raydar-backend/internal/service"
-	"github.com/shobi/raydar-backend/internal/core/access"
 )
 
 const (
@@ -23,9 +23,8 @@ const (
 	SyncOverlapSeconds  = 5
 	// dispatchTimeout bounds async notification dispatch so a stuck Redis
 	// can't accumulate goroutines indefinitely under burst load.
-	dispatchTimeout    = 10 * time.Second
-	scanMaxMessages    = 500
-	scanAsyncThreshold = 100
+	dispatchTimeout = 10 * time.Second
+	scanMaxMessages = 500
 )
 
 // SubmissionIngester routes forwarded emails matched by token. A nil

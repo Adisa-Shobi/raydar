@@ -3,12 +3,18 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { VariantEditor, type VariantFormState } from "@/components/templates/VariantEditor";
+import { Field } from "@/components/ui/Field";
+import { MonoInput } from "@/components/ui/MonoInput";
+import { SectionHeading } from "@/components/ui/SectionHeading";
+import { TextInput } from "@/components/ui/TextInput";
 import {
   ALL_TX_TYPES,
   type Category,
   type CreateTemplateInput,
   type Region,
   type Template,
+  type TypeVariant,
   type UpdateTemplateInput,
 } from "@/types";
 
@@ -32,6 +38,8 @@ async function fetchRegions(): Promise<{ regions: Region[] }> {
   };
 }
 
+type TxType = (typeof ALL_TX_TYPES)[number];
+
 export function TemplateForm({ mode, initial }: Props) {
   const router = useRouter();
 
@@ -48,8 +56,48 @@ export function TemplateForm({ mode, initial }: Props) {
   const [dateFormats, setDateFormats] = useState(rules?.date_formats?.join("\n") ?? "");
   const [currency, setCurrency] = useState(rules?.currency ?? "");
   const [currencyPattern, setCurrencyPattern] = useState(rules?.currency_pattern ?? "");
-  const [typePattern, setTypePattern] = useState(rules?.type_pattern ?? "");
-  const [typeDefault, setTypeDefault] = useState(rules?.type_default ?? "");
+
+  const initialVariants: VariantFormState[] = (rules?.variants ?? []).map((v) => ({
+    type: v.type,
+    discriminatorMode:
+      v.discriminator === undefined || v.discriminator === "" ? "fallback" : "pattern",
+    discriminator: v.discriminator ?? "",
+    overrideAmount: !!v.amount_pattern,
+    amountPattern: v.amount_pattern ?? "",
+    overrideMerchant: !!v.merchant_extraction?.pattern,
+    merchantPattern: v.merchant_extraction?.pattern ?? "",
+    overrideDate: !!(v.date_formats && v.date_formats.length > 0),
+    dateFormats: v.date_formats?.join("\n") ?? "",
+    overrideCurrency: !!v.currency,
+    currency: v.currency ?? "",
+    overrideCurrencyPattern: !!v.currency_pattern,
+    currencyPattern: v.currency_pattern ?? "",
+  }));
+
+  const [variants, setVariants] = useState<VariantFormState[]>(
+    initialVariants.length > 0
+      ? initialVariants
+      : [
+          {
+            type: "credit",
+            discriminatorMode: "pattern",
+            discriminator: "",
+            overrideAmount: false,
+            amountPattern: "",
+            overrideMerchant: false,
+            merchantPattern: "",
+            overrideDate: false,
+            dateFormats: "",
+            overrideCurrency: false,
+            currency: "",
+            overrideCurrencyPattern: false,
+            currencyPattern: "",
+          },
+        ]
+  );
+
+  const [activeTab, setActiveTab] = useState<TxType>(variants[0].type);
+  const [isAddingType, setIsAddingType] = useState(false);
 
   const { data: regionsData } = useQuery({
     queryKey: ["regions"],
@@ -87,8 +135,25 @@ export function TemplateForm({ mode, initial }: Props) {
         .filter(Boolean),
       ...(currency ? { currency } : {}),
       ...(currencyPattern ? { currency_pattern: currencyPattern } : {}),
-      ...(typePattern ? { type_pattern: typePattern } : {}),
-      ...(typeDefault ? { type_default: typeDefault } : {}),
+      variants: variants.map((v) => {
+        const variantOut: TypeVariant = { type: v.type };
+        if (v.discriminatorMode === "pattern") {
+          variantOut.discriminator = v.discriminator;
+        } else {
+          delete variantOut.discriminator;
+        }
+        if (v.overrideAmount) variantOut.amount_pattern = v.amountPattern;
+        if (v.overrideMerchant)
+          variantOut.merchant_extraction = { type: "regex", pattern: v.merchantPattern };
+        if (v.overrideDate)
+          variantOut.date_formats = v.dateFormats
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean);
+        if (v.overrideCurrency) variantOut.currency = v.currency;
+        if (v.overrideCurrencyPattern) variantOut.currency_pattern = v.currencyPattern;
+        return variantOut;
+      }),
     };
 
     if (mode === "create") {
@@ -116,6 +181,65 @@ export function TemplateForm({ mode, initial }: Props) {
       prev.includes(code) ? prev.filter((r) => r !== code) : [...prev, code]
     );
   }
+
+  const updateVariant = (type: TxType, field: keyof VariantFormState, value: string | boolean) => {
+    setVariants((prev) => {
+      let next = prev;
+      if (field === "discriminatorMode" && value === "fallback") {
+        next = prev.map((v) =>
+          v.discriminatorMode === "fallback" && v.type !== type
+            ? { ...v, discriminatorMode: "pattern" }
+            : v
+        );
+      }
+      return next.map((v) => (v.type === type ? { ...v, [field]: value } : v));
+    });
+  };
+
+  const removeVariant = (type: TxType) => {
+    if (variants.length <= 1) return;
+    setVariants((prev) => {
+      const next = prev.filter((v) => v.type !== type);
+      if (activeTab === type) {
+        setActiveTab(next[0].type);
+      }
+      return next;
+    });
+  };
+
+  const addVariant = (type: TxType) => {
+    setVariants((prev) => [
+      ...prev,
+      {
+        type,
+        discriminatorMode: "pattern",
+        discriminator: "",
+        overrideAmount: false,
+        amountPattern: "",
+        overrideMerchant: false,
+        merchantPattern: "",
+        overrideDate: false,
+        dateFormats: "",
+        overrideCurrency: false,
+        currency: "",
+        overrideCurrencyPattern: false,
+        currencyPattern: "",
+      },
+    ]);
+    setActiveTab(type);
+    setIsAddingType(false);
+  };
+
+  const coveredTypes = new Set(variants.map((v) => v.type));
+  const uncoveredTypes = ALL_TX_TYPES.filter((t) => !coveredTypes.has(t));
+  const existingFallback = variants.find((v) => v.discriminatorMode === "fallback");
+  const activeVariant = variants.find((v) => v.type === activeTab);
+
+  const fallbackDisabled = existingFallback && existingFallback.type !== activeTab;
+  const isFormValid =
+    variants.every(
+      (v) => v.discriminatorMode === "fallback" || v.discriminator.trim().length > 0
+    ) && amountPattern;
 
   return (
     <form
@@ -196,7 +320,7 @@ export function TemplateForm({ mode, initial }: Props) {
 
       {/* Rules */}
       <section className="space-y-5">
-        <SectionHeading>Parsing Rules</SectionHeading>
+        <SectionHeading>Shared extraction</SectionHeading>
         <Field label="Amount pattern">
           <MonoInput
             value={amountPattern}
@@ -244,29 +368,81 @@ export function TemplateForm({ mode, initial }: Props) {
             />
           </Field>
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          <Field label="Type pattern" optional>
-            <MonoInput
-              value={typePattern}
-              onChange={setTypePattern}
-              placeholder="e.g. (debit|credit)"
-            />
-          </Field>
-          <Field label="Type default" optional>
-            <select
-              value={typeDefault}
-              onChange={(e) => setTypeDefault(e.target.value)}
-              className="w-full bg-surface-high rounded-lg px-4 py-3 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 appearance-none"
-            >
-              <option value="">None</option>
-              {ALL_TX_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </Field>
+      </section>
+
+      {/* Type Variants */}
+      <section className="space-y-0">
+        <div className="flex items-center justify-between pb-2 mb-4 border-b border-outline-variant/20">
+          <SectionHeading>Type variants</SectionHeading>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2 mb-6">
+          {variants.map((v) => (
+            <button
+              key={v.type}
+              type="button"
+              onClick={() => {
+                setActiveTab(v.type);
+                setIsAddingType(false);
+              }}
+              className={`flex items-center gap-2 px-4 py-2 rounded-t-xl border-b-2 font-medium text-sm transition-colors ${
+                activeTab === v.type
+                  ? "bg-surface-lowest border-primary text-primary"
+                  : "border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-lowest"
+              }`}
+            >
+              <span className="capitalize">{v.type}</span>
+              {v.discriminatorMode === "fallback" && (
+                <span className="text-[10px] uppercase tracking-wider bg-surface-highest px-1.5 py-0.5 rounded opacity-70">
+                  Fallback
+                </span>
+              )}
+            </button>
+          ))}
+          {uncoveredTypes.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsAddingType(!isAddingType)}
+                className={`px-4 py-2 font-medium text-sm transition-colors rounded-t-xl border-b-2 ${
+                  isAddingType
+                    ? "bg-surface-lowest border-primary text-primary"
+                    : "border-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-lowest"
+                }`}
+              >
+                +
+              </button>
+              {isAddingType && (
+                <div className="absolute top-full left-0 mt-1 bg-surface-lowest border border-outline-variant/30 rounded-xl shadow-lg z-10 p-2 min-w-[150px]">
+                  {uncoveredTypes.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => addVariant(t)}
+                      className="block w-full text-left px-3 py-2 text-sm hover:bg-surface-high rounded-lg capitalize"
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {activeVariant && (
+          <VariantEditor
+            activeVariant={activeVariant}
+            variants={variants}
+            updateVariant={updateVariant}
+            removeVariant={removeVariant}
+            fallbackDisabled={!!fallbackDisabled}
+            inheritedAmountPattern={amountPattern}
+            inheritedMerchantPattern={merchantPattern}
+            inheritedCurrency={currency}
+            inheritedCurrencyPattern={currencyPattern}
+          />
+        )}
       </section>
 
       {submitMutation.error && (
@@ -278,7 +454,7 @@ export function TemplateForm({ mode, initial }: Props) {
       <div className="flex items-center gap-4">
         <button
           type="submit"
-          disabled={submitMutation.isPending}
+          disabled={submitMutation.isPending || !isFormValid}
           className="bg-primary text-on-primary text-sm px-6 py-2.5 rounded-lg hover:bg-primary/90 disabled:opacity-50 transition-colors font-medium"
         >
           {submitMutation.isPending
@@ -298,88 +474,5 @@ export function TemplateForm({ mode, initial }: Props) {
         </button>
       </div>
     </form>
-  );
-}
-
-// ─── Primitives ───────────────────────────────────────────────────────────────
-
-function SectionHeading({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="text-xs font-medium uppercase tracking-widest text-on-surface-variant pb-2 border-b border-outline-variant/20">
-      {children}
-    </p>
-  );
-}
-
-function Field({
-  label,
-  optional,
-  hint,
-  children,
-}: {
-  label: string;
-  optional?: boolean;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-baseline gap-2">
-        <span className="text-xs font-medium uppercase tracking-wide text-on-surface-variant">
-          {label}
-        </span>
-        {optional && <span className="text-xs text-outline">optional</span>}
-      </div>
-      {hint && <p className="text-xs text-on-surface-variant">{hint}</p>}
-      {children}
-    </div>
-  );
-}
-
-function TextInput({
-  type = "text",
-  value,
-  onChange,
-  required,
-  placeholder,
-}: {
-  type?: string;
-  value: string;
-  onChange: (v: string) => void;
-  required?: boolean;
-  placeholder?: string;
-}) {
-  return (
-    <input
-      type={type}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      required={required}
-      placeholder={placeholder}
-      className="w-full bg-surface-high rounded-lg px-4 py-3 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:ring-2 focus:ring-primary/30"
-    />
-  );
-}
-
-function MonoInput({
-  value,
-  onChange,
-  required,
-  placeholder,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  required?: boolean;
-  placeholder?: string;
-}) {
-  return (
-    <input
-      type="text"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      required={required}
-      placeholder={placeholder}
-      className="w-full bg-surface-high rounded-lg px-4 py-3 text-sm font-mono text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:ring-2 focus:ring-primary/30"
-    />
   );
 }

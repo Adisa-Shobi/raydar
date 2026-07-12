@@ -243,7 +243,7 @@ func (m *Mock) ExpireIntent(intentID string) {
 	}
 }
 
-func (m *Mock) SystemReject(_ context.Context, submissionID, _ string) error {
+func (m *Mock) SystemReject(_ context.Context, submissionID, reason string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.SystemRejectCalls++
@@ -255,6 +255,7 @@ func (m *Mock) SystemReject(_ context.Context, submissionID, _ string) error {
 		return templatesubmission.ErrWrongState
 	}
 	in.Status = domain.SubmissionStatusRejected
+	in.RejectionReason = &reason
 	return nil
 }
 
@@ -273,6 +274,10 @@ func (m *Mock) GetForAdmin(_ context.Context, _ string) (*domain.TemplateSubmiss
 		return &cp, nil
 	}
 	return nil, templatesubmission.ErrNotFound
+}
+
+func (m *Mock) GetApprovedContributorIDsForBankTemplate(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
 }
 
 func (m *Mock) Approve(_ context.Context, _, _ string, _ []string) error {

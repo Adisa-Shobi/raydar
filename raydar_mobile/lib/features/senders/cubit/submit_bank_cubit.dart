@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:raydar_mobile/core/events/app_event.dart';
 import 'package:raydar_mobile/core/events/app_event_bus.dart';
+import 'package:raydar_mobile/core/jobs/poller.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
@@ -12,7 +13,7 @@ import 'package:raydar_mobile/features/senders/data/template_submission_reposito
 
 /// Drives the forward-token "submit a new bank" flow end to end:
 /// gate → opt-in → create → forward instructions → waiting (poll) → preview →
-/// confirm. Owns the foreground poll timer and tears it down in [close].
+/// confirm. Owns the foreground poller and tears it down in [close].
 class SubmitBankCubit extends Cubit<SubmitBankState> {
   SubmitBankCubit({
     required TemplateSubmissionRepository repository,
@@ -23,20 +24,34 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
   }) : _repository = repository,
        _onboarding = onboardingRepository,
        _appEventBus = appEventBus,
-       super(const SubmitBankState());
+       _poller = Poller<TemplateSubmission>(
+         fetch: repository.getSubmission,
+         pollInterval: pollInterval,
+         maxPollDuration: maxPollDuration,
+       ),
+       super(const SubmitBankState()) {
+    _poller.stream.listen(
+      (updated) {
+        if (isClosed) return;
+        _applyPolledSubmission(updated);
+      },
+      onError: (Object e) {
+        if (isClosed) return;
+        emit(state.copyWith(pollTimedOut: true));
+      },
+    );
+  }
 
   final TemplateSubmissionRepository _repository;
   final OnboardingRepository _onboarding;
   final AppEventBus _appEventBus;
+  final Poller<TemplateSubmission> _poller;
 
   /// How often the waiting screen re-checks the submission while open.
   final Duration pollInterval;
 
   /// Cap on foreground polling before we stop and tell the user to come back.
   final Duration maxPollDuration;
-
-  Timer? _pollTimer;
-  Duration _elapsed = Duration.zero;
 
   /// Gate the flow on a connected mailbox — the forward can't be ingested
   /// without one. Emits [needsEmailConnection] when nothing is connected.
@@ -175,50 +190,16 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
 
   /// User confirmed they forwarded the email → start watching for it.
   void startWaiting() {
-    if (state.submission == null) return;
-    emit(state.copyWith(status: SubmitBankStatus.waiting, pollTimedOut: false));
-    _startPolling();
-  }
-
-  void _startPolling() {
-    _pollTimer?.cancel();
-    _elapsed = Duration.zero;
-    _pollTimer = Timer.periodic(pollInterval, (_) => _poll());
-  }
-
-  void _stopPolling() {
-    _pollTimer?.cancel();
-    _pollTimer = null;
-  }
-
-  Future<void> _poll() async {
     final submission = state.submission;
-    if (submission == null) {
-      _stopPolling();
-      return;
-    }
-
-    _elapsed += pollInterval;
-    if (_elapsed >= maxPollDuration) {
-      _stopPolling();
-      if (!isClosed) emit(state.copyWith(pollTimedOut: true));
-      return;
-    }
-
-    try {
-      final updated = await _repository.getSubmission(submission.id);
-      if (isClosed) return;
-      _applyPolledSubmission(updated);
-    } on ApiException catch (e) {
-      // Transient errors keep polling; log and wait for the next tick.
-      AppLogger.warning('submission poll failed: ${e.message}');
-    }
+    if (submission == null) return;
+    emit(state.copyWith(status: SubmitBankStatus.waiting, pollTimedOut: false));
+    _poller.start(submission.id);
   }
 
   void _applyPolledSubmission(TemplateSubmission updated) {
     switch (updated.status) {
       case SubmissionStatus.redactedPreview:
-        _stopPolling();
+        _poller.stop();
         emit(
           state.copyWith(
             status: SubmitBankStatus.reviewingPreview,
@@ -227,7 +208,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
         );
         _notifyUpdated();
       case SubmissionStatus.rejected:
-        _stopPolling();
+        _poller.stop();
         final isAlreadyCovered =
             updated.rejectionReason?.startsWith(
               submissionRejectedAlreadyCovered,
@@ -248,7 +229,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
       case SubmissionStatus.awaitingForward:
       case SubmissionStatus.unknown:
         if (updated.isTokenExpired) {
-          _stopPolling();
+          _poller.stop();
           emit(
             state.copyWith(
               status: SubmitBankStatus.expired,
@@ -260,7 +241,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
       // Still awaiting: keep polling without re-emitting (avoids churn).
       case SubmissionStatus.pending:
       case SubmissionStatus.approved:
-        _stopPolling();
+        _poller.stop();
         emit(
           state.copyWith(
             status: SubmitBankStatus.confirmed,
@@ -349,7 +330,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
 
   /// Discard the in-flight submission (cancel / abandon).
   Future<void> discard({bool emitStatus = true}) async {
-    _stopPolling();
+    _poller.stop();
     final submission = state.submission;
     if (submission == null) return;
 
@@ -381,7 +362,9 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
         ),
       );
       // Restore polling so the waiting screen stays functional.
-      if (state.status == SubmitBankStatus.waiting) _startPolling();
+      if (state.status == SubmitBankStatus.waiting) {
+        _poller.start(submission.id);
+      }
     }
   }
 
@@ -405,7 +388,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
 
   @override
   Future<void> close() {
-    _stopPolling();
+    _poller.dispose();
     return super.close();
   }
 }

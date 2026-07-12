@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/hibiken/asynq"
 
 	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/core/featureflags"
@@ -23,7 +24,10 @@ import (
 	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
 	notificationHandler "github.com/shobi/raydar-backend/internal/handler/notification"
 	oauthHandler "github.com/shobi/raydar-backend/internal/handler/oauth"
-	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
+
+	"github.com/shobi/raydar-backend/internal/core/access"
+	jobHandler "github.com/shobi/raydar-backend/internal/handler/job"
+	scanHandler "github.com/shobi/raydar-backend/internal/handler/scan"
 	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
 	templatesubmissionHandler "github.com/shobi/raydar-backend/internal/handler/templatesubmission"
@@ -32,7 +36,6 @@ import (
 	webhookHandler "github.com/shobi/raydar-backend/internal/handler/webhook"
 	wellknownHandler "github.com/shobi/raydar-backend/internal/handler/wellknown"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
-	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/middleware/originauth"
 	"github.com/shobi/raydar-backend/internal/middleware/ratelimit"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/otp"
@@ -60,6 +63,7 @@ import (
 	accountpurge "github.com/shobi/raydar-backend/internal/worker/accountpurge"
 	billingWorkerPkg "github.com/shobi/raydar-backend/internal/worker/billing"
 	emailIngestion "github.com/shobi/raydar-backend/internal/worker/ingestion"
+	"github.com/shobi/raydar-backend/internal/worker/job"
 	notificationWorkerPkg "github.com/shobi/raydar-backend/internal/worker/notification"
 	submissioncleanup "github.com/shobi/raydar-backend/internal/worker/submissioncleanup"
 
@@ -70,6 +74,9 @@ import (
 type Server struct {
 	app                     *fiber.App
 	emailSvc                *service.EmailService
+	asynqServer             *asynq.Server
+	asynqMux                *asynq.ServeMux
+	asynqClient             *asynq.Client
 	ingestionWorker         *emailIngestion.Worker
 	sweepWorker             *emailIngestion.SweepWorker
 	fallbackSweepWorker     *emailIngestion.FallbackSweepWorker
@@ -89,13 +96,13 @@ func New(deps Deps) (*Server, error) {
 	// Rejects requests that didn't pass through our Cloudflare zone.
 	// Cloudflare Transform Rules inject CF_ORIGIN_TOKEN as X-Raydar-Origin-Token on every forwarded request.
 	app.Use(originauth.New(originauth.Config{
-		Secret:    deps.Config.Server.CFOriginToken,
+		Secret: deps.Config.Server.CFOriginToken,
 		SkipPaths: []string{
-				"/health",
-				"/.well-known/apple-app-site-association",
-				"/.well-known/assetlinks.json",
-			},
-		Logger:    deps.Logger,
+			"/health",
+			"/.well-known/apple-app-site-association",
+			"/.well-known/assetlinks.json",
+		},
+		Logger: deps.Logger,
 	}))
 
 	wellknownHandler.NewHandler(deps.Config.Server, deps.Config.Auth.AppleTeamID).RegisterRoutes(app)
@@ -111,6 +118,13 @@ func New(deps Deps) (*Server, error) {
 	var uSettingsSvc *service.UserSettingsService
 	var accountSvc *service.AccountService
 	var accountPurgeWorker *accountpurge.Worker
+
+	catRepo := categoryRepo.NewPgRepository(deps.Pool)
+	catSvc := service.NewCategoryService(catRepo, deps.Logger)
+
+	curRepo := currencyRepo.NewPgRepository(deps.Pool)
+	curSvc := service.NewCurrencyService(curRepo, deps.Logger)
+
 	if deps.AuthProvider != nil {
 		var mailerProv mailer.MailerProvider
 		if deps.MailerProviders != nil && len(deps.MailerProviders.List()) > 0 {
@@ -160,13 +174,9 @@ func New(deps Deps) (*Server, error) {
 		userHandler.NewHandler(uSettingsSvc, accountSvc).RegisterRoutes(api, authH.RequireAuth(), deletionRL)
 
 		// --- Supported currencies (read-only) ---
-		curRepo := currencyRepo.NewPgRepository(deps.Pool)
-		curSvc := service.NewCurrencyService(curRepo, deps.Logger)
 		currencyHandler.NewHandler(curSvc).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Transaction categories (read-only) ---
-		catRepo := categoryRepo.NewPgRepository(deps.Pool)
-		catSvc := service.NewCategoryService(catRepo, deps.Logger)
 		categoryHandler.NewHandler(catSvc).RegisterRoutes(api, authH.RequireAuthOrScope(token.ScopeAdminTemplates))
 	}
 
@@ -196,6 +206,9 @@ func New(deps Deps) (*Server, error) {
 
 	// --- OAuth + Email domain ---
 	var emailSvc *service.EmailService
+	var asynqServer *asynq.Server
+	var asynqMux *asynq.ServeMux
+	var asynqClient *asynq.Client
 	var ingestionSvc *emailIngestion.Service
 	var ingestionWorker *emailIngestion.Worker
 	var sweepWorker *emailIngestion.SweepWorker
@@ -365,7 +378,39 @@ func New(deps Deps) (*Server, error) {
 				Name:       "gmail",
 				Middleware: authMw,
 			})
-			onboardingHandler.NewHandler(ingestionSvc, uSettingsSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+
+			redisOpt, err := asynq.ParseRedisURI(deps.Config.Redis.URL)
+			if err != nil {
+				return nil, fmt.Errorf("failed to parse redis URI for asynq: %w", err)
+			}
+			asynqClient = asynq.NewClient(redisOpt)
+			// ml-worker-bound jobs get their own queue for retry/observability
+			// scoping, but concurrency into ml-worker itself is capped by a
+			// semaphore in the mlworker client (internal/provider/extractor/mlworker),
+			// since that guards every caller (asynq jobs, sweep/fallback tickers,
+			// etc.), not just this one queue.
+			asynqServer = asynq.NewServer(redisOpt, asynq.Config{
+				Queues: map[string]int{
+					job.QueueCritical: 6,
+					job.QueueDefault:  3,
+					job.QueueMLWorker: 3,
+				},
+			})
+			jobStatusStore := job.NewStatusStore(deps.RDB)
+			asynqMux = asynq.NewServeMux()
+			scanProcessor := emailIngestion.NewScanProcessor(ingestionSvc, deps.Logger)
+			asynqMux.Handle(job.TypeScan, job.NewHandlerWrapper(jobStatusStore, deps.Logger, scanProcessor))
+
+			jobPipeline := job.NewPipeline(asynqClient, jobStatusStore)
+			scanSvc := service.NewScanService(jobPipeline)
+
+			scanRLFactory := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger)
+			scanRL := scanRLFactory.Build("scan", deps.Config.RateLimit.ScanLimit, deps.Config.RateLimit.ScanWindow,
+				func(c *fiber.Ctx) string { return c.Locals("user").(*domain.AuthUser).ID },
+				true,
+			)
+			scanHandler.NewHandler(scanSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth(), scanRL)
+			jobHandler.NewHandler(jobStatusStore, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		}
 	}
 
@@ -383,7 +428,7 @@ func New(deps Deps) (*Server, error) {
 			accessGate := access.NewAccessGate(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger)
 			txnSvc.WithAccessGate(accessGate)
 			if ingestionSvc != nil {
-				transactionParser := service.NewTransactionParser(extProv)
+				transactionParser := service.NewTransactionParser(extProv, catSvc, curSvc, deps.Logger, deps.FeatureFlags)
 				ingestionSvc.WithAI(accessGate, transactionParser)
 			}
 		}
@@ -424,6 +469,9 @@ func New(deps Deps) (*Server, error) {
 	return &Server{
 		app:                     app,
 		emailSvc:                emailSvc,
+		asynqServer:             asynqServer,
+		asynqMux:                asynqMux,
+		asynqClient:             asynqClient,
 		ingestionWorker:         ingestionWorker,
 		sweepWorker:             sweepWorker,
 		fallbackSweepWorker:     fallbackSweepWorker,
@@ -445,7 +493,11 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 	if s.notificationWorker != nil {
 		go s.notificationWorker.Run(ctx)
 	}
-
+	if s.asynqServer != nil {
+		if err := s.asynqServer.Start(s.asynqMux); err != nil {
+			s.logger.Error("failed to start asynq server", "error", err)
+		}
+	}
 	if s.emailSvc == nil {
 		return
 	}
@@ -526,5 +578,13 @@ func (s *Server) Run(addr string) error {
 // Shutdown gracefully stops the HTTP server.
 func (s *Server) Shutdown() error {
 	s.logger.Info("shutting down server")
+	if s.asynqServer != nil {
+		s.asynqServer.Shutdown()
+	}
+	if s.asynqClient != nil {
+		if err := s.asynqClient.Close(); err != nil {
+			s.logger.Error("failed to close asynq client", "error", err)
+		}
+	}
 	return s.app.Shutdown()
 }

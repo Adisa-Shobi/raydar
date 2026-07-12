@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -33,7 +34,7 @@ func TestCreateIntent_HappyPath(t *testing.T) {
 	svc := newSvc(repo)
 
 	sub, provErr := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
-		BankName: "Equity Bank",
+		BankName:        "Equity Bank",
 		TransactionType: "debit",
 	})
 	if provErr != nil {
@@ -80,7 +81,7 @@ func TestAttachForward_MatchesActiveIntent(t *testing.T) {
 		MessageID: "msg-1",
 		From:      "alerts@equitybank.co.ke",
 		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
-		Body:      "Hi John, your account 0123456789 was debited KES 1,200.00",
+		Body:      "From: alerts@equitybank.co.ke\nHi John, your account 0123456789 was debited KES 1,200.00",
 	}
 	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
 		t.Fatalf("AttachForward err: %v", err)
@@ -105,6 +106,194 @@ func TestAttachForward_MatchesActiveIntent(t *testing.T) {
 	}
 	if !strings.Contains(body, "KES 1,200.00") {
 		t.Fatalf("amount was redacted but should survive (admin needs it for parsing): %q", body)
+	}
+}
+
+// TestAttachForward_RedactsRecipientKeepsSender pins the distinction between
+// the bank's From address (kept — admins need it) and the contributor's own
+// To address (their PII — must be masked).
+func TestAttachForward_RedactsRecipientKeepsSender(t *testing.T) {
+	repo := tsubrepo.New()
+	svc := newSvc(repo)
+	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
+		BankName: "Equity Bank", TransactionType: "debit",
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		From:      "alerts@equitybank.co.ke",
+		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
+		Body: "---------- Forwarded message ---------\n" +
+			"From: Equity Bank <alerts@equitybank.co.ke>\n" +
+			"To: John Doe <john@personal.com>\n" +
+			"Hi John, your account 0123456789 was debited KES 1,200.00\n" +
+			"cc notjohn@personal.com for questions",
+	}
+	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
+		t.Fatalf("AttachForward err: %v", err)
+	}
+
+	got, provErr := svc.Get(context.Background(), "user-1", sub.ID)
+	if provErr != nil {
+		t.Fatalf("Get err: %+v", provErr)
+	}
+	body := got.Emails[0].Body
+	if strings.Contains(body, "<john@personal.com>") {
+		t.Fatalf("recipient email leaked: %q", body)
+	}
+	if !strings.Contains(body, "alerts@equitybank.co.ke") {
+		t.Fatalf("bank sender address should survive (admin needs it): %q", body)
+	}
+	if !strings.Contains(body, "KES 1,200.00") {
+		t.Fatalf("amount was redacted but should survive: %q", body)
+	}
+	if !strings.Contains(body, "notjohn@personal.com") {
+		t.Fatalf("unrelated address containing the recipient as a substring should survive intact: %q", body)
+	}
+	if got.Emails[0].RedactionMetadata.Counts["RECIPIENT_EMAIL"] != 1 {
+		t.Fatalf("expected RECIPIENT_EMAIL count 1, got metadata %+v", got.Emails[0].RedactionMetadata)
+	}
+}
+
+// TestAttachForward_RedactsRecipientRegardlessOfCase pins that masking is
+// case-insensitive: the To: header and any other occurrence of the same
+// address elsewhere in the body may differ in case (email addresses are
+// case-insensitive) and must all be caught.
+func TestAttachForward_RedactsRecipientRegardlessOfCase(t *testing.T) {
+	repo := tsubrepo.New()
+	svc := newSvc(repo)
+	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
+		BankName: "Equity Bank", TransactionType: "debit",
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		From:      "alerts@equitybank.co.ke",
+		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
+		Body: "---------- Forwarded message ---------\n" +
+			"From: Equity Bank <alerts@equitybank.co.ke>\n" +
+			"To: <JOHN@PERSONAL.COM>\n" +
+			"Hi John, your account 0123456789 was debited KES 1,200.00\n" +
+			"Regards, sent from john@personal.com",
+	}
+	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
+		t.Fatalf("AttachForward err: %v", err)
+	}
+
+	got, provErr := svc.Get(context.Background(), "user-1", sub.ID)
+	if provErr != nil {
+		t.Fatalf("Get err: %+v", provErr)
+	}
+	body := got.Emails[0].Body
+	if strings.Contains(strings.ToLower(body), "john@personal.com") {
+		t.Fatalf("recipient email leaked in some case variant: %q", body)
+	}
+	if got.Emails[0].RedactionMetadata.Counts["RECIPIENT_EMAIL"] != 2 {
+		t.Fatalf("expected RECIPIENT_EMAIL count 2 (header + signature occurrence), got metadata %+v", got.Emails[0].RedactionMetadata)
+	}
+}
+
+func TestAttachForward_DedupGate(t *testing.T) {
+	subRepo := tsubrepo.New()
+	tplRepo := newMockTplRepo()
+	logger := discardLog()
+
+	// Create an existing template that covers debit
+	rulesBytes, _ := json.Marshal(simpleRules())
+	tplRepo.store["tpl-existing"] = &domain.ParsingTemplate{
+		ID:           "tpl-existing",
+		BankEmail:    "alerts@equitybank.co.ke",
+		ParsingRules: rulesBytes,
+		IsCurrent:    true,
+	}
+
+	tplSvc := service.NewTemplateService(tplRepo, logger)
+	svc := service.NewTemplateSubmissionService(subRepo, service.NewRegexPIIRedactor(), logger)
+	svc.WithAdminDeps(tplSvc, nil)
+
+	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
+		BankName: "Equity Bank", TransactionType: "debit",
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		From:      "alerts@equitybank.co.ke",
+		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
+		Body:      "From: alerts@equitybank.co.ke\nHi John, your account 0123456789 was debited KES 1,200.00",
+	}
+
+	// The forward should succeed without error, but the submission should be system-rejected
+	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
+		t.Fatalf("AttachForward err: %v", err)
+	}
+
+	got, provErr := svc.Get(context.Background(), "user-1", sub.ID)
+	if provErr != nil {
+		t.Fatalf("Get err: %+v", provErr)
+	}
+	if got.Status != domain.SubmissionStatusRejected {
+		t.Fatalf("expected status rejected due to dedup gate, got %s", got.Status)
+	}
+	if got.RejectionReason == nil || !strings.Contains(*got.RejectionReason, "ALREADY_COVERED") {
+		reason := "<nil>"
+		if got.RejectionReason != nil {
+			reason = *got.RejectionReason
+		}
+		t.Fatalf("expected rejection reason to mention 'ALREADY_COVERED', got %q", reason)
+	}
+}
+
+// TestAttachForward_NewTypeLetsThrough verifies the dedup gate only rejects
+// what's genuinely already covered: a bank with an existing debit-only
+// template must not block a credit contribution for the same bank.
+func TestAttachForward_NewTypeLetsThrough(t *testing.T) {
+	subRepo := tsubrepo.New()
+	tplRepo := newMockTplRepo()
+	logger := discardLog()
+
+	// Existing template only recognizes debit (a real discriminator, not a
+	// catch-all fallback) — it has no variant that covers credit.
+	kes := "KES"
+	rulesBytes, _ := json.Marshal(domain.ParsingRules{
+		Variants: []domain.TypeVariant{{
+			Type:          "debit",
+			Discriminator: ptr("(?i)\\bdebit\\b"),
+			AmountPattern: ptr(`KES\s+([\d,]+\.\d{2})`),
+			Currency:      &kes,
+		}},
+	})
+	tplRepo.store["tpl-existing"] = &domain.ParsingTemplate{
+		ID:           "tpl-existing",
+		BankEmail:    "alerts@equitybank.co.ke",
+		ParsingRules: rulesBytes,
+		IsCurrent:    true,
+	}
+
+	tplSvc := service.NewTemplateService(tplRepo, logger)
+	svc := service.NewTemplateSubmissionService(subRepo, service.NewRegexPIIRedactor(), logger)
+	svc.WithAdminDeps(tplSvc, nil)
+
+	sub, _ := svc.CreateIntent(context.Background(), "user-1", domain.CreateIntentParams{
+		BankName: "Equity Bank", TransactionType: "credit",
+	})
+
+	msg := &domain.EmailMessage{
+		MessageID: "msg-1",
+		From:      "alerts@equitybank.co.ke",
+		Subject:   "[" + sub.Token + "] Fwd: Equity Transaction Alert",
+		Body:      "From: alerts@equitybank.co.ke\nHi John, your account 0123456789 was credited KES 1,200.00",
+	}
+
+	if err := svc.AttachForward(context.Background(), "user-1", sub.Token, msg); err != nil {
+		t.Fatalf("AttachForward err: %v", err)
+	}
+
+	got, provErr := svc.Get(context.Background(), "user-1", sub.ID)
+	if provErr != nil {
+		t.Fatalf("Get err: %+v", provErr)
+	}
+	if got.Status != domain.SubmissionStatusRedactedPreview {
+		t.Fatalf("expected status redacted_preview (new type let through), got %s (reason: %v)", got.Status, got.RejectionReason)
 	}
 }
 

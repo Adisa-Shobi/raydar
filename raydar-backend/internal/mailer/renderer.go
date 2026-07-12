@@ -167,7 +167,6 @@ func (r *Renderer) RenderTrialEmail(emailType string, data TrialEmailData) (html
 	}
 	data.DeepLinkDomain = r.deepLinkDomain
 
-
 	var t *template.Template
 	switch emailType {
 	case TrialTypeWelcome:
@@ -228,4 +227,3 @@ func execute(t *template.Template, data any) (string, error) {
 	}
 	return strings.TrimSpace(buf.String()), nil
 }
-

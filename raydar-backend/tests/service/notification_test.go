@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/shobi/raydar-backend/internal/domain"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	notifrepo "github.com/shobi/raydar-backend/internal/repository/notification"
@@ -34,7 +36,7 @@ type mockNotificationProvider struct {
 
 // --- notification.NotificationProvider (Send is unused: the worker isn't run) ---
 
-func (m *mockNotificationProvider) Name() string                              { return "mock" }
+func (m *mockNotificationProvider) Name() string                                { return "mock" }
 func (m *mockNotificationProvider) SupportsType(_ domain.NotificationType) bool { return true }
 
 func (m *mockNotificationProvider) Send(_ context.Context, _ domain.Notification) (*domain.DeliveryReceipt, *domain.ProviderError) {
@@ -87,10 +89,12 @@ func (m *mockNotificationProvider) MarkFailed(_ context.Context, _ string, _ int
 func (m *mockNotificationProvider) List(_ context.Context, _, _ string, _ int) ([]notifrepo.Item, error) {
 	return nil, nil
 }
-func (m *mockNotificationProvider) UnreadCount(_ context.Context, _ string) (int, error) { return 0, nil }
-func (m *mockNotificationProvider) MarkRead(_ context.Context, _, _ string) error        { return nil }
-func (m *mockNotificationProvider) MarkAllRead(_ context.Context, _ string) error         { return nil }
-func (m *mockNotificationProvider) Archive(_ context.Context, _, _ string) error          { return nil }
+func (m *mockNotificationProvider) UnreadCount(_ context.Context, _ string) (int, error) {
+	return 0, nil
+}
+func (m *mockNotificationProvider) MarkRead(_ context.Context, _, _ string) error { return nil }
+func (m *mockNotificationProvider) MarkAllRead(_ context.Context, _ string) error { return nil }
+func (m *mockNotificationProvider) Archive(_ context.Context, _, _ string) error  { return nil }
 
 // --- assertion helpers ---
 
@@ -145,36 +149,36 @@ func spendKey(userID, baseCurrency, month string) string {
 	return userID + ":" + baseCurrency + ":" + month
 }
 
-func (t *mockSpendingTracker) Add(_ context.Context, userID, baseCurrency, month string, amount float64) (float64, error) {
+func (t *mockSpendingTracker) Add(_ context.Context, userID, baseCurrency, month string, amount decimal.Decimal, _ int32) (decimal.Decimal, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.addErr != nil {
-		return 0, t.addErr
+		return decimal.Zero, t.addErr
 	}
 	key := spendKey(userID, baseCurrency, month)
-	t.totals[key] += amount
-	return t.totals[key], nil
+	t.totals[key] += amount.InexactFloat64()
+	return decimal.NewFromFloat(t.totals[key]), nil
 }
 
-func (t *mockSpendingTracker) Get(_ context.Context, userID, baseCurrency, month string) (float64, bool, error) {
+func (t *mockSpendingTracker) Get(_ context.Context, userID, baseCurrency, month string, _ int32) (decimal.Decimal, bool, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.getErr != nil {
-		return 0, false, t.getErr
+		return decimal.Zero, false, t.getErr
 	}
 	key := spendKey(userID, baseCurrency, month)
 	total, ok := t.totals[key], t.found[key]
-	return total, ok, nil
+	return decimal.NewFromFloat(total), ok, nil
 }
 
-func (t *mockSpendingTracker) Set(_ context.Context, userID, baseCurrency, month string, total float64, _ time.Duration) error {
+func (t *mockSpendingTracker) Set(_ context.Context, userID, baseCurrency, month string, total decimal.Decimal, _ int32, _ time.Duration) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.setErr != nil {
 		return t.setErr
 	}
 	key := spendKey(userID, baseCurrency, month)
-	t.totals[key] = total
+	t.totals[key] = total.InexactFloat64()
 	t.found[key] = true
 	return nil
 }
@@ -228,8 +232,8 @@ func (r *notifMockUserRepo) SetOnboardingComplete(_ context.Context, _ string, _
 	return nil
 }
 
-func (r *notifMockUserRepo) SoftDelete(_ context.Context, _ string) error        { return nil }
-func (r *notifMockUserRepo) Reactivate(_ context.Context, _ string) error        { return nil }
+func (r *notifMockUserRepo) SoftDelete(_ context.Context, _ string) error { return nil }
+func (r *notifMockUserRepo) Reactivate(_ context.Context, _ string) error { return nil }
 func (r *notifMockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
 	return nil, nil
 }
@@ -237,7 +241,7 @@ func (r *notifMockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) (
 // --- Mock TransactionRepo ---
 
 type mockTxnRepo struct {
-	sumByCurrency    map[string]float64
+	sumByCurrency    map[string]decimal.Decimal
 	sumByCurrencyErr error
 	sumCalls         atomic.Int32
 }
@@ -248,10 +252,15 @@ func (r *mockTxnRepo) Create(_ context.Context, _ domain.CreateTransactionParams
 func (r *mockTxnRepo) FindByID(_ context.Context, _ string) (*domain.Transaction, error) {
 	return nil, nil
 }
+
+func (r *mockTxnRepo) ExistsByEmailMessageID(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
+
 func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }
-func (r *mockTxnRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ *float64, _ *string) (*domain.Transaction, error) {
+func (r *mockTxnRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ decimal.NullDecimal, _ *string) (*domain.Transaction, error) {
 	return nil, nil
 }
 func (r *mockTxnRepo) ListTransactionReview(_ context.Context, _, _ string, _ int) ([]domain.Transaction, error) {
@@ -260,7 +269,7 @@ func (r *mockTxnRepo) ListTransactionReview(_ context.Context, _, _ string, _ in
 func (r *mockTxnRepo) CountTransactionReview(_ context.Context, _ string) (int, error) {
 	return 0, nil
 }
-func (r *mockTxnRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
+func (r *mockTxnRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]decimal.Decimal, error) {
 	r.sumCalls.Add(1)
 	if r.sumByCurrencyErr != nil {
 		return nil, r.sumByCurrencyErr
@@ -321,10 +330,11 @@ func baseTxn() *domain.Transaction {
 	return &domain.Transaction{
 		ID:               "txn-1",
 		UserID:           "user-1",
-		Amount:           150.0,
+		Amount:           decimal.NewFromFloat(150.0),
 		OriginalCurrency: "USD",
 		MerchantName:     &merchant,
 		TransactionDate:  time.Now(),
+		TransactionType:  domain.TxTypeDebit,
 	}
 }
 
@@ -335,7 +345,7 @@ func baseTxn() *domain.Transaction {
 func TestCheckLargeTransaction_BelowThreshold(t *testing.T) {
 	prov := &mockNotificationProvider{}
 	txn := baseTxn()
-	txn.Amount = 50.0 // below 100 threshold
+	txn.Amount = decimal.NewFromFloat(50.0) // below 100 threshold
 
 	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
@@ -348,7 +358,7 @@ func TestCheckLargeTransaction_BelowThreshold(t *testing.T) {
 func TestCheckLargeTransaction_AtThreshold(t *testing.T) {
 	prov := &mockNotificationProvider{}
 	txn := baseTxn()
-	txn.Amount = 100.0 // exactly at threshold
+	txn.Amount = decimal.NewFromFloat(100.0) // exactly at threshold
 
 	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
@@ -406,8 +416,8 @@ func TestCheckLargeTransaction_ConvertsCurrency(t *testing.T) {
 	cache := newMockRateCache()
 
 	txn := baseTxn()
-	txn.Amount = 20000           // 20000 KES
-	txn.OriginalCurrency = "KES" // ~130 USD at 153.50
+	txn.Amount = decimal.NewFromFloat(20000) // 20000 KES
+	txn.OriginalCurrency = "KES"             // ~130 USD at 153.50
 
 	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker())
 	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
@@ -425,7 +435,7 @@ func TestCheckLargeTransaction_ConversionFails_NoAlert(t *testing.T) {
 	cache := newMockRateCache()
 
 	txn := baseTxn()
-	txn.Amount = 20000
+	txn.Amount = decimal.NewFromFloat(20000)
 	txn.OriginalCurrency = "KES"
 
 	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, &mockTxnRepo{}, newMockSpendingTracker())
@@ -439,7 +449,7 @@ func TestCheckLargeTransaction_ConversionFails_NoAlert(t *testing.T) {
 func TestCheckLargeTransaction_SameCurrency(t *testing.T) {
 	prov := &mockNotificationProvider{}
 	txn := baseTxn()
-	txn.Amount = 150.0
+	txn.Amount = decimal.NewFromFloat(150.0)
 	txn.OriginalCurrency = "USD" // same as base
 
 	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
@@ -483,6 +493,58 @@ func TestCheckLargeTransaction_IncludesMerchant(t *testing.T) {
 	}
 }
 
+func TestCheckLargeTransaction_Credit_NoAlert(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.TransactionType = domain.TxTypeCredit
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert for a large credit, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_Reversal_NoAlert(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.TransactionType = domain.TxTypeReversal
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert for a reversal, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_StaleTransaction_NoAlert(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.TransactionDate = time.Now().Add(-73 * time.Hour)
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert for a transaction older than 72h, got %d", prov.sentCount())
+	}
+}
+
+func TestCheckLargeTransaction_RecentTransaction_Alerts(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	txn := baseTxn()
+	txn.TransactionDate = time.Now().Add(-1 * time.Hour)
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, newMockSpendingTracker())
+	svc.CheckLargeTransaction(t.Context(), "user-1", txn)
+
+	if prov.sentCount() != 1 {
+		t.Fatalf("expected 1 alert for a recent transaction, got %d", prov.sentCount())
+	}
+}
+
 // ============================================================
 // Monthly Spending Tests
 // ============================================================
@@ -497,7 +559,7 @@ func TestCheckMonthlySpending_BelowThreshold(t *testing.T) {
 	tracker.found[spendKey("user-1", "USD", month)] = true
 
 	txn := baseTxn()
-	txn.Amount = 50.0 // total becomes 550, well below 80% (800)
+	txn.Amount = decimal.NewFromFloat(50.0) // total becomes 550, well below 80% (800)
 
 	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
@@ -516,7 +578,7 @@ func TestCheckMonthlySpending_Approaching(t *testing.T) {
 	tracker.found[spendKey("user-1", "USD", month)] = true
 
 	txn := baseTxn()
-	txn.Amount = 100.0 // total becomes 850, >= 80% (800) but < 100% (1000)
+	txn.Amount = decimal.NewFromFloat(100.0) // total becomes 850, >= 80% (800) but < 100% (1000)
 
 	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
@@ -539,7 +601,7 @@ func TestCheckMonthlySpending_Exceeded(t *testing.T) {
 	tracker.found[spendKey("user-1", "USD", month)] = true
 
 	txn := baseTxn()
-	txn.Amount = 150.0 // total becomes 1050, >= 100% (1000)
+	txn.Amount = decimal.NewFromFloat(150.0) // total becomes 1050, >= 100% (1000)
 
 	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
@@ -576,11 +638,11 @@ func TestCheckMonthlySpending_ColdStart_SeedsFromSQL(t *testing.T) {
 
 	// SQL sum already includes the current txn (persisted before CheckMonthlySpending runs)
 	txnRepo := &mockTxnRepo{
-		sumByCurrency: map[string]float64{"USD": 1050.0},
+		sumByCurrency: map[string]decimal.Decimal{"USD": decimal.NewFromFloat(1050.0)},
 	}
 
 	txn := baseTxn()
-	txn.Amount = 150.0 // not added again on cold start; seed total (1050) used directly
+	txn.Amount = decimal.NewFromFloat(150.0) // not added again on cold start; seed total (1050) used directly
 
 	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
@@ -601,14 +663,14 @@ func TestCheckMonthlySpending_ColdStart_ConvertsBatch(t *testing.T) {
 
 	// SQL sum already includes the current txn; ~100 + 900 = ~1000 USD total
 	txnRepo := &mockTxnRepo{
-		sumByCurrency: map[string]float64{
-			"KES": 15350.0, // ~100 USD at 153.50
-			"USD": 900.0,
+		sumByCurrency: map[string]decimal.Decimal{
+			"KES": decimal.NewFromFloat(15350.0), // ~100 USD at 153.50
+			"USD": decimal.NewFromFloat(900.0),
 		},
 	}
 
 	txn := baseTxn()
-	txn.Amount = 50.0 // not added again on cold start; seed total (~1000) used directly
+	txn.Amount = decimal.NewFromFloat(50.0) // not added again on cold start; seed total (~1000) used directly
 
 	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
@@ -632,11 +694,11 @@ func TestCheckMonthlySpending_ColdStart_NoDoubleCount(t *testing.T) {
 	// 799 < 800 (80% of 1000 limit) → no alert expected.
 	// But if Add is called: 799 + 50 = 849 >= 800 → spurious alert.
 	txnRepo := &mockTxnRepo{
-		sumByCurrency: map[string]float64{"USD": 799.0},
+		sumByCurrency: map[string]decimal.Decimal{"USD": decimal.NewFromFloat(799.0)},
 	}
 
 	txn := baseTxn()
-	txn.Amount = 50.0
+	txn.Amount = decimal.NewFromFloat(50.0)
 
 	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
@@ -655,11 +717,11 @@ func TestCheckMonthlySpending_WarmHit(t *testing.T) {
 	tracker.found[spendKey("user-1", "USD", month)] = true
 
 	txnRepo := &mockTxnRepo{
-		sumByCurrency: map[string]float64{"USD": 9999.0}, // should NOT be used
+		sumByCurrency: map[string]decimal.Decimal{"USD": decimal.NewFromFloat(9999.0)}, // should NOT be used
 	}
 
 	txn := baseTxn()
-	txn.Amount = 100.0 // total becomes 950, >= 80%
+	txn.Amount = decimal.NewFromFloat(100.0) // total becomes 950, >= 80%
 
 	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, txnRepo, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
@@ -680,7 +742,7 @@ func TestCheckMonthlySpending_DedupPreventsRepeat(t *testing.T) {
 	prov.seed(fmt.Sprintf("raydar:monthly_alert:user-1:%s:exceeded", month))
 
 	txn := baseTxn()
-	txn.Amount = 150.0
+	txn.Amount = decimal.NewFromFloat(150.0)
 
 	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
 	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
@@ -714,7 +776,7 @@ func TestCheckMonthlySpending_ColdStart_ConcurrentNoRace(t *testing.T) {
 	cache := newMockRateCache()
 	tracker := newMockSpendingTracker()
 	txnRepo := &mockTxnRepo{
-		sumByCurrency: map[string]float64{"USD": 1050.0},
+		sumByCurrency: map[string]decimal.Decimal{"USD": decimal.NewFromFloat(1050.0)},
 	}
 
 	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
@@ -744,7 +806,7 @@ func TestCheckMonthlySpending_ColdStart_ConcurrentNoRace(t *testing.T) {
 
 	now := time.Now().UTC()
 	month := now.Format("2006-01")
-	total, found, err := tracker.Get(context.Background(), "user-1", "USD", month)
+	total, found, err := tracker.Get(context.Background(), "user-1", "USD", month, 2)
 	if err != nil {
 		t.Fatalf("tracker.Get error: %v", err)
 	}
@@ -752,8 +814,8 @@ func TestCheckMonthlySpending_ColdStart_ConcurrentNoRace(t *testing.T) {
 		t.Fatal("expected tracker to have seeded data")
 		return
 	}
-	if total < 1050.0 {
-		t.Errorf("expected seeded total >= 1050, got %.2f (stale undercount)", total)
+	if total.InexactFloat64() < 1050.0 {
+		t.Errorf("expected seeded total >= 1050, got %.2f (stale undercount)", total.InexactFloat64())
 	}
 }
 
@@ -775,7 +837,7 @@ func TestCheckMonthlySpending_ForceColdStart_ReseedsAndAlerts(t *testing.T) {
 
 	// DB reflects corrected total that crosses threshold
 	txnRepo := &mockTxnRepo{
-		sumByCurrency: map[string]float64{"USD": 1050.0},
+		sumByCurrency: map[string]decimal.Decimal{"USD": decimal.NewFromFloat(1050.0)},
 	}
 
 	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
@@ -803,7 +865,7 @@ func TestCheckMonthlySpending_ForceColdStart_BelowThreshold(t *testing.T) {
 
 	// DB reflects corrected total below threshold
 	txnRepo := &mockTxnRepo{
-		sumByCurrency: map[string]float64{"USD": 400.0},
+		sumByCurrency: map[string]decimal.Decimal{"USD": decimal.NewFromFloat(400.0)},
 	}
 
 	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
@@ -825,7 +887,7 @@ func TestCheckMonthlySpending_ForceColdStart_DedupPreventsRepeat(t *testing.T) {
 	prov.seed(fmt.Sprintf("raydar:monthly_alert:user-1:%s:exceeded", month))
 
 	txnRepo := &mockTxnRepo{
-		sumByCurrency: map[string]float64{"USD": 1050.0},
+		sumByCurrency: map[string]decimal.Decimal{"USD": decimal.NewFromFloat(1050.0)},
 	}
 
 	svc := newTestTransactionService(prov, defaultSettings(), erProv, cache, txnRepo, tracker)
@@ -868,6 +930,54 @@ func TestCheckMonthlySpending_ForceColdStart_ConcurrentReseed(t *testing.T) {
 	}
 	if prov.lastSent().Data["level"] != "exceeded" {
 		t.Errorf("level = %q, want %q", prov.lastSent().Data["level"], "exceeded")
+	}
+}
+
+func TestCheckMonthlySpending_Credit_NoAlertNoTrackerChange(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+	tracker.totals[spendKey("user-1", "USD", month)] = 900.0
+	tracker.found[spendKey("user-1", "USD", month)] = true
+
+	txn := baseTxn()
+	txn.TransactionType = domain.TxTypeCredit
+	txn.Amount = decimal.NewFromFloat(500.0) // would push well over the limit if wrongly counted
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert for a credit, got %d", prov.sentCount())
+	}
+	total, _, _ := tracker.Get(t.Context(), "user-1", "USD", month, 2)
+	if !total.Equal(decimal.NewFromFloat(900.0)) {
+		t.Errorf("expected tracker total unchanged at 900, got %s", total.String())
+	}
+}
+
+func TestCheckMonthlySpending_Reversal_SubtractsFromTotal(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	now := time.Now().UTC()
+	month := now.Format("2006-01")
+	tracker.totals[spendKey("user-1", "USD", month)] = 900.0
+	tracker.found[spendKey("user-1", "USD", month)] = true
+
+	txn := baseTxn()
+	txn.TransactionType = domain.TxTypeReversal
+	txn.Amount = decimal.NewFromFloat(200.0)
+
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, &mockTxnRepo{}, tracker)
+	svc.CheckMonthlySpending(t.Context(), "user-1", txn, false)
+
+	if prov.sentCount() != 0 {
+		t.Errorf("expected no alert once a reversal drops the total below threshold, got %d", prov.sentCount())
+	}
+	total, _, _ := tracker.Get(t.Context(), "user-1", "USD", month, 2)
+	if !total.Equal(decimal.NewFromFloat(700.0)) {
+		t.Errorf("expected tracker total 700 after reversal, got %s", total.String())
 	}
 }
 

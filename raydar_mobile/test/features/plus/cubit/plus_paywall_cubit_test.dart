@@ -195,7 +195,7 @@ void main() {
         expect(c.state.plan, PlusPlan.annual);
         expect(c.state.savingsPercent, 39); // 1 - 29/(3.99*12) ≈ 39%
         expect(c.state.selectedTrialEligible, isTrue);
-        expect(c.state.visibleFeatures.length, 8);
+        expect(c.state.visibleFeatures.length, 9);
       },
     );
 
@@ -214,7 +214,7 @@ void main() {
       ),
       act: (c) => c.load(),
       verify: (c) {
-        expect(c.state.visibleFeatures.length, 5);
+        expect(c.state.visibleFeatures.length, 6);
         expect(
           c.state.visibleFeatures.any((f) => f.title == 'Net worth tracking'),
           isFalse,

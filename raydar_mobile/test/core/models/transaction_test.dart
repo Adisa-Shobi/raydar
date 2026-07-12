@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:raydar_mobile/core/models/models.dart';
 
@@ -8,10 +9,12 @@ void main() {
         'id': 'txn-1',
         'merchant_name': 'Starbucks',
         'category': 'Food & Drink',
-        'amount': 5.45,
+        'amount': '5.45',
         'original_currency': 'USD',
-        'converted_amount': 5.45,
+        'converted_amount': '5.45',
         'converted_currency': 'USD',
+        'converted_symbol': '\$',
+        'converted_decimal_places': 2,
         'confidence_score': 0.95,
         'transaction_date': '2026-03-25T10:30:00Z',
         'review_status': 'approved',
@@ -23,10 +26,12 @@ void main() {
       expect(txn.id, 'txn-1');
       expect(txn.merchantName, 'Starbucks');
       expect(txn.category, 'Food & Drink');
-      expect(txn.amount, 5.45);
+      expect(txn.amount, Decimal.parse('5.45'));
       expect(txn.originalCurrency, 'USD');
-      expect(txn.convertedAmount, 5.45);
+      expect(txn.convertedAmount, Decimal.parse('5.45'));
       expect(txn.convertedCurrency, 'USD');
+      expect(txn.convertedSymbol, '\$');
+      expect(txn.convertedDecimalPlaces, 2);
       expect(txn.confidenceScore, 0.95);
       expect(txn.reviewStatus, 'approved');
       expect(txn.decimalPlaces, 2);
@@ -36,7 +41,7 @@ void main() {
       final json = {
         'id': 'txn-2',
         'category': 'Other',
-        'amount': 100,
+        'amount': '100',
         'original_currency': 'KES',
         'confidence_score': 0.5,
         'transaction_date': '2026-03-25T10:30:00Z',
@@ -55,7 +60,7 @@ void main() {
       final json = {
         'id': 'txn-4',
         'category': 'Food & Drink',
-        'amount': 5000.00,
+        'amount': '5000.00',
         'original_currency': 'KES',
         'confidence_score': 0.94,
         'transaction_date': '2023-10-24T19:42:00Z',
@@ -86,7 +91,7 @@ void main() {
       final json = {
         'id': 'txn-5',
         'category': 'Other',
-        'amount': 100,
+        'amount': '100',
         'original_currency': 'USD',
         'confidence_score': 0.5,
         'transaction_date': '2026-03-25T10:30:00Z',
@@ -105,11 +110,11 @@ void main() {
       expect(txn.exchangeRate, isNull);
     });
 
-    test('parses integer amounts as double', () {
+    test('parses whole-number amount strings (JPY-style, no decimals)', () {
       final json = {
         'id': 'txn-3',
         'category': 'Shopping',
-        'amount': 100,
+        'amount': '100',
         'original_currency': 'JPY',
         'confidence_score': 1,
         'transaction_date': '2026-03-25T10:30:00Z',
@@ -119,7 +124,7 @@ void main() {
 
       final txn = Transaction.fromJson(json);
 
-      expect(txn.amount, 100.0);
+      expect(txn.amount, Decimal.fromInt(100));
       expect(txn.confidenceScore, 1.0);
       expect(txn.decimalPlaces, 0);
     });
@@ -130,7 +135,7 @@ void main() {
       id: 'txn-1',
       merchantName: 'Original',
       category: 'Food & Drink',
-      amount: 100.00,
+      amount: Decimal.parse('100.00'),
       originalCurrency: 'USD',
       confidenceScore: 0.95,
       transactionDate: DateTime(2023, 10, 24),
@@ -151,11 +156,11 @@ void main() {
     test('overrides specified non-nullable fields', () {
       final copy = original.copyWith(
         category: 'Shopping',
-        amount: 200.00,
+        amount: Decimal.parse('200.00'),
         reviewStatus: 'corrected',
       );
       expect(copy.category, 'Shopping');
-      expect(copy.amount, 200.00);
+      expect(copy.amount, Decimal.parse('200.00'));
       expect(copy.reviewStatus, 'corrected');
       expect(copy.merchantName, 'Original');
     });
@@ -190,7 +195,7 @@ void main() {
       final txn = Transaction(
         id: 't',
         category: 'c',
-        amount: 100,
+        amount: Decimal.fromInt(100),
         originalCurrency: 'KES',
         convertedCurrency: 'USD',
         confidenceScore: 0.9,
@@ -204,7 +209,7 @@ void main() {
       final txn = Transaction(
         id: 't',
         category: 'c',
-        amount: 100,
+        amount: Decimal.fromInt(100),
         originalCurrency: 'USD',
         convertedCurrency: 'USD',
         confidenceScore: 0.9,
@@ -218,7 +223,7 @@ void main() {
       final txn = Transaction(
         id: 't',
         category: 'c',
-        amount: 100,
+        amount: Decimal.fromInt(100),
         originalCurrency: 'USD',
         confidenceScore: 0.9,
         transactionDate: DateTime.now(),
@@ -226,6 +231,71 @@ void main() {
       );
       expect(txn.isMultiCurrency, isFalse);
     });
+  });
+
+  group('Transaction.displaySymbol / displayDecimalPlaces', () {
+    test(
+      'uses converted symbol and decimal places when a conversion exists',
+      () {
+        final txn = Transaction(
+          id: 't',
+          category: 'c',
+          amount: Decimal.fromInt(1000),
+          originalCurrency: 'JPY',
+          currencySymbol: '¥',
+          decimalPlaces: 0,
+          convertedAmount: Decimal.parse('11.23'),
+          convertedCurrency: 'USD',
+          convertedSymbol: '\$',
+          convertedDecimalPlaces: 2,
+          confidenceScore: 0.9,
+          transactionDate: DateTime.now(),
+          reviewStatus: 'pending',
+        );
+        expect(txn.displaySymbol, '\$');
+        expect(txn.displayDecimalPlaces, 2);
+      },
+    );
+
+    test(
+      'falls back to original symbol and decimal places without a conversion',
+      () {
+        final txn = Transaction(
+          id: 't',
+          category: 'c',
+          amount: Decimal.fromInt(1000),
+          originalCurrency: 'JPY',
+          currencySymbol: '¥',
+          decimalPlaces: 0,
+          confidenceScore: 0.9,
+          transactionDate: DateTime.now(),
+          reviewStatus: 'pending',
+        );
+        expect(txn.displaySymbol, '¥');
+        expect(txn.displayDecimalPlaces, 0);
+      },
+    );
+
+    test(
+      'falls back to converted currency code when convertedSymbol is missing',
+      () {
+        final txn = Transaction(
+          id: 't',
+          category: 'c',
+          amount: Decimal.fromInt(1000),
+          originalCurrency: 'JPY',
+          currencySymbol: '¥',
+          decimalPlaces: 0,
+          convertedAmount: Decimal.parse('11.23'),
+          convertedCurrency: 'USD',
+          confidenceScore: 0.9,
+          transactionDate: DateTime.now(),
+          reviewStatus: 'pending',
+        );
+        expect(txn.displaySymbol, 'USD');
+        expect(txn.displayDecimalPlaces, 0);
+      },
+    );
   });
 
   group('ConfidenceLevel.fromScore', () {

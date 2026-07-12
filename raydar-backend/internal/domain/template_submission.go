@@ -8,9 +8,9 @@ type TemplateSubmission struct {
 	ID              string
 	UserID          string
 	BankName        string
-	Country         string // ISO 3166-1 alpha-2 (legacy; kept for existing rows)
+	Country         string  // ISO 3166-1 alpha-2 (legacy; kept for existing rows)
 	BankEmail       *string // populated when the forwarded email is attached
-	TransactionType string // "debit" | "credit" | "reversal" — declared at intent time
+	TransactionType string  // "debit" | "credit" | "reversal" — declared at intent time
 	Status          string
 	Token           string
 	TokenExpiresAt  time.Time

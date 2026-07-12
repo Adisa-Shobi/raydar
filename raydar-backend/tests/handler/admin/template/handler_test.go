@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	adminTemplateHandler "github.com/shobi/raydar-backend/internal/handler/admin/template"
@@ -21,26 +22,30 @@ import (
 // --- Mock TemplateService ---
 
 type mockTemplateService struct {
-	getTemplate  *domain.ParsingTemplate
-	getErr       *domain.ProviderError
-	listItems    []domain.ParsingTemplate
-	listHasMore  bool
-	listErr      *domain.ProviderError
-	regions      []domain.Region
-	regionsErr   *domain.ProviderError
-	created      *domain.ParsingTemplate
-	createErr    *domain.ProviderError
-	updated      *domain.ParsingTemplate
-	updateErr    *domain.ProviderError
-	deleteErr      *domain.ProviderError
-	publishResult  *domain.ParsingTemplate
-	publishJust    bool
-	publishErr     *domain.ProviderError
-	testResult     *domain.ExtractedTransaction
-	testErr        *domain.ProviderError
+	getTemplate   *domain.ParsingTemplate
+	getErr        *domain.ProviderError
+	listItems     []domain.ParsingTemplate
+	listHasMore   bool
+	listErr       *domain.ProviderError
+	regions       []domain.Region
+	regionsErr    *domain.ProviderError
+	created       *domain.ParsingTemplate
+	createErr     *domain.ProviderError
+	updated       *domain.ParsingTemplate
+	updateErr     *domain.ProviderError
+	deleteErr     *domain.ProviderError
+	publishResult *domain.ParsingTemplate
+	publishJust   bool
+	publishErr    *domain.ProviderError
+	testResult    *domain.ExtractedTransaction
+	testErr       *domain.ProviderError
 }
 
 func (m *mockTemplateService) Get(_ context.Context, _ string) (*domain.ParsingTemplate, *domain.ProviderError) {
+	return m.getTemplate, m.getErr
+}
+
+func (m *mockTemplateService) FindByBankEmail(_ context.Context, _ string) (*domain.ParsingTemplate, *domain.ProviderError) {
 	return m.getTemplate, m.getErr
 }
 
@@ -112,8 +117,11 @@ func readJSON(resp *http.Response) map[string]any {
 
 func makeTemplate(id, provider, senderEmail string) *domain.ParsingTemplate {
 	rules, _ := json.Marshal(domain.ParsingRules{
-		AmountPattern: `KES([\d,]+\.\d{2})`,
-		MerchantExtraction: domain.MerchantExtraction{Type: "regex", Pattern: `to (.+)`},
+		Variants: []domain.TypeVariant{{
+			Type:               "debit",
+			AmountPattern:      ptr(`KES([\d,]+\.\d{2})`),
+			MerchantExtraction: &domain.MerchantExtraction{Type: "regex", Pattern: `to (.+)`},
+		}},
 	})
 	return &domain.ParsingTemplate{
 		ID:           id,
@@ -138,6 +146,9 @@ func validCreateBody() map[string]any {
 				"type":    "regex",
 				"pattern": `to (.+)`,
 			},
+			"variants": []map[string]any{{
+				"type": "debit",
+			}},
 		},
 	}
 }
@@ -152,6 +163,9 @@ func validUpdateBody() map[string]any {
 				"type":    "regex",
 				"pattern": `to (.+)`,
 			},
+			"variants": []map[string]any{{
+				"type": "debit",
+			}},
 		},
 	}
 }
@@ -290,6 +304,35 @@ func TestGet_NotFound_Returns404(t *testing.T) {
 	app := setupApp(svc, &mockParseFailureSvc{})
 
 	resp := doRequest(app, http.MethodGet, "/templates/nonexistent", nil)
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+}
+
+// --- GetByBank ---
+
+func TestGetByBank_Found_Returns200(t *testing.T) {
+	tpl := makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke")
+	svc := &mockTemplateService{getTemplate: tpl}
+	app := setupApp(svc, &mockParseFailureSvc{})
+
+	resp := doRequest(app, http.MethodGet, "/templates/by-bank?email=mpesa@safaricom.co.ke", nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	body := readJSON(resp)
+	if body["id"] != "tpl-1" {
+		t.Errorf("id = %q, want %q", body["id"], "tpl-1")
+	}
+}
+
+func TestGetByBank_NotFound_Returns404(t *testing.T) {
+	svc := &mockTemplateService{getErr: domain.NewNotFoundError("tpl", "FindByBankEmail", nil)}
+	app := setupApp(svc, &mockParseFailureSvc{})
+
+	resp := doRequest(app, http.MethodGet, "/templates/by-bank?email=unknown@bank.com", nil)
 
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
@@ -508,7 +551,7 @@ func TestDelete_NotFound_Returns404(t *testing.T) {
 
 func TestTestEndpoint_Success_Returns200WithExtractedFields(t *testing.T) {
 	extracted := &domain.ExtractedTransaction{
-		Amount:          1234.56,
+		Amount:          decimal.NewFromFloat(1234.56),
 		Currency:        "KES",
 		MerchantName:    "JOHN DOE",
 		RawMerchantName: "John Doe",
@@ -530,7 +573,7 @@ func TestTestEndpoint_Success_Returns200WithExtractedFields(t *testing.T) {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
 	respBody := readJSON(resp)
-	if respBody["amount"] != float64(1234.56) {
+	if respBody["amount"] != "1234.56" {
 		t.Errorf("amount = %v, want 1234.56", respBody["amount"])
 	}
 	if respBody["currency"] != "KES" {
@@ -689,6 +732,12 @@ func (m *mockNotifier) NotifyContributorPublished(_ context.Context, submissionI
 	m.bankName = bankName
 }
 
+func (m *mockNotifier) NotifyContributorsForPublishedTemplate(_ context.Context, templateID, bankName string) {
+	m.called = true
+	m.submissionID = templateID // reuse for test assertion
+	m.bankName = bankName
+}
+
 // --- Publish helpers ---
 
 func setupPublishApp(svc *mockTemplateService, n *mockNotifier) *fiber.App {
@@ -717,24 +766,24 @@ func TestPublish_FirstPublish_WithSubmission_CallsNotifier(t *testing.T) {
 	if !n.called {
 		t.Error("notifier should have been called on first publish with submission")
 	}
-	if n.submissionID != "sub-1" {
-		t.Errorf("submissionID = %q, want %q", n.submissionID, "sub-1")
+	if n.submissionID != "tpl-1" {
+		t.Errorf("templateID = %q, want %q", n.submissionID, "tpl-1")
 	}
 }
 
-func TestPublish_FirstPublish_NoSubmission_SkipsNotifier(t *testing.T) {
+func TestPublish_FirstPublish_NoSubmission_CallsNotifier(t *testing.T) {
 	tpl := makeTemplate("tpl-1", "M-Pesa", "mpesa@safaricom.co.ke")
 	n := &mockNotifier{}
 	svc := &mockTemplateService{publishResult: tpl, publishJust: true}
 	app := setupPublishApp(svc, n)
 
 	resp := doRequest(app, http.MethodPost, "/templates/tpl-1/publish", nil)
-
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
-	if n.called {
-		t.Error("notifier should not be called when SourceSubmissionID is nil")
+
+	if !n.called {
+		t.Error("notifier should be called even when SourceSubmissionID is nil")
 	}
 }
 
@@ -786,3 +835,5 @@ func TestPublish_ServiceError_Returns500(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 }
+
+func ptr[T any](v T) *T { return &v }

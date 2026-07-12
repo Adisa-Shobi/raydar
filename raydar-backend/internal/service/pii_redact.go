@@ -394,6 +394,17 @@ func maskKRAPIN(match string, _ []string) string {
 	return string(match[0]) + strings.Repeat("X", 9) + string(match[10])
 }
 
+// maskEmail masks the alphanumerics of an address, keeping @ and separators
+// so the shape stays recognizable. e.g. john@x.com -> XXXX@X.XXX
+func maskEmail(addr string) string {
+	return strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			return 'X'
+		}
+		return r
+	}, addr)
+}
+
 // maskContextID (BVN, NIN): keep the label prefix, mask the digits.
 func maskContextID(_ string, groups []string) string {
 	if len(groups) < 3 {
@@ -409,7 +420,6 @@ func maskContextAccount(match string, groups []string) string {
 	}
 	return groups[1] + groups[2] + strings.Repeat("X", len(groups[3]))
 }
-
 
 // luhnValid filters PAN false positives: a 16-digit account that doesn't
 // luhn-validate falls through to the ACCOUNT rule.

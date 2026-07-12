@@ -1,7 +1,15 @@
 import 'package:raydar_mobile/core/models/connected_provider.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 
-enum EmailConnectStatus { initial, loading, launched, checking, done, failure }
+enum EmailConnectStatus {
+  initial,
+  loading,
+  launched,
+  checking,
+  scanning,
+  done,
+  failure,
+}
 
 class EmailConnectState {
   const EmailConnectState({
@@ -11,6 +19,9 @@ class EmailConnectState {
     this.connectedProviders = const [],
     this.connectingProvider,
     this.disconnectingProvider,
+    this.isScanning = false,
+    this.scanProgress = 0,
+    this.scanProcessedMessages = 0,
     this.errorMessage,
   });
 
@@ -20,6 +31,9 @@ class EmailConnectState {
   final List<ConnectedProvider> connectedProviders;
   final String? connectingProvider;
   final String? disconnectingProvider;
+  final bool isScanning;
+  final int scanProgress;
+  final int scanProcessedMessages;
   final String? errorMessage;
 
   EmailConnectState copyWith({
@@ -29,6 +43,9 @@ class EmailConnectState {
     List<ConnectedProvider>? connectedProviders,
     String? connectingProvider,
     String? disconnectingProvider,
+    bool? isScanning,
+    int? scanProgress,
+    int? scanProcessedMessages,
     String? errorMessage,
   }) {
     return EmailConnectState(
@@ -38,6 +55,10 @@ class EmailConnectState {
       connectedProviders: connectedProviders ?? this.connectedProviders,
       connectingProvider: connectingProvider ?? this.connectingProvider,
       disconnectingProvider: disconnectingProvider,
+      isScanning: isScanning ?? this.isScanning,
+      scanProgress: scanProgress ?? this.scanProgress,
+      scanProcessedMessages:
+          scanProcessedMessages ?? this.scanProcessedMessages,
       errorMessage: errorMessage,
     );
   }

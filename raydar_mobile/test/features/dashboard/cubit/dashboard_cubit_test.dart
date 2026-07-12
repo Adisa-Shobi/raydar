@@ -16,7 +16,7 @@ void main() {
     repository = MockDashboardRepository();
     appEventBus = MockAppEventBus();
     when(
-      () => appEventBus.on<TransactionUpdatedEvent>(),
+      () => appEventBus.on<AppEvent>(),
     ).thenAnswer((_) => const Stream.empty());
   });
 

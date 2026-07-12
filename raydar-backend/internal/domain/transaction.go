@@ -1,37 +1,43 @@
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 type Transaction struct {
-	ID                    string
-	UserID                string
-	SenderConfigurationID string
-	TemplateID            *string
-	EmailMessageID        string
-	Amount                float64
-	OriginalCurrency      string
-	ConvertedAmount       *float64
-	ConvertedCurrency     *string
-	ExchangeRate          *float64
-	ExchangeRateSource    *string
-	RateTimestamp         *time.Time
-	CurrencySymbol        string
-	DecimalPlaces         int
-	RawMerchantName       *string
-	MerchantName          *string
-	Description           *string
-	TransactionDate       time.Time
-	Category              string
-	Subcategory           *string
-	PaymentMethod         string
-	IsRecurring           bool
-	TransactionType       string
-	ConfidenceScore       float64
-	ParsingMethod         string
-	ReviewStatus string
-	ReviewedAt   *time.Time
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	ID                     string
+	UserID                 string
+	SenderConfigurationID  string
+	TemplateID             *string
+	EmailMessageID         string
+	Amount                 decimal.Decimal
+	OriginalCurrency       string
+	ConvertedAmount        decimal.NullDecimal
+	ConvertedCurrency      *string
+	ConvertedSymbol        string
+	ConvertedDecimalPlaces int
+	ExchangeRate           *float64
+	ExchangeRateSource     *string
+	RateTimestamp          *time.Time
+	CurrencySymbol         string
+	DecimalPlaces          int
+	RawMerchantName        *string
+	MerchantName           *string
+	Description            *string
+	TransactionDate        time.Time
+	Category               string
+	Subcategory            *string
+	PaymentMethod          string
+	IsRecurring            bool
+	TransactionType        string
+	ConfidenceScore        float64
+	ParsingMethod          string
+	ReviewStatus           string
+	ReviewedAt             *time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 type TransactionFilters struct {
@@ -40,8 +46,8 @@ type TransactionFilters struct {
 	Category              string
 	DateFrom              *time.Time
 	DateTo                *time.Time
-	MinAmount             *float64
-	MaxAmount             *float64
+	MinAmount             decimal.NullDecimal
+	MaxAmount             decimal.NullDecimal
 }
 
 type CreateTransactionParams struct {
@@ -49,7 +55,7 @@ type CreateTransactionParams struct {
 	SenderConfigurationID string
 	TemplateID            *string
 	EmailMessageID        string
-	Amount                float64
+	Amount                decimal.Decimal
 	OriginalCurrency      string
 	RawMerchantName       string
 	MerchantName          string
@@ -98,7 +104,7 @@ func (a ReviewAction) ReviewStatus() ReviewStatus {
 type ReviewTransactionParams struct {
 	Action            ReviewAction
 	CorrectedCategory *string
-	CorrectedAmount   *float64
+	CorrectedAmount   decimal.NullDecimal
 	CorrectedMerchant *string
 }
 

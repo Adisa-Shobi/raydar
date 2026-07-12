@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:raydar_mobile/core/models/connected_provider.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
+import 'package:raydar_mobile/core/models/models.dart';
+import 'package:raydar_mobile/core/network/api_exceptions.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/email_connect_state.dart';
@@ -23,9 +25,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late MockOnboardingRepository repository;
+  late MockJobRepository jobRepository;
+  late MockAppEventBus appEventBus;
 
   setUp(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
     repository = MockOnboardingRepository();
+    jobRepository = MockJobRepository();
+    appEventBus = MockAppEventBus();
   });
 
   void stubInitSuccess({List<ConnectedProvider> connected = const []}) {
@@ -42,7 +49,24 @@ void main() {
     await cubit.stream.firstWhere((s) => !s.isLoadingProviders);
   }
 
-  EmailConnectCubit buildCubit() => EmailConnectCubit(repository: repository);
+  EmailConnectCubit buildCubit({JobPoller? jobPoller}) {
+    when(() => jobRepository.startScan()).thenAnswer((_) async => 'job-123');
+    when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
+      (_) async => JobStatus(
+        jobId: 'job-123',
+        type: 'scan',
+        userId: 'user',
+        status: 'completed',
+        progress: 100,
+      ),
+    );
+    return EmailConnectCubit(
+      repository: repository,
+      jobRepository: jobRepository,
+      appEventBus: appEventBus,
+      jobPoller: jobPoller ?? JobPoller(repository: jobRepository),
+    );
+  }
 
   group('EmailConnectCubit', () {
     test('initial state is correct', () {
@@ -223,6 +247,54 @@ void main() {
                 (s) => s.connectedProviders.map((c) => c.provider).toList(),
                 'connectedProviders still has gmail',
                 ['gmail'],
+              ),
+        ],
+      );
+    });
+
+    group('scan progress', () {
+      late MockJobPoller mockJobPoller;
+      late StreamController<JobStatus> statusController;
+
+      setUp(() {
+        mockJobPoller = MockJobPoller();
+        statusController = StreamController<JobStatus>.broadcast();
+        when(
+          () => mockJobPoller.statusStream,
+        ).thenAnswer((_) => statusController.stream);
+        when(() => mockJobPoller.start(any())).thenAnswer((_) {});
+      });
+
+      tearDown(() {
+        statusController.close();
+      });
+
+      blocTest<EmailConnectCubit, EmailConnectState>(
+        'updates progress and processed messages from poller',
+        setUp: () => stubInitSuccess(),
+        build: () => buildCubit(jobPoller: mockJobPoller),
+        act: (cubit) async {
+          await waitForInit(cubit);
+          statusController.add(
+            JobStatus(
+              jobId: '123',
+              type: 'scan',
+              userId: 'user',
+              status: 'running',
+              progress: 50,
+              metadata: {'processed': 42},
+            ),
+          );
+        },
+        wait: const Duration(milliseconds: 50),
+        skip: 1,
+        expect: () => [
+          isA<EmailConnectState>()
+              .having((s) => s.scanProgress, 'scanProgress', 50)
+              .having(
+                (s) => s.scanProcessedMessages,
+                'scanProcessedMessages',
+                42,
               ),
         ],
       );

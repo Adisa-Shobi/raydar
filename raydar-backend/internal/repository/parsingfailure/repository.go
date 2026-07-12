@@ -12,28 +12,32 @@ import (
 
 // Failure represents a single parse failure event.
 type Failure struct {
-	ID                   string
-	TemplateID           *string
+	ID                    string
+	TemplateID            *string
 	SenderConfigurationID string
-	EmailMessageID       string
-	ErrorType            string
-	ErrorMessage         string
-	CreatedAt            time.Time
+	EmailMessageID        string
+	ErrorType             string
+	ErrorMessage          string
+	CreatedAt             time.Time
 }
 
 // Stats holds aggregate health metrics for a single template.
 type Stats struct {
-	TotalParsed     int
-	Corrected       int
-	Rejected        int
-	Failures7d      int
-	Failures30d     int
-	RecentFailures  []Failure
+	TotalParsed    int
+	Corrected      int
+	Rejected       int
+	Failures7d     int
+	Failures30d    int
+	RecentFailures []Failure
 }
 
 type Repository interface {
 	Insert(ctx context.Context, f Failure) error
 	StatsForTemplate(ctx context.Context, templateID string) (Stats, error)
+	// CountByMessage returns how many failures of errorType are already
+	// recorded for a message, so callers can cap retries on a message that
+	// fails the same way every attempt.
+	CountByMessage(ctx context.Context, emailMessageID, errorType string) (int, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -56,6 +60,19 @@ func (r *pgRepository) Insert(ctx context.Context, f Failure) error {
 		return fmt.Errorf("inserting parsing failure: %w", err)
 	}
 	return nil
+}
+
+func (r *pgRepository) CountByMessage(ctx context.Context, emailMessageID, errorType string) (int, error) {
+	var count int
+	err := database.From(ctx, r.db).QueryRow(ctx, `
+		SELECT COUNT(*) FROM parsing_failures
+		WHERE email_message_id = $1 AND error_type = $2`,
+		emailMessageID, errorType,
+	).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("counting parsing failures for message: %w", err)
+	}
+	return count, nil
 }
 
 func (r *pgRepository) StatsForTemplate(ctx context.Context, templateID string) (Stats, error) {

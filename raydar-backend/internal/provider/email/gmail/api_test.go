@@ -13,8 +13,12 @@ func TestExtractBody(t *testing.T) {
 			{
 				MimeType: "multipart/alternative",
 				Parts: []gmailPart{
-					{MimeType: "text/plain", Body: struct{ Data string `json:"data"` }{Data: enc("plain text")}},
-					{MimeType: "text/html", Body: struct{ Data string `json:"data"` }{Data: enc("<p>html</p>")}},
+					{MimeType: "text/plain", Body: struct {
+						Data string `json:"data"`
+					}{Data: enc("plain text")}},
+					{MimeType: "text/html", Body: struct {
+						Data string `json:"data"`
+					}{Data: enc("<p>html</p>")}},
 				},
 			},
 		}
@@ -39,7 +43,9 @@ func TestExtractBody(t *testing.T) {
 
 	t.Run("html-only backfills plain", func(t *testing.T) {
 		parts := []gmailPart{
-			{MimeType: "text/html", Body: struct{ Data string `json:"data"` }{Data: enc("<p>only html</p>")}},
+			{MimeType: "text/html", Body: struct {
+				Data string `json:"data"`
+			}{Data: enc("<p>only html</p>")}},
 		}
 		plain, html := extractBody(parts, "", "multipart/alternative")
 		if html != "<p>only html</p>" {

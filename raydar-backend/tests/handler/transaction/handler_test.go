@@ -10,16 +10,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	transactionHandler "github.com/shobi/raydar-backend/internal/handler/transaction"
 	"github.com/shobi/raydar-backend/internal/httputil"
+	"github.com/shobi/raydar-backend/internal/repository/currency"
 	"github.com/shobi/raydar-backend/internal/repository/merchant"
 	"github.com/shobi/raydar-backend/internal/repository/user"
 	"github.com/shobi/raydar-backend/internal/service"
@@ -63,13 +66,16 @@ func (m *mockTransactionRepo) Create(_ context.Context, params domain.CreateTran
 func (m *mockTransactionRepo) FindByID(_ context.Context, id string) (*domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i := range m.transactions {
-		if m.transactions[i].ID == id {
-			txn := m.transactions[i]
-			return &txn, nil
+	for _, t := range m.transactions {
+		if t.ID == id {
+			return &t, nil
 		}
 	}
 	return nil, nil
+}
+
+func (m *mockTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
 }
 
 func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error) {
@@ -93,10 +99,10 @@ func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, lim
 		if filters.DateTo != nil && txn.TransactionDate.After(*filters.DateTo) {
 			continue
 		}
-		if filters.MinAmount != nil && txn.Amount < *filters.MinAmount {
+		if filters.MinAmount.Valid && txn.Amount.LessThan(filters.MinAmount.Decimal) {
 			continue
 		}
-		if filters.MaxAmount != nil && txn.Amount > *filters.MaxAmount {
+		if filters.MaxAmount.Valid && txn.Amount.GreaterThan(filters.MaxAmount.Decimal) {
 			continue
 		}
 		if filters.Query != "" {
@@ -140,7 +146,7 @@ func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, lim
 	return results, nil
 }
 
-func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount *float64, correctedMerchant *string) (*domain.Transaction, error) {
+func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount decimal.NullDecimal, correctedMerchant *string) (*domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.transactions {
@@ -150,8 +156,8 @@ func (m *mockTransactionRepo) UpdateReview(_ context.Context, id, reviewStatus s
 			if correctedCategory != nil {
 				m.transactions[i].Category = *correctedCategory
 			}
-			if correctedAmount != nil {
-				m.transactions[i].Amount = *correctedAmount
+			if correctedAmount.Valid {
+				m.transactions[i].Amount = correctedAmount.Decimal
 			}
 			if correctedMerchant != nil {
 				m.transactions[i].MerchantName = correctedMerchant
@@ -231,7 +237,7 @@ func (m *mockTransactionRepo) CountTransactionReview(_ context.Context, userID s
 	return count, nil
 }
 
-func (m *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]float64, error) {
+func (m *mockTransactionRepo) SumByCurrency(_ context.Context, _ string, _, _ time.Time) (map[string]decimal.Decimal, error) {
 	return nil, nil
 }
 
@@ -344,8 +350,9 @@ func makeTransaction(id, userID, senderID string, amount float64, category strin
 		UserID:                userID,
 		SenderConfigurationID: senderID,
 		EmailMessageID:        "msg-" + id,
-		Amount:                amount,
+		Amount:                decimal.NewFromFloat(amount),
 		OriginalCurrency:      "KES",
+		DecimalPlaces:         2,
 		TransactionDate:       txnDate,
 		Category:              cat,
 		Description:           &desc,
@@ -562,7 +569,7 @@ func TestGetTransaction(t *testing.T) {
 	if body["id"] != "txn-1" {
 		t.Errorf("id = %v, want %q", body["id"], "txn-1")
 	}
-	if body["amount"] != 1234.56 {
+	if body["amount"] != "1234.56" {
 		t.Errorf("amount = %v, want 1234.56", body["amount"])
 	}
 	if body["original_currency"] != "KES" {
@@ -605,7 +612,7 @@ func TestGetTransaction_WrongUser(t *testing.T) {
 
 // --- Review Tests ---
 
-func reviewBody(action string, category *string, amount *float64, merchant *string) io.Reader {
+func reviewBody(action string, category *string, amount *string, merchant *string) io.Reader {
 	m := map[string]any{"action": action}
 	if category != nil {
 		m["corrected_category"] = *category
@@ -916,7 +923,7 @@ func (m *mockUserRepo) Insert(_ context.Context, _, _, _ string) (string, error)
 func (m *mockUserRepo) InsertSocialUser(_ context.Context, _, _, _, _ string) (string, error) {
 	return "", nil
 }
-func (m *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error { return nil }
+func (m *mockUserRepo) UpdatePasswordHash(_ context.Context, _, _ string) error         { return nil }
 func (m *mockUserRepo) SetEmailVerified(_ context.Context, _ string, _ bool) error      { return nil }
 func (m *mockUserRepo) SetOnboardingComplete(_ context.Context, _ string, _ bool) error { return nil }
 func (m *mockUserRepo) GetSettings(_ context.Context, _ string) (*domain.UserSettings, error) {
@@ -926,8 +933,8 @@ func (m *mockUserRepo) UpdateSettings(_ context.Context, _ string, _ domain.Upda
 	return m.settings, nil
 }
 
-func (m *mockUserRepo) SoftDelete(_ context.Context, _ string) error        { return nil }
-func (m *mockUserRepo) Reactivate(_ context.Context, _ string) error        { return nil }
+func (m *mockUserRepo) SoftDelete(_ context.Context, _ string) error { return nil }
+func (m *mockUserRepo) Reactivate(_ context.Context, _ string) error { return nil }
 func (m *mockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
 	return nil, nil
 }
@@ -1009,8 +1016,66 @@ func setupAppWithConversion(repo *mockTransactionRepo, uRepo *mockUserRepo, cach
 	return app
 }
 
+// mockCurrencyRepo is an in-memory currency.Repository keyed by currency code.
+type mockCurrencyRepo struct {
+	currencies map[string]domain.Currency
+}
+
+func (m *mockCurrencyRepo) List(_ context.Context) ([]domain.Currency, error) {
+	out := make([]domain.Currency, 0, len(m.currencies))
+	for _, c := range m.currencies {
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func (m *mockCurrencyRepo) FindByCode(_ context.Context, code string) (*domain.Currency, error) {
+	c, ok := m.currencies[code]
+	if !ok {
+		return nil, nil
+	}
+	return &c, nil
+}
+
+var _ currency.Repository = (*mockCurrencyRepo)(nil)
+
+// setupAppWithCurrencies is setupAppWithConversion plus a currency repo, for
+// tests that need per-currency decimal places (e.g. JPY=0 vs USD=2) rather
+// than the fallback 2-decimal-places default.
+func setupAppWithCurrencies(repo *mockTransactionRepo, uRepo *mockUserRepo, cache *mockRateCache, erProv *mockExchangeRateProvider, curRepo *mockCurrencyRepo) *fiber.App {
+	usSvc := service.NewUserSettingsService(uRepo, discardLogger())
+	erSvc := service.NewExchangeRateService(erProv, cache, 10*time.Minute, discardLogger())
+	txnSvc := service.NewTransactionService(repo, &mockMerchantRepo{}, curRepo, erSvc, usSvc, nil, nil, nil, discardLogger())
+	h := transactionHandler.NewHandler(txnSvc, discardLogger())
+
+	app := fiber.New()
+	fakeAuth := func(c *fiber.Ctx) error {
+		c.Locals("user", &domain.AuthUser{ID: "user-1", Email: "test@example.com"})
+		return c.Next()
+	}
+	h.RegisterRoutes(app.Group("/api/v1"), fakeAuth)
+	return app
+}
+
+// makeTransactionCurrency is makeTransaction with an overridable currency,
+// for conversion tests that need something other than the hardcoded KES.
+func makeTransactionCurrency(id, userID, senderID string, amount float64, curr, category string, txnDate time.Time) domain.Transaction {
+	txn := makeTransaction(id, userID, senderID, amount, category, txnDate)
+	txn.OriginalCurrency = curr
+	return txn
+}
+
 func almostEqual(a, b, tolerance float64) bool {
 	return math.Abs(a-b) < tolerance
+}
+
+func parseAmountStr(t *testing.T, s any) float64 {
+	t.Helper()
+	f, err := strconv.ParseFloat(s.(string), 64)
+	if err != nil {
+		t.Fatalf("failed to parse amount %v: %v", s, err)
+	}
+	return f
 }
 
 // --- Conversion Tests ---
@@ -1046,7 +1111,7 @@ func TestListTransactions_WithConversion(t *testing.T) {
 	if first["converted_currency"] != "USD" {
 		t.Errorf("converted_currency = %v, want USD", first["converted_currency"])
 	}
-	convertedAmt := first["converted_amount"].(float64)
+	convertedAmt := parseAmountStr(t, first["converted_amount"])
 	expectedAmt := 2000.0 / 130.0
 	if !almostEqual(convertedAmt, expectedAmt, 0.01) {
 		t.Errorf("converted_amount = %f, want ~%f", convertedAmt, expectedAmt)
@@ -1055,6 +1120,14 @@ func TestListTransactions_WithConversion(t *testing.T) {
 	expectedRate := 1.0 / 130.0
 	if !almostEqual(exchangeRate, expectedRate, 0.0001) {
 		t.Errorf("exchange_rate = %f, want ~%f", exchangeRate, expectedRate)
+	}
+	// currencyRepo is nil in this test setup, so lookupCurrencyMeta falls back
+	// to the code itself as the symbol.
+	if first["converted_symbol"] != "USD" {
+		t.Errorf("converted_symbol = %v, want USD", first["converted_symbol"])
+	}
+	if first["converted_decimal_places"] != 2.0 {
+		t.Errorf("converted_decimal_places = %v, want 2", first["converted_decimal_places"])
 	}
 }
 
@@ -1078,7 +1151,7 @@ func TestGetTransaction_WithConversion(t *testing.T) {
 	if body["converted_currency"] != "USD" {
 		t.Errorf("converted_currency = %v, want USD", body["converted_currency"])
 	}
-	convertedAmt := body["converted_amount"].(float64)
+	convertedAmt := parseAmountStr(t, body["converted_amount"])
 	expectedAmt := 5000.0 / 130.0
 	if !almostEqual(convertedAmt, expectedAmt, 0.01) {
 		t.Errorf("converted_amount = %f, want ~%f", convertedAmt, expectedAmt)
@@ -1152,12 +1225,18 @@ func TestListTransactions_ConversionRateUnavailable(t *testing.T) {
 
 	first := txns[0].(map[string]any)
 	// Original fields must still be present
-	if first["amount"] != 1000.0 {
-		t.Errorf("amount = %v, want 1000", first["amount"])
+	if first["amount"] != "1000.00" {
+		t.Errorf("amount = %v, want 1000.00", first["amount"])
 	}
 	// Conversion fields should be absent (omitempty)
 	if _, ok := first["converted_amount"]; ok {
 		t.Errorf("converted_amount should be absent when rate unavailable, got %v", first["converted_amount"])
+	}
+	if _, ok := first["converted_symbol"]; ok {
+		t.Errorf("converted_symbol should be absent when rate unavailable, got %v", first["converted_symbol"])
+	}
+	if _, ok := first["converted_decimal_places"]; ok {
+		t.Errorf("converted_decimal_places should be absent when rate unavailable, got %v", first["converted_decimal_places"])
 	}
 }
 
@@ -1183,14 +1262,20 @@ func TestListTransactions_SameCurrency(t *testing.T) {
 	}
 
 	first := txns[0].(map[string]any)
-	if first["converted_amount"] != 500.0 {
-		t.Errorf("converted_amount = %v, want 500 (same currency)", first["converted_amount"])
+	if first["converted_amount"] != "500.00" {
+		t.Errorf("converted_amount = %v, want 500.00 (same currency)", first["converted_amount"])
 	}
 	if first["converted_currency"] != "KES" {
 		t.Errorf("converted_currency = %v, want KES", first["converted_currency"])
 	}
 	if first["exchange_rate"] != 1.0 {
 		t.Errorf("exchange_rate = %v, want 1.0", first["exchange_rate"])
+	}
+	if first["converted_symbol"] != "KES" {
+		t.Errorf("converted_symbol = %v, want KES", first["converted_symbol"])
+	}
+	if first["converted_decimal_places"] != 2.0 {
+		t.Errorf("converted_decimal_places = %v, want 2", first["converted_decimal_places"])
 	}
 }
 
@@ -1406,3 +1491,58 @@ func TestSearchTransactions_NoResults(t *testing.T) {
 	}
 }
 
+// --- Decimal Places Regression Tests ---
+
+func TestGetTransaction_NoBaseCurrency_PreservesOriginalPrecision(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed(makeTransactionCurrency("txn-1", "user-1", "sc-1", 12.34, "KES", "food", time.Now()))
+
+	uRepo := &mockUserRepo{settings: &domain.UserSettings{BaseCurrency: ""}}
+	cache := newMockRateCache()
+	erProv := &mockExchangeRateProvider{}
+	curRepo := &mockCurrencyRepo{currencies: map[string]domain.Currency{
+		"KES": {Code: "KES", Symbol: "KSh", DecimalPlaces: 2},
+	}}
+	app := setupAppWithCurrencies(repo, uRepo, cache, erProv, curRepo)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/txn-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	if body["amount"] != "12.34" {
+		t.Errorf("amount = %v, want 12.34 (no base currency configured must not zero out decimal places)", body["amount"])
+	}
+}
+
+func TestGetTransaction_ConvertedAmount_UsesTargetCurrencyPrecision(t *testing.T) {
+	repo := newMockRepo()
+	repo.seed(makeTransactionCurrency("txn-1", "user-1", "sc-1", 15000, "JPY", "food", time.Now()))
+
+	cache := newMockRateCache()
+	cache.seed(domain.ExchangeRate{From: "USD", To: "JPY", Rate: 150.0})
+
+	uRepo := &mockUserRepo{settings: &domain.UserSettings{BaseCurrency: "USD"}}
+	erProv := &mockExchangeRateProvider{}
+	curRepo := &mockCurrencyRepo{currencies: map[string]domain.Currency{
+		"JPY": {Code: "JPY", Symbol: "¥", DecimalPlaces: 0},
+		"USD": {Code: "USD", Symbol: "$", DecimalPlaces: 2},
+	}}
+	app := setupAppWithCurrencies(repo, uRepo, cache, erProv, curRepo)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/transactions/txn-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	body := parseJSON(t, resp)
+	// Original amount is JPY (0 decimal places) and must not borrow USD's precision.
+	if body["amount"] != "15000" {
+		t.Errorf("amount = %v, want 15000 (JPY has 0 decimal places, must not use base currency's precision)", body["amount"])
+	}
+	// Converted amount is USD (2 decimal places): 15000 JPY / 150 = 100.00 USD.
+	if body["converted_amount"] != "100.00" {
+		t.Errorf("converted_amount = %v, want 100.00", body["converted_amount"])
+	}
+}

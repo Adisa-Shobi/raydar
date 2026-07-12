@@ -20,14 +20,14 @@ import (
 	"github.com/shobi/raydar-backend/internal/provider/email/gmail"
 	"github.com/shobi/raydar-backend/internal/provider/exchangerate"
 	oxr "github.com/shobi/raydar-backend/internal/provider/exchangerate/openexchangerates"
+	"github.com/shobi/raydar-backend/internal/provider/extractor"
+	"github.com/shobi/raydar-backend/internal/provider/extractor/mlworker"
 	"github.com/shobi/raydar-backend/internal/provider/mailer"
 	"github.com/shobi/raydar-backend/internal/provider/mailer/resend"
 	"github.com/shobi/raydar-backend/internal/provider/notification"
 	"github.com/shobi/raydar-backend/internal/provider/notification/fcm"
 	"github.com/shobi/raydar-backend/internal/provider/oauth"
 	googleOAuth "github.com/shobi/raydar-backend/internal/provider/oauth/google"
-	"github.com/shobi/raydar-backend/internal/provider/extractor"
-	"github.com/shobi/raydar-backend/internal/provider/extractor/mlworker"
 	"github.com/shobi/raydar-backend/internal/server"
 )
 
@@ -156,9 +156,11 @@ func run() error {
 	// are disabled for this instance (regex-only PII redaction still applies).
 	extractorProviders := provider.NewRegistry[extractor.Provider]()
 	mlworkerProv, mlErr := mlworker.New(mlworker.Config{
-		BaseURL: cfg.MLWorker.URL,
-		Token:   cfg.MLWorker.SecretToken,
-	})
+		BaseURL:     cfg.MLWorker.URL,
+		Token:       cfg.MLWorker.SecretToken,
+		Timeout:     cfg.MLWorker.Timeout,
+		Concurrency: cfg.MLWorker.JobConcurrency,
+	}, logger)
 	if mlErr != nil {
 		logger.Warn("ml-worker not configured; AI parsing and ML redaction disabled", "reason", mlErr)
 	} else {

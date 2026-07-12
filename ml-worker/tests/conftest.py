@@ -30,22 +30,34 @@ def mock_gliner_service(mocker):
     mocker.patch.object(gliner_service, "load_model", return_value=None)
     mocker.patch.object(gliner_service, "unload_model", return_value=None)
 
-    # Mock extract_entities to return a dummy response
-    mocker.patch.object(
-        gliner_service,
-        "extract_entities",
-        return_value={
-            "entities": {
-                "person": [
-                    {"text": "Tim Cook", "start": 0, "end": 8, "confidence": 0.99}
-                ]
-            }
-        },
-    )
+    class MockGLiNERModel:
+        def create_schema(self):
+            class MockSchema:
+                def structure(self, name):
+                    class MockBuilder:
+                        def field(self, *args, **kwargs):
+                            pass
 
-    # Mock extract_json to return a dummy response
-    mocker.patch.object(
-        gliner_service,
-        "extract_json",
-        return_value={"Transaction": {"name": "Tim Cook"}},
-    )
+                    return MockBuilder()
+
+                def classification(self, *args, **kwargs):
+                    pass
+
+            return MockSchema()
+
+        def extract(self, *args, **kwargs):
+            return {
+                "record": [{"name": {"text": "Tim Cook", "confidence": 0.99}}],
+                "transaction_type": {"label": "debit", "confidence": 0.95},
+            }
+
+        def extract_entities(self, *args, **kwargs):
+            return {
+                "entities": {
+                    "person": [
+                        {"text": "Tim Cook", "start": 0, "end": 8, "confidence": 0.99}
+                    ]
+                }
+            }
+
+    gliner_service._model = MockGLiNERModel()

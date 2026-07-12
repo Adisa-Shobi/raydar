@@ -15,6 +15,7 @@ import 'package:raydar_mobile/features/lock/lock_constants.dart';
 import 'package:raydar_mobile/features/lock/widgets/lock_gate.dart';
 import 'package:raydar_mobile/features/lock/widgets/lock_privacy_cover.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
 import 'package:raydar_mobile/features/plus/widgets/conversion_prompt_host.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
@@ -39,6 +40,7 @@ class App extends StatelessWidget {
             BlocProvider.value(value: sl<EntitlementCubit>()),
             BlocProvider.value(value: sl<ConversionPromptCubit>()),
             RepositoryProvider.value(value: sl<AuthRepository>()),
+            RepositoryProvider.value(value: sl<JobRepository>()),
             RepositoryProvider.value(value: sl<OnboardingRepository>()),
             RepositoryProvider.value(value: sl<SenderRepository>()),
             RepositoryProvider.value(value: sl<TemplateSubmissionRepository>()),

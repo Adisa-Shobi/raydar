@@ -31,10 +31,11 @@ RUN uv sync --frozen --no-dev --no-cache
 # Copy application source code
 COPY --chown=appuser:appuser app/ ./app/
 COPY --chown=appuser:appuser scripts/ ./scripts/
+COPY --chown=appuser:appuser logging_config.json ./
 
 
 # Expose the port matching the spike tests
 EXPOSE 8763
 
 # Run the FastAPI application using uvicorn
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8763"]
+CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8763", "--log-config", "logging_config.json"]

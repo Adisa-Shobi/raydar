@@ -1,16 +1,20 @@
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 type ExtractionRequest struct {
-	EmailBody   string
-	BankEmail   string
-	SenderName  string
-	Subject     string
+	EmailBody  string
+	BankEmail  string
+	SenderName string
+	Subject    string
 }
 
 type ExtractedTransaction struct {
-	Amount          float64
+	Amount          decimal.Decimal
 	Currency        string
 	MerchantName    string
 	RawMerchantName string
@@ -20,11 +24,23 @@ type ExtractedTransaction struct {
 	IsRecurring     bool
 	Confidence      float64
 	TransactionType string
+	Category        string
+}
+
+type ClassificationResult struct {
+	Label      string  `json:"label"`
+	Confidence float64 `json:"confidence"`
+}
+
+type StructuredExtraction struct {
+	Fields          map[string]any                  `json:"fields"`
+	Confidences     map[string]float64              `json:"confidences"`
+	Classifications map[string]ClassificationResult `json:"classifications"`
 }
 
 type CategorizationRequest struct {
 	MerchantName  string
-	Amount        float64
+	Amount        decimal.Decimal
 	Currency      string
 	Description   string
 	PaymentMethod string

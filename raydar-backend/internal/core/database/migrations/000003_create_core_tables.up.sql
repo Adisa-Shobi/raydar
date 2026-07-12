@@ -182,18 +182,10 @@ CREATE INDEX idx_template_submission_emails_submission
 -- Seed Parsing Templates (Phase 1: Africa-focused)
 -- ============================================================
 
--- 1. M-Pesa (Safaricom)
-INSERT INTO parsing_templates (id, provider_name, bank_email, version, is_current, is_published, category_default, parsing_rules) VALUES
-    ('00000000-0000-0000-0000-000000000001', 'M-Pesa (Safaricom)', 'mpesa@safaricom.co.ke', 1, true, true, 'Transfers & Payments',
-     '{"amount_pattern": "Ksh([0-9,]+\\.?\\d*)", "merchant_extraction": {"type": "regex", "pattern": "(?:sent to|paid to|received from)\\s+(.+?)\\s+on"}, "date_formats": ["2/1/06", "2006-01-02"], "currency": "KES"}'::jsonb);
-
-INSERT INTO parsing_template_regions (template_id, region_code) VALUES
-    ('00000000-0000-0000-0000-000000000001', 'east_africa');
-
--- 2. UBA
-INSERT INTO parsing_templates (id, provider_name, bank_email, version, is_current, is_published, category_default, parsing_rules) VALUES
-    ('00000000-0000-0000-0000-000000000002', 'UBA', 'UBA.Alert@ubagroup.com', 1, true, true, 'Transfers & Payments',
-     '{"amount_pattern": "Transaction Amount</td>\\s*<td[^>]*>([\\d,]+\\.\\d{2})</td>", "currency_pattern": "Transaction Currency</td>\\s*<td[^>]*>([A-Z]{3})</td>", "merchant_extraction": {"type": "regex", "pattern": "Transaction Narration</td>\\s*<td[^>]*>(.+?)</td>"}, "date_formats": ["02-Jan-2006 15:04"], "type_pattern": "(?i)(credit|debit|reversal)"}'::jsonb);
+-- 1. UBA
+INSERT INTO parsing_templates (id, provider_name, bank_email, version, is_current, is_published, category_default, logo_url, parsing_rules) VALUES
+	('00000000-0000-0000-0000-000000000002', 'UBA', 'UBA.Alert@ubagroup.com', 1, true, true, 'Transfers & Payments', 'https://www.ubagroup.com/wp-content/uploads/2022/03/logo.svg',
+     '{"amount_pattern": "Transaction Amount</td>\\s*<td[^>]*>([\\d,]+\\.\\d{2})</td>", "currency_pattern": "Transaction Currency</td>\\s*<td[^>]*>([A-Z]{3})</td>", "merchant_extraction": {"type": "regex", "pattern": "Transaction Narration</td>\\s*<td[^>]*>(.+?)</td>"}, "date_formats": ["02-Jan-2006 15:04"], "variants": [{"type": "credit", "discriminator": "(?i)\\bcredit\\b"}, {"type": "debit", "discriminator": "(?i)\\bdebit\\b"}, {"type": "reversal", "discriminator": "(?i)\\breversal\\b"}]}'::jsonb);
 
 INSERT INTO parsing_template_regions (template_id, region_code) VALUES
     ('00000000-0000-0000-0000-000000000002', 'west_africa');
