@@ -35,6 +35,10 @@ require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelpe
 
 flutter_ios_podfile_setup
 
+# Raydar does not track users across apps; drop AdSupport/IDFA linkage so
+# firebase_analytics matches the app's NSPrivacyTracking=false manifest.
+$FirebaseAnalyticsWithoutAdIdSupport = true
+
 target 'Runner' do
   use_frameworks!
 
