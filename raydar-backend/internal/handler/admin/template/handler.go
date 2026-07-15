@@ -199,6 +199,9 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 		TransactionDate: extracted.TransactionDate,
 		TransactionType: extracted.TransactionType,
 		Description:     extracted.Description,
+		Category:        extracted.Category,
+		PaymentMethod:   extracted.PaymentMethod,
+		IsRecurring:     extracted.IsRecurring,
 		Confidence:      extracted.Confidence,
 	})
 }

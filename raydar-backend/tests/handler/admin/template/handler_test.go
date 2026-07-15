@@ -556,6 +556,9 @@ func TestTestEndpoint_Success_Returns200WithExtractedFields(t *testing.T) {
 		MerchantName:    "JOHN DOE",
 		RawMerchantName: "John Doe",
 		TransactionType: "debit",
+		Category:        "transfer",
+		PaymentMethod:   "mobile_money",
+		IsRecurring:     true,
 		Confidence:      0.95,
 		TransactionDate: time.Now(),
 	}
@@ -581,6 +584,15 @@ func TestTestEndpoint_Success_Returns200WithExtractedFields(t *testing.T) {
 	}
 	if respBody["merchant_name"] != "JOHN DOE" {
 		t.Errorf("merchant_name = %q, want JOHN DOE", respBody["merchant_name"])
+	}
+	if respBody["category"] != "transfer" {
+		t.Errorf("category = %q, want transfer", respBody["category"])
+	}
+	if respBody["payment_method"] != "mobile_money" {
+		t.Errorf("payment_method = %q, want mobile_money", respBody["payment_method"])
+	}
+	if respBody["is_recurring"] != true {
+		t.Errorf("is_recurring = %v, want true", respBody["is_recurring"])
 	}
 }
 

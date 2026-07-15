@@ -45,10 +45,11 @@ export function TransactionCard({
           {date && <p className="text-sm text-on-surface-variant mt-0.5">{date}</p>}
         </div>
         <div className="border-t border-outline-variant/10 px-6 py-5 space-y-3">
-          {result.raw_merchant_name !== result.merchant_name && (
-            <MetaRow label="Raw merchant" value={result.raw_merchant_name} mono />
-          )}
-          {result.description && <MetaRow label="Description" value={result.description} />}
+          <MetaRow label="Raw merchant" value={result.raw_merchant_name || "—"} mono />
+          <MetaRow label="Description" value={result.description || "—"} />
+          <MetaRow label="Category" value={result.category || "—"} />
+          <MetaRow label="Payment method" value={result.payment_method || "—"} />
+          <MetaRow label="Recurring" value={result.is_recurring ? "Yes" : "No"} />
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs text-on-surface-variant">Confidence</span>

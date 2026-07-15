@@ -61,6 +61,9 @@ type testResponse struct {
 	TransactionDate time.Time `json:"transaction_date"`
 	TransactionType string    `json:"transaction_type"`
 	Description     string    `json:"description"`
+	Category        string    `json:"category"`
+	PaymentMethod   string    `json:"payment_method"`
+	IsRecurring     bool      `json:"is_recurring"`
 	Confidence      float64   `json:"confidence"`
 }
 

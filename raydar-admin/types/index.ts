@@ -56,6 +56,9 @@ export interface TestResult {
   transaction_date: string;
   transaction_type: string;
   description: string;
+  category: string;
+  payment_method: string;
+  is_recurring: boolean;
   confidence: number;
 }
 
