@@ -44,6 +44,7 @@ class ApiEndpoints {
   // Template submissions (forward-token bank intake)
   static const String submissionIntents = '/templates/submissions/intents';
   static const String submissionsMine = '/templates/submissions/mine';
+  static const String submissionsCoverage = '/templates/submissions/coverage';
   static String submission(String id) => '/templates/submissions/$id';
   static String submissionConfirm(String id) =>
       '/templates/submissions/$id/confirm';

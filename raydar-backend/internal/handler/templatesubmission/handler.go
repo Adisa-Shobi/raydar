@@ -2,6 +2,7 @@
 // Endpoints (all behind auth):
 //
 //	POST   /templates/submissions/intents      — create intent (rate-limited)
+//	GET    /templates/submissions/coverage     — banks with taken transaction types
 //	GET    /templates/submissions/:id          — read one
 //	GET    /templates/submissions/mine         — list caller's submissions
 //	POST   /templates/submissions/:id/confirm  — flip to pending
@@ -31,8 +32,9 @@ func NewHandler(svc *service.TemplateSubmissionService) *Handler {
 func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth, gate, intentRL fiber.Handler) {
 	g := router.Group("/templates/submissions", requireAuth, gate)
 	g.Post("/intents", intentRL, h.CreateIntent)
-	// /mine MUST precede /:id — fiber matches in registration order.
+	// /mine and /coverage MUST precede /:id — fiber matches in registration order.
 	g.Get("/mine", h.ListMine)
+	g.Get("/coverage", h.Coverage)
 	g.Get("/:id", h.Get)
 	g.Post("/:id/confirm", h.Confirm)
 	g.Delete("/:id", h.Discard)
@@ -69,6 +71,21 @@ type submissionResponse struct {
 
 type listMineResponse struct {
 	Submissions []submissionResponse `json:"submissions"`
+}
+
+type takenTypeResponse struct {
+	Type   string `json:"type"`
+	Status string `json:"status"` // live | in_review
+}
+
+type bankCoverageResponse struct {
+	BankName string              `json:"bank_name"`
+	LogoURL  *string             `json:"logo_url,omitempty"`
+	Taken    []takenTypeResponse `json:"taken"`
+}
+
+type coverageResponse struct {
+	Banks []bankCoverageResponse `json:"banks"`
 }
 
 func toSampleEmailResponses(emails []domain.TemplateSubmissionEmail) []sampleEmailResponse {
@@ -157,4 +174,20 @@ func (h *Handler) ListMine(c *fiber.Ctx) error {
 		out[i] = toSubmissionResponse(&submissions[i])
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, listMineResponse{Submissions: out})
+}
+
+func (h *Handler) Coverage(c *fiber.Ctx) error {
+	banks, provErr := h.service.Coverage(c.Context())
+	if provErr != nil {
+		return httputil.WriteProviderError(c, provErr)
+	}
+	out := make([]bankCoverageResponse, len(banks))
+	for i, b := range banks {
+		taken := make([]takenTypeResponse, len(b.Taken))
+		for j, t := range b.Taken {
+			taken[j] = takenTypeResponse{Type: t.Type, Status: t.Status}
+		}
+		out[i] = bankCoverageResponse{BankName: b.BankName, LogoURL: b.LogoURL, Taken: taken}
+	}
+	return httputil.NoCacheJSON(c, http.StatusOK, coverageResponse{Banks: out})
 }

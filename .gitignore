@@ -6,4 +6,5 @@ issues_breakdown.md
 .gstack
 .serena
 .claude/worktrees/
+.claude/settings.local.json
 .agents/

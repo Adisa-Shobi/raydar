@@ -249,6 +249,9 @@ func New(deps Deps) (*Server, error) {
 		submissionCleanupWorker = submissioncleanup.NewWorker(submRepo, deps.Pool, deps.Logger)
 		redactor := service.NewHybridPIIRedactor(extProv, deps.Logger)
 		submSvc := service.NewTemplateSubmissionService(submRepo, redactor, deps.Logger)
+		// Template capability is needed by the user-facing coverage endpoint,
+		// not just admin approval; notifSvc is wired below when enabled.
+		submSvc.WithAdminDeps(tplSvc, nil)
 		// Rate limiter sits behind requireAuth, so c.Locals("user") is always set.
 		intentRL := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger).Build(
 			"template_submissions_intent", 10, 24*time.Hour,
@@ -275,8 +278,6 @@ func New(deps Deps) (*Server, error) {
 			)
 			adminHandler.NewHandler(adminAuthSvc, tplSvc, failureSvc, submSvc).
 				RegisterRoutes(api, authH.RequireScope(token.ScopeAdminTemplates))
-			// Set templateSvc; notifSvc will be wired below if notifications are enabled.
-			submSvc.WithAdminDeps(tplSvc, nil)
 		}
 
 		// --- Sender configuration CRUD ---

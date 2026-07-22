@@ -32,6 +32,10 @@ type Mock struct {
 	ApproveErr     error
 	RejectErr      error
 
+	// Coverage injection.
+	InReviewResult []templatesubmission.InReviewBank
+	InReviewErr    error
+
 	// Call counters (always tracked).
 	CreateCalls          int
 	ConfirmCalls         int
@@ -286,6 +290,13 @@ func (m *Mock) Approve(_ context.Context, _, _ string, _ []string) error {
 
 func (m *Mock) Reject(_ context.Context, _, _, _ string) error {
 	return m.RejectErr
+}
+
+func (m *Mock) ListInReview(_ context.Context) ([]templatesubmission.InReviewBank, error) {
+	if m.InReviewErr != nil {
+		return nil, m.InReviewErr
+	}
+	return m.InReviewResult, nil
 }
 
 var _ templatesubmission.Repository = (*Mock)(nil)

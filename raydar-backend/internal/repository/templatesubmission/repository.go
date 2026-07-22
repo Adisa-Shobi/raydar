@@ -47,6 +47,11 @@ type Repository interface {
 	// No admin_email is required; the audit log is skipped.
 	SystemReject(ctx context.Context, submissionID, reason string) error
 
+	// ListInReview returns bank identity + transaction type for submissions in
+	// redacted_preview or pending — the states that block a duplicate
+	// bank+type (mirrors the partial unique index in migration 000013).
+	ListInReview(ctx context.Context) ([]InReviewBank, error)
+
 	// Admin-only methods (no user_id filter).
 	ListPending(ctx context.Context, sort, order string, limit, offset int) ([]domain.TemplateSubmission, int, error)
 	GetForAdmin(ctx context.Context, submissionID string) (*domain.TemplateSubmission, error)
@@ -70,6 +75,13 @@ type AttachEmailParams struct {
 	BankEmail         *string // nil when extraction failed; stored as NULL so dedup index ignores it
 	ReceivedAt        *time.Time
 	RedactionMetadata domain.RedactionMetadata
+}
+
+// InReviewBank is the bank identity + type claimed by a submission in review.
+type InReviewBank struct {
+	BankName        string
+	BankEmail       *string
+	TransactionType string
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -427,6 +439,29 @@ func scanSubmissionEmail(row pgx.Row) (*domain.TemplateSubmissionEmail, error) {
 // --- Admin methods ---
 
 // ListPending returns all pending submissions without loading emails (no JOIN).
+func (r *pgRepository) ListInReview(ctx context.Context) ([]InReviewBank, error) {
+	rows, err := database.From(ctx, r.db).Query(ctx,
+		`SELECT bank_name, bank_email, transaction_type
+		 FROM template_submissions
+		 WHERE status IN ($1, $2)`,
+		domain.SubmissionStatusRedactedPreview, domain.SubmissionStatusPending,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("listing in-review submissions: %w", err)
+	}
+	defer rows.Close()
+
+	var banks []InReviewBank
+	for rows.Next() {
+		var b InReviewBank
+		if err := rows.Scan(&b.BankName, &b.BankEmail, &b.TransactionType); err != nil {
+			return nil, fmt.Errorf("scanning in-review submission: %w", err)
+		}
+		banks = append(banks, b)
+	}
+	return banks, rows.Err()
+}
+
 func (r *pgRepository) ListPending(ctx context.Context, sort, order string, limit, offset int) ([]domain.TemplateSubmission, int, error) {
 	allowedSort := map[string]string{
 		"submitted_at":     "submitted_at",

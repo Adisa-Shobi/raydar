@@ -41,6 +41,22 @@ class TemplateSubmissionRepository {
     }
   }
 
+  /// GET /templates/submissions/coverage → {"banks": [...]} — banks with
+  /// transaction types already taken by a live template or in-review
+  /// submission. Drives create-step suggestions + chip gating.
+  Future<List<BankCoverage>> fetchCoverage() async {
+    try {
+      final response = await _dio.get(ApiEndpoints.submissionsCoverage);
+      final data = response.data as Map<String, dynamic>;
+      final list = (data['banks'] as List<dynamic>?) ?? [];
+      return list
+          .map((e) => BankCoverage.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
   /// GET /templates/submissions/:id → full submission incl. redacted emails.
   Future<TemplateSubmission> getSubmission(String id) async {
     try {
