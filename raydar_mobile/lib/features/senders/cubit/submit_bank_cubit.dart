@@ -115,7 +115,17 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
     try {
       final coverage = await _repository.fetchCoverage();
       if (isClosed) return;
-      if (coverage.isNotEmpty) emit(state.copyWith(coverage: coverage));
+      // Re-pass errorMessage/errorCode: copyWith clears them by default, and
+      // this async emit can land after a failure set them (e.g. createIntent).
+      if (coverage.isNotEmpty) {
+        emit(
+          state.copyWith(
+            coverage: coverage,
+            errorMessage: state.errorMessage,
+            errorCode: state.errorCode,
+          ),
+        );
+      }
     } catch (e) {
       // Best-effort: any failure (API, parse, offline) degrades silently.
       AppLogger.warning('coverage load failed: $e');
@@ -123,7 +133,15 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
     try {
       final mine = await _repository.listMine();
       if (isClosed) return;
-      if (mine.isNotEmpty) emit(state.copyWith(mySubmissions: mine));
+      if (mine.isNotEmpty) {
+        emit(
+          state.copyWith(
+            mySubmissions: mine,
+            errorMessage: state.errorMessage,
+            errorCode: state.errorCode,
+          ),
+        );
+      }
     } catch (e) {
       // Best-effort: any failure (API, parse, offline) degrades silently.
       AppLogger.warning('own submissions load failed: $e');
