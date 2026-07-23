@@ -14,9 +14,18 @@ on:
     tags:
       - 'v*'
 
+# Serialize runs that target the same app (don't cancel — an in-flight upload
+# must finish). Two quick staging merges would otherwise each compute the same
+# latest_testflight_build_number + 1 and the second upload gets rejected for a
+# duplicate CFBundleVersion.
+concurrency:
+  group: ios-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   testflight:
     runs-on: macos-15
+    timeout-minutes: 45 # macOS minutes bill at 10x; cap a hung archive
     env:
       APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
