@@ -13,6 +13,8 @@ on:
       - staging
     tags:
       - 'v*'
+    paths:
+      - 'raydar_mobile/**'
 
 # Serialize runs hitting the same app so they can't collide on the build
 # number. Key on flavor, not ref (dispatch decouples them). Don't cancel.
