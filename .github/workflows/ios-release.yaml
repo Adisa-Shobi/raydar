@@ -40,7 +40,7 @@ jobs:
         with:
           fetch-depth: 0 # full history needed for the merge-base check below
 
-      # Merges to staging auto-ship to the staging app (the PR + its checks
+      # Mobile merges to staging auto-ship to the staging app (the PR + its checks
       # are the gate). Production only ships from an explicit mobile-v* tag.
       # workflow_dispatch picks explicitly.
       - id: flavor
