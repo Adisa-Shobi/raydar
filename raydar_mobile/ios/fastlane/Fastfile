@@ -29,6 +29,17 @@ platform :ios do
     )
   end
 
+  # setup_ci leaves its temp keychain as the machine default; on a persistent
+  # runner that must be torn down each run. delete_keychain restores the original.
+  def cleanup_ci_keychain
+    keychain = ENV.fetch("MATCH_KEYCHAIN_NAME", "fastlane_tmp_keychain")
+    return unless File.exist?(File.expand_path("~/Library/Keychains/#{keychain}-db"))
+    delete_keychain(name: keychain)
+  end
+
+  after_all { |lane| cleanup_ci_keychain if lane == :deploy }
+  error { |lane, exception| cleanup_ci_keychain if lane == :deploy }
+
   desc "Append the next TestFlight build number for a flavor to $GITHUB_ENV"
   lane :next_build_number do |options|
     cfg = flavor_config(options[:flavor])
@@ -43,6 +54,11 @@ platform :ios do
   lane :deploy do |options|
     cfg = flavor_config(options[:flavor])
     api_key = asc_api_key
+
+    # CI only (no-op locally): temp keychain set as default so codesign can
+    # reach the match-installed cert non-interactively. Without it, signing the
+    # embedded frameworks hangs on a keychain-access prompt no one can answer.
+    setup_ci
 
     match(
       type: "appstore",
