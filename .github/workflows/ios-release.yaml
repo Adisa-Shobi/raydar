@@ -12,7 +12,9 @@ on:
     branches:
       - staging
     tags:
-      - 'v*'
+      # Mobile-namespaced: paths filters don't apply to tag pushes, so the tag
+      # name itself scopes this to mobile — a repo-wide v* can't trigger it.
+      - 'mobile-v*'
     paths:
       - 'raydar_mobile/**'
 
