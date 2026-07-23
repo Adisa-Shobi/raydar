@@ -82,7 +82,15 @@ func (m *mockTplRepo) FindByBankEmail(_ context.Context, email string) (*domain.
 	return nil, nil // Return nil, nil when not found
 }
 func (m *mockTplRepo) List(_ context.Context, _, _ string, _ int, _ bool) ([]domain.ParsingTemplate, error) {
-	return nil, nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []domain.ParsingTemplate
+	for _, t := range m.store {
+		if t.IsCurrent {
+			out = append(out, *t)
+		}
+	}
+	return out, nil
 }
 func (m *mockTplRepo) ListRegions(_ context.Context) ([]domain.Region, error) {
 	return nil, nil
@@ -579,3 +587,163 @@ func TestTestSubmissionRules_NotFound(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// --- AdminReject notification ---
+
+func newAdminSvcWithNotif(subRepo templatesubmission.Repository, tplRepo trepo.Repository, prov *mockNotificationProvider) *service.TemplateSubmissionService {
+	logger := discardLog()
+	svc := service.NewTemplateSubmissionService(subRepo, service.NewRegexPIIRedactor(), logger)
+	svc.WithAdminDeps(service.NewTemplateService(tplRepo, logger), newNotifSvcWithRenderer(prov, &fakeMailer{}))
+	return svc
+}
+
+func TestAdminReject_NotifiesContributor(t *testing.T) {
+	subRepo := tsubrepo.New()
+	subRepo.ForAdminResult = pendingSub("sub-9", "Equity Bank")
+	prov := &mockNotificationProvider{}
+	svc := newAdminSvcWithNotif(subRepo, newMockTplRepo(), prov)
+
+	reason := "Rules do not match sample email"
+	if provErr := svc.AdminReject(context.Background(), "sub-9", "admin@raydar.io", reason); provErr != nil {
+		t.Fatalf("unexpected error: %+v", provErr)
+	}
+	if prov.lastInserted == nil {
+		t.Fatal("expected a notification dispatch, got none")
+	}
+	if prov.lastInserted.Category != domain.CategoryTemplateRejected {
+		t.Errorf("category = %q, want %q", prov.lastInserted.Category, domain.CategoryTemplateRejected)
+	}
+	if prov.lastInserted.DedupKey != "submission_rejected_sub-9" {
+		t.Errorf("dedup key = %q, want submission_rejected_sub-9", prov.lastInserted.DedupKey)
+	}
+	if prov.lastInserted.Data["route"] != domain.RouteMySubmissions {
+		t.Errorf("route = %q, want %q", prov.lastInserted.Data["route"], domain.RouteMySubmissions)
+	}
+	if strings.Contains(prov.lastInserted.Body, reason) {
+		t.Error("raw rejection reason must not appear in the push body")
+	}
+}
+
+func TestAdminReject_RejectFails_NoDispatch(t *testing.T) {
+	subRepo := tsubrepo.New()
+	subRepo.ForAdminResult = pendingSub("sub-9", "Equity Bank")
+	subRepo.RejectErr = errors.New("boom")
+	prov := &mockNotificationProvider{}
+	svc := newAdminSvcWithNotif(subRepo, newMockTplRepo(), prov)
+
+	if provErr := svc.AdminReject(context.Background(), "sub-9", "admin@raydar.io", "r"); provErr == nil {
+		t.Fatal("expected error")
+	}
+	if prov.lastInserted != nil {
+		t.Error("no dispatch expected when the reject fails")
+	}
+}
+
+// --- Coverage ---
+
+func seedTemplate(m *mockTplRepo, id, name, email string, rules domain.ParsingRules) {
+	raw, err := json.Marshal(rules)
+	if err != nil {
+		panic(err)
+	}
+	m.store[id] = &domain.ParsingTemplate{
+		ID: id, ProviderName: name, BankEmail: email,
+		IsCurrent: true, ParsingRules: raw,
+	}
+}
+
+func findBank(t *testing.T, banks []service.BankCoverage, name string) service.BankCoverage {
+	t.Helper()
+	for _, b := range banks {
+		if b.BankName == name {
+			return b
+		}
+	}
+	t.Fatalf("bank %q not in coverage: %+v", name, banks)
+	return service.BankCoverage{}
+}
+
+func takenMap(b service.BankCoverage) map[string]string {
+	out := map[string]string{}
+	for _, tt := range b.Taken {
+		out[tt.Type] = tt.Status
+	}
+	return out
+}
+
+func TestCoverage_MergesLiveAndInReview(t *testing.T) {
+	subRepo := tsubrepo.New()
+	subRepo.InReviewResult = []templatesubmission.InReviewBank{
+		{BankName: "equity", BankEmail: ptr("alerts@equitybank.co.ke"), TransactionType: "credit"},
+		{BankName: "New Bank", TransactionType: "debit"},
+	}
+	tplRepo := newMockTplRepo()
+	seedTemplate(tplRepo, "t1", "Equity Bank", "alerts@equitybank.co.ke", simpleRules())
+	svc := newAdminSvc(subRepo, tplRepo)
+
+	banks, provErr := svc.Coverage(context.Background())
+	if provErr != nil {
+		t.Fatalf("unexpected error: %+v", provErr)
+	}
+	if len(banks) != 2 {
+		t.Fatalf("expected 2 banks, got %d: %+v", len(banks), banks)
+	}
+	// Submission with a matching bank_email merges into the published bank
+	// and keeps the canonical provider name.
+	equity := takenMap(findBank(t, banks, "Equity Bank"))
+	if equity["debit"] != service.CoverageStatusLive || equity["credit"] != service.CoverageStatusInReview {
+		t.Errorf("equity taken = %v, want debit live + credit in_review", equity)
+	}
+	newBank := takenMap(findBank(t, banks, "New Bank"))
+	if newBank["debit"] != service.CoverageStatusInReview {
+		t.Errorf("new bank taken = %v, want debit in_review", newBank)
+	}
+}
+
+func TestCoverage_LiveWinsOverInReview(t *testing.T) {
+	subRepo := tsubrepo.New()
+	subRepo.InReviewResult = []templatesubmission.InReviewBank{
+		{BankName: "Equity Bank", BankEmail: ptr("alerts@equitybank.co.ke"), TransactionType: "debit"},
+	}
+	tplRepo := newMockTplRepo()
+	seedTemplate(tplRepo, "t1", "Equity Bank", "alerts@equitybank.co.ke", simpleRules())
+	svc := newAdminSvc(subRepo, tplRepo)
+
+	banks, provErr := svc.Coverage(context.Background())
+	if provErr != nil {
+		t.Fatalf("unexpected error: %+v", provErr)
+	}
+	equity := takenMap(findBank(t, banks, "Equity Bank"))
+	if equity["debit"] != service.CoverageStatusLive {
+		t.Errorf("debit = %q, want live to win over in_review", equity["debit"])
+	}
+}
+
+func TestCoverage_CorruptRulesSkipTemplate(t *testing.T) {
+	subRepo := tsubrepo.New()
+	tplRepo := newMockTplRepo()
+	seedTemplate(tplRepo, "ok", "Good Bank", "a@good", simpleRules())
+	tplRepo.store["bad"] = &domain.ParsingTemplate{
+		ID: "bad", ProviderName: "Bad Bank", BankEmail: "b@bad",
+		IsCurrent: true, ParsingRules: json.RawMessage(`{invalid`),
+	}
+	svc := newAdminSvc(subRepo, tplRepo)
+
+	banks, provErr := svc.Coverage(context.Background())
+	if provErr != nil {
+		t.Fatalf("unexpected error: %+v", provErr)
+	}
+	if len(banks) != 1 || banks[0].BankName != "Good Bank" {
+		t.Errorf("expected only Good Bank, got %+v", banks)
+	}
+}
+
+func TestCoverage_RepoError(t *testing.T) {
+	subRepo := tsubrepo.New()
+	subRepo.InReviewErr = errors.New("db down")
+	svc := newAdminSvc(subRepo, newMockTplRepo())
+
+	if _, provErr := svc.Coverage(context.Background()); provErr == nil {
+		t.Fatal("expected error")
+	}
+}

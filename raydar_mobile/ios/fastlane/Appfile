@@ -1,0 +1,2 @@
+# app_identifier is chosen per-flavor in the Fastfile (staging vs. production
+# are two separate App Store Connect apps). team_id comes from the ASC API key.

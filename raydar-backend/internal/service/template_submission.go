@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"reflect"
 	"regexp"
+	"strings"
 
 	"time"
 
@@ -428,7 +429,30 @@ func (s *TemplateSubmissionService) AdminReject(
 		return domain.NewInternalError("template_submission", "AdminReject", err)
 	}
 
+	s.notifyContributorRejected(ctx, sub)
+
 	return nil
+}
+
+// notifyContributorRejected fires the rejection push + email to the
+// submission's contributor. Best-effort: logs on failure, never returns an
+// error. The raw rejection reason stays out of the body — it can be a machine
+// sentinel or long admin text; My Submissions shows the friendly version.
+func (s *TemplateSubmissionService) notifyContributorRejected(ctx context.Context, sub *domain.TemplateSubmission) {
+	if s.notifSvc == nil {
+		return
+	}
+	if dispatchErr := s.notifSvc.Dispatch(ctx, domain.DispatchParams{
+		UserID:   sub.UserID,
+		Category: domain.CategoryTemplateRejected,
+		Title:    "Submission update",
+		Body:     fmt.Sprintf("Your %s submission wasn't approved. Tap to see why.", sub.BankName),
+		Data:     map[string]string{"bank_name": sub.BankName, "route": domain.RouteMySubmissions},
+		DedupKey: fmt.Sprintf("submission_rejected_%s", sub.ID),
+	}); dispatchErr != nil {
+		s.logger.WarnContext(ctx, "notifyContributorRejected dispatch failed (best-effort)",
+			"submission_id", sub.ID, "error", dispatchErr)
+	}
 }
 
 // NotifyContributorPublished fires the "template now live" push + email to the
@@ -617,4 +641,109 @@ func diffVariant(base domain.ParsingRules, existing *domain.TypeVariant, sub dom
 	}
 
 	return res
+}
+
+// --- Bank coverage (create-step gating) ---
+
+const (
+	CoverageStatusLive     = "live"
+	CoverageStatusInReview = "in_review"
+)
+
+// BankTakenType marks one transaction type as unavailable for a bank, either
+// because a published template parses it or a submission in review claims it.
+type BankTakenType struct {
+	Type   string
+	Status string // CoverageStatusLive | CoverageStatusInReview
+}
+
+// BankCoverage is one known bank and the transaction types already taken.
+type BankCoverage struct {
+	BankName string
+	LogoURL  *string
+	Taken    []BankTakenType
+}
+
+// Coverage returns every bank known to the system (published templates plus
+// submissions in review) with the transaction types already taken. Powers the
+// create-step suggestions and type gating; enforcement stays at ingestion.
+func (s *TemplateSubmissionService) Coverage(ctx context.Context) ([]BankCoverage, *domain.ProviderError) {
+	type entry struct {
+		name  string
+		logo  *string
+		taken map[string]string // type → status; live wins over in_review
+	}
+	var order []string
+	entries := map[string]*entry{}
+	// Merge by bank email when known, else by normalised name.
+	// ponytail: name-level merge is best-effort; duplicate spellings just
+	// yield two suggestion rows and ingestion still enforces uniqueness.
+	upsert := func(bankEmail, name string) *entry {
+		key := "email:" + strings.ToLower(strings.TrimSpace(bankEmail))
+		if strings.TrimSpace(bankEmail) == "" {
+			key = "name:" + strings.ToLower(strings.TrimSpace(name))
+		}
+		if e, ok := entries[key]; ok {
+			return e
+		}
+		e := &entry{name: name, taken: map[string]string{}}
+		entries[key] = e
+		order = append(order, key)
+		return e
+	}
+
+	if s.templateSvc != nil {
+		// ponytail: one oversized page instead of cursor-walking; revisit if
+		// published templates ever approach this limit.
+		templates, _, provErr := s.templateSvc.List(ctx, "", "", 10000, true)
+		if provErr != nil {
+			return nil, provErr
+		}
+		for i := range templates {
+			t := &templates[i]
+			var rules domain.ParsingRules
+			if err := json.Unmarshal(t.ParsingRules, &rules); err != nil {
+				s.logger.WarnContext(ctx, "Coverage: unparsable rules, skipping template",
+					"template_id", t.ID, "error", err)
+				continue
+			}
+			e := upsert(t.BankEmail, t.ProviderName)
+			if e.logo == nil {
+				e.logo = t.LogoURL
+			}
+			for _, v := range rules.Variants {
+				if v.Type != "" {
+					e.taken[v.Type] = CoverageStatusLive
+				}
+			}
+		}
+	}
+
+	inReview, err := s.repo.ListInReview(ctx)
+	if err != nil {
+		return nil, domain.NewInternalError("template_submission", "Coverage", err)
+	}
+	for _, r := range inReview {
+		bankEmail := ""
+		if r.BankEmail != nil {
+			bankEmail = *r.BankEmail
+		}
+		e := upsert(bankEmail, r.BankName)
+		if _, ok := e.taken[r.TransactionType]; !ok {
+			e.taken[r.TransactionType] = CoverageStatusInReview
+		}
+	}
+
+	out := make([]BankCoverage, 0, len(order))
+	for _, key := range order {
+		e := entries[key]
+		taken := make([]BankTakenType, 0, len(e.taken))
+		for _, tx := range []string{"debit", "credit", "reversal"} {
+			if status, ok := e.taken[tx]; ok {
+				taken = append(taken, BankTakenType{Type: tx, Status: status})
+			}
+		}
+		out = append(out, BankCoverage{BankName: e.name, LogoURL: e.logo, Taken: taken})
+	}
+	return out, nil
 }

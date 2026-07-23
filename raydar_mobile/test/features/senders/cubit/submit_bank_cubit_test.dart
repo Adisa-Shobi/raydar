@@ -505,6 +505,12 @@ void main() {
     group('navigation', () {
       blocTest<SubmitBankCubit, SubmitBankState>(
         'proceedToCreate moves opt-in → create',
+        setUp: () {
+          when(
+            () => repository.fetchCoverage(),
+          ).thenAnswer((_) async => const []);
+          when(() => repository.listMine()).thenAnswer((_) async => const []);
+        },
         build: buildCubit,
         seed: () => const SubmitBankState(status: SubmitBankStatus.optIn),
         act: (cubit) => cubit.proceedToCreate(),
@@ -650,6 +656,274 @@ void main() {
           ),
         ],
         verify: (_) => verifyNever(() => repository.getSubmission(any())),
+      );
+    });
+
+    group('bank suggestions & type gating', () {
+      const kuda = BankCoverage(
+        bankName: 'Kuda Microfinance Bank',
+        taken: [
+          TakenType(type: 'debit', status: 'live'),
+          TakenType(type: 'credit', status: 'in_review'),
+        ],
+      );
+      const zenith = BankCoverage(
+        bankName: 'Zenith Bank',
+        taken: [TakenType(type: 'debit', status: 'live')],
+      );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'proceedToCreate loads coverage and own submissions once',
+        setUp: () {
+          when(
+            () => repository.fetchCoverage(),
+          ).thenAnswer((_) async => const [kuda]);
+          when(
+            () => repository.listMine(),
+          ).thenAnswer((_) async => [buildSubmission()]);
+        },
+        build: buildCubit,
+        seed: () => const SubmitBankState(status: SubmitBankStatus.optIn),
+        act: (cubit) async {
+          cubit.proceedToCreate();
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          cubit.proceedToCreate();
+        },
+        wait: const Duration(milliseconds: 10),
+        expect: () => [
+          isA<SubmitBankState>().having(
+            (s) => s.status,
+            'status',
+            SubmitBankStatus.create,
+          ),
+          isA<SubmitBankState>().having((s) => s.coverage, 'coverage', [kuda]),
+          isA<SubmitBankState>().having(
+            (s) => s.mySubmissions.length,
+            'mySubmissions',
+            1,
+          ),
+          // second proceedToCreate re-emits status but doesn't refetch
+          isA<SubmitBankState>().having(
+            (s) => s.status,
+            'status',
+            SubmitBankStatus.create,
+          ),
+        ],
+        verify: (_) {
+          verify(() => repository.fetchCoverage()).called(1);
+          verify(() => repository.listMine()).called(1);
+        },
+      );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'degrades silently to free text when both fetches fail',
+        setUp: () {
+          when(() => repository.fetchCoverage()).thenThrow(
+            const ApiException(code: 'SERVER_ERROR', message: 'boom'),
+          );
+          when(() => repository.listMine()).thenThrow(
+            const ApiException(code: 'SERVER_ERROR', message: 'boom'),
+          );
+        },
+        build: buildCubit,
+        seed: () => const SubmitBankState(status: SubmitBankStatus.optIn),
+        act: (cubit) => cubit.proceedToCreate(),
+        wait: const Duration(milliseconds: 10),
+        expect: () => [
+          isA<SubmitBankState>()
+              .having((s) => s.status, 'status', SubmitBankStatus.create)
+              .having((s) => s.coverage, 'coverage', isEmpty)
+              .having((s) => s.errorMessage, 'errorMessage', isNull),
+        ],
+      );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'updateBankName matches case-insensitively on substrings',
+        build: buildCubit,
+        seed: () => const SubmitBankState(
+          status: SubmitBankStatus.create,
+          coverage: [kuda, zenith],
+        ),
+        act: (cubit) => cubit.updateBankName('kud'),
+        expect: () => [
+          isA<SubmitBankState>()
+              .having((s) => s.suggestions.length, 'suggestions', 1)
+              .having(
+                (s) => s.suggestions.first.bankName,
+                'bankName',
+                'Kuda Microfinance Bank',
+              ),
+        ],
+      );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'caps suggestions at 5',
+        build: buildCubit,
+        seed: () => SubmitBankState(
+          status: SubmitBankStatus.create,
+          coverage: List.generate(8, (i) => BankCoverage(bankName: 'Bank $i')),
+        ),
+        act: (cubit) => cubit.updateBankName('bank'),
+        expect: () => [
+          isA<SubmitBankState>().having(
+            (s) => s.suggestions.length,
+            'suggestions',
+            5,
+          ),
+        ],
+      );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'empty query clears suggestions',
+        build: buildCubit,
+        seed: () => const SubmitBankState(
+          status: SubmitBankStatus.create,
+          coverage: [kuda],
+          bankName: 'kud',
+        ),
+        act: (cubit) => cubit.updateBankName('   '),
+        expect: () => [
+          isA<SubmitBankState>().having(
+            (s) => s.suggestions,
+            'suggestions',
+            isEmpty,
+          ),
+        ],
+      );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'selectSuggestion canonicalizes the name, gates taken types, and '
+        'drops a now-taken selected type',
+        build: buildCubit,
+        seed: () => const SubmitBankState(
+          status: SubmitBankStatus.create,
+          coverage: [kuda],
+          bankName: 'kud',
+          transactionType: 'debit',
+        ),
+        act: (cubit) => cubit.selectSuggestion(
+          const BankSuggestion(
+            bankName: 'Kuda Microfinance Bank',
+            coverage: kuda,
+          ),
+        ),
+        expect: () => [
+          isA<SubmitBankState>()
+              .having((s) => s.bankName, 'bankName', 'Kuda Microfinance Bank')
+              .having((s) => s.selectedBank, 'selectedBank', kuda)
+              .having((s) => s.suggestions, 'suggestions', isEmpty)
+              .having((s) => s.transactionType, 'transactionType', isNull)
+              .having((s) => s.takenTypes, 'takenTypes', {
+                'debit': 'live',
+                'credit': 'in_review',
+              }),
+        ],
+      );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'editing the text again clears the selected bank',
+        build: buildCubit,
+        seed: () => const SubmitBankState(
+          status: SubmitBankStatus.create,
+          coverage: [kuda],
+          bankName: 'Kuda Microfinance Bank',
+          selectedBank: kuda,
+        ),
+        act: (cubit) => cubit.updateBankName('Kuda Micro'),
+        expect: () => [
+          isA<SubmitBankState>()
+              .having((s) => s.selectedBank, 'selectedBank', isNull)
+              .having((s) => s.takenTypes, 'takenTypes', isEmpty)
+              .having((s) => s.suggestions.length, 'suggestions', 1),
+        ],
+      );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'selectTransactionType ignores taken types',
+        build: buildCubit,
+        seed: () => const SubmitBankState(
+          status: SubmitBankStatus.create,
+          selectedBank: kuda,
+        ),
+        act: (cubit) {
+          cubit.selectTransactionType('debit'); // live — ignored
+          cubit.selectTransactionType('credit'); // in_review — ignored
+          cubit.selectTransactionType('reversal'); // free
+        },
+        expect: () => [
+          isA<SubmitBankState>().having(
+            (s) => s.transactionType,
+            'transactionType',
+            'reversal',
+          ),
+        ],
+      );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'own in-review submission appears once, as the draft row, not '
+        'duplicated by coverage',
+        build: buildCubit,
+        seed: () => SubmitBankState(
+          status: SubmitBankStatus.create,
+          coverage: const [kuda],
+          mySubmissions: [
+            buildSubmission(
+              id: 'draft-kuda',
+              bankName: 'Kuda Microfinance Bank',
+              status: SubmissionStatus.redactedPreview,
+              sampleEmails: [testRedactedEmail],
+            ),
+          ],
+        ),
+        act: (cubit) => cubit.updateBankName('kud'),
+        expect: () => [
+          isA<SubmitBankState>()
+              .having((s) => s.suggestions.length, 'suggestions', 1)
+              .having(
+                (s) => s.suggestions.first.draft?.id,
+                'draft',
+                'draft-kuda',
+              ),
+        ],
+      );
+
+      blocTest<SubmitBankCubit, SubmitBankState>(
+        'own resumable drafts appear as suggestions and resume on tap',
+        build: buildCubit,
+        seed: () => SubmitBankState(
+          status: SubmitBankStatus.create,
+          mySubmissions: [
+            buildSubmission(
+              id: 'draft-1',
+              bankName: 'GTBank',
+              status: SubmissionStatus.redactedPreview,
+              sampleEmails: [testRedactedEmail],
+            ),
+            buildSubmission(
+              id: 'done-1',
+              bankName: 'GT Holdings',
+              status: SubmissionStatus.approved,
+            ),
+          ],
+        ),
+        act: (cubit) async {
+          cubit.updateBankName('gt');
+          await Future<void>.delayed(Duration.zero);
+          cubit.selectSuggestion(cubit.state.suggestions.first);
+        },
+        expect: () => [
+          // approved submission is not resumable → single draft row
+          isA<SubmitBankState>()
+              .having((s) => s.suggestions.length, 'suggestions', 1)
+              .having((s) => s.suggestions.first.draft?.id, 'draft', 'draft-1'),
+          isA<SubmitBankState>()
+              .having(
+                (s) => s.status,
+                'status',
+                SubmitBankStatus.reviewingPreview,
+              )
+              .having((s) => s.submission?.id, 'submission', 'draft-1'),
+        ],
       );
     });
   });

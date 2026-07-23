@@ -1,0 +1,79 @@
+default_platform(:ios)
+
+# Single source of truth for the two TestFlight-bound flavors. Add a flavor by
+# adding one entry here (plus its GitHub secrets) — nothing else changes.
+FLAVORS = {
+  "staging" => {
+    scheme: "staging",
+    app_identifier: "com.raydar.raydarMobile.staging",
+  },
+  "production" => {
+    scheme: "production",
+    app_identifier: "com.raydar.raydarMobile",
+  },
+}.freeze
+
+DEVELOPMENT_TEAM = "VLT7H2TCSU".freeze
+
+platform :ios do
+  def flavor_config(name)
+    FLAVORS.fetch(name) { UI.user_error!("Unknown flavor '#{name}', expected one of #{FLAVORS.keys}") }
+  end
+
+  def asc_api_key
+    app_store_connect_api_key(
+      key_id: ENV.fetch("APP_STORE_CONNECT_API_KEY_ID"),
+      issuer_id: ENV.fetch("APP_STORE_CONNECT_API_ISSUER_ID"),
+      key_content: ENV.fetch("APP_STORE_CONNECT_API_KEY_P8"),
+      is_key_content_base64: true,
+    )
+  end
+
+  desc "Append the next TestFlight build number for a flavor to $GITHUB_ENV"
+  lane :next_build_number do |options|
+    cfg = flavor_config(options[:flavor])
+    next_number = latest_testflight_build_number(
+      api_key: asc_api_key,
+      app_identifier: cfg[:app_identifier],
+    ) + 1
+    sh("echo BUILD_NUMBER=#{next_number} >> \"$GITHUB_ENV\"")
+  end
+
+  desc "Sign, archive and upload a flavor's Flutter build to TestFlight"
+  lane :deploy do |options|
+    cfg = flavor_config(options[:flavor])
+    api_key = asc_api_key
+
+    match(
+      type: "appstore",
+      app_identifier: cfg[:app_identifier],
+      readonly: true,
+      api_key: api_key,
+    )
+
+    build_app(
+      workspace: "Runner.xcworkspace",
+      scheme: cfg[:scheme],
+      export_method: "app-store",
+      # Project stays on Automatic signing for local dev; force Manual + the
+      # match-installed profile only for this archive.
+      #
+      # gym re-runs xcode_backend.sh, which rewrites FLUTTER_BUILD_NUMBER from
+      # pubspec.yaml — clobbering the build number the flutter build step set.
+      # Pass it here so the archived CFBundleVersion is the TestFlight number.
+      xcargs: [
+        "CODE_SIGN_STYLE=Manual",
+        'CODE_SIGN_IDENTITY="Apple Distribution"',
+        "DEVELOPMENT_TEAM=#{DEVELOPMENT_TEAM}",
+        %(PROVISIONING_PROFILE_SPECIFIER="#{ENV.fetch("sigh_#{cfg[:app_identifier]}_appstore_profile-name")}"),
+        ENV["BUILD_NUMBER"] ? "FLUTTER_BUILD_NUMBER=#{ENV['BUILD_NUMBER']}" : nil,
+      ].compact.join(" "),
+    )
+
+    upload_to_testflight(
+      api_key: api_key,
+      app_identifier: cfg[:app_identifier],
+      skip_waiting_for_build_processing: true,
+    )
+  end
+end
