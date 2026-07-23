@@ -14,9 +14,16 @@ on:
     tags:
       - 'v*'
 
+# Serialize runs hitting the same app so they can't collide on the build
+# number. Key on flavor, not ref (dispatch decouples them). Don't cancel.
+concurrency:
+  group: ios-release-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.flavor || (github.ref == 'refs/heads/staging' && 'staging' || 'production') }}
+  cancel-in-progress: false
+
 jobs:
   testflight:
     runs-on: macos-15
+    timeout-minutes: 45 # macOS minutes bill at 10x; cap a hung archive
     env:
       APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
