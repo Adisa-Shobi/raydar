@@ -34,3 +34,9 @@ Runner/GoogleService-Info.plist
 !default.mode2v3
 !default.pbxuser
 !default.perspectivev3
+
+# fastlane run artifacts
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/
+fastlane/test_output/
