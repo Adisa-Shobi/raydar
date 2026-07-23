@@ -59,9 +59,9 @@ platform :ios do
       # match-installed profile only for this archive.
       xcargs: [
         "CODE_SIGN_STYLE=Manual",
-        "CODE_SIGN_IDENTITY=Apple Distribution",
+        'CODE_SIGN_IDENTITY="Apple Distribution"',
         "DEVELOPMENT_TEAM=#{DEVELOPMENT_TEAM}",
-        "PROVISIONING_PROFILE_SPECIFIER=#{ENV.fetch("sigh_#{cfg[:app_identifier]}_appstore_profile-name")}",
+        %(PROVISIONING_PROFILE_SPECIFIER="#{ENV.fetch("sigh_#{cfg[:app_identifier]}_appstore_profile-name")}"),
       ].join(" "),
     )
 
