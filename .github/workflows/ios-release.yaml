@@ -40,15 +40,18 @@ jobs:
             echo "flavor=production" >> "$GITHUB_OUTPUT"
           fi
 
-      # A tag can be pushed from any commit on any branch. Refuse to ship to
-      # production unless that commit actually reached main (i.e. via a
-      # reviewed PR merge), not just a tag pushed from a stray branch.
-      - name: Verify production tag is on main
-        if: steps.flavor.outputs.flavor == 'production' && github.event_name == 'push'
+      # A tag can be pushed from any commit on any branch. Refuse to ship
+      # unless that commit actually reached the target branch (i.e. via a
+      # reviewed PR merge that passed its checks), not just a tag pushed
+      # from a stray branch.
+      - name: Verify tag is on target branch
+        if: github.event_name == 'push'
         run: |
-          git fetch origin main --quiet
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::Tag ${{ github.ref_name }} is not on main. Refusing to ship to production."
+          branch=main
+          [ "${{ steps.flavor.outputs.flavor }}" = "staging" ] && branch=staging
+          git fetch origin "$branch" --quiet
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$branch"; then
+            echo "::error::Tag ${{ github.ref_name }} is not on $branch. Refusing to ship."
             exit 1
           fi
 
