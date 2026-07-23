@@ -12,7 +12,11 @@ on:
     branches:
       - staging
     tags:
-      - 'v*'
+      # Mobile-namespaced: paths filters don't apply to tag pushes, so the tag
+      # name itself scopes this to mobile — a repo-wide v* can't trigger it.
+      - 'mobile-v*'
+    paths:
+      - 'raydar_mobile/**'
 
 # Serialize runs hitting the same app so they can't collide on the build
 # number. Key on flavor, not ref (dispatch decouples them). Don't cancel.
@@ -37,7 +41,7 @@ jobs:
           fetch-depth: 0 # full history needed for the merge-base check below
 
       # Merges to staging auto-ship to the staging app (the PR + its checks
-      # are the gate). Production only ships from an explicit v* tag.
+      # are the gate). Production only ships from an explicit mobile-v* tag.
       # workflow_dispatch picks explicitly.
       - id: flavor
         run: |
