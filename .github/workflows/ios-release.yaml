@@ -125,6 +125,16 @@ jobs:
             --dart-define-from-file=env.${{ steps.flavor.outputs.flavor }}.json \
             --build-number=$BUILD_NUMBER
 
+      # Restores compiled DerivedData + SPM SourcePackages with mtimes intact,
+      # so unchanged deps (Firebase, RevenueCat, pods) skip recompilation on the
+      # archive below. Placed after config-only so Package.resolved exists to key
+      # the SPM sub-cache. First run is cold; later runs reuse the objects.
+      - name: Restore Xcode build cache
+        uses: irgaly/xcode-cache@v1
+        with:
+          key: xcode-${{ runner.os }}-${{ steps.flavor.outputs.flavor }}-${{ hashFiles('raydar_mobile/ios/Podfile.lock', 'raydar_mobile/pubspec.lock') }}
+          restore-keys: xcode-${{ runner.os }}-${{ steps.flavor.outputs.flavor }}-
+
       - name: Sign, archive & upload to TestFlight
         working-directory: raydar_mobile/ios
         run: bundle exec fastlane deploy flavor:${{ steps.flavor.outputs.flavor }}

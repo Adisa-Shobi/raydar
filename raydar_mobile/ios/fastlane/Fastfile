@@ -71,16 +71,22 @@ platform :ios do
       workspace: "Runner.xcworkspace",
       scheme: cfg[:scheme],
       export_method: "app-store",
+      # Fixed path so CI's DerivedData cache can find and reuse it across runs.
+      derived_data_path: File.expand_path("~/Library/Developer/Xcode/DerivedData"),
       # Only the app bundle id here — listing framework targets' ids would
       # re-trigger the "does not support provisioning profiles" export failure.
       export_options: {
         signingStyle: "manual",
         provisioningProfiles: { cfg[:app_identifier] => profile_name },
       },
-      # gym re-runs xcode_backend.sh, which rewrites FLUTTER_BUILD_NUMBER from
-      # pubspec.yaml — clobbering the build number the flutter build step set.
-      # Pass it here so the archived CFBundleVersion is the TestFlight number.
-      xcargs: ENV["BUILD_NUMBER"] ? "FLUTTER_BUILD_NUMBER=#{ENV['BUILD_NUMBER']}" : nil,
+      xcargs: [
+        # Index store is editor-only (jump-to-definition); useless in CI.
+        "COMPILER_INDEX_STORE_ENABLE=NO",
+        # gym re-runs xcode_backend.sh, which rewrites FLUTTER_BUILD_NUMBER from
+        # pubspec.yaml — clobbering the build number. Pass it so the archived
+        # CFBundleVersion is the TestFlight number.
+        ENV["BUILD_NUMBER"] ? "FLUTTER_BUILD_NUMBER=#{ENV['BUILD_NUMBER']}" : nil,
+      ].compact.join(" "),
     )
 
     upload_to_testflight(
