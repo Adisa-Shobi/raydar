@@ -60,6 +60,12 @@ platform :ios do
     # embedded frameworks hangs on a keychain-access prompt no one can answer.
     setup_ci
 
+    # Disable auto-lock so a mid-build sleep can't relock the keychain and stall codesign.
+    keychain = ENV.fetch("MATCH_KEYCHAIN_NAME", "fastlane_tmp_keychain")
+    if File.exist?(File.expand_path("~/Library/Keychains/#{keychain}-db"))
+      sh("security", "set-keychain-settings", keychain)
+    end
+
     match(
       type: "appstore",
       app_identifier: cfg[:app_identifier],
