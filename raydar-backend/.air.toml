@@ -3,6 +3,6 @@ tmp_dir = "tmp"
 
 [build]
   cmd = "go build -o ./tmp/api ./cmd/api"
-  entrypoint = "./tmp/api"
+  bin = "./tmp/api"
   include_ext = ["go", "sql"]
   exclude_dir = ["tmp", "vendor"]

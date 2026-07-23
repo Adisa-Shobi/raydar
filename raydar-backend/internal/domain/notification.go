@@ -42,8 +42,9 @@ const (
 	CategoryReviewNeeded     = "review_needed"
 
 	// Transactional categories bypass user preferences (no toggle, always send).
-	CategoryTemplateLive = "template_live"
-	CategoryUpdates      = "updates"
+	CategoryTemplateLive     = "template_live"
+	CategoryTemplateRejected = "template_rejected"
+	CategoryUpdates          = "updates"
 
 	// Critical categories bypass user preferences and always send.
 	CategorySecurity = "security"
@@ -75,7 +76,7 @@ var CategoryDefaultsAllOn = map[string]bool{}
 // CategoryBypassesPrefs reports whether a category ignores the preference matrix
 // (critical and transactional categories always send on all channels).
 func CategoryBypassesPrefs(category string) bool {
-	return category == CategorySecurity || category == CategoryAccount || category == CategoryTemplateLive || category == CategoryUpdates
+	return category == CategorySecurity || category == CategoryAccount || category == CategoryTemplateLive || category == CategoryTemplateRejected || category == CategoryUpdates
 }
 
 // DispatchParams is the semantic notification event a caller emits; the

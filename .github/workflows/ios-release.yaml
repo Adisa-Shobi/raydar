@@ -1,0 +1,126 @@
+name: iOS Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        type: choice
+        description: Which app to ship to TestFlight
+        options: [staging, production]
+        default: staging
+  push:
+    branches:
+      - staging
+    tags:
+      # Mobile-namespaced: paths filters don't apply to tag pushes, so the tag
+      # name itself scopes this to mobile — a repo-wide v* can't trigger it.
+      - 'mobile-v*'
+    paths:
+      - 'raydar_mobile/**'
+
+# Serialize runs hitting the same app so they can't collide on the build
+# number. Key on flavor, not ref (dispatch decouples them). Don't cancel.
+concurrency:
+  group: ios-release-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.flavor || (github.ref == 'refs/heads/staging' && 'staging' || 'production') }}
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: [self-hosted, macOS]
+    timeout-minutes: 45 # safety cap against a hung build
+    env:
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_AUTH }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # full history needed for the merge-base check below
+
+      # Mobile merges to staging auto-ship to the staging app (the PR + its checks
+      # are the gate). Production only ships from an explicit mobile-v* tag.
+      # workflow_dispatch picks explicitly.
+      - id: flavor
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "flavor=${{ inputs.flavor }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.ref }}" = "refs/heads/staging" ]; then
+            echo "flavor=staging" >> "$GITHUB_OUTPUT"
+          else
+            echo "flavor=production" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A tag can be pushed from any commit on any branch. Refuse to ship to
+      # production unless that commit actually reached main (i.e. via a
+      # reviewed PR merge that passed its checks), not just a tag pushed
+      # from a stray branch.
+      - name: Verify production tag is on main
+        if: steps.flavor.outputs.flavor == 'production' && github.event_name == 'push'
+        run: |
+          git fetch origin main --quiet
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag ${{ github.ref_name }} is not on main. Refusing to ship to production."
+            exit 1
+          fi
+
+      # Gitignored locally; each flavor gets its own Firebase config + env file.
+      - name: Restore staging secrets
+        if: steps.flavor.outputs.flavor == 'staging'
+        working-directory: raydar_mobile
+        run: |
+          mkdir -p ios/Runner/Firebase/staging
+          echo "${{ secrets.GSI_STAGING }}" | base64 --decode > ios/Runner/Firebase/staging/GoogleService-Info.plist
+          echo "${{ secrets.ENV_STAGING }}" | base64 --decode > env.staging.json
+
+      - name: Restore production secrets
+        if: steps.flavor.outputs.flavor == 'production'
+        working-directory: raydar_mobile
+        run: |
+          mkdir -p ios/Runner/Firebase/production
+          echo "${{ secrets.GSI_PRODUCTION }}" | base64 --decode > ios/Runner/Firebase/production/GoogleService-Info.plist
+          echo "${{ secrets.ENV_PRODUCTION }}" | base64 --decode > env.production.json
+
+      # Gitignored, shared across both flavors (no per-flavor content).
+      # firebase_options.dart is not needed here: Firebase.initializeApp() is
+      # called with no explicit options, so iOS reads config natively from
+      # the flavor's GoogleService-Info.plist instead.
+      - name: Restore shared secrets
+        working-directory: raydar_mobile
+        run: |
+          echo "${{ secrets.IOS_INFO_PLIST }}" | base64 --decode > ios/Runner/Info.plist
+
+      # Self-hosted Mac already has Flutter on PATH; only download on hosted runners.
+      - uses: subosito/flutter-action@v2
+        if: runner.environment != 'self-hosted'
+        with:
+          channel: stable
+
+      - run: flutter pub get
+        working-directory: raydar_mobile
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+          working-directory: raydar_mobile/ios
+
+      - name: Compute next TestFlight build number
+        working-directory: raydar_mobile/ios
+        run: bundle exec fastlane next_build_number flavor:${{ steps.flavor.outputs.flavor }}
+
+      # Regenerate Generated.xcconfig (dart-defines + build number) and run pod
+      # install without compiling — gym does the single real compile next.
+      - name: Configure Xcode project
+        working-directory: raydar_mobile
+        run: |
+          flutter build ios --config-only --release \
+            --flavor ${{ steps.flavor.outputs.flavor }} \
+            --dart-define-from-file=env.${{ steps.flavor.outputs.flavor }}.json \
+            --build-number=$BUILD_NUMBER
+
+      - name: Sign, archive & upload to TestFlight
+        working-directory: raydar_mobile/ios
+        run: bundle exec fastlane deploy flavor:${{ steps.flavor.outputs.flavor }}

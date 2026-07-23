@@ -1,4 +1,5 @@
 export 'auth_token.dart';
+export 'bank_coverage.dart';
 export 'job_status.dart';
 export 'connected_provider.dart';
 export 'country.dart';

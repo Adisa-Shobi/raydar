@@ -96,6 +96,7 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
   /// Opt-in "Continue" → the bank/country form.
   void proceedToCreate() {
     emit(state.copyWith(status: SubmitBankStatus.create));
+    _loadBankContext();
   }
 
   /// Form back-arrow → opt-in explainer (form fields are retained).
@@ -103,11 +104,133 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
     emit(state.copyWith(status: SubmitBankStatus.optIn));
   }
 
+  bool _bankContextLoaded = false;
+
+  /// Best-effort, once per cubit: fetch bank coverage (suggestions + type
+  /// gating) and own submissions (draft-resume rows). Each failure degrades
+  /// silently to plain free-text behavior — no error UI.
+  Future<void> _loadBankContext() async {
+    if (_bankContextLoaded) return;
+    _bankContextLoaded = true;
+    try {
+      final coverage = await _repository.fetchCoverage();
+      if (isClosed) return;
+      // Re-pass errorMessage/errorCode: copyWith clears them by default, and
+      // this async emit can land after a failure set them (e.g. createIntent).
+      if (coverage.isNotEmpty) {
+        emit(
+          state.copyWith(
+            coverage: coverage,
+            errorMessage: state.errorMessage,
+            errorCode: state.errorCode,
+          ),
+        );
+      }
+    } catch (e) {
+      // Best-effort: any failure (API, parse, offline) degrades silently.
+      AppLogger.warning('coverage load failed: $e');
+    }
+    try {
+      final mine = await _repository.listMine();
+      if (isClosed) return;
+      if (mine.isNotEmpty) {
+        emit(
+          state.copyWith(
+            mySubmissions: mine,
+            errorMessage: state.errorMessage,
+            errorCode: state.errorCode,
+          ),
+        );
+      }
+    } catch (e) {
+      // Best-effort: any failure (API, parse, offline) degrades silently.
+      AppLogger.warning('own submissions load failed: $e');
+    }
+    // Context can land after the user has already typed (slow network): refresh
+    // suggestions for the current query so they don't sit empty until a keystroke.
+    final query = state.bankName.trim().toLowerCase();
+    if (!isClosed && query.isNotEmpty && state.selectedBank == null) {
+      // Preserve error fields: copyWith clears them by default, and this async
+      // emit can land after a failure set them (e.g. createIntent).
+      emit(
+        state.copyWith(
+          suggestions: _suggestionsFor(query),
+          errorMessage: state.errorMessage,
+          errorCode: state.errorCode,
+        ),
+      );
+    }
+  }
+
   void updateBankName(String value) {
-    emit(state.copyWith(bankName: value));
+    final query = value.trim().toLowerCase();
+    final selected = state.selectedBank;
+    // A tap on a suggestion canonicalizes the field to the bank's exact name;
+    // any other edit drops the selection (free-typing stays first-class).
+    final keepSelection =
+        selected != null &&
+        value.trim().toLowerCase() == selected.bankName.trim().toLowerCase();
+    emit(
+      state.copyWith(
+        bankName: value,
+        selectedBank: keepSelection ? selected : null,
+        suggestions: keepSelection || query.isEmpty
+            ? const <BankSuggestion>[]
+            : _suggestionsFor(query),
+      ),
+    );
+  }
+
+  /// Case-insensitive substring match over own resumable drafts (first) and
+  /// known banks, deduped by name, capped at 5.
+  List<BankSuggestion> _suggestionsFor(String query) {
+    final out = <BankSuggestion>[];
+    final seen = <String>{};
+    for (final sub in state.mySubmissions) {
+      if (!sub.isResumable) continue;
+      final name = sub.bankName.trim();
+      if (!name.toLowerCase().contains(query)) continue;
+      if (seen.add(name.toLowerCase())) {
+        out.add(BankSuggestion(bankName: name, draft: sub));
+      }
+    }
+    for (final bank in state.coverage) {
+      final name = bank.bankName.trim();
+      if (name.isEmpty || !name.toLowerCase().contains(query)) continue;
+      if (seen.add(name.toLowerCase())) {
+        out.add(
+          BankSuggestion(bankName: name, logoUrl: bank.logoUrl, coverage: bank),
+        );
+      }
+    }
+    return out.take(5).toList();
+  }
+
+  /// Suggestion tap: draft rows resume that submission; coverage rows
+  /// canonicalize the bank name and gate its taken transaction types.
+  void selectSuggestion(BankSuggestion suggestion) {
+    final draft = suggestion.draft;
+    if (draft != null) {
+      resume(draft);
+      return;
+    }
+    final taken = suggestion.coverage?.takenTypes ?? const <String, String>{};
+    final current = state.transactionType;
+    emit(
+      state.copyWith(
+        bankName: suggestion.bankName,
+        selectedBank: suggestion.coverage,
+        suggestions: const <BankSuggestion>[],
+        // Drop a previously-picked type that this bank already has.
+        transactionType: current != null && taken.containsKey(current)
+            ? null
+            : current,
+      ),
+    );
   }
 
   void selectTransactionType(String type) {
+    if (state.takenTypes.containsKey(type)) return;
     emit(state.copyWith(transactionType: type));
   }
 
@@ -379,6 +502,9 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
         forwardEmail: state.forwardEmail,
         bankName: state.bankName,
         transactionType: state.transactionType,
+        coverage: state.coverage,
+        mySubmissions: state.mySubmissions,
+        selectedBank: state.selectedBank,
       ),
     );
   }

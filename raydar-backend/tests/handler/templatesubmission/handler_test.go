@@ -324,3 +324,29 @@ func TestListMine_IsolatesUsers(t *testing.T) {
 		t.Fatalf("got someone else's submission: %v", first)
 	}
 }
+
+func TestCoverage_ReturnsBanks(t *testing.T) {
+	repo := tsubrepo.New()
+	email := "alerts@equitybank.co.ke"
+	repo.InReviewResult = []templatesubmission.InReviewBank{
+		{BankName: "Equity Bank", BankEmail: &email, TransactionType: "credit"},
+	}
+	app := setupApp(repo, "user-1")
+
+	resp := doGet(app, "/api/v1/templates/submissions/coverage")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (route must precede /:id)", resp.StatusCode)
+	}
+	banks := readBody(resp)["banks"].([]any)
+	if len(banks) != 1 {
+		t.Fatalf("expected 1 bank, got %d", len(banks))
+	}
+	bank := banks[0].(map[string]any)
+	if bank["bank_name"] != "Equity Bank" {
+		t.Errorf("bank_name = %v", bank["bank_name"])
+	}
+	taken := bank["taken"].([]any)[0].(map[string]any)
+	if taken["type"] != "credit" || taken["status"] != "in_review" {
+		t.Errorf("taken = %v, want credit/in_review", taken)
+	}
+}
