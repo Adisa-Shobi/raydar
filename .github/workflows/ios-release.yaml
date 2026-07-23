@@ -91,9 +91,19 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - run: flutter pub get
         working-directory: raydar_mobile
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            raydar_mobile/ios/Pods
+            ~/.cocoapods
+          key: pods-${{ runner.os }}-${{ hashFiles('raydar_mobile/ios/Podfile.lock') }}
+          restore-keys: pods-${{ runner.os }}-
 
       - uses: ruby/setup-ruby@v1
         with:
@@ -105,10 +115,12 @@ jobs:
         working-directory: raydar_mobile/ios
         run: bundle exec fastlane next_build_number flavor:${{ steps.flavor.outputs.flavor }}
 
-      - name: Flutter build (unsigned)
+      # Regenerate Generated.xcconfig (dart-defines + build number) and run pod
+      # install without compiling — gym does the single real compile next.
+      - name: Configure Xcode project
         working-directory: raydar_mobile
         run: |
-          flutter build ios --release --no-codesign \
+          flutter build ios --config-only --release \
             --flavor ${{ steps.flavor.outputs.flavor }} \
             --dart-define-from-file=env.${{ steps.flavor.outputs.flavor }}.json \
             --build-number=$BUILD_NUMBER
