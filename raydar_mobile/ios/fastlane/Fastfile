@@ -37,8 +37,8 @@ platform :ios do
     delete_keychain(name: keychain)
   end
 
-  after_all { |lane| cleanup_ci_keychain }
-  error { |lane, exception| cleanup_ci_keychain }
+  after_all { |lane| cleanup_ci_keychain if lane == :deploy }
+  error { |lane, exception| cleanup_ci_keychain if lane == :deploy }
 
   desc "Append the next TestFlight build number for a flavor to $GITHUB_ENV"
   lane :next_build_number do |options|
