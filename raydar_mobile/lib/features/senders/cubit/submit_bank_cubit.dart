@@ -146,6 +146,20 @@ class SubmitBankCubit extends Cubit<SubmitBankState> {
       // Best-effort: any failure (API, parse, offline) degrades silently.
       AppLogger.warning('own submissions load failed: $e');
     }
+    // Context can land after the user has already typed (slow network): refresh
+    // suggestions for the current query so they don't sit empty until a keystroke.
+    final query = state.bankName.trim().toLowerCase();
+    if (!isClosed && query.isNotEmpty && state.selectedBank == null) {
+      // Preserve error fields: copyWith clears them by default, and this async
+      // emit can land after a failure set them (e.g. createIntent).
+      emit(
+        state.copyWith(
+          suggestions: _suggestionsFor(query),
+          errorMessage: state.errorMessage,
+          errorCode: state.errorCode,
+        ),
+      );
+    }
   }
 
   void updateBankName(String value) {
