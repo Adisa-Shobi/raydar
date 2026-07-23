@@ -44,6 +44,11 @@ platform :ios do
     cfg = flavor_config(options[:flavor])
     api_key = asc_api_key
 
+    # CI only (no-op locally): temp keychain set as default so codesign can
+    # reach the match-installed cert non-interactively. Without it, signing the
+    # embedded frameworks hangs on a keychain-access prompt no one can answer.
+    setup_ci
+
     match(
       type: "appstore",
       app_identifier: cfg[:app_identifier],
