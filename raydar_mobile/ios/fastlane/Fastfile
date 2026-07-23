@@ -57,12 +57,17 @@ platform :ios do
       export_method: "app-store",
       # Project stays on Automatic signing for local dev; force Manual + the
       # match-installed profile only for this archive.
+      #
+      # gym re-runs xcode_backend.sh, which rewrites FLUTTER_BUILD_NUMBER from
+      # pubspec.yaml — clobbering the build number the flutter build step set.
+      # Pass it here so the archived CFBundleVersion is the TestFlight number.
       xcargs: [
         "CODE_SIGN_STYLE=Manual",
         'CODE_SIGN_IDENTITY="Apple Distribution"',
         "DEVELOPMENT_TEAM=#{DEVELOPMENT_TEAM}",
         %(PROVISIONING_PROFILE_SPECIFIER="#{ENV.fetch("sigh_#{cfg[:app_identifier]}_appstore_profile-name")}"),
-      ].join(" "),
+        ENV["BUILD_NUMBER"] ? "FLUTTER_BUILD_NUMBER=#{ENV['BUILD_NUMBER']}" : nil,
+      ].compact.join(" "),
     )
 
     upload_to_testflight(
