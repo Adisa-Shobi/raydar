@@ -14,12 +14,10 @@ on:
     tags:
       - 'v*'
 
-# Serialize runs that target the same app (don't cancel — an in-flight upload
-# must finish). Two quick staging merges would otherwise each compute the same
-# latest_testflight_build_number + 1 and the second upload gets rejected for a
-# duplicate CFBundleVersion.
+# Serialize runs hitting the same app so they can't collide on the build
+# number. Key on flavor, not ref (dispatch decouples them). Don't cancel.
 concurrency:
-  group: ios-release-${{ github.ref }}
+  group: ios-release-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.flavor || (github.ref == 'refs/heads/staging' && 'staging' || 'production') }}
   cancel-in-progress: false
 
 jobs:
