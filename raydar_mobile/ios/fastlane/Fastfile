@@ -94,8 +94,8 @@ platform :ios do
       workspace: "Runner.xcworkspace",
       scheme: cfg[:scheme],
       export_method: "app-store",
-      # Fixed path so CI's DerivedData cache can find and reuse it across runs.
-      derived_data_path: File.expand_path("~/Library/Developer/Xcode/DerivedData"),
+      # Per-flavor: a shared cache leaks one flavor's bundle id into the other's archive.
+      derived_data_path: File.expand_path("~/Library/Developer/Xcode/DerivedData-#{cfg[:scheme]}"),
       # Only the app bundle id here — listing framework targets' ids would
       # re-trigger the "does not support provisioning profiles" export failure.
       export_options: {
