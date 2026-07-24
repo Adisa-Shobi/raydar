@@ -112,6 +112,11 @@ platform :ios do
       ].compact.join(" "),
     )
 
+    # Xcode 26's altool mis-selects the app when two bundle ids share a prefix
+    # (com.raydar.raydarMobile / .staging) and 409s a correct binary. Legacy
+    # altool targets correctly. ponytail: stopgap for fastlane#29743, drop once fixed upstream.
+    ENV["DELIVER_ALTOOL_ADDITIONAL_UPLOAD_PARAMETERS"] = "--use-old-altool"
+
     upload_to_testflight(
       api_key: api_key,
       app_identifier: cfg[:app_identifier],
