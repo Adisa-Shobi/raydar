@@ -19,7 +19,9 @@ void main() {
   });
 
   WelcomeSyncCubit buildCubit() {
-    when(() => jobRepository.startScan()).thenAnswer((_) async => 'job-123');
+    when(
+      () => jobRepository.startScan(lookbackDays: any(named: 'lookbackDays')),
+    ).thenAnswer((_) async => 'job-123');
     when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
       (_) async => JobStatus(
         jobId: 'job-123',
@@ -66,7 +68,11 @@ void main() {
       blocTest<WelcomeSyncCubit, WelcomeSyncState>(
         'emits scanFailed with error message on scan failure',
         setUp: () {
-          when(() => jobRepository.startScan()).thenAnswer(
+          when(
+            () => jobRepository.startScan(
+              lookbackDays: any(named: 'lookbackDays'),
+            ),
+          ).thenAnswer(
             (_) async =>
                 throw const ApiException(code: '500', message: 'Server error'),
           );
@@ -112,7 +118,9 @@ void main() {
         'leaves onboardingMarked false when markOnboardingComplete throws',
         setUp: () {
           when(
-            () => jobRepository.startScan(),
+            () => jobRepository.startScan(
+              lookbackDays: any(named: 'lookbackDays'),
+            ),
           ).thenAnswer((_) async => 'job-123');
           when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
             (_) async => JobStatus(

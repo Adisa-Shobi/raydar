@@ -253,6 +253,10 @@ func (m *mockTransactionRepo) CurrentMonthSpendByDay(_ context.Context, _ string
 	return nil, nil
 }
 
+func (m *mockTransactionRepo) MonthsWithSpend(_ context.Context, _ string, _ int, _ time.Time) (int, error) {
+	return 0, nil
+}
+
 func (m *mockTransactionRepo) seed(txns ...domain.Transaction) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -13,6 +13,7 @@ import 'package:raydar_mobile/features/auth/screens/email_verification_screen.da
 import 'package:raydar_mobile/features/auth/screens/forgot_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/reset_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/signup_screen.dart';
+import 'package:raydar_mobile/features/budget/budget_screen.dart';
 import 'package:raydar_mobile/features/dashboard/dashboard_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/email_connect_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_preferences_screen.dart';
@@ -146,6 +147,16 @@ GoRouter buildRouter(
                 path: Routes.home,
                 name: Routes.home,
                 builder: (context, state) => const DashboardScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            observers: [AnalyticsRouteObserver(analytics: analytics)],
+            routes: [
+              GoRoute(
+                path: Routes.budget,
+                name: Routes.budget,
+                builder: (context, state) => const BudgetScreen(),
               ),
             ],
           ),
