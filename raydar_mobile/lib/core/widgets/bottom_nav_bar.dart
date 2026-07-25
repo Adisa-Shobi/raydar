@@ -70,13 +70,25 @@ class BottomNavBar extends StatelessWidget {
                     ),
                     Expanded(
                       child: _NavItem(
-                        activeIcon: Icons.grid_view_rounded,
-                        inactiveIcon: Icons.grid_view_outlined,
-                        label: 'More',
+                        activeIcon: Icons.account_balance_wallet_rounded,
+                        inactiveIcon: Icons.account_balance_wallet_outlined,
+                        label: 'Budget',
                         isActive: navigationShell.currentIndex == 1,
                         onTap: () => navigationShell.goBranch(
                           1,
                           initialLocation: navigationShell.currentIndex == 1,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: _NavItem(
+                        activeIcon: Icons.grid_view_rounded,
+                        inactiveIcon: Icons.grid_view_outlined,
+                        label: 'More',
+                        isActive: navigationShell.currentIndex == 2,
+                        onTap: () => navigationShell.goBranch(
+                          2,
+                          initialLocation: navigationShell.currentIndex == 2,
                         ),
                       ),
                     ),
