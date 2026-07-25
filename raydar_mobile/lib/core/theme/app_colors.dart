@@ -52,6 +52,9 @@ class AppColors {
   static const Color accentBlue = Color(0xFF3B82F6);
   static const Color onAccentBlue = Color(0xFFFFFFFF);
 
+  // --- Caution (spending pace running ahead) ---
+  static const Color caution = Color(0xFFB8862A);
+
   // --- Confidence Indicators ---
   static const Color confidenceHigh = Color(0xFF10B981);
   static const Color confidenceMedium = Color(0xFFFBBF24);

@@ -164,7 +164,9 @@ class EmailConnectCubit extends Cubit<EmailConnectState>
     if (!triggerScanOnSuccess) return;
     emit(state.copyWith(status: EmailConnectStatus.scanning, isScanning: true));
     try {
-      final jobId = await _jobRepository.startScan();
+      final jobId = await _jobRepository.startScan(
+        lookbackDays: JobRepository.onboardingLookbackDays,
+      );
       if (isClosed) return;
 
       _jobPoller.start(jobId);

@@ -9,6 +9,7 @@ import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/theme/app_theme.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
+import 'package:raydar_mobile/features/budget/data/budget_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/lock/lock.dart';
 import 'package:raydar_mobile/features/lock/lock_constants.dart';
@@ -47,6 +48,7 @@ class App extends StatelessWidget {
             RepositoryProvider.value(value: sl<SettingsRepository>()),
             RepositoryProvider.value(value: sl<AccountRepository>()),
             RepositoryProvider.value(value: sl<DashboardRepository>()),
+            RepositoryProvider.value(value: sl<BudgetRepository>()),
             RepositoryProvider.value(value: sl<TransactionRepository>()),
             RepositoryProvider.value(value: sl<TransactionReviewRepository>()),
             RepositoryProvider.value(value: sl<LockRepository>()),
