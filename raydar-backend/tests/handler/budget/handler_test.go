@@ -108,7 +108,8 @@ func setupApp(repo *mockTransactionRepo, settings *domain.UserSettings) *fiber.A
 		c.Locals("user", &domain.AuthUser{ID: "user-1", Email: "test@example.com"})
 		return c.Next()
 	}
-	h.RegisterRoutes(app.Group("/api/v1"), fakeAuth)
+	gateOn := func(c *fiber.Ctx) error { return c.Next() }
+	h.RegisterRoutes(app.Group("/api/v1"), fakeAuth, gateOn)
 	return app
 }
 
@@ -252,10 +253,31 @@ func TestOverview_RequiresAuth(t *testing.T) {
 	noAuth := func(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusUnauthorized)
 	}
-	h.RegisterRoutes(app.Group("/api/v1"), noAuth)
+	gateOn := func(c *fiber.Ctx) error { return c.Next() }
+	h.RegisterRoutes(app.Group("/api/v1"), noAuth, gateOn)
 
 	resp := doRequest(app, http.MethodGet, "/api/v1/budget/overview")
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", resp.StatusCode)
+	}
+}
+
+func TestOverview_NotFoundWhenFeatureGateOff(t *testing.T) {
+	repo := &mockTransactionRepo{}
+	usSvc := service.NewUserSettingsService(&mockUserRepo{settings: defaultSettings()}, discardLogger())
+	txnSvc := service.NewTransactionService(repo, nil, nil, nil, usSvc, nil, nil, nil, discardLogger())
+	h := budgetHandler.NewHandler(txnSvc, discardLogger())
+
+	app := fiber.New()
+	fakeAuth := func(c *fiber.Ctx) error {
+		c.Locals("user", &domain.AuthUser{ID: "user-1", Email: "test@example.com"})
+		return c.Next()
+	}
+	gateOff := func(c *fiber.Ctx) error { return fiber.NewError(http.StatusNotFound) }
+	h.RegisterRoutes(app.Group("/api/v1"), fakeAuth, gateOff)
+
+	resp := doRequest(app, http.MethodGet, "/api/v1/budget/overview")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", resp.StatusCode)
 	}
 }

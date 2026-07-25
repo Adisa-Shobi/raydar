@@ -52,6 +52,9 @@ class Flag {
     defaultValue: false,
   );
 
+  /// Dark-launch gate for the whole Budget feature.
+  static const budget = Flag(key: 'enable_budget', defaultValue: false);
+
   /// Conversion event bus — master kill-switch + per-trigger gates. All default false.
   static const conversionBus = Flag(
     key: 'enable_conversion_bus',

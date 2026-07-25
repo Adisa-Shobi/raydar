@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 
 /// Floating bottom navigation bar shared across tabbed screens.
@@ -19,6 +21,7 @@ class BottomNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final showBudget = sl<FeatureFlagsService>().isEnabled(Flag.budget);
 
     return Scaffold(
       body: navigationShell,
@@ -68,18 +71,19 @@ class BottomNavBar extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Expanded(
-                      child: _NavItem(
-                        activeIcon: Icons.account_balance_wallet_rounded,
-                        inactiveIcon: Icons.account_balance_wallet_outlined,
-                        label: 'Spending',
-                        isActive: navigationShell.currentIndex == 1,
-                        onTap: () => navigationShell.goBranch(
-                          1,
-                          initialLocation: navigationShell.currentIndex == 1,
+                    if (showBudget)
+                      Expanded(
+                        child: _NavItem(
+                          activeIcon: Icons.account_balance_wallet_rounded,
+                          inactiveIcon: Icons.account_balance_wallet_outlined,
+                          label: 'Spending',
+                          isActive: navigationShell.currentIndex == 1,
+                          onTap: () => navigationShell.goBranch(
+                            1,
+                            initialLocation: navigationShell.currentIndex == 1,
+                          ),
                         ),
                       ),
-                    ),
                     Expanded(
                       child: _NavItem(
                         activeIcon: Icons.grid_view_rounded,
