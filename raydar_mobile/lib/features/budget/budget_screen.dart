@@ -9,10 +9,10 @@ class BudgetScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const AppScaffold(
-      title: 'Budget',
+      title: 'Spending',
       body: StatusMessage(
         icon: Icons.account_balance_wallet_outlined,
-        title: 'Budget',
+        title: 'Spending',
         subtitle: 'Your spending pace is coming here soon.',
       ),
     );

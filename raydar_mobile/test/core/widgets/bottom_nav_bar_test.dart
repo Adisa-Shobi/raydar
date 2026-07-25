@@ -48,14 +48,14 @@ Widget _wrapShell() {
 }
 
 void main() {
-  testWidgets('tapping Budget shows the Budget branch', (tester) async {
+  testWidgets('tapping Spending shows the Budget branch', (tester) async {
     await tester.pumpWidget(_wrapShell());
     await tester.pumpAndSettle();
 
     expect(find.text('HOME_SCREEN'), findsOneWidget);
     expect(find.text('BUDGET_SCREEN'), findsNothing);
 
-    await tester.tap(find.text('BUDGET'));
+    await tester.tap(find.text('SPENDING'));
     await tester.pumpAndSettle();
 
     expect(find.text('BUDGET_SCREEN'), findsOneWidget);

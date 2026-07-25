@@ -72,7 +72,7 @@ class BottomNavBar extends StatelessWidget {
                       child: _NavItem(
                         activeIcon: Icons.account_balance_wallet_rounded,
                         inactiveIcon: Icons.account_balance_wallet_outlined,
-                        label: 'Budget',
+                        label: 'Spending',
                         isActive: navigationShell.currentIndex == 1,
                         onTap: () => navigationShell.goBranch(
                           1,
