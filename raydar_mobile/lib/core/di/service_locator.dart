@@ -25,6 +25,7 @@ import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
+import 'package:raydar_mobile/features/budget/data/budget_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
@@ -163,6 +164,10 @@ Future<void> setupDependencies() async {
 
   sl.registerLazySingleton<DashboardRepository>(
     () => DashboardRepository(dio: sl<DioClient>().dio),
+  );
+
+  sl.registerLazySingleton<BudgetRepository>(
+    () => BudgetRepository(dio: sl<DioClient>().dio),
   );
 
   sl.registerLazySingleton<TransactionRepository>(

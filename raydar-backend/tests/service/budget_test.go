@@ -73,6 +73,9 @@ func TestGetBudgetPace_BuildingBaseline_ShortHistory(t *testing.T) {
 	if pace.PaceRatio != 0 {
 		t.Fatalf("PaceRatio = %v, want 0 (baseline never queried with <2 months history)", pace.PaceRatio)
 	}
+	if !pace.ActualMTD.Equal(decimal.NewFromInt(50)) {
+		t.Fatalf("ActualMTD = %s, want 50 (actual spend still shown while building baseline)", pace.ActualMTD)
+	}
 }
 
 func TestGetBudgetPace_BuildingBaseline_ZeroPriorSpend(t *testing.T) {

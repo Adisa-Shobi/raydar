@@ -606,6 +606,12 @@ func TestCheckMonthlySpending_Approaching(t *testing.T) {
 	if n.Data["level"] != "approaching" {
 		t.Errorf("level = %q, want %q", n.Data["level"], "approaching")
 	}
+	if n.Data["route"] != "/budget" {
+		t.Errorf("route = %q, want /budget", n.Data["route"])
+	}
+	if strings.Contains(strings.ToLower(n.Body), "limit") || strings.Contains(n.Body, "%") {
+		t.Errorf("body still has binary-threshold language: %q", n.Body)
+	}
 }
 
 func TestCheckMonthlySpending_Exceeded(t *testing.T) {
@@ -628,6 +634,12 @@ func TestCheckMonthlySpending_Exceeded(t *testing.T) {
 	n := prov.lastSent()
 	if n.Data["level"] != "exceeded" {
 		t.Errorf("level = %q, want %q", n.Data["level"], "exceeded")
+	}
+	if n.Data["route"] != "/budget" {
+		t.Errorf("route = %q, want /budget", n.Data["route"])
+	}
+	if strings.Contains(strings.ToLower(n.Body), "limit") || strings.Contains(n.Body, "%") {
+		t.Errorf("body still has binary-threshold language: %q", n.Body)
 	}
 }
 
