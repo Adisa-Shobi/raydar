@@ -489,18 +489,21 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 		return
 	}
 
-	percentage, _ := newTotal.Div(limit).Mul(decimal.NewFromInt(100)).Float64()
+	// ponytail: reframed to pace language (#346). Trigger stays the
+	// monthlySpendingLimit threshold; only copy + deep-link change.
+	body := "You're spending a bit faster than usual this month."
+	if level == "exceeded" {
+		body = "You're spending faster than usual this month."
+	}
 	if err := s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
 		UserID:   userID,
 		Category: domain.CategoryMonthlySpending,
-		Title:    "Monthly Spending Alert",
-		Body:     fmt.Sprintf("You've spent %s of your %s monthly limit (%.0f%%)", money.FormatDisplay(newTotal, baseCurrency), money.FormatDisplay(limit, baseCurrency), percentage),
+		Title:    "Spending pace",
+		Body:     body,
 		Data: map[string]string{
 			"type":  "monthly_spending",
-			"total": newTotal.StringFixed(2),
-			"limit": limit.StringFixed(2),
 			"level": level,
-			"route": "/transactions",
+			"route": "/budget",
 		},
 		DedupKey: fmt.Sprintf("raydar:monthly_alert:%s:%s:%s", userID, month, level),
 	}); err != nil {
