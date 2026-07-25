@@ -154,11 +154,11 @@ func TestOverview_Ahead(t *testing.T) {
 	if body["status"] != domain.BudgetStatusAhead {
 		t.Fatalf("status = %v, want %s", body["status"], domain.BudgetStatusAhead)
 	}
-	if body["expected_mtd"] != "100.00" {
-		t.Fatalf("expected_mtd = %v, want 100.00", body["expected_mtd"])
+	if amount := moneyAmount(t, body, "expected_mtd"); amount != "100.00" {
+		t.Fatalf("expected_mtd.amount = %v, want 100.00", amount)
 	}
-	if body["actual_mtd"] != "130.00" {
-		t.Fatalf("actual_mtd = %v, want 130.00", body["actual_mtd"])
+	if amount := moneyAmount(t, body, "actual_mtd"); amount != "130.00" {
+		t.Fatalf("actual_mtd.amount = %v, want 130.00", amount)
 	}
 	if body["currency"] != "USD" {
 		t.Fatalf("currency = %v, want USD", body["currency"])
@@ -170,6 +170,35 @@ func TestOverview_Ahead(t *testing.T) {
 	if !ok || daysLeft < 0 || daysLeft > 31 {
 		t.Fatalf("days_left = %v, want in [0,31]", body["days_left"])
 	}
+
+	// Series: all spend/baseline is fixture'd to day 1, so it's flat from day 1 on —
+	// checking day 1 and the last point covers the whole curve.
+	series, ok := body["series"].([]any)
+	if !ok || len(series) == 0 {
+		t.Fatalf("series = %v, want non-empty array", body["series"])
+	}
+	first := series[0].(map[string]any)
+	if first["day"] != 1.0 || first["actual"] != "130.00" || first["expected"] != "100.00" {
+		t.Fatalf("series[0] = %v, want day 1, actual 130.00, expected 100.00", first)
+	}
+	last := series[len(series)-1].(map[string]any)
+	if last["expected"] != "100.00" {
+		t.Fatalf("series last.expected = %v, want 100.00 (flat after day 1)", last["expected"])
+	}
+}
+
+// moneyAmount extracts the "amount" field of a money.Amount-shaped response field.
+func moneyAmount(t *testing.T, body map[string]any, key string) string {
+	t.Helper()
+	m, ok := body[key].(map[string]any)
+	if !ok {
+		t.Fatalf("%s = %v, want a money object", key, body[key])
+	}
+	amount, ok := m["amount"].(string)
+	if !ok {
+		t.Fatalf("%s.amount = %v, want a string", key, m["amount"])
+	}
+	return amount
 }
 
 func TestOverview_BuildingBaseline(t *testing.T) {
@@ -194,6 +223,22 @@ func TestOverview_BuildingBaseline(t *testing.T) {
 	}
 	if body["pace_ratio"] != 0.0 {
 		t.Fatalf("pace_ratio = %v, want 0", body["pace_ratio"])
+	}
+
+	// Building baseline: no typical curve to compare against yet.
+	series, ok := body["series"].([]any)
+	if !ok || len(series) == 0 {
+		t.Fatalf("series = %v, want non-empty array", body["series"])
+	}
+	for _, raw := range series {
+		point := raw.(map[string]any)
+		if _, has := point["expected"]; has {
+			t.Fatalf("series point %v has expected, want none while building baseline", point)
+		}
+	}
+	last := series[len(series)-1].(map[string]any)
+	if last["actual"] != "50.00" {
+		t.Fatalf("series last.actual = %v, want 50.00", last["actual"])
 	}
 }
 
