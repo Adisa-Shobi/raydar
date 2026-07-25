@@ -20,6 +20,7 @@ import 'package:raydar_mobile/features/lock/services/biometric_service.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
+import 'package:raydar_mobile/features/budget/data/budget_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:raydar_mobile/features/settings/data/account_repository.dart';
 import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
@@ -60,6 +61,8 @@ class MockOnboardingRepository extends Mock implements OnboardingRepository {}
 class MockSettingsRepository extends Mock implements SettingsRepository {}
 
 class MockDashboardRepository extends Mock implements DashboardRepository {}
+
+class MockBudgetRepository extends Mock implements BudgetRepository {}
 
 class MockTransactionRepository extends Mock implements TransactionRepository {}
 
@@ -392,4 +395,14 @@ final testEmptyDashboardOverview = DashboardOverview(
   monthOverMonthChangePercent: 0,
   categoryBreakdown: const [],
   recentTransactions: const [],
+);
+
+final testBudgetOverview = BudgetOverview(
+  status: BudgetStatus.onTrack,
+  paceRatio: 0.87,
+  expectedMtd: Decimal.parse('1234.56'),
+  actualMtd: Decimal.parse('1080.00'),
+  daysLeft: 12,
+  currency: 'USD',
+  baselineAvailable: true,
 );
