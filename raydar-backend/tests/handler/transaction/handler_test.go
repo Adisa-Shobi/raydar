@@ -245,6 +245,14 @@ func (m *mockTransactionRepo) SumByCategoryAndCurrency(_ context.Context, _ stri
 	return nil, nil
 }
 
+func (m *mockTransactionRepo) BaselineSpendByDay(_ context.Context, _ string, _ int, _ time.Time) ([]domain.DayCurrencySum, error) {
+	return nil, nil
+}
+
+func (m *mockTransactionRepo) CurrentMonthSpendByDay(_ context.Context, _ string, _ time.Time) ([]domain.DayCurrencySum, error) {
+	return nil, nil
+}
+
 func (m *mockTransactionRepo) seed(txns ...domain.Transaction) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

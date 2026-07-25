@@ -280,6 +280,14 @@ func (r *mockTxnRepo) SumByCategoryAndCurrency(_ context.Context, _ string, _, _
 	return nil, nil
 }
 
+func (r *mockTxnRepo) BaselineSpendByDay(_ context.Context, _ string, _ int, _ time.Time) ([]domain.DayCurrencySum, error) {
+	return nil, nil
+}
+
+func (r *mockTxnRepo) CurrentMonthSpendByDay(_ context.Context, _ string, _ time.Time) ([]domain.DayCurrencySum, error) {
+	return nil, nil
+}
+
 // --- Helpers ---
 
 func defaultSettings() *domain.UserSettings {

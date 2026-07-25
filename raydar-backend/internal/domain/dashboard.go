@@ -20,6 +20,13 @@ type CategoryCurrencySum struct {
 	Total    decimal.Decimal
 }
 
+// DayCurrencySum holds the result of a GROUP BY day-of-month, original_currency aggregation.
+type DayCurrencySum struct {
+	Day      int // day-of-month, 1..31, in the timezone the query was run with
+	Currency string
+	Total    decimal.Decimal
+}
+
 // MonthSpending holds the total spending for a month in a single currency.
 type MonthSpending struct {
 	Total          decimal.Decimal
