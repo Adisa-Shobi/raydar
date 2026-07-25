@@ -27,6 +27,24 @@ type DayCurrencySum struct {
 	Total    decimal.Decimal
 }
 
+// Budget pace status values.
+const (
+	BudgetStatusBuildingBaseline = "building_baseline"
+	BudgetStatusOnTrack          = "on_track"
+	BudgetStatusAhead            = "ahead"
+)
+
+// BudgetPace is the Budget tab's pace signal: how fast the user is spending this
+// month versus their trailing baseline, both in base currency.
+type BudgetPace struct {
+	Status      string // Budget status const above
+	PaceRatio   float64
+	ExpectedMTD decimal.Decimal
+	ActualMTD   decimal.Decimal
+	DaysLeft    int
+	Currency    string
+}
+
 // MonthSpending holds the total spending for a month in a single currency.
 type MonthSpending struct {
 	Total          decimal.Decimal

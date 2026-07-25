@@ -244,6 +244,10 @@ type mockTxnRepo struct {
 	sumByCurrency    map[string]decimal.Decimal
 	sumByCurrencyErr error
 	sumCalls         atomic.Int32
+
+	baselineByDay   []domain.DayCurrencySum
+	currentByDay    []domain.DayCurrencySum
+	monthsWithSpend int
 }
 
 func (r *mockTxnRepo) Create(_ context.Context, _ domain.CreateTransactionParams) (*domain.Transaction, error) {
@@ -281,11 +285,15 @@ func (r *mockTxnRepo) SumByCategoryAndCurrency(_ context.Context, _ string, _, _
 }
 
 func (r *mockTxnRepo) BaselineSpendByDay(_ context.Context, _ string, _ int, _ time.Time) ([]domain.DayCurrencySum, error) {
-	return nil, nil
+	return r.baselineByDay, nil
 }
 
 func (r *mockTxnRepo) CurrentMonthSpendByDay(_ context.Context, _ string, _ time.Time) ([]domain.DayCurrencySum, error) {
-	return nil, nil
+	return r.currentByDay, nil
+}
+
+func (r *mockTxnRepo) MonthsWithSpend(_ context.Context, _ string, _ int, _ time.Time) (int, error) {
+	return r.monthsWithSpend, nil
 }
 
 // --- Helpers ---

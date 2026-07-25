@@ -27,6 +27,7 @@ type Repository interface {
 	SumByCategoryAndCurrency(ctx context.Context, userID string, from, to time.Time) ([]domain.CategoryCurrencySum, error)
 	BaselineSpendByDay(ctx context.Context, userID string, months int, asOf time.Time) ([]domain.DayCurrencySum, error)
 	CurrentMonthSpendByDay(ctx context.Context, userID string, asOf time.Time) ([]domain.DayCurrencySum, error)
+	MonthsWithSpend(ctx context.Context, userID string, months int, asOf time.Time) (int, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -396,4 +397,26 @@ func (r *pgRepository) sumByDayOfMonth(ctx context.Context, userID string, from,
 		results = append(results, s)
 	}
 	return results, rows.Err()
+}
+
+// MonthsWithSpend counts distinct calendar months, in asOf's timezone, with at least one
+// debit/reversal transaction in the trailing `months` complete months before asOf's month.
+// Used to detect when there isn't enough history yet to trust the baseline.
+func (r *pgRepository) MonthsWithSpend(ctx context.Context, userID string, months int, asOf time.Time) (int, error) {
+	start := monthStart(asOf)
+	tz := asOf.Location().String()
+	var count int
+	err := database.From(ctx, r.db).QueryRow(ctx, `
+		SELECT COUNT(DISTINCT date_trunc('month', transaction_date AT TIME ZONE $4::text))
+		FROM transactions
+		WHERE user_id = $1
+		  AND transaction_date >= $2
+		  AND transaction_date < $3
+		  AND review_status != 'rejected'
+		  AND transaction_type IN ('debit', 'reversal')`,
+		userID, start.AddDate(0, -months, 0), start, tz).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("counting months with spend: %w", err)
+	}
+	return count, nil
 }
