@@ -80,7 +80,9 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
 
   Future<void> _scanInbox() async {
     try {
-      final jobId = await _jobRepository.startScan();
+      final jobId = await _jobRepository.startScan(
+        lookbackDays: JobRepository.onboardingLookbackDays,
+      );
       if (isClosed) return;
 
       _jobPoller.start(jobId);

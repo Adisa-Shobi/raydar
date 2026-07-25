@@ -32,27 +32,54 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 // --- Response DTOs ---
 
 type budgetPaceResponse struct {
-	Status            string  `json:"status"`
-	PaceRatio         float64 `json:"pace_ratio"`
-	ExpectedMTD       string  `json:"expected_mtd"`
-	ActualMTD         string  `json:"actual_mtd"`
-	DaysLeft          int     `json:"days_left"`
-	Currency          string  `json:"currency"`
-	BaselineAvailable bool    `json:"baseline_available"`
+	Status            string              `json:"status"`
+	PaceRatio         float64             `json:"pace_ratio"`
+	ExpectedMTD       money.Amount        `json:"expected_mtd"`
+	ActualMTD         money.Amount        `json:"actual_mtd"`
+	DaysLeft          int                 `json:"days_left"`
+	Currency          string              `json:"currency"`
+	BaselineAvailable bool                `json:"baseline_available"`
+	Series            []budgetSeriesPoint `json:"series"`
+}
+
+// budgetSeriesPoint is one day of the trend chart. Amounts are bare strings, not the
+// full money.Amount DTO — the series is single-currency (base currency, stated once
+// at the top level), so repeating currency/display per point would just be waste.
+type budgetSeriesPoint struct {
+	Day      int     `json:"day"`
+	Actual   *string `json:"actual,omitempty"`
+	Expected *string `json:"expected,omitempty"`
 }
 
 func toBudgetPaceResponse(p *domain.BudgetPace) budgetPaceResponse {
+	dp := int32(p.DecimalPlaces)
 	return budgetPaceResponse{
-		Status:      p.Status,
-		PaceRatio:   p.PaceRatio,
-		// ponytail: hardcode 2dp — BudgetPace carries no DecimalPlaces; pull from
-		// currency meta if a non-2dp base currency ever ships.
-		ExpectedMTD:       money.Format(p.ExpectedMTD, 2),
-		ActualMTD:         money.Format(p.ActualMTD, 2),
+		Status:            p.Status,
+		PaceRatio:         p.PaceRatio,
+		ExpectedMTD:       money.NewAmount(p.ExpectedMTD, p.Currency, dp),
+		ActualMTD:         money.NewAmount(p.ActualMTD, p.Currency, dp),
 		DaysLeft:          p.DaysLeft,
 		Currency:          p.Currency,
 		BaselineAvailable: p.Status != domain.BudgetStatusBuildingBaseline,
+		Series:            toSeriesResponse(p.Series, dp),
 	}
+}
+
+func toSeriesResponse(points []domain.BudgetSeriesPoint, decimalPlaces int32) []budgetSeriesPoint {
+	out := make([]budgetSeriesPoint, len(points))
+	for i, p := range points {
+		point := budgetSeriesPoint{Day: p.Day}
+		if p.Actual != nil {
+			v := money.Format(*p.Actual, decimalPlaces)
+			point.Actual = &v
+		}
+		if p.Expected != nil {
+			v := money.Format(*p.Expected, decimalPlaces)
+			point.Expected = &v
+		}
+		out[i] = point
+	}
+	return out
 }
 
 // --- Handlers ---

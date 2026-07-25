@@ -400,9 +400,18 @@ final testEmptyDashboardOverview = DashboardOverview(
 final testBudgetOverview = BudgetOverview(
   status: BudgetStatus.onTrack,
   paceRatio: 0.87,
-  expectedMtd: Decimal.parse('1234.56'),
-  actualMtd: Decimal.parse('1080.00'),
+  expectedMtd: MoneyAmount(
+    amount: Decimal.parse('1234.56'),
+    currency: 'USD',
+    display: r'$1,234.56',
+  ),
+  actualMtd: MoneyAmount(
+    amount: Decimal.parse('1080.00'),
+    currency: 'USD',
+    display: r'$1,080.00',
+  ),
   daysLeft: 12,
   currency: 'USD',
   baselineAvailable: true,
+  series: const [BudgetSeriesPoint(day: 1, actual: null, expected: null)],
 );
