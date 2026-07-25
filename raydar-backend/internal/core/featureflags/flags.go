@@ -38,6 +38,10 @@ var (
 
 var FlagSubmitNewBank = Flag{Key: "enable_submit_new_bank", Default: false}
 
+// FlagBudget dark-launches the whole Budget feature (Spending tab, /budget
+// endpoint, pace notification). Fail-closed.
+var FlagBudget = Flag{Key: "enable_budget", Default: false}
+
 var (
 	FlagConversionBus    = Flag{Key: "enable_conversion_bus", Default: false}
 	FlagConversionTenure = Flag{Key: "enable_conversion_tenure", Default: false}
@@ -56,6 +60,7 @@ var AllFlags = []Flag{
 	FlagPlusFeatureNetWorth,
 	FlagPlusFeatureTaxExport,
 	FlagSubmitNewBank,
+	FlagBudget,
 	FlagConversionBus,
 	FlagConversionTenure,
 	FlagRobustCurrencyHeuristic,

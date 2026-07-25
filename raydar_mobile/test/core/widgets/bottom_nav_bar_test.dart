@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
+import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/core/widgets/bottom_nav_bar.dart';
 
 // Minimal three-branch shell mirroring app_router.dart's Home/Budget/More
@@ -48,7 +50,16 @@ Widget _wrapShell() {
 }
 
 void main() {
+  tearDown(sl.reset);
+
+  void seedBudgetFlag({required bool enabled}) {
+    sl.registerSingleton<FeatureFlagsService>(
+      FeatureFlagsService(overrides: {Flag.budget.key: enabled}),
+    );
+  }
+
   testWidgets('tapping Spending shows the Budget branch', (tester) async {
+    seedBudgetFlag(enabled: true);
     await tester.pumpWidget(_wrapShell());
     await tester.pumpAndSettle();
 
@@ -62,6 +73,7 @@ void main() {
   });
 
   testWidgets('tapping More shows the More branch', (tester) async {
+    seedBudgetFlag(enabled: true);
     await tester.pumpWidget(_wrapShell());
     await tester.pumpAndSettle();
 
@@ -70,5 +82,15 @@ void main() {
 
     expect(find.text('MORE_SCREEN'), findsOneWidget);
     expect(find.text('BUDGET_SCREEN'), findsNothing);
+  });
+
+  testWidgets('hides the Spending tab when the budget flag is off', (
+    tester,
+  ) async {
+    seedBudgetFlag(enabled: false);
+    await tester.pumpWidget(_wrapShell());
+    await tester.pumpAndSettle();
+
+    expect(find.text('SPENDING'), findsNothing);
   });
 }

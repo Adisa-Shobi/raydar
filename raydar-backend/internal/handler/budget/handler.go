@@ -24,8 +24,8 @@ func NewHandler(svc *service.TransactionService, logger *slog.Logger) *Handler {
 }
 
 // RegisterRoutes adds budget routes to the router.
-func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler) {
-	grp := router.Group("/budget", requireAuth)
+func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth, gate fiber.Handler) {
+	grp := router.Group("/budget", requireAuth, gate)
 	grp.Get("/overview", h.Overview)
 }
 

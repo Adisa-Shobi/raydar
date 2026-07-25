@@ -19,6 +19,7 @@ import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/core/routing/app_router.dart';
+import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/storage/storage.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
@@ -298,7 +299,16 @@ Future<void> setupDependencies() async {
   // Awaited so the cold-start deep link (post-frame callback inside
   // initialize) fires after checkAuthStatus has set the router state.
   try {
-    await sl<NotificationService>().initialize(onDeepLink: sl<GoRouter>().go);
+    await sl<NotificationService>().initialize(
+      onDeepLink: (path) {
+        // Drop a stale /budget deep link when the feature is dark.
+        if (path == Routes.budget &&
+            !sl<FeatureFlagsService>().isEnabled(Flag.budget)) {
+          return;
+        }
+        sl<GoRouter>().go(path);
+      },
+    );
   } catch (err, stack) {
     AppLogger.error('Failed to initialize NotificationService', err, stack);
   }
