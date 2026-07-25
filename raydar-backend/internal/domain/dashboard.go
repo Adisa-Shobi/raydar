@@ -37,12 +37,23 @@ const (
 // BudgetPace is the Budget tab's pace signal: how fast the user is spending this
 // month versus their trailing baseline, both in base currency.
 type BudgetPace struct {
-	Status      string // Budget status const above
-	PaceRatio   float64
-	ExpectedMTD decimal.Decimal
-	ActualMTD   decimal.Decimal
-	DaysLeft    int
-	Currency    string
+	Status        string // Budget status const above
+	PaceRatio     float64
+	ExpectedMTD   decimal.Decimal
+	ActualMTD     decimal.Decimal
+	DaysLeft      int
+	Currency      string
+	DecimalPlaces int // base currency's decimal places, for formatting ExpectedMTD/ActualMTD/Series
+	Series        []BudgetSeriesPoint
+}
+
+// BudgetSeriesPoint is one day's cumulative spend, in base currency, for the
+// month's trend chart. Actual is nil past today (nothing to plot yet); Expected
+// is nil on every point when there isn't enough history for a baseline.
+type BudgetSeriesPoint struct {
+	Day      int
+	Actual   *decimal.Decimal
+	Expected *decimal.Decimal
 }
 
 // MonthSpending holds the total spending for a month in a single currency.

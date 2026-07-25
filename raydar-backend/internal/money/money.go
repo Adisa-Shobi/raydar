@@ -66,3 +66,24 @@ func FormatDisplay(d decimal.Decimal, currencyCode string) string {
 	amt = amt.Round()
 	return currency.NewFormatter(displayLocale).Format(amt)
 }
+
+// Amount is the standard money DTO for API responses: the exact machine value,
+// its ISO currency, and a pre-formatted display string. Every client renders
+// Display as-is instead of re-formatting Amount with its own (possibly
+// disagreeing) engine; Amount is still there for any client-side math.
+type Amount struct {
+	Amount   string `json:"amount"`
+	Currency string `json:"currency"`
+	Display  string `json:"display"`
+}
+
+// NewAmount builds the Amount DTO for d in currencyCode, fixed to decimalPlaces
+// (the currency's own decimal places — callers get this from currency meta,
+// never hardcode 2).
+func NewAmount(d decimal.Decimal, currencyCode string, decimalPlaces int32) Amount {
+	return Amount{
+		Amount:   Format(d, decimalPlaces),
+		Currency: currencyCode,
+		Display:  FormatDisplay(d, currencyCode),
+	}
+}
