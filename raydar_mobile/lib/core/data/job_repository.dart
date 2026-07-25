@@ -3,6 +3,12 @@ import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 
 class JobRepository {
+  /// First scan backfills the full window (the backend's 90-day max) so a new
+  /// user's budget baseline can fill from existing inbox history instead of
+  /// waiting ~2 months for forward data to accumulate. Later manual scans use
+  /// the smaller default.
+  static const int onboardingLookbackDays = 90;
+
   final DioClient _dioClient;
 
   JobRepository({required DioClient dioClient}) : _dioClient = dioClient;
