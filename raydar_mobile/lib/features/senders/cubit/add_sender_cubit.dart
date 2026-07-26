@@ -94,7 +94,9 @@ class AddSenderCubit extends Cubit<AddSenderState> {
       emit(state.copyWith(status: AddSenderStatus.scanning));
 
       if (triggerScanOnSuccess) {
-        final jobId = await _jobRepository.startScan();
+        final jobId = await _jobRepository.startScan(
+          lookbackDays: JobRepository.onboardingLookbackDays,
+        );
         if (isClosed) return;
 
         _jobPoller.start(jobId);
