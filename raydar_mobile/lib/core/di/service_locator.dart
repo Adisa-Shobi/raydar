@@ -218,6 +218,12 @@ Future<void> setupDependencies() async {
         ),
       );
       unawaited(sl<AnalyticsService>().identify(user.id));
+      // Anyone who's ever authenticated on this device has seen (or doesn't
+      // need) the pre-signin welcome carousel — a later logout goes straight
+      // to login, not back through the carousel.
+      unawaited(
+        sl<SharedPreferences>().setBool(StorageKeys.hasSeenWelcome, true),
+      );
       // Billing failure must not break auth handling.
       try {
         await billing.logIn(user.id);
@@ -276,7 +282,12 @@ Future<void> setupDependencies() async {
   );
 
   sl.registerLazySingleton<GoRouter>(
-    () => buildRouter(sl<AuthCubit>(), sl<LockCubit>(), sl<AnalyticsService>()),
+    () => buildRouter(
+      sl<AuthCubit>(),
+      sl<LockCubit>(),
+      sl<AnalyticsService>(),
+      sl<SharedPreferences>(),
+    ),
   );
 
   // Awaited before the checkAuthStatus kick-off below so the auth listener's

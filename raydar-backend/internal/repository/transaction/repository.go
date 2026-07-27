@@ -41,7 +41,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 const txnColumns = `
-	id, user_id, sender_configuration_id, template_id, email_message_id,
+	id, user_id, COALESCE(sender_configuration_id::text, '') AS sender_configuration_id, template_id, email_message_id,
 	COALESCE(corrected_amount, amount) AS amount, original_currency,
 	converted_amount, converted_currency, exchange_rate, exchange_rate_source, rate_timestamp,
 	raw_merchant_name, COALESCE(corrected_merchant, merchant_name) AS merchant_name, description,
