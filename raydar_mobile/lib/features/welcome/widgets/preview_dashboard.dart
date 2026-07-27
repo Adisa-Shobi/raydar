@@ -178,6 +178,7 @@ class _DropInState extends State<_DropIn> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     _delayTimer?.cancel();
+    _curve.dispose();
     _controller.dispose();
     super.dispose();
   }
