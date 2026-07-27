@@ -201,7 +201,7 @@ export default function PrivacyPage() {
               <li><strong>Extracted transaction data</strong> — retained until you delete your account.</li>
               <li><strong>Account data</strong> — retained until you delete your account, plus a 30-day grace
                 period to allow for account recovery.</li>
-              <li><strong>Usage data</strong> — anonymised, retained for up to 12 months.</li>
+              <li><strong>Usage data</strong> — linked to your account, retained for up to 12 months.</li>
             </ul>
           </section>
 
