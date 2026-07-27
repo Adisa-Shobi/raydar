@@ -62,14 +62,18 @@ final sampleTransactions = [
   ),
 ];
 
-/// Sum of the non-income rows above.
-final sampleMonthlySpend = Decimal.parse('129.00');
-
 /// Spend-only rows for the hook screen, filtered by meaning (not position)
 /// so reordering sampleTransactions can't silently change what shows.
 final sampleSpendRows = sampleTransactions
-    .where((t) => t.transactionType != 'credit' && t.category != 'Transfer')
+    .where((t) => t.transactionType != 'credit')
     .toList();
+
+/// Sum of [sampleSpendRows], so the headline total can never drift from
+/// the rows shown under it.
+final sampleMonthlySpend = sampleSpendRows.fold(
+  Decimal.zero,
+  (sum, t) => sum + t.amount,
+);
 
 /// Illustrative month-over-month change shown on the hook screen.
 const sampleSpendTrendPercent = 8;

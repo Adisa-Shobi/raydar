@@ -31,7 +31,7 @@ class HookPage extends StatelessWidget {
                 SizedBox(width: 4.w),
                 Text(
                   '$sampleSpendTrendPercent% vs last month · '
-                  '${sampleTransactions.length} payments found',
+                  '${sampleSpendRows.length} payments found',
                   style: context.textTheme.bodySmall?.copyWith(
                     color: context.colorScheme.onSurfaceVariant,
                   ),
