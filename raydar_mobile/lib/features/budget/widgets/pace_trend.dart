@@ -176,7 +176,7 @@ class _PaceTrendPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (series.length < 2) return;
+    if (series.isEmpty) return;
 
     final maxValue = series.fold<Decimal>(Decimal.zero, (max, p) {
       final candidate = [p.actual, p.expected]
