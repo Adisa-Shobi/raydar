@@ -32,7 +32,9 @@ void main() {
     when(
       () => repository.fetchTemplates(),
     ).thenAnswer((_) async => testTemplates);
-    when(() => jobRepository.startScan()).thenAnswer((_) async => 'job-123');
+    when(
+      () => jobRepository.startScan(lookbackDays: any(named: 'lookbackDays')),
+    ).thenAnswer((_) async => 'job-123');
     when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
       (_) async => JobStatus(
         jobId: 'job-123',
@@ -371,7 +373,9 @@ void main() {
             ),
           ).thenAnswer((_) async => [testSender]);
           when(
-            () => jobRepository.startScan(),
+            () => jobRepository.startScan(
+              lookbackDays: any(named: 'lookbackDays'),
+            ),
           ).thenAnswer((_) async => 'job-123');
           when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
             (_) async => JobStatus(

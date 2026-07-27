@@ -10,6 +10,7 @@ class StorageKeys {
   static const String emailVerified = 'email_verified';
   static const String notificationTopic = 'notification_topic';
   static const String onboardingComplete = 'onboarding_complete';
+  static const String hasSeenWelcome = 'has_seen_welcome';
   static const String hasPassword = 'has_password';
   static const String userCreatedAt = 'user_created_at';
   static const String pinData = 'pin_data';
