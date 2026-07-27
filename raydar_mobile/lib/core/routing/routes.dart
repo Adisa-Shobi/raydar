@@ -12,8 +12,10 @@ class Routes {
   Routes._();
 
   static const String splash = '/splash';
+  static const String welcome = '/welcome';
   static const String pinSetup = '/pin-setup';
   static const String home = '/';
+  static const String budget = '/budget';
   static const String settings = '/settings';
   static const String login = '/login';
   static const String signup = '/signup';

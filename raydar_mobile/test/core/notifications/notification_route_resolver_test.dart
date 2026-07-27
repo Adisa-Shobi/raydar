@@ -36,5 +36,18 @@ void main() {
       expect(resolveNotificationRoute({'route': 'transactions/1'}), isNull);
       expect(resolveNotificationRoute({'route': 'http://x'}), isNull);
     });
+
+    test('monthly-spending payload resolves to the Budget tab', () {
+      // Locks in the #346 backend contract (transaction.go) so a payload or
+      // resolver change breaks this test instead of silently mis-routing.
+      expect(
+        resolveNotificationRoute({
+          'type': 'monthly_spending',
+          'level': 'approaching',
+          'route': '/budget',
+        }),
+        '/budget',
+      );
+    });
   });
 }

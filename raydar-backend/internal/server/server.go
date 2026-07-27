@@ -19,6 +19,7 @@ import (
 	adminHandler "github.com/shobi/raydar-backend/internal/handler/admin"
 	authHandler "github.com/shobi/raydar-backend/internal/handler/auth"
 	billingHandler "github.com/shobi/raydar-backend/internal/handler/billing"
+	budgetHandler "github.com/shobi/raydar-backend/internal/handler/budget"
 	categoryHandler "github.com/shobi/raydar-backend/internal/handler/category"
 	currencyHandler "github.com/shobi/raydar-backend/internal/handler/currency"
 	dashboardHandler "github.com/shobi/raydar-backend/internal/handler/dashboard"
@@ -332,6 +333,13 @@ func New(deps Deps) (*Server, error) {
 		txnSvc = service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Pool, deps.Logger)
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		dashboardHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		budgetGate := featureGate(
+			deps.FeatureFlags,
+			featureflags.FlagBudget,
+			deps.Config.FeatureFlags.UserIDSecret,
+		)
+		budgetHandler.NewHandler(txnSvc, deps.Logger).
+			RegisterRoutes(api, authH.RequireAuth(), budgetGate)
 
 		if emailSvc != nil {
 			// --- Email ingestion pipeline ---

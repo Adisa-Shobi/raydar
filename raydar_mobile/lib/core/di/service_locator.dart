@@ -19,12 +19,14 @@ import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/core/routing/app_router.dart';
+import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/storage/storage.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
+import 'package:raydar_mobile/features/budget/data/budget_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
@@ -165,6 +167,10 @@ Future<void> setupDependencies() async {
     () => DashboardRepository(dio: sl<DioClient>().dio),
   );
 
+  sl.registerLazySingleton<BudgetRepository>(
+    () => BudgetRepository(dio: sl<DioClient>().dio),
+  );
+
   sl.registerLazySingleton<TransactionRepository>(
     () => TransactionRepository(dio: sl<DioClient>().dio),
   );
@@ -213,6 +219,12 @@ Future<void> setupDependencies() async {
         ),
       );
       unawaited(sl<AnalyticsService>().identify(user.id));
+      // Anyone who's ever authenticated on this device has seen (or doesn't
+      // need) the pre-signin welcome carousel — a later logout goes straight
+      // to login, not back through the carousel.
+      unawaited(
+        sl<SharedPreferences>().setBool(StorageKeys.hasSeenWelcome, true),
+      );
       // Billing failure must not break auth handling.
       try {
         await billing.logIn(user.id);
@@ -271,7 +283,12 @@ Future<void> setupDependencies() async {
   );
 
   sl.registerLazySingleton<GoRouter>(
-    () => buildRouter(sl<AuthCubit>(), sl<LockCubit>(), sl<AnalyticsService>()),
+    () => buildRouter(
+      sl<AuthCubit>(),
+      sl<LockCubit>(),
+      sl<AnalyticsService>(),
+      sl<SharedPreferences>(),
+    ),
   );
 
   // Awaited before the checkAuthStatus kick-off below so the auth listener's
@@ -293,7 +310,16 @@ Future<void> setupDependencies() async {
   // Awaited so the cold-start deep link (post-frame callback inside
   // initialize) fires after checkAuthStatus has set the router state.
   try {
-    await sl<NotificationService>().initialize(onDeepLink: sl<GoRouter>().go);
+    await sl<NotificationService>().initialize(
+      onDeepLink: (path) {
+        // Drop a stale /budget deep link when the feature is dark.
+        if (path == Routes.budget &&
+            !sl<FeatureFlagsService>().isEnabled(Flag.budget)) {
+          return;
+        }
+        sl<GoRouter>().go(path);
+      },
+    );
   } catch (err, stack) {
     AppLogger.error('Failed to initialize NotificationService', err, stack);
   }

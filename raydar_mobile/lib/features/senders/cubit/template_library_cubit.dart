@@ -160,7 +160,9 @@ class TemplateLibraryCubit extends Cubit<TemplateLibraryState> {
       emit(state.copyWith(status: TemplateLibraryStatus.scanning));
 
       if (triggerScanOnSuccess) {
-        final jobId = await _jobRepository.startScan();
+        final jobId = await _jobRepository.startScan(
+          lookbackDays: JobRepository.onboardingLookbackDays,
+        );
         if (isClosed) return;
 
         _jobPoller.start(jobId);

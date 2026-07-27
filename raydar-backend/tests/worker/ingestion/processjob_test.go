@@ -114,6 +114,18 @@ func (r *mockTransactionRepo) SumByCategoryAndCurrency(_ context.Context, _ stri
 	return nil, nil
 }
 
+func (r *mockTransactionRepo) BaselineSpendByDay(_ context.Context, _ string, _ int, _ time.Time) ([]domain.DayCurrencySum, error) {
+	return nil, nil
+}
+
+func (r *mockTransactionRepo) CurrentMonthSpendByDay(_ context.Context, _ string, _ time.Time) ([]domain.DayCurrencySum, error) {
+	return nil, nil
+}
+
+func (r *mockTransactionRepo) MonthsWithSpend(_ context.Context, _ string, _ int, _ time.Time) (int, error) {
+	return 0, nil
+}
+
 var _ txnrepo.Repository = (*mockTransactionRepo)(nil)
 
 // --- Fake parsing-failure repo ---
@@ -1000,6 +1012,18 @@ func (r *conflictTransactionRepo) SumByCurrency(_ context.Context, _ string, _, 
 }
 func (r *conflictTransactionRepo) SumByCategoryAndCurrency(_ context.Context, _ string, _, _ time.Time) ([]domain.CategoryCurrencySum, error) {
 	return nil, nil
+}
+
+func (r *conflictTransactionRepo) BaselineSpendByDay(_ context.Context, _ string, _ int, _ time.Time) ([]domain.DayCurrencySum, error) {
+	return nil, nil
+}
+
+func (r *conflictTransactionRepo) CurrentMonthSpendByDay(_ context.Context, _ string, _ time.Time) ([]domain.DayCurrencySum, error) {
+	return nil, nil
+}
+
+func (r *conflictTransactionRepo) MonthsWithSpend(_ context.Context, _ string, _ int, _ time.Time) (int, error) {
+	return 0, nil
 }
 
 var _ txnrepo.Repository = (*conflictTransactionRepo)(nil)

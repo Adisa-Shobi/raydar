@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:raydar_mobile/core/analytics/analytics_service.dart';
 import 'package:raydar_mobile/core/routing/analytics_route_observer.dart';
+import 'package:raydar_mobile/core/storage/storage.dart';
 
 import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
@@ -13,6 +15,7 @@ import 'package:raydar_mobile/features/auth/screens/email_verification_screen.da
 import 'package:raydar_mobile/features/auth/screens/forgot_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/reset_password_screen.dart';
 import 'package:raydar_mobile/features/auth/screens/signup_screen.dart';
+import 'package:raydar_mobile/features/budget/budget_screen.dart';
 import 'package:raydar_mobile/features/dashboard/dashboard_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/email_connect_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_preferences_screen.dart';
@@ -36,6 +39,7 @@ import 'package:raydar_mobile/features/settings/settings_screen.dart';
 import 'package:raydar_mobile/features/transaction_review/transaction_review_screen.dart';
 import 'package:raydar_mobile/features/transactions/transaction_list_screen.dart';
 import 'package:raydar_mobile/features/transactions/transaction_detail_screen.dart';
+import 'package:raydar_mobile/features/welcome/screens/welcome_screen.dart';
 
 import 'routes.dart';
 
@@ -45,6 +49,7 @@ GoRouter buildRouter(
   AuthCubit authCubit,
   LockCubit lockCubit,
   AnalyticsService analytics,
+  SharedPreferences prefs,
 ) {
   // Paths that should resume the app at the current screen rather than
   // navigate anywhere. Add new callback routes here — no other changes needed.
@@ -82,7 +87,8 @@ GoRouter buildRouter(
           location == Routes.emailVerification ||
           location == Routes.forgotPassword ||
           location == Routes.resetPassword ||
-          location == Routes.pendingDeletion;
+          location == Routes.pendingDeletion ||
+          location == Routes.welcome;
 
       const onboardingRoutes = [
         Routes.onboarding,
@@ -94,9 +100,24 @@ GoRouter buildRouter(
 
       final isOnOnboarding = onboardingRoutes.contains(location);
 
-      // Unauthenticated users can only access auth routes.
-      if (authStatus == AuthStatus.unauthenticated && !isOnAuthRoute) {
-        return Routes.login;
+      if (authStatus == AuthStatus.unauthenticated) {
+        final hasSeenWelcome =
+            prefs.getBool(StorageKeys.hasSeenWelcome) ?? false;
+
+        // Unauthenticated users can only access auth routes (or the welcome
+        // carousel, which is one of them).
+        if (!isOnAuthRoute) {
+          return hasSeenWelcome ? Routes.login : Routes.welcome;
+        }
+        // Swap welcome <-> login as the entry screen. `hasSeenWelcome` is
+        // set both by exiting the carousel and by ever authenticating, so
+        // an existing user logging out lands on login, not the carousel.
+        if (location == Routes.login && !hasSeenWelcome) {
+          return Routes.welcome;
+        }
+        if (location == Routes.welcome && hasSeenWelcome) {
+          return Routes.login;
+        }
       }
 
       if (authStatus == AuthStatus.authenticated) {
@@ -146,6 +167,16 @@ GoRouter buildRouter(
                 path: Routes.home,
                 name: Routes.home,
                 builder: (context, state) => const DashboardScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            observers: [AnalyticsRouteObserver(analytics: analytics)],
+            routes: [
+              GoRoute(
+                path: Routes.budget,
+                name: Routes.budget,
+                builder: (context, state) => const BudgetScreen(),
               ),
             ],
           ),
@@ -316,6 +347,12 @@ GoRouter buildRouter(
         name: Routes.onboardingSync,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const WelcomeSyncScreen(),
+      ),
+      GoRoute(
+        path: Routes.welcome,
+        name: Routes.welcome,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const WelcomeScreen(),
       ),
       GoRoute(
         path: Routes.signup,

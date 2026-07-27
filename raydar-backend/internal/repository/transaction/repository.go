@@ -25,6 +25,9 @@ type Repository interface {
 	CountTransactionReview(ctx context.Context, userID string) (int, error)
 	SumByCurrency(ctx context.Context, userID string, from, to time.Time) (map[string]decimal.Decimal, error)
 	SumByCategoryAndCurrency(ctx context.Context, userID string, from, to time.Time) ([]domain.CategoryCurrencySum, error)
+	BaselineSpendByDay(ctx context.Context, userID string, months int, asOf time.Time) ([]domain.DayCurrencySum, error)
+	CurrentMonthSpendByDay(ctx context.Context, userID string, asOf time.Time) ([]domain.DayCurrencySum, error)
+	MonthsWithSpend(ctx context.Context, userID string, months int, asOf time.Time) (int, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -38,7 +41,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 const txnColumns = `
-	id, user_id, sender_configuration_id, template_id, email_message_id,
+	id, user_id, COALESCE(sender_configuration_id::text, '') AS sender_configuration_id, template_id, email_message_id,
 	COALESCE(corrected_amount, amount) AS amount, original_currency,
 	converted_amount, converted_currency, exchange_rate, exchange_rate_source, rate_timestamp,
 	raw_merchant_name, COALESCE(corrected_merchant, merchant_name) AS merchant_name, description,
@@ -341,4 +344,79 @@ func (r *pgRepository) SumByCategoryAndCurrency(ctx context.Context, userID stri
 		results = append(results, s)
 	}
 	return results, rows.Err()
+}
+
+// BaselineSpendByDay returns spend grouped by day-of-month, summed across the trailing
+// `months` complete months before asOf's month (the in-progress current month is excluded so
+// partial data doesn't skew the baseline). Day-of-month is computed in asOf's timezone.
+func (r *pgRepository) BaselineSpendByDay(ctx context.Context, userID string, months int, asOf time.Time) ([]domain.DayCurrencySum, error) {
+	start := monthStart(asOf)
+	return r.sumByDayOfMonth(ctx, userID, start.AddDate(0, -months, 0), start, asOf.Location().String())
+}
+
+// CurrentMonthSpendByDay returns the current month's spend grouped by day-of-month, in asOf's
+// timezone. Only elapsed days carry data.
+func (r *pgRepository) CurrentMonthSpendByDay(ctx context.Context, userID string, asOf time.Time) ([]domain.DayCurrencySum, error) {
+	start := monthStart(asOf)
+	return r.sumByDayOfMonth(ctx, userID, start, start.AddDate(0, 1, 0), asOf.Location().String())
+}
+
+// monthStart returns midnight on the first of asOf's month, in asOf's location.
+func monthStart(asOf time.Time) time.Time {
+	y, m, _ := asOf.Date()
+	return time.Date(y, m, 1, 0, 0, 0, 0, asOf.Location())
+}
+
+// sumByDayOfMonth backs BaselineSpendByDay and CurrentMonthSpendByDay.
+func (r *pgRepository) sumByDayOfMonth(ctx context.Context, userID string, from, to time.Time, tz string) ([]domain.DayCurrencySum, error) {
+	rows, err := database.From(ctx, r.db).Query(ctx, `
+		SELECT EXTRACT(DAY FROM transaction_date AT TIME ZONE $4::text)::int, original_currency, COALESCE(SUM(
+			CASE
+				WHEN transaction_type = 'reversal' THEN -COALESCE(corrected_amount, amount)
+				ELSE COALESCE(corrected_amount, amount)
+			END
+		), 0)
+		FROM transactions
+		WHERE user_id = $1
+		  AND transaction_date >= $2
+		  AND transaction_date < $3
+		  AND review_status != 'rejected'
+		  AND transaction_type IN ('debit', 'reversal')
+		GROUP BY EXTRACT(DAY FROM transaction_date AT TIME ZONE $4::text), original_currency`, userID, from, to, tz)
+	if err != nil {
+		return nil, fmt.Errorf("summing transactions by day and currency: %w", err)
+	}
+	defer rows.Close()
+
+	var results []domain.DayCurrencySum
+	for rows.Next() {
+		var s domain.DayCurrencySum
+		if err := rows.Scan(&s.Day, &s.Currency, &s.Total); err != nil {
+			return nil, fmt.Errorf("scanning day currency sum: %w", err)
+		}
+		results = append(results, s)
+	}
+	return results, rows.Err()
+}
+
+// MonthsWithSpend counts distinct calendar months, in asOf's timezone, with at least one
+// debit/reversal transaction in the trailing `months` complete months before asOf's month.
+// Used to detect when there isn't enough history yet to trust the baseline.
+func (r *pgRepository) MonthsWithSpend(ctx context.Context, userID string, months int, asOf time.Time) (int, error) {
+	start := monthStart(asOf)
+	tz := asOf.Location().String()
+	var count int
+	err := database.From(ctx, r.db).QueryRow(ctx, `
+		SELECT COUNT(DISTINCT date_trunc('month', transaction_date AT TIME ZONE $4::text))
+		FROM transactions
+		WHERE user_id = $1
+		  AND transaction_date >= $2
+		  AND transaction_date < $3
+		  AND review_status != 'rejected'
+		  AND transaction_type IN ('debit', 'reversal')`,
+		userID, start.AddDate(0, -months, 0), start, tz).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("counting months with spend: %w", err)
+	}
+	return count, nil
 }
