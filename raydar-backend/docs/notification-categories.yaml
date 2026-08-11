@@ -24,3 +24,6 @@ categories:
   - key: review_needed
     description: A transaction needs categorization/review. Emission deferred.
     default: {push: false, email: false, in_app: true}
+  - key: new_transactions
+    description: Background ingestion detected new transactions (clustered, capped at once/24h). No mobile toggle yet.
+    default: {push: true, email: true, in_app: true}

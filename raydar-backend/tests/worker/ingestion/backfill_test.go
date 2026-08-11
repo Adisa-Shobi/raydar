@@ -96,6 +96,9 @@ func (p *alertNotifProvider) List(_ context.Context, _, _ string, _ int) ([]noti
 	return nil, nil
 }
 func (p *alertNotifProvider) UnreadCount(_ context.Context, _ string) (int, error) { return 0, nil }
+func (p *alertNotifProvider) LastNotifiedAt(_ context.Context, _, _ string) (*time.Time, error) {
+	return nil, nil
+}
 func (p *alertNotifProvider) MarkRead(_ context.Context, _, _ string) error        { return nil }
 func (p *alertNotifProvider) MarkAllRead(_ context.Context, _ string) error        { return nil }
 func (p *alertNotifProvider) Archive(_ context.Context, _, _ string) error         { return nil }

@@ -27,11 +27,23 @@ import (
 // sentCount() counts queued push deliveries, lastSent() reflects the last inserted
 // notification, and dedup is enforced on dedup_key (seed() pre-marks one as sent).
 type mockNotificationProvider struct {
-	mu           sync.Mutex
-	seen         map[string]bool // dedup keys already inserted
-	lastInserted *notifrepo.InsertParams
-	queuedPush   int
-	nextID       int
+	mu             sync.Mutex
+	seen           map[string]bool // dedup keys already inserted
+	lastInserted   *notifrepo.InsertParams
+	lastDeliverAt  *time.Time // deliver_at of the last queued push delivery
+	queuedPush     int
+	nextID         int
+	lastNotifiedAt map[string]time.Time // category -> override for LastNotifiedAt
+}
+
+// setLastNotified seeds LastNotifiedAt(category) for frequency-cap tests.
+func (m *mockNotificationProvider) setLastNotified(category string, at time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lastNotifiedAt == nil {
+		m.lastNotifiedAt = make(map[string]time.Time)
+	}
+	m.lastNotifiedAt[category] = at
 }
 
 // --- notification.NotificationProvider (Send is unused: the worker isn't run) ---
@@ -67,11 +79,12 @@ func (m *mockNotificationProvider) InsertNotification(_ context.Context, p notif
 	return true, fmt.Sprintf("n%d", m.nextID), nil
 }
 
-func (m *mockNotificationProvider) InsertDelivery(_ context.Context, _, channel, status string, _ *time.Time) error {
+func (m *mockNotificationProvider) InsertDelivery(_ context.Context, _, channel, status string, deliverAt *time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if channel == domain.ChannelPush && status == notifrepo.StatusQueued {
 		m.queuedPush++
+		m.lastDeliverAt = deliverAt
 	}
 	return nil
 }
@@ -91,6 +104,15 @@ func (m *mockNotificationProvider) List(_ context.Context, _, _ string, _ int) (
 }
 func (m *mockNotificationProvider) UnreadCount(_ context.Context, _ string) (int, error) {
 	return 0, nil
+}
+func (m *mockNotificationProvider) LastNotifiedAt(_ context.Context, _, category string) (*time.Time, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.lastNotifiedAt[category]
+	if !ok {
+		return nil, nil
+	}
+	return &t, nil
 }
 func (m *mockNotificationProvider) MarkRead(_ context.Context, _, _ string) error { return nil }
 func (m *mockNotificationProvider) MarkAllRead(_ context.Context, _ string) error { return nil }

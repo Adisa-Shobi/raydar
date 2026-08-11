@@ -25,7 +25,15 @@ func TestNotificationCategoryDrift(t *testing.T) {
 		filepath.Join(root, "internal", "core", "database", "migrations", "000003_create_core_tables.up.sql"))
 
 	assertSameSet(t, "docs/notification-categories.yaml", yamlKeys, "Go domain.AllNotificationCategories", goKeys)
-	assertSameSet(t, "Go domain.AllNotificationCategories", goKeys, "migration 000003 default channels", migrationKeys)
+
+	// CategoryDefaultsAllOn categories have no migration JSON entry; ChannelsFor falls back to all-on instead.
+	var goKeysWithMigrationDefault []string
+	for _, k := range goKeys {
+		if !domain.CategoryDefaultsAllOn[k] {
+			goKeysWithMigrationDefault = append(goKeysWithMigrationDefault, k)
+		}
+	}
+	assertSameSet(t, "Go domain.AllNotificationCategories (excluding CategoryDefaultsAllOn)", goKeysWithMigrationDefault, "migration 000003 default channels", migrationKeys)
 
 	// Cross-stack check lands with PR2's Dart enum.
 	dartPath := filepath.Join(root, "raydar_mobile", "lib", "core", "models", "user_settings.dart")

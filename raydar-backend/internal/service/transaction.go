@@ -511,15 +511,8 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 	}
 }
 
-// NotifyScanComplete sends the single post-scan notification that replaces
-// the per-transaction alerts suppressed during a backfill scan (onboarding /
-// adding a new datasource): a light summary, not an alarm, since everything
-// it describes already happened. jobID makes the DedupKey stable per scan so
-// an asynq retry can't double-send.
-func (s *TransactionService) NotifyScanComplete(ctx context.Context, userID, jobID string, count int) {
-	if s.notificationSvc == nil {
-		return
-	}
+// dispatchNewTransactions is the shared "N transactions imported" push used by NotifyScanComplete and NotifyNewTransactions.
+func (s *TransactionService) dispatchNewTransactions(ctx context.Context, userID, category, title, eventType, dedupKey string, count int, deliverAt *time.Time) {
 	body := "No new transactions found."
 	if count > 0 {
 		noun := "transaction"
@@ -530,18 +523,89 @@ func (s *TransactionService) NotifyScanComplete(ctx context.Context, userID, job
 	}
 	if err := s.notificationSvc.Dispatch(ctx, domain.DispatchParams{
 		UserID:   userID,
-		Category: domain.CategoryUpdates,
-		Title:    "Scan complete",
+		Category: category,
+		Title:    title,
 		Body:     body,
 		Data: map[string]string{
-			"type":  "scan_complete",
+			"type":  eventType,
 			"count": strconv.Itoa(count),
 			"route": "/dashboard",
 		},
-		DedupKey: fmt.Sprintf("raydar:scan_complete:%s", jobID),
+		DedupKey:  dedupKey,
+		DeliverAt: deliverAt,
 	}); err != nil {
-		s.logger.WarnContext(ctx, "scan complete notification dispatch failed", "user_id", userID, "error", err)
+		s.logger.WarnContext(ctx, "new transactions notification dispatch failed", "user_id", userID, "category", category, "error", err)
 	}
+}
+
+// NotifyScanComplete sends the single post-scan notification that replaces
+// the per-transaction alerts suppressed during a backfill scan (onboarding /
+// adding a new datasource): a light summary, not an alarm, since everything
+// it describes already happened. jobID makes the DedupKey stable per scan so
+// an asynq retry can't double-send.
+func (s *TransactionService) NotifyScanComplete(ctx context.Context, userID, jobID string, count int) {
+	if s.notificationSvc == nil {
+		return
+	}
+	s.dispatchNewTransactions(ctx, userID, domain.CategoryUpdates, "Scan complete", "scan_complete",
+		fmt.Sprintf("raydar:scan_complete:%s", jobID), count, nil)
+}
+
+// newTransactionsCapWindow caps the background "new transactions" alert to at most one per user per window.
+const newTransactionsCapWindow = 24 * time.Hour
+
+// ponytail: fixed quiet-hours window + UTC fallback, not per-user configurable yet.
+const (
+	newTransactionsQuietStartHour = 22 // 10pm
+	newTransactionsQuietEndHour   = 7  // 7am
+)
+
+// newTransactionsQuietHoursDeliverAt returns the UTC delivery time if now (in loc) falls in quiet hours, else nil.
+func newTransactionsQuietHoursDeliverAt(now time.Time, loc *time.Location) *time.Time {
+	local := now.In(loc)
+	hour := local.Hour()
+	if hour < newTransactionsQuietStartHour && hour >= newTransactionsQuietEndHour {
+		return nil
+	}
+	next := time.Date(local.Year(), local.Month(), local.Day(), newTransactionsQuietEndHour, 0, 0, 0, loc)
+	if hour >= newTransactionsQuietStartHour {
+		next = next.AddDate(0, 0, 1)
+	}
+	at := next.UTC()
+	return &at
+}
+
+// NotifyNewTransactions is the capped, quiet-hours-aware alert for the background ingestion path.
+func (s *TransactionService) NotifyNewTransactions(ctx context.Context, userID string, count int) {
+	if s.notificationSvc == nil || count == 0 {
+		return
+	}
+	log := s.logger.With("user_id", userID)
+
+	lastSent, err := s.notificationSvc.LastNotifiedAt(ctx, userID, domain.CategoryNewTransactions)
+	if err != nil {
+		log.WarnContext(ctx, "failed to check new-transactions cap, skipping alert", "error", err)
+		return
+	}
+	now := time.Now()
+	if lastSent != nil && now.Sub(*lastSent) < newTransactionsCapWindow {
+		return
+	}
+
+	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+	if provErr != nil {
+		log.WarnContext(ctx, "failed to get user settings for new-transactions alert", "error", provErr)
+		return
+	}
+	loc, locErr := time.LoadLocation(settings.Timezone)
+	if locErr != nil {
+		loc = time.UTC
+	}
+	deliverAt := newTransactionsQuietHoursDeliverAt(now, loc)
+
+	dedupKey := fmt.Sprintf("raydar:new_transactions:%s:%s", userID, now.UTC().Format("2006-01-02"))
+	s.dispatchNewTransactions(ctx, userID, domain.CategoryNewTransactions, "New transactions", "new_transactions_detected",
+		dedupKey, count, deliverAt)
 }
 
 // InvalidateCurrentMonthSpend clears the cached current-month spending total

@@ -42,8 +42,18 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 	}
 	log = log.With("user_id", userID)
 
-	if err := s.processJobLocked(ctx, log, job, userID, opts); err != nil {
+	processed, err := s.processJobLocked(ctx, log, job, userID, opts)
+	if err != nil {
 		return err
+	}
+
+	if s.txnSvc != nil {
+		if err := s.runAsUserIfPool(ctx, userID, func(c context.Context) error {
+			s.txnSvc.NotifyNewTransactions(c, userID, processed)
+			return nil
+		}); err != nil {
+			log.WarnContext(ctx, "new transactions notification failed to open tx", "error", err)
+		}
 	}
 
 	// Submission scan gets its own tx: a submission-side error can't roll back
@@ -67,11 +77,11 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 // in one ambient transaction would just leave that connection open and idle
 // for the entire batch (every Gmail fetch and AI parse call) on top of the
 // per-message ones.
-func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Job, userID string, opts *domain.ProcessOptions) error {
+func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Job, userID string, opts *domain.ProcessOptions) (int, error) {
 	p, err := s.providers.Get(job.ProviderName)
 	if err != nil {
 		log.ErrorContext(ctx, "unknown provider in job", "error", err)
-		return nil
+		return 0, nil
 	}
 
 	var tokenSource *TokenSource
@@ -110,7 +120,7 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		return nil
 	})
 	if prepErr != nil {
-		return prepErr
+		return 0, prepErr
 	}
 
 	maxMessages := maxMessagesPerFetch
@@ -122,18 +132,18 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 	// no sender configs. Advances last_sync only when it actually runs.
 	query := buildSenderQuery(p, addresses, afterEpoch)
 	if query == "" {
-		return nil
+		return 0, nil
 	}
 
 	syncPoint := time.Now()
 	token, err := tokenSource.Token(ctx, false)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	messages, provErr := p.ListMessages(ctx, token, query, maxMessages)
 	if provErr != nil {
 		log.ErrorContext(ctx, "failed to list messages", "error", provErr)
-		return fmt.Errorf("list messages: %s", provErr)
+		return 0, fmt.Errorf("list messages: %s", provErr)
 	}
 
 	processed, procErr := s.processMessages(ctx, log, userID, p, tokenSource, messages, configByEmail, nil, true)
@@ -143,7 +153,7 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 	if procErr != nil {
 		// Transient failure (e.g. ml-worker unavailable): don't advance last_sync,
 		// so the next attempt re-lists these same messages instead of skipping them.
-		return procErr
+		return 0, procErr
 	}
 
 	if err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
@@ -152,7 +162,7 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		log.ErrorContext(ctx, "failed to update last sync", "error", err)
 	}
 
-	return nil
+	return processed, nil
 }
 
 // scanSubmissions catches forwarded sample emails for a user with a live
