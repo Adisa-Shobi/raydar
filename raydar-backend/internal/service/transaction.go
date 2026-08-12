@@ -571,11 +571,17 @@ const (
 	newTransactionsQuietEndHour   = 7  // 7am
 )
 
+// inQuietHours reports whether hour falls in the quiet window, which wraps
+// past midnight (22:00 -> 07:00).
+func inQuietHours(hour int) bool {
+	return hour >= newTransactionsQuietStartHour || hour < newTransactionsQuietEndHour
+}
+
 // newTransactionsQuietHoursDeliverAt returns the UTC delivery time if now (in loc) falls in quiet hours, else nil.
 func newTransactionsQuietHoursDeliverAt(now time.Time, loc *time.Location) *time.Time {
 	local := now.In(loc)
 	hour := local.Hour()
-	if hour < newTransactionsQuietStartHour && hour >= newTransactionsQuietEndHour {
+	if !inQuietHours(hour) {
 		return nil
 	}
 	next := time.Date(local.Year(), local.Month(), local.Day(), newTransactionsQuietEndHour, 0, 0, 0, loc)
