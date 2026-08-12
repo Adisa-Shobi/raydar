@@ -57,8 +57,8 @@ func (p *alertNotifProvider) sentCount() int {
 	return p.sent
 }
 
-func (p *alertNotifProvider) Name() string                                     { return "mock" }
-func (p *alertNotifProvider) SupportsType(_ domain.NotificationType) bool      { return true }
+func (p *alertNotifProvider) Name() string                                { return "mock" }
+func (p *alertNotifProvider) SupportsType(_ domain.NotificationType) bool { return true }
 func (p *alertNotifProvider) Send(_ context.Context, _ domain.Notification) (*domain.DeliveryReceipt, *domain.ProviderError) {
 	return &domain.DeliveryReceipt{ReceiptID: "msg-1", Provider: "mock", SentAt: time.Now()}, nil
 }
@@ -96,9 +96,12 @@ func (p *alertNotifProvider) List(_ context.Context, _, _ string, _ int) ([]noti
 	return nil, nil
 }
 func (p *alertNotifProvider) UnreadCount(_ context.Context, _ string) (int, error) { return 0, nil }
-func (p *alertNotifProvider) MarkRead(_ context.Context, _, _ string) error        { return nil }
-func (p *alertNotifProvider) MarkAllRead(_ context.Context, _ string) error        { return nil }
-func (p *alertNotifProvider) Archive(_ context.Context, _, _ string) error         { return nil }
+func (p *alertNotifProvider) LastNotifiedAt(_ context.Context, _, _ string) (*time.Time, error) {
+	return nil, nil
+}
+func (p *alertNotifProvider) MarkRead(_ context.Context, _, _ string) error { return nil }
+func (p *alertNotifProvider) MarkAllRead(_ context.Context, _ string) error { return nil }
+func (p *alertNotifProvider) Archive(_ context.Context, _, _ string) error  { return nil }
 
 // alertUserRepo supplies fixed settings: base currency KES (matches the
 // mpesa fixture's parsed currency, so convertToBase short-circuits without
@@ -143,6 +146,9 @@ func (r *alertUserRepo) Reactivate(_ context.Context, _ string) error           
 func (r *alertUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
 	return nil, nil
 }
+func (r *alertUserRepo) ListActiveTimezones(_ context.Context) ([]userRepo.UserTimezone, error) {
+	return nil, nil
+}
 
 func newAlertTxnSvc(prov *alertNotifProvider) *service.TransactionService {
 	return newAlertTxnSvcWithTracker(prov, nil)
@@ -159,8 +165,8 @@ func newAlertTxnSvcWithTracker(prov *alertNotifProvider, tracker service.Spendin
 // deleteTrackingSpendingTracker only needs to prove InvalidateCurrentMonthSpend
 // reached the tracker's Delete — Add/Get/Set aren't exercised by that path.
 type deleteTrackingSpendingTracker struct {
-	mu       sync.Mutex
-	deletes  int
+	mu      sync.Mutex
+	deletes int
 }
 
 func (t *deleteTrackingSpendingTracker) Add(_ context.Context, _, _, _ string, _ decimal.Decimal, _ int32) (decimal.Decimal, error) {
@@ -306,5 +312,75 @@ func TestNewScanProcessor_DispatchesCompletionAndInvalidatesCache(t *testing.T) 
 	}
 	if got := tracker.deleteCount(); got != 1 {
 		t.Errorf("expected 1 spend-cache invalidation, got %d", got)
+	}
+}
+
+// alwaysExistsTransactionRepo makes every message look already-imported, so
+// processMessages's exists-check short-circuits before Create is ever called.
+type alwaysExistsTransactionRepo struct {
+	mockTransactionRepo
+}
+
+func (r *alwaysExistsTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _ string) (bool, error) {
+	return true, nil
+}
+
+// TestProcessJob_AllMessagesAlreadyExist_NoNewTransactionsAlert guards finding
+// #2: SyncOverlapSeconds deliberately re-lists some already-imported mail on
+// every routine poll. A poll where every message already exists must import
+// zero and dispatch no "new transactions" alert, not just avoid double-storing.
+func TestProcessJob_AllMessagesAlreadyExist_NoNewTransactionsAlert(t *testing.T) {
+	prov := &alertNotifProvider{}
+	txnSvc := newAlertTxnSvc(prov)
+
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	tplID := "tpl-1"
+	tplRepo := &mockTemplateRepo{
+		templates: map[string]*domain.ParsingTemplate{
+			tplID: {ID: tplID, ParsingRules: mpesaParsingRules(t)},
+		},
+	}
+	tplSvc := service.NewTemplateService(tplRepo, discardLogger())
+
+	emailProv := &emailprov.Fake{
+		Messages: []domain.EmailMessage{
+			{MessageID: "msg-1", From: "mpesa@safaricom.co.ke"},
+			{MessageID: "msg-2", From: "mpesa@safaricom.co.ke"},
+		},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			return &domain.EmailMessage{
+				MessageID: id, From: "mpesa@safaricom.co.ke",
+				Body: "Ksh200.00 sent to ALICE on 5/3/26",
+			}, nil
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	senderRepo := &mockSenderRepo{
+		configs: []domain.SenderConfiguration{{
+			ID: "sc-1", EmailPattern: "mpesa@safaricom.co.ke", TemplateID: &tplID,
+		}},
+	}
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo, senderRepo, &alwaysExistsTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, txnSvc, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+
+	// NotifyNewTransactions dispatches inline within ProcessJob (no detached
+	// goroutine involved), so no polling needed here.
+	if got := prov.sentCount(); got != 0 {
+		t.Errorf("expected 0 notifications when every message already existed, got %d", got)
 	}
 }

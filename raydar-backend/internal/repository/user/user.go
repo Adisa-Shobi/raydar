@@ -48,6 +48,14 @@ type Repository interface {
 	// cutoff. The caller is responsible for revoking OAuth grants per user
 	// and then issuing the hard-delete via the raw pool.
 	PurgeDeletedBefore(ctx context.Context, cutoff time.Time) ([]string, error)
+	// ListActiveTimezones returns (id, timezone) for every non-deleted user, for batch jobs like the weekly digest.
+	ListActiveTimezones(ctx context.Context) ([]UserTimezone, error)
+}
+
+// UserTimezone is a minimal (id, timezone) pair for batch scans over all active users.
+type UserTimezone struct {
+	UserID   string
+	Timezone string
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -303,7 +311,7 @@ func (r *pgRepository) Reactivate(ctx context.Context, userID string) error {
 }
 
 func (r *pgRepository) PurgeDeletedBefore(ctx context.Context, cutoff time.Time) ([]string, error) {
-	rows, err := r.db.Query(ctx,
+	rows, err := database.From(ctx, r.db).Query(ctx,
 		`SELECT id FROM users WHERE deleted_at < $1`, cutoff)
 	if err != nil {
 		return nil, fmt.Errorf("querying users for purge: %w", err)
@@ -322,4 +330,26 @@ func (r *pgRepository) PurgeDeletedBefore(ctx context.Context, cutoff time.Time)
 		return nil, fmt.Errorf("iterating purge users: %w", err)
 	}
 	return ids, nil
+}
+
+func (r *pgRepository) ListActiveTimezones(ctx context.Context) ([]UserTimezone, error) {
+	rows, err := database.From(ctx, r.db).Query(ctx,
+		`SELECT id, timezone FROM users WHERE deleted_at IS NULL`)
+	if err != nil {
+		return nil, fmt.Errorf("querying active user timezones: %w", err)
+	}
+	defer rows.Close()
+
+	var users []UserTimezone
+	for rows.Next() {
+		var u UserTimezone
+		if err := rows.Scan(&u.UserID, &u.Timezone); err != nil {
+			return nil, fmt.Errorf("scanning user timezone: %w", err)
+		}
+		users = append(users, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating active user timezones: %w", err)
+	}
+	return users, nil
 }

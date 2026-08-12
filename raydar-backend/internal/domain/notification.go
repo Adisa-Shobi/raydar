@@ -40,6 +40,7 @@ const (
 	CategoryTrial            = "trial"
 	CategoryWeeklyBrief      = "weekly_brief"
 	CategoryReviewNeeded     = "review_needed"
+	CategoryNewTransactions  = "new_transactions"
 
 	// Transactional categories bypass user preferences (no toggle, always send).
 	CategoryTemplateLive     = "template_live"
@@ -66,12 +67,19 @@ var AllNotificationCategories = []string{
 	CategoryTrial,
 	CategoryWeeklyBrief,
 	CategoryReviewNeeded,
+	CategoryNewTransactions,
 }
 
-// CategoryDefaultsAllOn lists categories that default to push+email+in_app for
-// users who have no stored preference for them (unlike the standard in_app-only
+// CategoryChannelDefaults maps categories to a fallback channel set for users
+// who have no stored preference for them (instead of the standard in_app-only
 // fallback). Add new "we really want you to see this" categories here.
-var CategoryDefaultsAllOn = map[string]bool{}
+//
+// new_transactions has no mobile toggle yet, so this is its only route to users
+// (see the drift test exemption). Email is off: it's a capped, event-driven
+// nudge, not digest content, and there's no per-channel opt-out for it yet.
+var CategoryChannelDefaults = map[string]ChannelPrefs{
+	CategoryNewTransactions: {Push: true, InApp: true},
+}
 
 // CategoryBypassesPrefs reports whether a category ignores the preference matrix
 // (critical and transactional categories always send on all channels).

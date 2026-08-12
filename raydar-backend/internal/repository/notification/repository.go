@@ -7,10 +7,12 @@ package notification
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shobi/raydar-backend/internal/core/database"
@@ -74,6 +76,8 @@ type Repository interface {
 	// Inbox reads (user-scoped via RLS). cursor is an opaque httputil cursor;
 	// List returns up to limit+1 rows so the caller can detect a next page.
 	List(ctx context.Context, userID, cursor string, limit int) ([]Item, error)
+	// LastNotifiedAt returns created_at of the user's most recent notification in category, or nil.
+	LastNotifiedAt(ctx context.Context, userID, category string) (*time.Time, error)
 	UnreadCount(ctx context.Context, userID string) (int, error)
 	MarkRead(ctx context.Context, userID, id string) error
 	MarkAllRead(ctx context.Context, userID string) error
@@ -278,6 +282,25 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 		out = append(out, it)
 	}
 	return out, rows.Err()
+}
+
+// LastNotifiedAt is served by idx_notifications_user_category_recent
+// (migration 000017): (user_id, category, created_at DESC).
+func (r *pgRepository) LastNotifiedAt(ctx context.Context, userID, category string) (*time.Time, error) {
+	var t time.Time
+	err := database.From(ctx, r.db).QueryRow(ctx, `
+		SELECT created_at FROM notifications
+		WHERE user_id = $1 AND category = $2
+		ORDER BY created_at DESC
+		LIMIT 1`,
+		userID, category).Scan(&t)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("looking up last notified: %w", err)
+	}
+	return &t, nil
 }
 
 func (r *pgRepository) UnreadCount(ctx context.Context, userID string) (int, error) {

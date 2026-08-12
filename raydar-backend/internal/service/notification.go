@@ -305,6 +305,11 @@ func (s *NotificationService) UnreadCount(ctx context.Context, userID string) (i
 	return s.repo.UnreadCount(ctx, userID)
 }
 
+// LastNotifiedAt returns when userID was last sent a notification in category, or nil if never.
+func (s *NotificationService) LastNotifiedAt(ctx context.Context, userID, category string) (*time.Time, error) {
+	return s.repo.LastNotifiedAt(ctx, userID, category)
+}
+
 func (s *NotificationService) MarkRead(ctx context.Context, userID, id string) error {
 	return s.repo.MarkRead(ctx, userID, id)
 }
