@@ -42,14 +42,16 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 	}
 	log = log.With("user_id", userID)
 
-	processed, err := s.processJobLocked(ctx, log, job, userID, opts)
+	_, imported, err := s.processJobLocked(ctx, log, job, userID, opts)
 	if err != nil {
 		return err
 	}
 
-	if s.txnSvc != nil {
+	// imported (not processed) so a re-list of already-imported mail inside the
+	// sync overlap window doesn't push a spurious "new transactions" alert.
+	if s.txnSvc != nil && imported > 0 {
 		if err := s.runAsUserIfPool(ctx, userID, func(c context.Context) error {
-			s.txnSvc.NotifyNewTransactions(c, userID, processed)
+			s.txnSvc.NotifyNewTransactions(c, userID, imported)
 			return nil
 		}); err != nil {
 			log.WarnContext(ctx, "new transactions notification failed to open tx", "error", err)
@@ -77,11 +79,13 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 // in one ambient transaction would just leave that connection open and idle
 // for the entire batch (every Gmail fetch and AI parse call) on top of the
 // per-message ones.
-func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Job, userID string, opts *domain.ProcessOptions) (int, error) {
+// processJobLocked returns (processed, imported, error) — see processMessages
+// for what the two counts mean.
+func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Job, userID string, opts *domain.ProcessOptions) (processed, imported int, err error) {
 	p, err := s.providers.Get(job.ProviderName)
 	if err != nil {
 		log.ErrorContext(ctx, "unknown provider in job", "error", err)
-		return 0, nil
+		return 0, 0, nil
 	}
 
 	var tokenSource *TokenSource
@@ -120,7 +124,7 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		return nil
 	})
 	if prepErr != nil {
-		return 0, prepErr
+		return 0, 0, prepErr
 	}
 
 	maxMessages := maxMessagesPerFetch
@@ -132,28 +136,28 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 	// no sender configs. Advances last_sync only when it actually runs.
 	query := buildSenderQuery(p, addresses, afterEpoch)
 	if query == "" {
-		return 0, nil
+		return 0, 0, nil
 	}
 
 	syncPoint := time.Now()
 	token, err := tokenSource.Token(ctx, false)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	messages, provErr := p.ListMessages(ctx, token, query, maxMessages)
 	if provErr != nil {
 		log.ErrorContext(ctx, "failed to list messages", "error", provErr)
-		return 0, fmt.Errorf("list messages: %s", provErr)
+		return 0, 0, fmt.Errorf("list messages: %s", provErr)
 	}
 
-	processed, procErr := s.processMessages(ctx, log, userID, p, tokenSource, messages, configByEmail, nil, true)
+	processed, imported, procErr := s.processMessages(ctx, log, userID, p, tokenSource, messages, configByEmail, nil, true)
 	log.InfoContext(ctx, "ingestion batch complete",
-		"listed", len(messages), "processed", processed)
+		"listed", len(messages), "processed", processed, "imported", imported)
 
 	if procErr != nil {
 		// Transient failure (e.g. ml-worker unavailable): don't advance last_sync,
 		// so the next attempt re-lists these same messages instead of skipping them.
-		return 0, procErr
+		return 0, 0, procErr
 	}
 
 	if err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
@@ -162,7 +166,7 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		log.ErrorContext(ctx, "failed to update last sync", "error", err)
 	}
 
-	return processed, nil
+	return processed, imported, nil
 }
 
 // scanSubmissions catches forwarded sample emails for a user with a live
@@ -291,6 +295,12 @@ func isRetryable(err error) bool {
 // sharing the caller's batch-wide tx: a DB error on one message must not abort
 // Postgres's transaction for every message after it, nor get silently
 // discarded when the batch's eventual Commit no-ops into a rollback.
+//
+// Returns processed (messages that shouldn't be re-listed next sync — already
+// existed, or newly imported) and imported (messages that actually became a
+// new transaction). A re-list of already-processed mail within the sync
+// overlap window advances processed without moving imported, which is what
+// callers alerting on "new" activity (e.g. NotifyNewTransactions) must use.
 func (s *Service) processMessages(
 	ctx context.Context,
 	log *slog.Logger,
@@ -301,17 +311,30 @@ func (s *Service) processMessages(
 	configByEmail map[string]domain.SenderConfiguration,
 	onMessageProcessed func(created bool),
 	dispatchAlerts bool,
-) (int, error) {
-	var processed int
+) (processed, imported int, err error) {
 	var firstRetryErr error
 	templateCache := make(map[string]*domain.ParsingTemplate)
 
 	canUseAI := s.accessGate != nil && s.accessGate.CanAccess(ctx, userID, access.PlusAi)
 
 	rls.RunEachInTx(ctx, s.pool, userID, messages, func(ctx context.Context, stub domain.EmailMessage) error {
+		exists, existsErr := s.transactionRepo.ExistsByEmailMessageID(ctx, userID, stub.MessageID)
+		if existsErr != nil {
+			return fmt.Errorf("check transaction existence: %w", existsErr)
+		}
+		if exists {
+			log.DebugContext(ctx, "transaction already exists, skipping fetch and parse", "message_id", stub.MessageID)
+			processed++
+			if onMessageProcessed != nil {
+				onMessageProcessed(true)
+			}
+			return nil
+		}
+
 		created, err := s.processOneMessage(ctx, log, userID, p, tokenSource, stub, configByEmail, templateCache, canUseAI, dispatchAlerts)
 		if created {
 			processed++
+			imported++
 		}
 		if onMessageProcessed != nil {
 			onMessageProcessed(created)
@@ -324,13 +347,14 @@ func (s *Service) processMessages(
 		}
 	})
 
-	return processed, firstRetryErr
+	return processed, imported, firstRetryErr
 }
 
-// processOneMessage handles a single message stub within its own RLS transaction
-// (see processMessages). created is true when the message should count toward the
-// batch's processed total (already existed, or a transaction was created for it).
-// A returned error rolls back only this message's transaction.
+// processOneMessage fetches, parses, and persists a single message stub within
+// its own RLS transaction (see processMessages; the exists-check that used to
+// live here now runs in the caller's loop, so every call here is a genuine
+// import attempt). created is true when a transaction was written for it. A
+// returned error rolls back only this message's transaction.
 func (s *Service) processOneMessage(
 	ctx context.Context,
 	log *slog.Logger,
@@ -343,16 +367,6 @@ func (s *Service) processOneMessage(
 	canUseAI bool,
 	dispatchAlerts bool,
 ) (created bool, err error) {
-	// Short-circuit: skip fetching and parsing if already in DB
-	exists, err := s.transactionRepo.ExistsByEmailMessageID(ctx, userID, stub.MessageID)
-	if err != nil {
-		return false, fmt.Errorf("check transaction existence: %w", err)
-	}
-	if exists {
-		log.DebugContext(ctx, "transaction already exists, skipping fetch and parse", "message_id", stub.MessageID)
-		return true, nil // Treat as processed so we don't stall
-	}
-
 	token, err := tokenSource.Token(ctx, false)
 	if err != nil {
 		log.ErrorContext(ctx, "failed to get access token", "error", err)
