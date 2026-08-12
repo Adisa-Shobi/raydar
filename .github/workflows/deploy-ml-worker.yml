@@ -2,25 +2,44 @@ name: Deploy Raydar ML Worker
 
 on:
   push:
-    branches: [ main, staging ]
+    branches: [ main ]
     paths: ['ml-worker/**']
+  workflow_dispatch:  # re-run manually to resync the Modal secret after a token rotation
 
 jobs:
-  build-and-push:
+  deploy:
     runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "Linux"]') || 'ubuntu-latest' }}
+    defaults:
+      run:
+        working-directory: ml-worker
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Install doctl
-        uses: digitalocean/action-doctl@v2
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v3
         with:
-          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+          enable-cache: true
+          cache-dependency-glob: "ml-worker/uv.lock"
 
-      - name: Build and push to DOCR
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Doppler CLI
+        uses: dopplerhq/cli-action@v4
+
+      - name: Sync ML worker secret into Modal
         run: |
-          doctl registry login --expiry-seconds 600
-          IMAGE=registry.digitalocean.com/${{ secrets.APP_NAME }}-registry/${{ secrets.APP_NAME }}-ml-worker
-          docker build -t $IMAGE:${GITHUB_SHA::7} -t $IMAGE:latest ./ml-worker
-          docker push $IMAGE:${GITHUB_SHA::7}
-          docker push $IMAGE:latest
+          TOKEN=$(doppler secrets get ML_WORKER_SECRET_TOKEN --plain)
+          echo "::add-mask::$TOKEN"
+          uv run --frozen --only-group dev modal secret create raydar-ml-worker ML_WORKER_SECRET_TOKEN="$TOKEN" --force
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+
+      - name: Deploy to Modal
+        run: uv run --frozen --only-group dev modal deploy modal_app.py
