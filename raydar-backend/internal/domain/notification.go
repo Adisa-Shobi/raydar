@@ -70,13 +70,15 @@ var AllNotificationCategories = []string{
 	CategoryNewTransactions,
 }
 
-// CategoryDefaultsAllOn lists categories that default to push+email+in_app for
-// users who have no stored preference for them (unlike the standard in_app-only
+// CategoryChannelDefaults maps categories to a fallback channel set for users
+// who have no stored preference for them (instead of the standard in_app-only
 // fallback). Add new "we really want you to see this" categories here.
 //
-// new_transactions has no mobile toggle yet, so this is its only route to users (see the drift test exemption).
-var CategoryDefaultsAllOn = map[string]bool{
-	CategoryNewTransactions: true,
+// new_transactions has no mobile toggle yet, so this is its only route to users
+// (see the drift test exemption). Email is off: it's a capped, event-driven
+// nudge, not digest content, and there's no per-channel opt-out for it yet.
+var CategoryChannelDefaults = map[string]ChannelPrefs{
+	CategoryNewTransactions: {Push: true, InApp: true},
 }
 
 // CategoryBypassesPrefs reports whether a category ignores the preference matrix

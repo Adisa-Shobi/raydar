@@ -57,8 +57,8 @@ func (p *alertNotifProvider) sentCount() int {
 	return p.sent
 }
 
-func (p *alertNotifProvider) Name() string                                     { return "mock" }
-func (p *alertNotifProvider) SupportsType(_ domain.NotificationType) bool      { return true }
+func (p *alertNotifProvider) Name() string                                { return "mock" }
+func (p *alertNotifProvider) SupportsType(_ domain.NotificationType) bool { return true }
 func (p *alertNotifProvider) Send(_ context.Context, _ domain.Notification) (*domain.DeliveryReceipt, *domain.ProviderError) {
 	return &domain.DeliveryReceipt{ReceiptID: "msg-1", Provider: "mock", SentAt: time.Now()}, nil
 }
@@ -99,9 +99,9 @@ func (p *alertNotifProvider) UnreadCount(_ context.Context, _ string) (int, erro
 func (p *alertNotifProvider) LastNotifiedAt(_ context.Context, _, _ string) (*time.Time, error) {
 	return nil, nil
 }
-func (p *alertNotifProvider) MarkRead(_ context.Context, _, _ string) error        { return nil }
-func (p *alertNotifProvider) MarkAllRead(_ context.Context, _ string) error        { return nil }
-func (p *alertNotifProvider) Archive(_ context.Context, _, _ string) error         { return nil }
+func (p *alertNotifProvider) MarkRead(_ context.Context, _, _ string) error { return nil }
+func (p *alertNotifProvider) MarkAllRead(_ context.Context, _ string) error { return nil }
+func (p *alertNotifProvider) Archive(_ context.Context, _, _ string) error  { return nil }
 
 // alertUserRepo supplies fixed settings: base currency KES (matches the
 // mpesa fixture's parsed currency, so convertToBase short-circuits without
@@ -146,6 +146,9 @@ func (r *alertUserRepo) Reactivate(_ context.Context, _ string) error           
 func (r *alertUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
 	return nil, nil
 }
+func (r *alertUserRepo) ListActiveTimezones(_ context.Context) ([]userRepo.UserTimezone, error) {
+	return nil, nil
+}
 
 func newAlertTxnSvc(prov *alertNotifProvider) *service.TransactionService {
 	return newAlertTxnSvcWithTracker(prov, nil)
@@ -162,8 +165,8 @@ func newAlertTxnSvcWithTracker(prov *alertNotifProvider, tracker service.Spendin
 // deleteTrackingSpendingTracker only needs to prove InvalidateCurrentMonthSpend
 // reached the tracker's Delete — Add/Get/Set aren't exercised by that path.
 type deleteTrackingSpendingTracker struct {
-	mu       sync.Mutex
-	deletes  int
+	mu      sync.Mutex
+	deletes int
 }
 
 func (t *deleteTrackingSpendingTracker) Add(_ context.Context, _, _, _ string, _ decimal.Decimal, _ int32) (decimal.Decimal, error) {

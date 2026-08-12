@@ -29,14 +29,14 @@ type NotificationPreferences struct {
 }
 
 // ChannelsFor returns the channels enabled for a category. If the user has no
-// stored preference for a category, defaults to all-on for categories in
-// CategoryDefaultsAllOn, or in_app-only otherwise.
+// stored preference for a category, falls back to CategoryChannelDefaults, or
+// in_app-only otherwise.
 func (p NotificationPreferences) ChannelsFor(category string) ChannelPrefs {
 	if c, ok := p.Channels[category]; ok {
 		return c
 	}
-	if CategoryDefaultsAllOn[category] {
-		return ChannelPrefs{Push: true, Email: true, InApp: true}
+	if c, ok := CategoryChannelDefaults[category]; ok {
+		return c
 	}
 	return ChannelPrefs{InApp: true}
 }

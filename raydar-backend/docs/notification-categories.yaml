@@ -19,11 +19,11 @@ categories:
     description: Plus free-trial lifecycle (e.g. expiry). Emission deferred.
     default: {push: true, email: true, in_app: true}
   - key: weekly_brief
-    description: Weekly spending summary. Emission deferred.
-    default: {push: false, email: true, in_app: true}
+    description: Weekly spending summary, sent at each user's local Sunday-evening slot.
+    default: {push: true, email: false, in_app: true}
   - key: review_needed
     description: A transaction needs categorization/review. Emission deferred.
     default: {push: false, email: false, in_app: true}
   - key: new_transactions
     description: Background ingestion detected new transactions (clustered, capped at once/24h). No mobile toggle yet.
-    default: {push: true, email: true, in_app: true}
+    default: {push: true, email: false, in_app: true}

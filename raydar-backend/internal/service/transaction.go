@@ -511,6 +511,17 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 	}
 }
 
+// WeeklySpendingSummary sums a user's spending by currency over [from, to), reopening an RLS tx for background callers.
+func (s *TransactionService) WeeklySpendingSummary(ctx context.Context, userID string, from, to time.Time) (map[string]decimal.Decimal, error) {
+	var sums map[string]decimal.Decimal
+	err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
+		var sumErr error
+		sums, sumErr = s.repo.SumByCurrency(ctx, userID, from, to)
+		return sumErr
+	})
+	return sums, err
+}
+
 // dispatchNewTransactions is the shared "N transactions imported" push used by NotifyScanComplete and NotifyNewTransactions.
 func (s *TransactionService) dispatchNewTransactions(ctx context.Context, userID, category, title, eventType, dedupKey string, count int, deliverAt *time.Time) {
 	body := "No new transactions found."

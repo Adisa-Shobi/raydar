@@ -259,6 +259,9 @@ func (r *notifMockUserRepo) Reactivate(_ context.Context, _ string) error { retu
 func (r *notifMockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
 	return nil, nil
 }
+func (r *notifMockUserRepo) ListActiveTimezones(_ context.Context) ([]userRepo.UserTimezone, error) {
+	return nil, nil
+}
 
 // --- Mock TransactionRepo ---
 

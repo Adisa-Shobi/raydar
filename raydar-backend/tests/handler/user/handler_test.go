@@ -98,6 +98,9 @@ func (m *mockUserRepo) Reactivate(_ context.Context, _ string) error { return ni
 func (m *mockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
 	return nil, nil
 }
+func (m *mockUserRepo) ListActiveTimezones(_ context.Context) ([]userRepo.UserTimezone, error) {
+	return nil, nil
+}
 
 var _ userRepo.Repository = (*mockUserRepo)(nil)
 

@@ -67,6 +67,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/worker/job"
 	notificationWorkerPkg "github.com/shobi/raydar-backend/internal/worker/notification"
 	submissioncleanup "github.com/shobi/raydar-backend/internal/worker/submissioncleanup"
+	"github.com/shobi/raydar-backend/internal/worker/weeklybrief"
 
 	"github.com/shobi/raydar-backend/internal/middleware/pubsubauth"
 )
@@ -85,6 +86,7 @@ type Server struct {
 	notificationWorker      *notificationWorkerPkg.Worker
 	accountPurgeWorker      *accountpurge.Worker
 	submissionCleanupWorker *submissioncleanup.Worker
+	weeklyBriefWorker       *weeklybrief.Worker
 	config                  *Deps
 	logger                  *slog.Logger
 }
@@ -116,6 +118,7 @@ func New(deps Deps) (*Server, error) {
 	sharedRenderer := mailerPkg.NewRenderer(deps.Config.Server.DeepLinkDomain)
 
 	var authH *authHandler.Handler
+	var uRepo userRepo.Repository
 	var uSettingsSvc *service.UserSettingsService
 	var accountSvc *service.AccountService
 	var accountPurgeWorker *accountpurge.Worker
@@ -159,7 +162,7 @@ func New(deps Deps) (*Server, error) {
 		authH.RegisterRoutes(api, pwResetRL, authRL)
 
 		// --- User settings + account deletion ---
-		uRepo := userRepo.NewPgRepository(deps.Pool)
+		uRepo = userRepo.NewPgRepository(deps.Pool)
 		uSettingsSvc = service.NewUserSettingsService(uRepo, deps.Logger)
 
 		deletionRL := rl.Build("account_deletion", cfg.DeletionLimit, cfg.DeletionWindow,
@@ -220,6 +223,7 @@ func New(deps Deps) (*Server, error) {
 	var submRepo templatesubmissionRepo.Repository
 	var submissionCleanupWorker *submissioncleanup.Worker
 	var txnSvc *service.TransactionService
+	var weeklyBriefWorker *weeklybrief.Worker
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
 		if err != nil {
@@ -331,6 +335,9 @@ func New(deps Deps) (*Server, error) {
 		mRepo := merchantRepo.NewPgRepository(deps.Pool)
 		txnCurRepo := currencyRepo.NewPgRepository(deps.Pool)
 		txnSvc = service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Pool, deps.Logger)
+		if notificationSvc != nil {
+			weeklyBriefWorker = weeklybrief.NewWorker(uRepo, txnSvc, notificationSvc, deps.Logger)
+		}
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		dashboardHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		budgetGate := featureGate(
@@ -429,10 +436,9 @@ func New(deps Deps) (*Server, error) {
 	if authH != nil {
 		entRepo := plusentitlementRepo.NewPgRepository(deps.Pool)
 		billingEventRepo := billingwebhookeventRepo.NewPgRepository(deps.Pool)
-		billingUserRepo := userRepo.NewPgRepository(deps.Pool)
 		rcClient := revenuecat.NewHTTPClient(deps.Config.RevenueCat.APIBaseURL, deps.Config.RevenueCat.SecretAPIKey)
 
-		billingSvc = service.NewBillingService(entRepo, billingEventRepo, billingUserRepo, rcClient, deps.Config.RevenueCat, deps.Pool, notificationSvc, deps.Logger)
+		billingSvc = service.NewBillingService(entRepo, billingEventRepo, uRepo, rcClient, deps.Config.RevenueCat, deps.Pool, notificationSvc, deps.Logger)
 		if txnSvc != nil {
 			accessGate := access.NewAccessGate(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger)
 			txnSvc.WithAccessGate(accessGate)
@@ -488,6 +494,7 @@ func New(deps Deps) (*Server, error) {
 		notificationWorker:      notificationWorker,
 		accountPurgeWorker:      accountPurgeWorker,
 		submissionCleanupWorker: submissionCleanupWorker,
+		weeklyBriefWorker:       weeklyBriefWorker,
 		config:                  &deps,
 		logger:                  deps.Logger,
 	}, nil
@@ -501,6 +508,9 @@ func (s *Server) StartBackgroundJobs(ctx context.Context) {
 	}
 	if s.notificationWorker != nil {
 		go s.notificationWorker.Run(ctx)
+	}
+	if s.weeklyBriefWorker != nil {
+		go s.weeklyBriefWorker.Run(ctx)
 	}
 	if s.asynqServer != nil {
 		if err := s.asynqServer.Start(s.asynqMux); err != nil {
