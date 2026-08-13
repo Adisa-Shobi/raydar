@@ -117,3 +117,20 @@ variable "ml_worker_url" {
     error_message = "ml_worker_url must be https:// -- the ML_WORKER_SECRET_TOKEN is sent as a plain header over this URL."
   }
 }
+
+variable "ghcr_repository" {
+  description = "GHCR image path, lowercase. Must match the IMAGE built in .github/workflows/deploy.yml"
+  type        = string
+  default     = "adisa-shobi/stash/raydar-api"
+}
+
+variable "ghcr_credentials" {
+  description = "GHCR pull credentials as \"username:token\"; token needs read:packages"
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[^:]+:.+$", var.ghcr_credentials))
+    error_message = "ghcr_credentials must be \"username:token\"."
+  }
+}
