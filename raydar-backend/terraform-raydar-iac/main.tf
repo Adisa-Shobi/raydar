@@ -12,10 +12,8 @@ resource "random_password" "cf_origin_token" {
 # --- DIGITALOCEAN APP PLATFORM ---
 resource "digitalocean_app" "raydar_api" {
   lifecycle {
-    # DO re-encrypts registry_credentials server-side, so it never matches the
-    # plaintext we send -- ignore it here to avoid a spurious redeploy on every
-    # apply. Rotating the PAT means updating it in the DO console, not here.
-    ignore_changes = [spec[0].service[0].image[0].registry_credentials]
+    # Terraform bootstraps the image; CI owns it after that. Change it in the DO console.
+    ignore_changes = [spec[0].service[0].image]
   }
 
   spec {
