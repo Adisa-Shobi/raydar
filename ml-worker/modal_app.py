@@ -1,7 +1,7 @@
 """Modal deployment for ml-worker.
 
-    uv run modal serve modal_app.py    # hot-reload dev loop
-    uv run modal deploy modal_app.py   # persistent deployment
+    uv run modal serve modal_app.py::stub    # hot-reload dev loop
+    uv run modal deploy modal_app.py::stub   # persistent deployment
 
 The Modal secret ("raydar-ml-worker") is kept in sync by CI, not created by
 hand -- see .github/workflows/deploy-ml-worker.yml.
