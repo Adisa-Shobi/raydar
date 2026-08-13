@@ -11,7 +11,12 @@ resource "random_password" "cf_origin_token" {
 
 # --- DIGITALOCEAN APP PLATFORM ---
 resource "digitalocean_app" "raydar_api" {
-  depends_on = [digitalocean_container_registry.raydar]
+  lifecycle {
+    # DO re-encrypts registry_credentials server-side, so it never matches the
+    # plaintext we send -- ignore it here to avoid a spurious redeploy on every
+    # apply. Rotating the PAT means updating it in the DO console, not here.
+    ignore_changes = [spec[0].service[0].image[0].registry_credentials]
+  }
 
   spec {
     name   = "${var.app_name}-${var.environment}"
@@ -35,13 +40,11 @@ resource "digitalocean_app" "raydar_api" {
       }
 
       image {
-        registry_type = "DOCR"
-        repository    = var.app_name
-        tag           = "latest"
-
-        deploy_on_push {
-          enabled = true
-        }
+        registry_type        = "GHCR"
+        registry             = var.ghcr_owner
+        repository           = var.ghcr_repository
+        tag                  = "latest"
+        registry_credentials = var.ghcr_credentials
       }
 
       health_check {
