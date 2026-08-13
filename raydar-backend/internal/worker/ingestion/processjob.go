@@ -326,7 +326,7 @@ func (s *Service) processMessages(
 			log.DebugContext(ctx, "transaction already exists, skipping fetch and parse", "message_id", stub.MessageID)
 			processed++
 			if onMessageProcessed != nil {
-				onMessageProcessed(true)
+				onMessageProcessed(false)
 			}
 			return nil
 		}
