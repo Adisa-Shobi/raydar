@@ -136,8 +136,8 @@ func (s *Service) processWork(ctx context.Context, userID string, syncPoint time
 	}
 
 	// messagesAttempted drives progress-percentage granularity (every message
-	// counts); transactionsCreated is the actual result count returned to
-	// callers, matching what "processed" has always meant here.
+	// counts); transactionsCreated counts only new transactions, since callers
+	// report it as "Imported N".
 	var messagesAttempted int
 	var transactionsCreated int
 	var firstRetryErr error
