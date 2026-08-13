@@ -12,12 +12,10 @@ resource "random_password" "cf_origin_token" {
 # --- DIGITALOCEAN APP PLATFORM ---
 resource "digitalocean_app" "raydar_api" {
   lifecycle {
-    # CI pins the digest per deploy; DO re-encrypts credentials server-side.
-    # Registry and repository stay Terraform-managed.
+    # CI pins the digest per deploy; registry and repository stay Terraform-managed.
     ignore_changes = [
       spec[0].service[0].image[0].tag,
       spec[0].service[0].image[0].digest,
-      spec[0].service[0].image[0].registry_credentials,
     ]
   }
 
