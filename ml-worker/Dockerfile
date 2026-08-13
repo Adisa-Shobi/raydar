@@ -23,19 +23,27 @@ RUN useradd -m -u 1001 appuser && \
 USER appuser
 
 # Copy dependency files first to leverage Docker layer caching
-COPY --chown=appuser:appuser pyproject.toml uv.lock ./
+# Numeric uid:gid, not appuser:appuser -- Modal's builder doesn't resolve named users.
+COPY --chown=1001:1001 pyproject.toml uv.lock ./
 
 # Install dependencies using uv sync --frozen and clear cache
 RUN uv sync --frozen --no-dev --no-cache
 
 # Copy application source code
-COPY --chown=appuser:appuser app/ ./app/
-COPY --chown=appuser:appuser scripts/ ./scripts/
-COPY --chown=appuser:appuser logging_config.json ./
+COPY --chown=1001:1001 app/ ./app/
+COPY --chown=1001:1001 scripts/ ./scripts/
+COPY --chown=1001:1001 logging_config.json ./
 
+# Activate the venv directly instead of via `uv run`, which re-syncs (and
+# re-checks the network) on every invocation -- including every cold start.
+ENV PATH="/app/.venv/bin:$PATH"
+ENV PYTHONPATH=/app
+
+# Bake the model into the image so cold starts don't hit HuggingFace.
+RUN python scripts/download_model.py
 
 # Expose the port matching the spike tests
 EXPOSE 8763
 
 # Run the FastAPI application using uvicorn
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8763", "--log-config", "logging_config.json"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8763", "--log-config", "logging_config.json"]

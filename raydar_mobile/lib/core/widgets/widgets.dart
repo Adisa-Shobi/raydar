@@ -12,6 +12,7 @@ export 'bottom_nav_bar.dart';
 export 'section_label.dart';
 export 'app_text_field.dart';
 export 'confirmation_sheet.dart';
+export 'connect_primer_sheet.dart';
 export 'connected_accounts_list.dart';
 export 'copyable.dart';
 export 'currency_selector.dart';

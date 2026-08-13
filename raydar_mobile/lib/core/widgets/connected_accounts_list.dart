@@ -6,6 +6,7 @@ import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/app_button.dart';
 import 'package:raydar_mobile/core/widgets/app_network_image.dart';
+import 'package:raydar_mobile/core/widgets/connect_primer_sheet.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 class ConnectedAccountsList extends StatelessWidget {
@@ -55,14 +56,14 @@ class ConnectedAccountsList extends StatelessWidget {
         children: [
           for (int i = 0; i < items.length; i++) ...[
             if (i > 0) AppSpacing.verticalMd,
-            _buildCard(items[i]),
+            _buildCard(context, items[i]),
           ],
         ],
       ),
     );
   }
 
-  Widget _buildCard(EmailProvider provider) {
+  Widget _buildCard(BuildContext context, EmailProvider provider) {
     final connected = connectedProviders
         .where((c) => c.provider == (provider.oauthProvider ?? provider.code))
         .firstOrNull;
@@ -86,7 +87,12 @@ class ConnectedAccountsList extends StatelessWidget {
       action = AppButton(
         label: 'Connect',
         variant: AppButtonVariant.filled,
-        onPressed: isLoading ? null : () => onConnect(provider.code),
+        onPressed: isLoading
+            ? null
+            : () async {
+                final proceed = await maybeShowConnectPrimer(context, provider);
+                if (proceed && context.mounted) onConnect(provider.code);
+              },
         isLoading: isThisLoading,
       );
     }

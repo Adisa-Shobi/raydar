@@ -6,6 +6,9 @@ class AnalyticsEvents {
   static const String signupCompleted = 'Signup_Completed';
   static const String emailProviderConnected = 'Email_Provider_Connected';
   static const String paywallViewed = 'Paywall_Viewed';
+  static const String connectPrimerShown = 'Connect_Primer_Shown';
+  static const String connectPrimerContinued = 'Connect_Primer_Continued';
+  static const String connectPrimerDismissed = 'Connect_Primer_Dismissed';
 }
 
 class AnalyticsParams {

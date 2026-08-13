@@ -74,7 +74,7 @@ type mockUserRepo struct {
 
 func (m *mockUserRepo) FindByEmail(_ context.Context, _ string) (*user.User, error) { return nil, nil }
 func (m *mockUserRepo) FindByID(_ context.Context, _ string) (*user.User, error)    { return nil, nil }
-func (m *mockUserRepo) Insert(_ context.Context, _, _, _ string) (string, error)      { return "", nil }
+func (m *mockUserRepo) Insert(_ context.Context, _, _, _ string) (string, error)    { return "", nil }
 func (m *mockUserRepo) InsertSocialUser(_ context.Context, _, _, _, _ string) (string, error) {
 	return "", nil
 }
@@ -90,6 +90,9 @@ func (m *mockUserRepo) UpdateSettings(_ context.Context, _ string, _ domain.Upda
 func (m *mockUserRepo) SoftDelete(_ context.Context, _ string) error { return nil }
 func (m *mockUserRepo) Reactivate(_ context.Context, _ string) error { return nil }
 func (m *mockUserRepo) PurgeDeletedBefore(_ context.Context, _ time.Time) ([]string, error) {
+	return nil, nil
+}
+func (m *mockUserRepo) ListActiveTimezones(_ context.Context) ([]user.UserTimezone, error) {
 	return nil, nil
 }
 
