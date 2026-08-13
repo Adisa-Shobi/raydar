@@ -20,10 +20,20 @@ func NewScanProcessor(svc *Service, logger *slog.Logger) job.ProcessFunc {
 			lookbackDays = days
 		}
 
-		logger.InfoContext(ctx, "processing scan task", "job_id", st.JobID, "user_id", st.UserID)
+		var senderIDs []string
+		if raw, ok := st.Metadata["sender_ids"].([]any); ok {
+			senderIDs = make([]string, 0, len(raw))
+			for _, v := range raw {
+				if id, ok := v.(string); ok {
+					senderIDs = append(senderIDs, id)
+				}
+			}
+		}
+
+		logger.InfoContext(ctx, "processing scan task", "job_id", st.JobID, "user_id", st.UserID, "sender_ids", senderIDs)
 
 		afterEpoch := time.Now().Add(-time.Duration(lookbackDays) * 24 * time.Hour).Unix()
-		count, err := svc.RunScan(ctx, st.UserID, afterEpoch, progress)
+		count, err := svc.RunScan(ctx, st.UserID, afterEpoch, senderIDs, progress)
 
 		if err != nil {
 			return err

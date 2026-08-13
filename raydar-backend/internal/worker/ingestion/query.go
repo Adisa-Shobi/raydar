@@ -37,6 +37,25 @@ func buildSubmissionQuery(p email.EmailProvider, afterEpoch int64) string {
 	return subjectQ + fmt.Sprintf(" after:%d", afterEpoch)
 }
 
+// filterConfigsByID narrows configs to the given sender IDs; empty senderIDs
+// is a no-op (every active sender).
+func filterConfigsByID(configs []domain.SenderConfiguration, senderIDs []string) []domain.SenderConfiguration {
+	if len(senderIDs) == 0 {
+		return configs
+	}
+	want := make(map[string]struct{}, len(senderIDs))
+	for _, id := range senderIDs {
+		want[id] = struct{}{}
+	}
+	filtered := make([]domain.SenderConfiguration, 0, len(configs))
+	for _, cfg := range configs {
+		if _, ok := want[cfg.ID]; ok {
+			filtered = append(filtered, cfg)
+		}
+	}
+	return filtered
+}
+
 // buildConfigMap indexes sender configurations by lowercased email pattern and
 // returns the map alongside a slice of the raw email patterns for query building.
 func buildConfigMap(configs []domain.SenderConfiguration) (map[string]domain.SenderConfiguration, []string) {

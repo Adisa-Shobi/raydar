@@ -84,7 +84,7 @@ class AddSenderCubit extends Cubit<AddSenderState> {
     emit(state.copyWith(status: AddSenderStatus.submitting));
 
     try {
-      await _repository.createSender(
+      final sender = await _repository.createSender(
         providerName: state.providerName.trim(),
         emailProvider: SenderRepository.defaultEmailProvider,
         emailPattern: state.emailPattern.trim(),
@@ -96,6 +96,7 @@ class AddSenderCubit extends Cubit<AddSenderState> {
       if (triggerScanOnSuccess) {
         final jobId = await _jobRepository.startScan(
           lookbackDays: JobRepository.onboardingLookbackDays,
+          senderIds: [sender.id],
         );
         if (isClosed) return;
 

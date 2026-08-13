@@ -317,7 +317,41 @@ func (s *Service) processMessages(
 
 	canUseAI := s.accessGate != nil && s.accessGate.CanAccess(ctx, userID, access.PlusAi)
 
-	rls.RunEachInTx(ctx, s.pool, userID, messages, func(ctx context.Context, stub domain.EmailMessage) error {
+	// One batch query flags already-imported/permanently-failed messages so
+	// re-scans skip the Gmail fetch + ML call. ExistsByEmailMessageID below
+	// stays the authoritative check, guarding against a concurrent scan.
+	ids := make([]string, len(messages))
+	for i, m := range messages {
+		ids[i] = m.MessageID
+	}
+	alreadyImported, batchErr := s.transactionRepo.ExistingEmailMessageIDs(ctx, userID, ids)
+	if batchErr != nil {
+		log.WarnContext(ctx, "batch exists check failed, falling back to per-message checks", "error", batchErr)
+	}
+	var permanentlyFailed map[string]struct{}
+	if s.failureRepo != nil {
+		var pfErr error
+		permanentlyFailed, pfErr = s.failureRepo.PermanentlyFailedMessageIDs(ctx, ids, maxTransientAttempts)
+		if pfErr != nil {
+			log.WarnContext(ctx, "batch permanent-failure check failed, skipping pre-filter", "error", pfErr)
+		}
+	}
+
+	toProcess := make([]domain.EmailMessage, 0, len(messages))
+	for _, stub := range messages {
+		_, wasImported := alreadyImported[stub.MessageID]
+		_, wasFailed := permanentlyFailed[stub.MessageID]
+		if wasImported || wasFailed {
+			processed++
+			if onMessageProcessed != nil {
+				onMessageProcessed(false)
+			}
+			continue
+		}
+		toProcess = append(toProcess, stub)
+	}
+
+	rls.RunEachInTx(ctx, s.pool, userID, toProcess, func(ctx context.Context, stub domain.EmailMessage) error {
 		exists, existsErr := s.transactionRepo.ExistsByEmailMessageID(ctx, userID, stub.MessageID)
 		if existsErr != nil {
 			return fmt.Errorf("check transaction existence: %w", existsErr)
