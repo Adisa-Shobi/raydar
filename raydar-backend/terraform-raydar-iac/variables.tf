@@ -33,7 +33,7 @@ variable "doppler_api_token" {
 variable "doppler_project" {
   description = "Doppler project name"
   type        = string
-  default = "raydar-backend"
+  default     = "raydar-backend"
 }
 
 variable "doppler_config" {
@@ -107,4 +107,13 @@ variable "logtail_token" {
   description = "The Source Token for Better Stack (Logtail) log forwarding"
   type        = string
   sensitive   = true
+}
+
+variable "ml_worker_url" {
+  description = "Modal deployment URL for ml-worker (from `modal deploy` output, e.g. https://<workspace>--raydar-ml-worker-mlworker-serve.modal.run)"
+  type        = string
+  validation {
+    condition     = startswith(var.ml_worker_url, "https://")
+    error_message = "ml_worker_url must be https:// -- the ML_WORKER_SECRET_TOKEN is sent as a plain header over this URL."
+  }
 }

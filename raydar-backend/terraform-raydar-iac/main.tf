@@ -55,48 +55,6 @@ resource "digitalocean_app" "raydar_api" {
       }
     }
 
-    service {
-      name               = "ml-worker"
-      http_port          = 8763
-      instance_count     = 1
-      instance_size_slug = "apps-s-2vcpu-4gb" # ML inference requires more RAM
-
-      log_destination {
-        name = "betterstack-logs"
-        logtail {
-          token = var.logtail_token
-        }
-      }
-
-      image {
-        registry_type = "DOCR"
-        repository    = "${var.app_name}-ml-worker"
-        tag           = "latest"
-
-        deploy_on_push {
-          enabled = true
-        }
-      }
-
-      health_check {
-        http_path             = "/health"
-        initial_delay_seconds = 120
-        period_seconds        = 30
-        timeout_seconds       = 10
-        failure_threshold     = 5
-      }
-
-      env {
-        key   = "ML_WORKER_SECRET_TOKEN"
-        value = random_password.ml_worker_token.result
-        type  = "SECRET"
-      }
-      env {
-        key   = "GLINER_MODEL"
-        value = "fastino/gliner2-base-v1"
-      }
-    }
-
     ingress {
       rule {
         component {
@@ -105,17 +63,6 @@ resource "digitalocean_app" "raydar_api" {
         match {
           path {
             prefix = "/"
-          }
-        }
-      }
-      rule {
-        component {
-          name                 = "ml-worker"
-          preserve_path_prefix = false
-        }
-        match {
-          path {
-            prefix = "/ml"
           }
         }
       }
@@ -132,7 +79,7 @@ resource "doppler_secret" "ml_worker_url" {
   project = var.doppler_project
   config  = var.doppler_config
   name    = "ML_WORKER_URL"
-  value   = "http://ml-worker:8763"
+  value   = var.ml_worker_url
 }
 
 resource "doppler_secret" "ml_worker_secret_token" {
