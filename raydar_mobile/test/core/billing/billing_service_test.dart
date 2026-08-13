@@ -22,9 +22,9 @@ void main() {
       expect(service.logOut(), completes);
     });
 
-    test('getOfferings() throws a BillingException', () {
+    test('getCurrentOffering() throws a BillingException', () {
       expect(
-        service.getOfferings(),
+        service.getCurrentOffering(),
         throwsA(
           isA<BillingException>().having(
             (e) => e.code,

@@ -13,8 +13,6 @@ import 'package:raydar_mobile/features/plus/cubit/plus_paywall_state.dart';
 
 import '../../../helpers/mocks.dart';
 
-class _MockOfferings extends Mock implements Offerings {}
-
 class _MockOffering extends Mock implements Offering {}
 
 class _MockPackage extends Mock implements Package {}
@@ -55,13 +53,11 @@ Package _package({
   return pkg;
 }
 
-Offerings _offerings({Package? monthly, Package? annual}) {
+Offering _offering({Package? monthly, Package? annual}) {
   final offering = _MockOffering();
   when(() => offering.monthly).thenReturn(monthly);
   when(() => offering.annual).thenReturn(annual);
-  final offerings = _MockOfferings();
-  when(() => offerings.current).thenReturn(offering);
-  return offerings;
+  return offering;
 }
 
 CustomerInfo _customerInfo({required bool active}) {
@@ -105,8 +101,8 @@ void main() {
 
   void stubOfferings({Package? m, Package? a, bool eligible = true}) {
     when(
-      () => billing.getOfferings(),
-    ).thenAnswer((_) async => _offerings(monthly: m, annual: a));
+      () => billing.getCurrentOffering(),
+    ).thenAnswer((_) async => _offering(monthly: m, annual: a));
     when(
       () => billing.isEligibleForIntroOffer(any()),
     ).thenAnswer((_) async => eligible);
@@ -231,9 +227,9 @@ void main() {
     );
 
     blocTest<PlusPaywallCubit, PlusPaywallState>(
-      'emits noOfferings when getOfferings throws BillingException',
+      'emits noOfferings when getCurrentOffering throws BillingException',
       setUp: () {
-        when(() => billing.getOfferings()).thenThrow(
+        when(() => billing.getCurrentOffering()).thenThrow(
           const BillingException(code: 'storeProblemError', message: 'x'),
         );
       },
@@ -254,8 +250,8 @@ void main() {
       'tracks intro eligibility per plan, not a single cached bool',
       () async {
         when(
-          () => billing.getOfferings(),
-        ).thenAnswer((_) async => _offerings(monthly: monthly, annual: annual));
+          () => billing.getCurrentOffering(),
+        ).thenAnswer((_) async => _offering(monthly: monthly, annual: annual));
         // Annual trial already used; monthly still eligible.
         when(
           () => billing.isEligibleForIntroOffer(r'prod_$29.00'),
