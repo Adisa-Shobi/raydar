@@ -115,10 +115,14 @@ func (w *Worker) sendDigest(ctx context.Context, userID string, local time.Time)
 	return true
 }
 
-// digestWindow returns the rolling 7-day spending window ending at local, so
-// consecutive weeks tile with no gap and no overlap.
+// digestWindow returns the 7-day window ending at this week's Sunday digest
+// slot. Anchored to the slot rather than the tick, so a late or restarted
+// tick still produces windows that tile exactly.
+// ponytail: a fully missed Sunday still loses that week; persisting the last
+// window end per user is the upgrade path.
 func digestWindow(local time.Time) (from, to time.Time) {
-	return local.AddDate(0, 0, -7), local
+	to = time.Date(local.Year(), local.Month(), local.Day(), digestHour, 0, 0, 0, local.Location())
+	return to.AddDate(0, 0, -7), to
 }
 
 // digestBody renders the spending summary line for a digest notification.

@@ -34,18 +34,55 @@ func TestDigestWindow(t *testing.T) {
 	local := time.Date(2026, 8, 9, 18, 0, 0, 0, time.UTC)
 	from, to := digestWindow(local)
 
+	wantSlot := time.Date(2026, 8, 9, 18, 0, 0, 0, time.UTC)
 	wantFrom := time.Date(2026, 8, 2, 18, 0, 0, 0, time.UTC)
 	if !from.Equal(wantFrom) {
 		t.Errorf("from = %v, want %v", from, wantFrom)
 	}
-	if !to.Equal(local) {
-		t.Errorf("to = %v, want %v", to, local)
+	if !to.Equal(wantSlot) {
+		t.Errorf("to = %v, want %v", to, wantSlot)
 	}
 
 	nextWeek := local.AddDate(0, 0, 7)
 	nextFrom, _ := digestWindow(nextWeek)
 	if !nextFrom.Equal(to) {
 		t.Errorf("next window's from = %v, want it to tile exactly with this window's to = %v", nextFrom, to)
+	}
+}
+
+// TestDigestWindow_ImmuneToDispatchJitter guards against the window drifting
+// with when the tick actually fired -- a late tick (process restart, a slow
+// scan) must still produce the same window as an on-time one, so consecutive
+// weeks tile exactly instead of gapping or double-counting.
+func TestDigestWindow_ImmuneToDispatchJitter(t *testing.T) {
+	onTime := time.Date(2026, 8, 9, 18, 0, 0, 0, time.UTC)
+	late := time.Date(2026, 8, 9, 21, 30, 0, 0, time.UTC)
+
+	fromOnTime, toOnTime := digestWindow(onTime)
+	fromLate, toLate := digestWindow(late)
+
+	if !fromOnTime.Equal(fromLate) || !toOnTime.Equal(toLate) {
+		t.Errorf("digestWindow(on-time) = [%v, %v), digestWindow(late) = [%v, %v); want equal",
+			fromOnTime, toOnTime, fromLate, toLate)
+	}
+}
+
+// TestDigestWindow_TilesAcrossDST checks the DST-crossing week still tiles
+// exactly in a zone that observes it, even though it spans 167h of real time.
+func TestDigestWindow_TilesAcrossDST(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Skipf("tzdata unavailable: %v", err)
+	}
+
+	// BST began 2026-03-29, so this pair of Sundays straddles the switch.
+	before := time.Date(2026, 3, 22, 18, 0, 0, 0, loc)
+	after := time.Date(2026, 3, 29, 18, 0, 0, 0, loc)
+
+	_, toBefore := digestWindow(before)
+	fromAfter, _ := digestWindow(after)
+	if !fromAfter.Equal(toBefore) {
+		t.Errorf("window across DST didn't tile: prior week's to = %v, next week's from = %v", toBefore, fromAfter)
 	}
 }
 
