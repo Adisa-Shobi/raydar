@@ -42,4 +42,4 @@ jobs:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
 
       - name: Deploy to Modal
-        run: uv run --frozen --only-group dev modal deploy modal_app.py
+        run: uv run --frozen --only-group dev modal deploy modal_app.py::stub
