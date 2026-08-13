@@ -118,10 +118,16 @@ variable "ml_worker_url" {
   }
 }
 
-variable "ghcr_repository" {
-  description = "GHCR image path, lowercase. Must match the IMAGE built in .github/workflows/deploy.yml"
+variable "ghcr_owner" {
+  description = "GitHub owner that owns the package, lowercase. This is the registry 'name' -- not the ghcr.io hostname, which DO prepends itself."
   type        = string
-  default     = "adisa-shobi/stash/raydar-api"
+  default     = "adisa-shobi"
+}
+
+variable "ghcr_repository" {
+  description = "Image path under ghcr_owner, lowercase. Together these must equal the IMAGE built in .github/workflows/deploy.yml"
+  type        = string
+  default     = "stash/raydar-api"
 }
 
 variable "ghcr_credentials" {

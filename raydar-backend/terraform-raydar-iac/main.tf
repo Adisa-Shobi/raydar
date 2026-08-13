@@ -41,7 +41,7 @@ resource "digitalocean_app" "raydar_api" {
 
       image {
         registry_type        = "GHCR"
-        registry             = "ghcr.io"
+        registry             = var.ghcr_owner
         repository           = var.ghcr_repository
         tag                  = "latest"
         registry_credentials = var.ghcr_credentials
