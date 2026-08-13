@@ -91,6 +91,10 @@ func (r *mockTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _ str
 	return false, nil
 }
 
+func (r *mockTransactionRepo) ExistingEmailMessageIDs(_ context.Context, _ string, _ []string) (map[string]struct{}, error) {
+	return nil, nil
+}
+
 func (r *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }
@@ -153,6 +157,30 @@ func (r *fakeFailureRepo) CountByMessage(_ context.Context, emailMessageID, erro
 		}
 	}
 	return count, nil
+}
+
+func (r *fakeFailureRepo) PermanentlyFailedMessageIDs(_ context.Context, ids []string, minFailures int) (map[string]struct{}, error) {
+	want := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		want[id] = struct{}{}
+	}
+	counts := make(map[string]int)
+	for _, f := range r.inserted {
+		if f.ErrorType == "transient" {
+			continue
+		}
+		if _, ok := want[f.EmailMessageID]; !ok {
+			continue
+		}
+		counts[f.EmailMessageID]++
+	}
+	failed := make(map[string]struct{})
+	for id, count := range counts {
+		if count >= minFailures {
+			failed[id] = struct{}{}
+		}
+	}
+	return failed, nil
 }
 
 var _ parsingfailure.Repository = (*fakeFailureRepo)(nil)
@@ -995,6 +1023,10 @@ func (r *conflictTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _
 	return false, nil
 }
 
+func (r *conflictTransactionRepo) ExistingEmailMessageIDs(_ context.Context, _ string, _ []string) (map[string]struct{}, error) {
+	return nil, nil
+}
+
 func (r *conflictTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }
@@ -1520,7 +1552,7 @@ func TestProcessUserScan_NeverScansSubmissionSubject(t *testing.T) {
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
 	).WithSubmissions(&recordingSubmissionIngester{activeIntent: true}, service.ExtractSubmissionToken)
 
-	if _, err := svc.RunScan(context.Background(), "user-1", 0, nil); err != nil {
+	if _, err := svc.RunScan(context.Background(), "user-1", 0, nil, nil); err != nil {
 		t.Fatalf("RunScan: %v", err)
 	}
 	if anyQueryContains(emailProv.CapturedQueries(), "subject:RDR") {

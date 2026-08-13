@@ -14,12 +14,14 @@ import 'package:raydar_mobile/core/utils/app_logger.dart';
 /// Without an injected API key, lifecycle methods noop (mirrors
 /// `FeatureFlagsService`) while SDK-backed methods throw [BillingException].
 class BillingService {
-  BillingService({String? iosApiKey, String? androidApiKey})
+  BillingService({String? iosApiKey, String? androidApiKey, String? offeringId})
     : _iosApiKey = iosApiKey ?? AppConfig.revenueCatIosApiKey,
-      _androidApiKey = androidApiKey ?? AppConfig.revenueCatAndroidApiKey;
+      _androidApiKey = androidApiKey ?? AppConfig.revenueCatAndroidApiKey,
+      _offeringId = offeringId ?? AppConfig.revenueCatOfferingId;
 
   final String _iosApiKey;
   final String _androidApiKey;
+  final String _offeringId;
 
   static const _unavailable = BillingException(
     code: 'billingUnavailable',
@@ -87,10 +89,19 @@ class BillingService {
     }
   }
 
-  Future<Offerings> getOfferings() async {
+  /// Falls back to the dashboard's current offering if unset or not found.
+  Future<Offering?> getCurrentOffering() async {
     if (!_hasKey) throw _unavailable;
     try {
-      return await Purchases.getOfferings();
+      final offerings = await Purchases.getOfferings();
+      if (_offeringId.isEmpty) return offerings.current;
+      final configured = offerings.all[_offeringId];
+      if (configured == null) {
+        AppLogger.warning(
+          'Billing: offering "$_offeringId" not found, using current',
+        );
+      }
+      return configured ?? offerings.current;
     } on PlatformException catch (e) {
       throw BillingException.fromRevenueCat(e);
     }

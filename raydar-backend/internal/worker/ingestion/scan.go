@@ -24,7 +24,7 @@ type accountWork struct {
 //
 // RLS: ctx is expected to already carry a user-scoped tx (the HTTP middleware
 // for onboarding mounted it); runAsUserIfPool reuses it.
-func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, progress func(progress int, metadata map[string]any)) (int, error) {
+func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, senderIDs []string, progress func(progress int, metadata map[string]any)) (int, error) {
 	log := s.logger.With("user_id", userID)
 
 	var total int
@@ -87,6 +87,7 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 				continue
 			}
 
+			configs = filterConfigsByID(configs, senderIDs)
 			configByEmail, addresses := buildConfigMap(configs)
 			// Onboarding imports transactions only — never RDR- (worker's job).
 			query := buildSenderQuery(p, addresses, afterEpoch)

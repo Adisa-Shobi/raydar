@@ -55,8 +55,7 @@ class PlusPaywallCubit extends Cubit<PlusPaywallState> {
   Future<void> load() async {
     emit(state.copyWith(status: PlusPaywallStatus.loading));
     try {
-      final offerings = await _billing.getOfferings();
-      final current = offerings.current;
+      final current = await _billing.getCurrentOffering();
       final monthly = current?.monthly;
       final annual = current?.annual;
       if (monthly == null && annual == null) {

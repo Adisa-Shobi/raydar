@@ -41,4 +41,9 @@ class AppConfig {
   static const String revenueCatAndroidApiKey = String.fromEnvironment(
     'REVENUECAT_ANDROID_API_KEY',
   );
+
+  // RevenueCat offering lookup key (e.g. "prod"). Empty ⇒ dashboard current.
+  static const String revenueCatOfferingId = String.fromEnvironment(
+    'REVENUECAT_OFFERING_ID',
+  );
 }

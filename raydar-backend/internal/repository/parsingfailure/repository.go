@@ -38,6 +38,10 @@ type Repository interface {
 	// recorded for a message, so callers can cap retries on a message that
 	// fails the same way every attempt.
 	CountByMessage(ctx context.Context, emailMessageID, errorType string) (int, error)
+	// PermanentlyFailedMessageIDs returns the subset of ids with at least
+	// minFailures non-transient failures recorded, so a batch of messages can
+	// be filtered before spending a fetch + ML call on ones known to be duds.
+	PermanentlyFailedMessageIDs(ctx context.Context, ids []string, minFailures int) (map[string]struct{}, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -73,6 +77,33 @@ func (r *pgRepository) CountByMessage(ctx context.Context, emailMessageID, error
 		return 0, fmt.Errorf("counting parsing failures for message: %w", err)
 	}
 	return count, nil
+}
+
+func (r *pgRepository) PermanentlyFailedMessageIDs(ctx context.Context, ids []string, minFailures int) (map[string]struct{}, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := database.From(ctx, r.db).Query(ctx, `
+		SELECT email_message_id FROM parsing_failures
+		WHERE email_message_id = ANY($1) AND error_type <> $2
+		GROUP BY email_message_id
+		HAVING COUNT(*) >= $3`,
+		ids, "transient", minFailures,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("querying permanently failed messages: %w", err)
+	}
+	defer rows.Close()
+
+	failed := make(map[string]struct{})
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scanning permanently failed message id: %w", err)
+		}
+		failed[id] = struct{}{}
+	}
+	return failed, rows.Err()
 }
 
 func (r *pgRepository) StatsForTemplate(ctx context.Context, templateID string) (Stats, error) {

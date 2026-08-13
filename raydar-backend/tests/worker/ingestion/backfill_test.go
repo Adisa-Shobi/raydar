@@ -243,7 +243,7 @@ func TestRunScan_SuppressesPerTransactionAlerts(t *testing.T) {
 	txnSvc := newAlertTxnSvc(prov)
 	svc, _ := mpesaScanFixture(t, txnSvc)
 
-	total, err := svc.RunScan(context.Background(), "user-1", 0, nil)
+	total, err := svc.RunScan(context.Background(), "user-1", 0, nil, nil)
 	if err != nil {
 		t.Fatalf("RunScan: %v", err)
 	}

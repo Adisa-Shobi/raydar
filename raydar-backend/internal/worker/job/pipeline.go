@@ -28,9 +28,13 @@ type JobSpec struct {
 }
 
 const (
-	TypeScan      = "onboarding:scan"
-	QueueCritical = "critical"
-	QueueDefault  = "default"
+	TypeScan = "onboarding:scan"
+	// TypeSenderScan is scoped to specific sender IDs. Separate from TypeScan
+	// so its active-job lock (keyed on userID+Type) doesn't collide with a
+	// concurrently running full scan.
+	TypeSenderScan = "sender:scan"
+	QueueCritical  = "critical"
+	QueueDefault   = "default"
 	// QueueMLWorker isolates jobs that call the ml-worker sidecar (which
 	// serializes inference behind a single lock in one process) so their
 	// concurrency can be capped independently of other job types.

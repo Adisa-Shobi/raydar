@@ -181,7 +181,7 @@ func TestRunScan_OneAccountFailingTransientlyDoesNotRollBackAnother(t *testing.T
 		&fakeFailureRepo{}, &mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, nil, discardLogger(),
 	).WithAI(gate, txnParser)
 
-	_, err = svc.RunScan(context.Background(), userID.String(), 0, nil)
+	_, err = svc.RunScan(context.Background(), userID.String(), 0, nil, nil)
 	if err == nil {
 		t.Fatalf("expected RunScan to surface the microsoft account's retryable failure")
 	}

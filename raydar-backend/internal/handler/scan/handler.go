@@ -34,7 +34,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler,
 }
 
 type scanRequest struct {
-	LookbackDays *int `json:"lookback_days" validate:"omitempty,min=1,max=90"`
+	LookbackDays *int     `json:"lookback_days" validate:"omitempty,min=1,max=90"`
+	SenderIDs    []string `json:"sender_ids" validate:"omitempty,max=50,dive,uuid"`
 }
 
 func (h *Handler) Scan(c *fiber.Ctx) error {
@@ -53,7 +54,7 @@ func (h *Handler) Scan(c *fiber.Ctx) error {
 		lookbackDays = *req.LookbackDays
 	}
 
-	jobID, err := h.scanSvc.EnqueueScan(c.Context(), user.ID, lookbackDays)
+	jobID, err := h.scanSvc.EnqueueScan(c.Context(), user.ID, lookbackDays, req.SenderIDs)
 	if err != nil {
 		if errors.Is(err, asynq.ErrDuplicateTask) {
 			return httputil.NoCacheJSON(c, http.StatusConflict, httputil.ErrorResponse{

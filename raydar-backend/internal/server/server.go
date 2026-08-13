@@ -416,6 +416,7 @@ func New(deps Deps) (*Server, error) {
 			asynqMux = asynq.NewServeMux()
 			scanProcessor := emailIngestion.NewScanProcessor(ingestionSvc, deps.Logger)
 			asynqMux.Handle(job.TypeScan, job.NewHandlerWrapper(jobStatusStore, deps.Logger, scanProcessor))
+			asynqMux.Handle(job.TypeSenderScan, job.NewHandlerWrapper(jobStatusStore, deps.Logger, scanProcessor))
 
 			jobPipeline := job.NewPipeline(asynqClient, jobStatusStore)
 			scanSvc := service.NewScanService(jobPipeline)

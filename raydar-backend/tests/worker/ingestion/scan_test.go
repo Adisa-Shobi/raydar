@@ -77,7 +77,7 @@ func TestRunScan_ProgressReflectsCreatedNotAttempted(t *testing.T) {
 		lastProcessed = metadata["processed"].(int)
 	}
 
-	total, err := svc.RunScan(context.Background(), "user-1", 0, progress)
+	total, err := svc.RunScan(context.Background(), "user-1", 0, nil, progress)
 	if err != nil {
 		t.Fatalf("RunScan: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestRunScan_AlreadyExistingTransactionsNotCounted(t *testing.T) {
 		lastProcessed = metadata["processed"].(int)
 	}
 
-	total, err := svc.RunScan(context.Background(), "user-1", 0, progress)
+	total, err := svc.RunScan(context.Background(), "user-1", 0, nil, progress)
 	if err != nil {
 		t.Fatalf("RunScan: %v", err)
 	}
