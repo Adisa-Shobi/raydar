@@ -4,3 +4,7 @@
 .dockerignore
 docker-compose.yaml
 tmp/
+.git/
+terraform-raydar-iac/
+*.tfvars
+*.tfvars.json
