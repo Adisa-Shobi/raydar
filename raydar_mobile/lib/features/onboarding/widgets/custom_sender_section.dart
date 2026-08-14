@@ -40,6 +40,7 @@ class _CustomSenderSectionState extends State<CustomSenderSection> {
       buildWhen: (prev, curr) =>
           prev.isCustomExpanded != curr.isCustomExpanded ||
           prev.isCustomFormValid != curr.isCustomFormValid ||
+          prev.customSenders != curr.customSenders ||
           prev.status != curr.status,
       builder: (context, state) {
         final cubit = context.read<OnboardingSendersCubit>();
@@ -52,6 +53,26 @@ class _CustomSenderSectionState extends State<CustomSenderSection> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (state.customSenders.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.lg.w,
+                    AppSpacing.lg.h,
+                    AppSpacing.lg.w,
+                    0,
+                  ),
+                  child: Column(
+                    spacing: AppSpacing.sm.h,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, entry) in state.customSenders.indexed)
+                        _CustomSenderRow(
+                          entry: entry,
+                          onRemove: () => cubit.removeCustomSender(i),
+                        ),
+                    ],
+                  ),
+                ),
               GestureDetector(
                 onTap: cubit.toggleCustomExpanded,
                 child: Padding(
@@ -125,6 +146,63 @@ class _CustomSenderSectionState extends State<CustomSenderSection> {
           ),
         );
       },
+    );
+  }
+}
+
+/// One already-added custom sender, with a remove action.
+class _CustomSenderRow extends StatelessWidget {
+  const _CustomSenderRow({required this.entry, required this.onRemove});
+
+  final CustomSenderEntry entry;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final text = context.textTheme;
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpacing.md.w,
+        vertical: AppSpacing.sm.h,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(AppSpacing.md.r),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.providerName,
+                  style: text.bodyMedium?.copyWith(color: colors.onSurface),
+                ),
+                Text(
+                  entry.emailPattern,
+                  style: text.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: onRemove,
+            icon: Icon(
+              Icons.close,
+              size: 18.r,
+              color: colors.onSurfaceVariant.withValues(alpha: 0.6),
+            ),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+          ),
+        ],
+      ),
     );
   }
 }

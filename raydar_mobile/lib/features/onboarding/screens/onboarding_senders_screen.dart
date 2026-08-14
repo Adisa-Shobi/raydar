@@ -9,6 +9,7 @@ import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_state.dart';
+import 'package:raydar_mobile/features/onboarding/widgets/custom_sender_section.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
@@ -73,6 +74,8 @@ class _OnboardingSendersView extends StatelessWidget {
                           .toggleTemplate,
                       isLoading: state.isLoadingTemplates,
                     ),
+                    AppSpacing.verticalLg,
+                    const CustomSenderSection(),
                     AppSpacing.verticalXxl,
                     const InfoBanner(
                       message:
