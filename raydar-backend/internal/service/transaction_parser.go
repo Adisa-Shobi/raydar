@@ -44,7 +44,7 @@ var transactionExtractionSchema = map[string]any{
 	},
 	"merchant_name": map[string]any{
 		"type":        "str",
-		"description": "Bank-assigned reference, ID, or auth code (e.g. QK74YR2981, 2010/021340). NOT direction words (debit/credit/sent/received). Null if absent.",
+		"description": "The external business, platform, or person who is the counterparty to the transaction (e.g., M-Pesa, Jumia, Oasis Bakery). Do NOT extract the account holder or email recipient's name.",
 	},
 	"transaction_date": map[string]any{
 		"type":        "str",
@@ -52,7 +52,7 @@ var transactionExtractionSchema = map[string]any{
 	},
 	"description": map[string]any{
 		"type":        "str",
-		"description": "Who? Why? What for? The service paid for, person paid to, or reason transaction was made",
+		"description": "The service paid for, person paid to, or reason the transaction was made (e.g., monthly rent, groceries).",
 	},
 }
 
