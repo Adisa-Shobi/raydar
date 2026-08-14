@@ -173,6 +173,7 @@ func (r *pgRepository) Terminate(ctx context.Context, userID string, eventTSms i
 		    last_event_id           = NULLIF($5, ''),
 		    last_event_timestamp_ms = $2
 		WHERE user_id = $1
+		  AND source != 'trial'
 		  AND status NOT IN ('expired', 'refunded')
 		  AND (last_event_timestamp_ms < $2
 		       OR (last_event_timestamp_ms = $2 AND last_event_id IS DISTINCT FROM NULLIF($5, '')))`,
