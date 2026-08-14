@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raydar_mobile/core/config/config.dart';
+import 'package:raydar_mobile/core/analytics/activation_tracker.dart';
 import 'package:raydar_mobile/core/analytics/analytics_service.dart';
 import 'package:raydar_mobile/core/analytics/firebase_analytics_service.dart';
 import 'package:raydar_mobile/core/analytics/analytics_events.dart';
@@ -94,6 +95,12 @@ Future<void> setupDependencies() async {
   );
   sl.registerLazySingleton<NotificationReminderStore>(
     () => NotificationReminderStore(sl<SharedPreferences>()),
+  );
+  sl.registerLazySingleton<ActivationTracker>(
+    () => ActivationTracker(
+      prefs: sl<SharedPreferences>(),
+      analytics: sl<AnalyticsService>(),
+    ),
   );
   sl.registerLazySingleton<ConversionPromptCubit>(
     () => ConversionPromptCubit(store: sl<ConversionPromptStore>()),
@@ -232,7 +239,8 @@ Future<void> setupDependencies() async {
         AppLogger.error('Billing logIn failed', err, stack);
       }
       // Refresh app-wide Plus state for the signed-in user (server truth).
-      unawaited(sl<EntitlementCubit>().refresh());
+      // Awaited: conversion triggers below read entitlement state synchronously.
+      await sl<EntitlementCubit>().refresh();
       // Emit tenure fact if account age is known. The engine is the sole gate.
       if (user.createdAt != null) {
         final days = DateTime.now().difference(user.createdAt!).inDays;

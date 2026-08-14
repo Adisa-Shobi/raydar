@@ -13,11 +13,18 @@ class JobRepository {
 
   JobRepository({required DioClient dioClient}) : _dioClient = dioClient;
 
-  Future<String> startScan({int lookbackDays = 30}) async {
+  Future<String> startScan({
+    int lookbackDays = 30,
+    List<String>? senderIds,
+  }) async {
     try {
       final response = await _dioClient.dio.post(
         ApiEndpoints.scan,
-        data: {'lookback_days': lookbackDays},
+        data: {
+          'lookback_days': lookbackDays,
+          if (senderIds != null && senderIds.isNotEmpty)
+            'sender_ids': senderIds,
+        },
       );
 
       // Backend returns 202 Accepted with Location header for scans

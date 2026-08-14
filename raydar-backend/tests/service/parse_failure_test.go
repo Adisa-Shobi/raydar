@@ -30,6 +30,10 @@ func (m *mockParseFailureRepo) CountByMessage(_ context.Context, _, _ string) (i
 	return 0, nil
 }
 
+func (m *mockParseFailureRepo) PermanentlyFailedMessageIDs(_ context.Context, _ []string, _ int) (map[string]struct{}, error) {
+	return nil, nil
+}
+
 // --- Tests ---
 
 func TestParseFailureService_StatsForTemplate_ReturnsRepoStats(t *testing.T) {

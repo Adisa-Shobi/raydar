@@ -111,6 +111,10 @@ class OnboardingSendersCubit extends Cubit<OnboardingSendersState> {
       providerName: state.customProviderName.trim(),
       emailPattern: state.customEmailPattern.trim(),
     );
+    final isDuplicate = state.customSenders.any(
+      (e) => e.emailPattern == entry.emailPattern,
+    );
+    if (isDuplicate) return;
 
     emit(
       state.copyWith(

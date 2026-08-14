@@ -65,6 +65,8 @@ type RevenueCatConfig struct {
 	WorkerMaxRetries    int           `env:"REVENUECAT_WORKER_MAX_RETRIES" envDefault:"8"`
 	PlusAnnualPrice     string        `env:"PLUS_ANNUAL_PRICE"             envDefault:"$29"`
 	PlusMonthlyPrice    string        `env:"PLUS_MONTHLY_PRICE"            envDefault:"$3.99/mo"`
+	// Card-less trial length (#201). Non-positive falls back to DefaultTrialDuration.
+	PlusTrialDuration time.Duration `env:"PLUS_TRIAL_DURATION" envDefault:"720h"`
 }
 
 type IngestionConfig struct {

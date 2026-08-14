@@ -45,6 +45,7 @@ type TrialEmailData struct {
 	AnnualPrice    string // e.g. "$29" — injected at render time, defaults to "$29"
 	MonthlyPrice   string // e.g. "$3.99/mo" — injected at render time, defaults to "$3.99/mo"
 	DeepLinkDomain string
+	IsCardless     bool // card-less trial: no auto-charge, no store subscription to cancel
 }
 
 type PasswordResetData struct {
@@ -184,17 +185,20 @@ func (r *Renderer) RenderTrialEmail(emailType string, data TrialEmailData) (html
 	if err != nil {
 		return "", "", err
 	}
-	text = trialEmailText(emailType, data.TrialEndDate)
+	text = trialEmailText(emailType, data.TrialEndDate, data.IsCardless)
 	return html, text, nil
 }
 
-func trialEmailText(emailType, trialEndDate string) string {
+func trialEmailText(emailType, trialEndDate string, isCardless bool) string {
 	switch emailType {
 	case TrialTypeWelcome:
 		return fmt.Sprintf("Your Raydar Plus trial is active. It ends on %s. No charge until then.", trialEndDate)
 	case TrialTypeHalfway:
 		return fmt.Sprintf("You're halfway through your Plus trial — it ends on %s. Plus has been sorting your transactions, watching for subscriptions, and keeping an eye on your budgets.", trialEndDate)
 	case TrialTypeThreeDays:
+		if isCardless {
+			return fmt.Sprintf("3 days left in your Plus trial. On %s, your trial ends and Raydar goes back to Free. Upgrade before then to keep everything unlocked.", trialEndDate)
+		}
 		return fmt.Sprintf("3 days left in your Plus trial. On %s, your trial ends and your Plus subscription begins automatically. To avoid being charged, cancel before then in your App Store or Google Play subscription settings.", trialEndDate)
 	case TrialTypeEnded:
 		return "Your Plus trial has ended. Your data is still here. To pick up where you left off, reactivate Plus at raydarhq.com/plus."

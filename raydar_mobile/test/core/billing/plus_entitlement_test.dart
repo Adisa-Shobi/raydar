@@ -44,6 +44,23 @@ void main() {
       expect(e.trialEndsAt, DateTime.utc(2026, 6, 8));
     });
 
+    test('parses a server-granted trial row', () {
+      final e = PlusEntitlement.fromJson({
+        'has_plus': true,
+        'source': 'trial',
+        'status': 'active',
+        'in_trial': true,
+        'trial_started_at': '2026-08-01T00:00:00Z',
+        'trial_ends_at': '2026-08-31T00:00:00Z',
+      });
+
+      expect(e.hasPlus, isTrue);
+      expect(e.source, 'trial');
+      expect(e.inTrial, isTrue);
+      expect(e.trialStartedAt, DateTime.utc(2026, 8, 1));
+      expect(e.trialEndsAt, DateTime.utc(2026, 8, 31));
+    });
+
     test('trial window is null when absent', () {
       final e = PlusEntitlement.fromJson({
         'has_plus': true,

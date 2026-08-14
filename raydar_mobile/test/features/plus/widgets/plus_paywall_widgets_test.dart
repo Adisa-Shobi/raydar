@@ -51,21 +51,23 @@ Widget _host(Widget child) => ScreenUtilInit(
 
 void main() {
   group('PlusFeatureList', () {
-    testWidgets('renders exactly the features passed in (3)', (tester) async {
+    testWidgets('renders exactly the features passed in (1)', (tester) async {
       await tester.pumpWidget(
-        _host(PlusFeatureList(features: plusFeatures.take(3).toList())),
+        _host(PlusFeatureList(features: plusFeatures.take(1).toList())),
       );
       expect(find.text('AI auto-categorization'), findsOneWidget);
-      expect(find.text('Recurring detection'), findsOneWidget);
-      // 4th feature must not render.
-      expect(find.text('Insights & forecasting'), findsNothing);
+      // 2nd feature must not render.
+      expect(find.text('Auto parsing'), findsNothing);
     });
 
-    testWidgets('renders the full nine-feature set', (tester) async {
+    testWidgets('renders the full feature set', (tester) async {
       await tester.pumpWidget(
         _host(const PlusFeatureList(features: plusFeatures)),
       );
-      expect(find.text('Tax export pack'), findsOneWidget);
+      expect(plusFeatures.length, 3);
+      expect(find.text('AI auto-categorization'), findsOneWidget);
+      expect(find.text('Auto parsing'), findsOneWidget);
+      expect(find.text('Spending alerts'), findsOneWidget);
     });
   });
 

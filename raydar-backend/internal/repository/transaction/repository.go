@@ -19,6 +19,9 @@ type Repository interface {
 	Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error)
 	FindByID(ctx context.Context, id string) (*domain.Transaction, error)
 	ExistsByEmailMessageID(ctx context.Context, userID, emailMessageID string) (bool, error)
+	// ExistingEmailMessageIDs returns the subset of ids that already have a
+	// transaction, in one round-trip instead of one query per id.
+	ExistingEmailMessageIDs(ctx context.Context, userID string, ids []string) (map[string]struct{}, error)
 	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
 	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount decimal.NullDecimal, correctedMerchant *string) (*domain.Transaction, error)
 	ListTransactionReview(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
@@ -123,6 +126,30 @@ func (r *pgRepository) ExistsByEmailMessageID(ctx context.Context, userID, email
 		return false, fmt.Errorf("checking transaction existence: %w", err)
 	}
 	return exists, nil
+}
+
+func (r *pgRepository) ExistingEmailMessageIDs(ctx context.Context, userID string, ids []string) (map[string]struct{}, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := database.From(ctx, r.db).Query(ctx,
+		`SELECT email_message_id FROM transactions WHERE user_id = $1 AND email_message_id = ANY($2)`,
+		userID, ids,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("checking batch transaction existence: %w", err)
+	}
+	defer rows.Close()
+
+	existing := make(map[string]struct{})
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scanning existing email message id: %w", err)
+		}
+		existing[id] = struct{}{}
+	}
+	return existing, rows.Err()
 }
 
 func escapeLike(s string) string {

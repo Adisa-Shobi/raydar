@@ -286,6 +286,10 @@ func (r *mockTxnRepo) ExistsByEmailMessageID(_ context.Context, _, _ string) (bo
 	return false, nil
 }
 
+func (r *mockTxnRepo) ExistingEmailMessageIDs(_ context.Context, _ string, _ []string) (map[string]struct{}, error) {
+	return nil, nil
+}
+
 func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }

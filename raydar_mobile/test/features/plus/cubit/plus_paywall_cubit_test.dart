@@ -13,8 +13,6 @@ import 'package:raydar_mobile/features/plus/cubit/plus_paywall_state.dart';
 
 import '../../../helpers/mocks.dart';
 
-class _MockOfferings extends Mock implements Offerings {}
-
 class _MockOffering extends Mock implements Offering {}
 
 class _MockPackage extends Mock implements Package {}
@@ -55,13 +53,11 @@ Package _package({
   return pkg;
 }
 
-Offerings _offerings({Package? monthly, Package? annual}) {
+Offering _offering({Package? monthly, Package? annual}) {
   final offering = _MockOffering();
   when(() => offering.monthly).thenReturn(monthly);
   when(() => offering.annual).thenReturn(annual);
-  final offerings = _MockOfferings();
-  when(() => offerings.current).thenReturn(offering);
-  return offerings;
+  return offering;
 }
 
 CustomerInfo _customerInfo({required bool active}) {
@@ -105,8 +101,8 @@ void main() {
 
   void stubOfferings({Package? m, Package? a, bool eligible = true}) {
     when(
-      () => billing.getOfferings(),
-    ).thenAnswer((_) async => _offerings(monthly: m, annual: a));
+      () => billing.getCurrentOffering(),
+    ).thenAnswer((_) async => _offering(monthly: m, annual: a));
     when(
       () => billing.isEligibleForIntroOffer(any()),
     ).thenAnswer((_) async => eligible);
@@ -177,47 +173,53 @@ void main() {
     blocTest<PlusPaywallCubit, PlusPaywallState>(
       'emits loaded with packages, savings, and annual default',
       setUp: () => stubOfferings(m: monthly, a: annual),
-      build: () => buildCubit(
-        flagOverrides: {
-          'enable_plus_feature_ai': true,
-          'enable_plus_feature_recurring': true,
-          'enable_plus_feature_insights': true,
-          'enable_plus_feature_custom_categories': true,
-          'enable_plus_feature_budget_alerts': true,
-          'enable_plus_feature_household': true,
-          'enable_plus_feature_net_worth': true,
-          'enable_plus_feature_tax_export': true,
-        },
-      ),
+      build: () => buildCubit(flagOverrides: {'enable_plus_feature_ai': true}),
       act: (c) => c.load(),
       verify: (c) {
         expect(c.state.status, PlusPaywallStatus.loaded);
         expect(c.state.plan, PlusPlan.annual);
         expect(c.state.savingsPercent, 39); // 1 - 29/(3.99*12) ≈ 39%
         expect(c.state.selectedTrialEligible, isTrue);
-        expect(c.state.visibleFeatures.length, 9);
+        expect(c.state.visibleFeatures.length, 2);
       },
     );
 
     blocTest<PlusPaywallCubit, PlusPaywallState>(
       'renders only feature rows whose flag is enabled',
       setUp: () => stubOfferings(m: monthly, a: annual),
+      build: () => buildCubit(flagOverrides: {'enable_plus_feature_ai': true}),
+      act: (c) => c.load(),
+      verify: (c) {
+        expect(c.state.visibleFeatures.length, 2);
+        expect(
+          c.state.visibleFeatures.any(
+            (f) => f.title == 'AI auto-categorization',
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    blocTest<PlusPaywallCubit, PlusPaywallState>(
+      'falls back to the full catalog when every feature flag is off',
+      setUp: () => stubOfferings(m: monthly, a: annual),
+      build: () => buildCubit(),
+      act: (c) => c.load(),
+      verify: (c) => expect(c.state.visibleFeatures.length, 3),
+    );
+
+    blocTest<PlusPaywallCubit, PlusPaywallState>(
+      'renders budget alerts when only that flag is on',
+      setUp: () => stubOfferings(m: monthly, a: annual),
       build: () => buildCubit(
-        flagOverrides: {
-          'enable_plus_feature_ai': true,
-          'enable_plus_feature_recurring': true,
-          'enable_plus_feature_insights': true,
-          'enable_plus_feature_custom_categories': true,
-          'enable_plus_feature_budget_alerts': true,
-          // household, net_worth, tax_export remain false (default)
-        },
+        flagOverrides: {'enable_plus_feature_budget_alerts': true},
       ),
       act: (c) => c.load(),
       verify: (c) {
-        expect(c.state.visibleFeatures.length, 6);
+        expect(c.state.visibleFeatures.length, 1);
         expect(
-          c.state.visibleFeatures.any((f) => f.title == 'Net worth tracking'),
-          isFalse,
+          c.state.visibleFeatures.any((f) => f.title == 'Spending alerts'),
+          isTrue,
         );
       },
     );
@@ -231,9 +233,9 @@ void main() {
     );
 
     blocTest<PlusPaywallCubit, PlusPaywallState>(
-      'emits noOfferings when getOfferings throws BillingException',
+      'emits noOfferings when getCurrentOffering throws BillingException',
       setUp: () {
-        when(() => billing.getOfferings()).thenThrow(
+        when(() => billing.getCurrentOffering()).thenThrow(
           const BillingException(code: 'storeProblemError', message: 'x'),
         );
       },
@@ -254,8 +256,8 @@ void main() {
       'tracks intro eligibility per plan, not a single cached bool',
       () async {
         when(
-          () => billing.getOfferings(),
-        ).thenAnswer((_) async => _offerings(monthly: monthly, annual: annual));
+          () => billing.getCurrentOffering(),
+        ).thenAnswer((_) async => _offering(monthly: monthly, annual: annual));
         // Annual trial already used; monthly still eligible.
         when(
           () => billing.isEligibleForIntroOffer(r'prod_$29.00'),

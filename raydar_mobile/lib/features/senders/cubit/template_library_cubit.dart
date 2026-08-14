@@ -151,7 +151,7 @@ class TemplateLibraryCubit extends Cubit<TemplateLibraryState> {
     emit(state.copyWith(status: TemplateLibraryStatus.importing));
 
     try {
-      await _repository.importFromTemplates(
+      final senders = await _repository.importFromTemplates(
         templateIds: state.selectedTemplateIds.toList(),
         emailProvider: SenderRepository.defaultEmailProvider,
       );
@@ -162,6 +162,7 @@ class TemplateLibraryCubit extends Cubit<TemplateLibraryState> {
       if (triggerScanOnSuccess) {
         final jobId = await _jobRepository.startScan(
           lookbackDays: JobRepository.onboardingLookbackDays,
+          senderIds: senders.map((s) => s.id).toList(),
         );
         if (isClosed) return;
 

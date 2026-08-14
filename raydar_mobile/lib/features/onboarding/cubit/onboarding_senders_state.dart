@@ -1,4 +1,5 @@
 import 'package:raydar_mobile/core/models/models.dart';
+import 'package:raydar_mobile/core/utils/validators.dart';
 
 const _sentinel = Object();
 
@@ -46,7 +47,7 @@ class OnboardingSendersState {
 
   bool get isCustomFormValid =>
       customProviderName.trim().isNotEmpty &&
-      customEmailPattern.trim().isNotEmpty;
+      Validators.isValidEmail(customEmailPattern.trim());
 
   OnboardingSendersState copyWith({
     OnboardingSendersStatus? status,

@@ -55,8 +55,7 @@ class PlusPaywallCubit extends Cubit<PlusPaywallState> {
   Future<void> load() async {
     emit(state.copyWith(status: PlusPaywallStatus.loading));
     try {
-      final offerings = await _billing.getOfferings();
-      final current = offerings.current;
+      final current = await _billing.getCurrentOffering();
       final monthly = current?.monthly;
       final annual = current?.annual;
       if (monthly == null && annual == null) {
@@ -174,8 +173,14 @@ class PlusPaywallCubit extends Cubit<PlusPaywallState> {
     emit(state.copyWith(status: PlusPaywallStatus.timeout));
   }
 
-  List<PlusFeature> _visibleFeatures() =>
-      plusFeatures.where((f) => _featureFlags.isEnabled(f.flag)).toList();
+  /// Rows whose flag is on, or the full catalog if that's none — an empty
+  /// "what's included" is worse than naming a feature whose flag is off.
+  List<PlusFeature> _visibleFeatures() {
+    final enabled = plusFeatures
+        .where((f) => _featureFlags.isEnabled(f.flag))
+        .toList();
+    return enabled.isEmpty ? plusFeatures : enabled;
+  }
 
   /// Intro-offer eligibility keyed by product id — checked per product because
   /// monthly/annual can differ (asymmetric offers, separate iOS sub groups).

@@ -64,8 +64,22 @@ class Flag {
     key: 'enable_conversion_tenure',
     defaultValue: false,
   );
+  static const conversionTrialEnding = Flag(
+    key: 'enable_conversion_trial_ending',
+    defaultValue: false,
+  );
   static const robustCurrencyHeuristic = Flag(
     key: 'enable_robust_currency_heuristic',
+    defaultValue: false,
+  );
+
+  /// Enforcement toggle, not a dark-launch gate: off means the backend is
+  /// still ingesting for lapsed trials, so the frozen-ledger UI should stay
+  /// hidden even after `trial_ends_at` has passed — showing it while
+  /// enforcement is off would tell the user their mail stopped syncing when
+  /// it hasn't.
+  static const enforceTrialGate = Flag(
+    key: 'enforce_trial_ingestion_gate',
     defaultValue: false,
   );
 }

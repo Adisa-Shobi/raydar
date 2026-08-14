@@ -13,6 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/core/access"
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider"
@@ -91,6 +92,10 @@ func (r *mockTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _ str
 	return false, nil
 }
 
+func (r *mockTransactionRepo) ExistingEmailMessageIDs(_ context.Context, _ string, _ []string) (map[string]struct{}, error) {
+	return nil, nil
+}
+
 func (r *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }
@@ -153,6 +158,30 @@ func (r *fakeFailureRepo) CountByMessage(_ context.Context, emailMessageID, erro
 		}
 	}
 	return count, nil
+}
+
+func (r *fakeFailureRepo) PermanentlyFailedMessageIDs(_ context.Context, ids []string, minFailures int) (map[string]struct{}, error) {
+	want := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		want[id] = struct{}{}
+	}
+	counts := make(map[string]int)
+	for _, f := range r.inserted {
+		if f.ErrorType == "transient" {
+			continue
+		}
+		if _, ok := want[f.EmailMessageID]; !ok {
+			continue
+		}
+		counts[f.EmailMessageID]++
+	}
+	failed := make(map[string]struct{})
+	for id, count := range counts {
+		if count >= minFailures {
+			failed[id] = struct{}{}
+		}
+	}
+	return failed, nil
 }
 
 var _ parsingfailure.Repository = (*fakeFailureRepo)(nil)
@@ -995,6 +1024,10 @@ func (r *conflictTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _
 	return false, nil
 }
 
+func (r *conflictTransactionRepo) ExistingEmailMessageIDs(_ context.Context, _ string, _ []string) (map[string]struct{}, error) {
+	return nil, nil
+}
+
 func (r *conflictTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
 	return nil, nil
 }
@@ -1520,7 +1553,7 @@ func TestProcessUserScan_NeverScansSubmissionSubject(t *testing.T) {
 		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
 	).WithSubmissions(&recordingSubmissionIngester{activeIntent: true}, service.ExtractSubmissionToken)
 
-	if _, err := svc.RunScan(context.Background(), "user-1", 0, nil); err != nil {
+	if _, err := svc.RunScan(context.Background(), "user-1", 0, nil, nil); err != nil {
 		t.Fatalf("RunScan: %v", err)
 	}
 	if anyQueryContains(emailProv.CapturedQueries(), "subject:RDR") {
@@ -1658,6 +1691,113 @@ func TestProcessJob_TransientAIFailure_CapsRetriesThenAdvances(t *testing.T) {
 	}
 	if len(oauthRepo.lastSyncToUpdates) != 1 {
 		t.Fatalf("attempt 4: expected last_sync to advance once the poison message is given up on, got %d updates", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
+// fakeFF lets a single flag be forced on or off; anything else falls back to
+// the flag's own Default.
+type fakeFF struct{ on map[string]bool }
+
+func (f fakeFF) IsEnabled(_ context.Context, flag featureflags.Flag, _ featureflags.EvalContext) bool {
+	if v, ok := f.on[flag.Key]; ok {
+		return v
+	}
+	return flag.Default
+}
+func (f fakeFF) Close() error { return nil }
+
+// fakeResolver returns a fixed entitlement state, or a fixed error if set —
+// resolveErr takes precedence, mirroring how ResolveEntitlement itself fails.
+type fakeResolver struct {
+	state      domain.EntitlementState
+	resolveErr error
+}
+
+func (f *fakeResolver) ResolveEntitlement(_ context.Context, _ string) (domain.EntitlementState, error) {
+	if f.resolveErr != nil {
+		return domain.EntitlementState{}, f.resolveErr
+	}
+	return f.state, nil
+}
+
+// newGatedTestService builds the same empty-inbox harness as
+// TestProcessJob_EmptyMessages_UpdatesLastSync, but wired to an AccessGate so
+// the trial-enforcement guard at the top of ProcessJob can be exercised in
+// isolation — no messages ever reach the parser, so lastSyncToUpdates is a
+// clean signal for "did ingestion run at all."
+func newGatedTestService(t *testing.T, ff featureflags.FeatureFlags, resolver access.Resolver) (*ingestion.Service, *processJobOAuthRepo) {
+	t.Helper()
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &emailprov.Fake{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo,
+		&mockSenderRepo{configs: []domain.SenderConfiguration{{EmailPattern: "sender@example.com"}}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithAI(access.NewAccessGate(ff, "", resolver, discardLogger()), nil)
+
+	return svc, oauthRepo
+}
+
+func TestProcessJob_TrialGate_FlagOff_IngestsRegardlessOfEntitlement(t *testing.T) {
+	ff := fakeFF{on: map[string]bool{featureflags.FlagEnforceTrialGate.Key: false}}
+	resolver := &fakeResolver{state: domain.FreeEntitlement()} // no Plus
+	svc, oauthRepo := newGatedTestService(t, ff, resolver)
+
+	err := svc.ProcessJob(context.Background(), ingestion.Job{ProviderName: "gmail", EmailAddress: "user@test.com"}, nil)
+	if err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+	if len(oauthRepo.lastSyncToUpdates) != 1 {
+		t.Fatalf("flag off must ingest regardless of entitlement; got %d last_sync updates", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
+func TestProcessJob_TrialGate_FlagOn_NoPlus_SkipsIngestion(t *testing.T) {
+	ff := fakeFF{on: map[string]bool{featureflags.FlagEnforceTrialGate.Key: true}}
+	resolver := &fakeResolver{state: domain.FreeEntitlement()}
+	svc, oauthRepo := newGatedTestService(t, ff, resolver)
+
+	err := svc.ProcessJob(context.Background(), ingestion.Job{ProviderName: "gmail", EmailAddress: "user@test.com"}, nil)
+	if err != nil {
+		t.Fatalf("a lapsed trial should be a clean skip, not an error: %v", err)
+	}
+	if len(oauthRepo.lastSyncToUpdates) != 0 {
+		t.Fatalf("no Plus + flag on must not touch last_sync; got %d updates", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
+func TestProcessJob_TrialGate_FlagOn_HasPlus_Ingests(t *testing.T) {
+	ff := fakeFF{on: map[string]bool{featureflags.FlagEnforceTrialGate.Key: true}}
+	resolver := &fakeResolver{state: domain.EntitlementState{HasPlus: true}}
+	svc, oauthRepo := newGatedTestService(t, ff, resolver)
+
+	err := svc.ProcessJob(context.Background(), ingestion.Job{ProviderName: "gmail", EmailAddress: "user@test.com"}, nil)
+	if err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+	if len(oauthRepo.lastSyncToUpdates) != 1 {
+		t.Fatalf("has Plus must ingest; got %d last_sync updates", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
+func TestProcessJob_TrialGate_ResolverError_RetriesRatherThanDrops(t *testing.T) {
+	ff := fakeFF{on: map[string]bool{featureflags.FlagEnforceTrialGate.Key: true}}
+	resolver := &fakeResolver{resolveErr: fmt.Errorf("db unavailable")}
+	svc, oauthRepo := newGatedTestService(t, ff, resolver)
+
+	err := svc.ProcessJob(context.Background(), ingestion.Job{ProviderName: "gmail", EmailAddress: "user@test.com"}, nil)
+	if err == nil {
+		t.Fatal("a resolver failure must return an error so asynq retries, not silently drop the push")
+	}
+	if len(oauthRepo.lastSyncToUpdates) != 0 {
+		t.Fatalf("resolver error must not touch last_sync; got %d updates", len(oauthRepo.lastSyncToUpdates))
 	}
 }
 

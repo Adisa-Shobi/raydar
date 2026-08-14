@@ -78,6 +78,10 @@ func (m *mockTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _ str
 	return false, nil
 }
 
+func (m *mockTransactionRepo) ExistingEmailMessageIDs(_ context.Context, _ string, _ []string) (map[string]struct{}, error) {
+	return nil, nil
+}
+
 func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
