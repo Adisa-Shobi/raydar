@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/analytics/activation_tracker.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/events/app_event.dart';
 import 'package:raydar_mobile/core/events/app_event_bus.dart';
@@ -17,9 +18,11 @@ class TransactionListCubit extends Cubit<TransactionListState> {
     required SenderRepository senderRepository,
     required ConversionEventBus conversionBus,
     required AppEventBus appEventBus,
+    required ActivationTracker activationTracker,
   }) : _repo = repository,
        _senderRepo = senderRepository,
        _conversionBus = conversionBus,
+       _activationTracker = activationTracker,
        super(const TransactionListState()) {
     _appEventSub = appEventBus.on<AppEvent>().listen((event) {
       if (event is TransactionUpdatedEvent) {
@@ -45,6 +48,7 @@ class TransactionListCubit extends Cubit<TransactionListState> {
   final TransactionRepository _repo;
   final SenderRepository _senderRepo;
   final ConversionEventBus _conversionBus;
+  final ActivationTracker _activationTracker;
   StreamSubscription<AppEvent>? _appEventSub;
   Timer? _debounce;
 
@@ -136,6 +140,9 @@ class TransactionListCubit extends Cubit<TransactionListState> {
               .length,
         ),
       );
+      if (page.transactions.isNotEmpty) {
+        unawaited(_activationTracker.trackFirstTransactionSeen());
+      }
     } on ApiException catch (e) {
       if (isClosed || gen != _generation) return;
       AppLogger.error('Failed to load transactions', e);

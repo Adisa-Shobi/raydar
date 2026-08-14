@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/analytics/activation_tracker.dart';
 import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
@@ -19,6 +20,7 @@ import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/notification_reminder_banner.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/review_banner.dart';
 import 'package:raydar_mobile/features/dashboard/widgets/spending_hero.dart';
+import 'package:raydar_mobile/features/plus/widgets/frozen_ledger_banner.dart';
 import 'package:raydar_mobile/features/plus/widgets/trial_banner.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -30,6 +32,7 @@ class DashboardScreen extends StatelessWidget {
       create: (context) => DashboardCubit(
         repository: context.read<DashboardRepository>(),
         appEventBus: sl<AppEventBus>(),
+        activationTracker: sl<ActivationTracker>(),
       )..loadDashboard(),
       child: const _DashboardView(),
     );
@@ -62,6 +65,7 @@ class _DashboardView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const TrialBanner(),
+                    const FrozenLedgerBanner(),
                     EmptyDashboard(
                       onAddSender: () =>
                           context.push(SettingsRoutes.manageSenders),
@@ -138,6 +142,7 @@ class _DashboardView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const TrialBanner(),
+            const FrozenLedgerBanner(),
             SpendingHero(
               total: overview.currentMonthSpending.total,
               changePercent: overview.monthOverMonthChangePercent,

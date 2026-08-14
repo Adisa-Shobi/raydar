@@ -68,9 +68,6 @@ func (f *fakeEntRepo) GetByUser(_ context.Context, userID string) ([]domain.Plus
 
 func (f *fakeEntRepo) Terminate(_ context.Context, userID string, eventTSms int64, status, lastEventID string, refundedAt *time.Time) error {
 	for src, e := range f.rows[userID] {
-		if src != domain.EntitlementSourcePaid {
-			continue
-		}
 		if e.Status == domain.EntitlementStatusExpired || e.Status == domain.EntitlementStatusRefunded {
 			continue
 		}
@@ -88,6 +85,20 @@ func (f *fakeEntRepo) Terminate(_ context.Context, userID string, eventTSms int6
 		f.rows[userID][src] = e
 	}
 	return nil
+}
+
+func (f *fakeEntRepo) GrantTrial(_ context.Context, userID, environment string, start, end time.Time) (bool, error) {
+	if f.rows[userID] == nil {
+		f.rows[userID] = map[string]domain.PlusEntitlement{}
+	}
+	if _, exists := f.rows[userID][domain.EntitlementSourceTrial]; exists {
+		return false, nil // insert-once
+	}
+	f.rows[userID][domain.EntitlementSourceTrial] = domain.PlusEntitlement{
+		UserID: userID, Source: domain.EntitlementSourceTrial, Status: domain.EntitlementStatusActive,
+		PeriodStart: &start, PeriodEnd: &end, WillRenew: false, Environment: environment,
+	}
+	return true, nil
 }
 
 func (f *fakeEntRepo) get(userID, source string) (domain.PlusEntitlement, bool) {
@@ -661,6 +672,121 @@ func TestResolveEntitlement_ExpiredIsFree(t *testing.T) {
 	}
 }
 
+func TestResolveEntitlement_ServerTrialGrantsPlus(t *testing.T) {
+	// A server-granted trial row (source='trial') has no rc_period_type at
+	// all — InTrialPeriod must key off Source, not just RCPeriodType.
+	ent := newFakeEntRepo()
+	start := time.Now().Add(-2 * 24 * time.Hour)
+	end := time.Now().Add(28 * 24 * time.Hour)
+	ent.rows[knownUUID] = map[string]domain.PlusEntitlement{
+		domain.EntitlementSourceTrial: {
+			UserID: knownUUID, Source: domain.EntitlementSourceTrial, Status: "active",
+			PeriodStart: &start, PeriodEnd: &end, Environment: "PRODUCTION",
+		},
+	}
+	svc := newBillingSvc(ent, newFakeEventRepo(), nil, nil, nil)
+	st, err := svc.ResolveEntitlement(context.Background(), knownUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.HasPlus || !st.InTrial {
+		t.Fatalf("server-granted trial row should resolve has_plus=true in_trial=true; got %+v", st)
+	}
+	if st.TrialEndsAt == nil || !st.TrialEndsAt.Equal(end) {
+		t.Fatalf("trial_ends_at must be the period_end; got %v", st.TrialEndsAt)
+	}
+}
+
+func TestResolveEntitlement_PaidWinsOverTrial(t *testing.T) {
+	// A converted user can hold both rows (UNIQUE(user_id, source) permits
+	// one of each); paid must win regardless of map iteration order, so the
+	// countdown banner disappears the moment someone actually pays.
+	ent := newFakeEntRepo()
+	trialEnd := time.Now().Add(3 * 24 * time.Hour)
+	paidEnd := time.Now().Add(365 * 24 * time.Hour)
+	ent.rows[knownUUID] = map[string]domain.PlusEntitlement{
+		domain.EntitlementSourceTrial: {
+			UserID: knownUUID, Source: domain.EntitlementSourceTrial, Status: "active",
+			PeriodEnd: &trialEnd, Environment: "PRODUCTION",
+		},
+		domain.EntitlementSourcePaid: {
+			UserID: knownUUID, Source: domain.EntitlementSourcePaid, Status: "active",
+			PeriodEnd: &paidEnd, RCPeriodType: "normal", Environment: "PRODUCTION",
+		},
+	}
+	svc := newBillingSvc(ent, newFakeEventRepo(), nil, nil, nil)
+	st, err := svc.ResolveEntitlement(context.Background(), knownUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Source != domain.EntitlementSourcePaid || st.InTrial {
+		t.Fatalf("paid must win over a live trial row; got source=%q in_trial=%v", st.Source, st.InTrial)
+	}
+}
+
+func TestGrantTrial_InsertOnce(t *testing.T) {
+	ent := newFakeEntRepo()
+	svc := newBillingSvc(ent, newFakeEventRepo(), nil, nil, nil)
+
+	if err := svc.GrantTrial(context.Background(), knownUUID); err != nil {
+		t.Fatal(err)
+	}
+	first, ok := ent.get(knownUUID, domain.EntitlementSourceTrial)
+	if !ok {
+		t.Fatal("expected a trial row after first grant")
+	}
+
+	// Reconnect / second account: a second call must not move period_end.
+	if err := svc.GrantTrial(context.Background(), knownUUID); err != nil {
+		t.Fatal(err)
+	}
+	second, _ := ent.get(knownUUID, domain.EntitlementSourceTrial)
+	if !second.PeriodEnd.Equal(*first.PeriodEnd) {
+		t.Fatalf("second grant must be a no-op; period_end moved from %v to %v", first.PeriodEnd, second.PeriodEnd)
+	}
+}
+
+func TestSyncUser_RefundTerminatesActiveTrial(t *testing.T) {
+	// A refund/chargeback must terminate every non-terminal row, including an
+	// unrelated card-less trial grant — Terminate is no longer scoped to
+	// source='paid' (see plusentitlement.Repository.Terminate).
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	start := time.Now()
+	end := start.Add(20 * 24 * time.Hour)
+	ent.rows[knownUUID] = map[string]domain.PlusEntitlement{
+		domain.EntitlementSourceTrial: {
+			UserID: knownUUID, Source: domain.EntitlementSourceTrial, Status: domain.EntitlementStatusActive,
+			PeriodStart: &start, PeriodEnd: &end, Environment: "PRODUCTION",
+		},
+	}
+
+	refundedAt := time.Now()
+	refundedSub := &domain.RCSubscriber{
+		Entitlements: map[string]domain.RCEntitlement{},
+		Subscriptions: map[string]domain.RCSubscription{
+			"rc_monthly": {ExpiresDate: ptrTime(end), Store: "APP_STORE", RefundedAt: &refundedAt},
+		},
+	}
+	svc := newBillingSvc(ent, ev, map[string]bool{knownUUID: true}, refundedSub, nil)
+
+	if err := processOne(svc, "evt-refund", "REFUND", knownUUID, "PRODUCTION", 300, "US"); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+
+	got, ok := ent.get(knownUUID, domain.EntitlementSourceTrial)
+	if !ok || got.Status != domain.EntitlementStatusRefunded {
+		t.Fatalf("trial row must be terminated on refund; got %+v (ok=%v)", got, ok)
+	}
+
+	st, err := svc.ResolveEntitlement(context.Background(), knownUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.HasPlus {
+		t.Fatal("refund must revoke Plus even though the trial period hasn't elapsed")
+	}
+}
+
 func TestResolveEntitlement_SandboxExcludedInProd(t *testing.T) {
 	ent := newFakeEntRepo()
 	future := time.Now().Add(time.Hour)
@@ -720,11 +846,24 @@ type fakeTrialEmailDispatcher struct {
 	mu          sync.Mutex
 	dispatched  []domain.DispatchParams
 	cancelCalls []struct{ userID, category string }
+	// seenKeys mirrors notifications.dedup_key: permanent, never cleared by a
+	// cancelled delivery. A repeat DedupKey is a silent no-op, same as
+	// notification.go's `if !inserted { return nil }`.
+	seenKeys map[string]bool
 }
 
 func (f *fakeTrialEmailDispatcher) Dispatch(_ context.Context, p domain.DispatchParams) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if p.DedupKey != "" {
+		if f.seenKeys == nil {
+			f.seenKeys = map[string]bool{}
+		}
+		if f.seenKeys[p.DedupKey] {
+			return nil
+		}
+		f.seenKeys[p.DedupKey] = true
+	}
 	f.dispatched = append(f.dispatched, p)
 	return nil
 }
@@ -807,6 +946,38 @@ func TestTrialEmails_ScheduledOnTrialGrant(t *testing.T) {
 		if p.Data["monthly_price"] != "$4.99/mo" {
 			t.Errorf("email_type %s: monthly_price = %q; want %q", p.Data["email_type"], p.Data["monthly_price"], "$4.99/mo")
 		}
+	}
+}
+
+func TestGrantTrial_SchedulesEndedEmail(t *testing.T) {
+	// A card-less trial has no webhook to react to at expiry, so unlike the
+	// store-trial path, its ended email is pre-scheduled at grant time.
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	disp := &fakeTrialEmailDispatcher{}
+	svc := newBillingSvcWithDispatcher(ent, ev, nil, nil, disp)
+
+	if err := svc.GrantTrial(context.Background(), knownUUID); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, et := range disp.emailTypes() {
+		if et == "ended" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected an ended email pre-scheduled on grant; got %v", disp.emailTypes())
+	}
+
+	// A second grant on an existing trial is a no-op insert; must not re-dispatch.
+	disp.mu.Lock()
+	disp.dispatched = nil
+	disp.mu.Unlock()
+	if err := svc.GrantTrial(context.Background(), knownUUID); err != nil {
+		t.Fatal(err)
+	}
+	if got := disp.dispatchCount(); got != 0 {
+		t.Fatalf("re-grant on an existing trial must not re-dispatch emails, got %d", got)
 	}
 }
 
@@ -907,6 +1078,87 @@ func TestTrialEmails_EndedNotDispatchedOnPaidConversion(t *testing.T) {
 	for _, emailType := range disp.emailTypes() {
 		if emailType == "ended" {
 			t.Errorf("ended email must not fire on paid conversion")
+		}
+	}
+}
+
+func TestTrialEmails_EndedNotSwallowedAfterCancel(t *testing.T) {
+	// A card-less trial pre-schedules its ended email at grant time. If the
+	// user buys Plus and later cancels, the terminate path must still be able
+	// to dispatch ended reactively — it must not collide with the already-
+	// consumed pre-scheduled dedup key.
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	disp := &fakeTrialEmailDispatcher{}
+
+	grantSvc := newBillingSvcWithDispatcher(ent, ev, nil, nil, disp)
+	if err := grantSvc.GrantTrial(context.Background(), knownUUID); err != nil {
+		t.Fatalf("grant: %v", err)
+	}
+	disp.mu.Lock()
+	disp.dispatched = nil
+	disp.mu.Unlock()
+
+	paidEnd := time.Now().Add(10 * 24 * time.Hour)
+	purchaseSvc := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, activeSubscriber(paidEnd, nil), disp)
+	if err := processOne(purchaseSvc, "evt-purchase", "INITIAL_PURCHASE", knownUUID, "PRODUCTION", 100, "US"); err != nil {
+		t.Fatalf("purchase: %v", err)
+	}
+	disp.mu.Lock()
+	disp.dispatched = nil
+	disp.mu.Unlock()
+
+	expiredSub := &domain.RCSubscriber{
+		Entitlements:  map[string]domain.RCEntitlement{},
+		Subscriptions: map[string]domain.RCSubscription{"rc_monthly": {ExpiresDate: ptrTime(paidEnd), Store: "APP_STORE"}},
+	}
+	cancelSvc := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, expiredSub, disp)
+	if err := processOne(cancelSvc, "evt-cancel", "EXPIRATION", knownUUID, "PRODUCTION", 200, "US"); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+
+	found := false
+	for _, et := range disp.emailTypes() {
+		if et == "ended" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected an ended email on cancel after purchase; got %v", disp.emailTypes())
+	}
+}
+
+func TestSyncUser_NoPhantomEndedForExpiredTrial(t *testing.T) {
+	// A card-less trial row is never terminated on natural expiry (IsActive is
+	// the authoritative gate), so a lapsed one can linger indefinitely. An
+	// unrelated paid cancellation must not pick it up and mail a stale
+	// "trial ended" notice.
+	ent, ev := newFakeEntRepo(), newFakeEventRepo()
+	disp := &fakeTrialEmailDispatcher{}
+	staleStart := time.Now().Add(-60 * 24 * time.Hour)
+	staleEnd := time.Now().Add(-30 * 24 * time.Hour)
+	ent.rows[knownUUID] = map[string]domain.PlusEntitlement{
+		domain.EntitlementSourceTrial: {
+			UserID: knownUUID, Source: domain.EntitlementSourceTrial, Status: domain.EntitlementStatusActive,
+			PeriodStart: &staleStart, PeriodEnd: &staleEnd, Environment: "PRODUCTION",
+		},
+	}
+
+	refundedAt := time.Now()
+	paidEnd := time.Now().Add(5 * 24 * time.Hour)
+	refundedSub := &domain.RCSubscriber{
+		Entitlements: map[string]domain.RCEntitlement{},
+		Subscriptions: map[string]domain.RCSubscription{
+			"rc_monthly": {ExpiresDate: ptrTime(paidEnd), Store: "APP_STORE", RefundedAt: &refundedAt},
+		},
+	}
+	svc := newBillingSvcWithDispatcher(ent, ev, map[string]bool{knownUUID: true}, refundedSub, disp)
+	if err := processOne(svc, "evt-refund", "REFUND", knownUUID, "PRODUCTION", 300, "US"); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+
+	for _, et := range disp.emailTypes() {
+		if et == "ended" {
+			t.Fatalf("expired trial row must not trigger a phantom ended email; got %v", disp.emailTypes())
 		}
 	}
 }
@@ -1064,5 +1316,44 @@ func TestTrialEmails_ResyncNewPeriod(t *testing.T) {
 				t.Errorf("phase 2 DedupKey %q collides with phase 1 key — dedup scoping broken", p.DedupKey)
 			}
 		}
+	}
+}
+
+func TestGrantTrial_DurationFromConfig(t *testing.T) {
+	// A non-positive PLUS_TRIAL_DURATION must fall back rather than grant a
+	// window that has already expired at insert time.
+	cases := []struct {
+		name       string
+		configured time.Duration
+		want       time.Duration
+	}{
+		{"configured", 168 * time.Hour, 168 * time.Hour},
+		{"unset falls back", 0, service.DefaultTrialDuration},
+		{"negative falls back", -1 * time.Hour, service.DefaultTrialDuration},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ent := newFakeEntRepo()
+			cfg := billingCfg()
+			cfg.PlusTrialDuration = tc.configured
+			svc := service.NewBillingService(
+				ent, newFakeEventRepo(), fakeUserFinder{}, fakeRCClient{},
+				cfg, nil, nil, slog.New(slog.DiscardHandler),
+			)
+
+			before := time.Now().UTC()
+			if err := svc.GrantTrial(context.Background(), knownUUID); err != nil {
+				t.Fatal(err)
+			}
+			row, ok := ent.get(knownUUID, domain.EntitlementSourceTrial)
+			if !ok {
+				t.Fatal("no trial row written")
+			}
+			got := row.PeriodEnd.Sub(before)
+			if got < tc.want-time.Minute || got > tc.want+time.Minute {
+				t.Fatalf("trial window = %v, want ~%v", got, tc.want)
+			}
+		})
 	}
 }

@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/analytics/activation_tracker.dart';
 import 'package:raydar_mobile/core/events/app_event.dart';
 import 'package:raydar_mobile/core/events/app_event_bus.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_state.dart';
@@ -12,7 +14,9 @@ class DashboardCubit extends Cubit<DashboardState> {
   DashboardCubit({
     required DashboardRepository repository,
     required AppEventBus appEventBus,
+    required ActivationTracker activationTracker,
   }) : _repo = repository,
+       _activationTracker = activationTracker,
        super(const DashboardState()) {
     _appEventSub = appEventBus.on<AppEvent>().listen((event) {
       if (event is TransactionUpdatedEvent ||
@@ -23,6 +27,7 @@ class DashboardCubit extends Cubit<DashboardState> {
   }
 
   final DashboardRepository _repo;
+  final ActivationTracker _activationTracker;
   StreamSubscription<AppEvent>? _appEventSub;
 
   @override
@@ -37,6 +42,7 @@ class DashboardCubit extends Cubit<DashboardState> {
       final overview = await _repo.fetchOverview();
       if (isClosed) return;
       emit(state.copyWith(status: DashboardStatus.loaded, overview: overview));
+      _trackIfNotEmpty(overview);
     } on ApiException catch (e) {
       if (isClosed) return;
       AppLogger.error('Failed to load dashboard', e, null);
@@ -54,10 +60,17 @@ class DashboardCubit extends Cubit<DashboardState> {
       final overview = await _repo.fetchOverview();
       if (isClosed) return;
       emit(state.copyWith(status: DashboardStatus.loaded, overview: overview));
+      _trackIfNotEmpty(overview);
     } on ApiException catch (e) {
       if (isClosed) return;
       AppLogger.error('Failed to refresh dashboard', e, null);
       emit(state.copyWith(errorMessage: e.message));
+    }
+  }
+
+  void _trackIfNotEmpty(DashboardOverview overview) {
+    if (overview.recentTransactions.isNotEmpty) {
+      unawaited(_activationTracker.trackFirstTransactionSeen());
     }
   }
 }

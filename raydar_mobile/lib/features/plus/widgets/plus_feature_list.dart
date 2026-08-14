@@ -20,9 +20,15 @@ class PlusFeature {
   final Flag flag;
 }
 
-/// The aspirational Plus feature catalog. The cubit filters this to the rows
-/// whose [PlusFeature.flag] is enabled, so the rendered list is variable-length
-/// and reads intentionally at any count.
+/// The Plus feature catalog, limited to rows with real backend support. The
+/// cubit filters this to the rows whose [PlusFeature.flag] is enabled, so the
+/// rendered list is variable-length and reads intentionally at any count.
+///
+/// Recurring detection, insights, custom categories, household accounts, net
+/// worth tracking, and tax export were removed: none has backend support
+/// (`is_recurring` is hardcoded false in the template parser and never
+/// requested from the AI schema; the rest have no service behind them at all).
+/// Selling unbuilt features is the fastest way to make a trial not convert.
 const plusFeatures = <PlusFeature>[
   PlusFeature(
     icon: Icons.auto_awesome_outlined,
@@ -37,46 +43,10 @@ const plusFeatures = <PlusFeature>[
     flag: Flag.plusFeatureAi,
   ),
   PlusFeature(
-    icon: Icons.event_repeat_outlined,
-    title: 'Recurring detection',
-    description: 'Spot every subscription.',
-    flag: Flag.plusFeatureRecurring,
-  ),
-  PlusFeature(
-    icon: Icons.show_chart,
-    title: 'Insights & forecasting',
-    description: 'See where your money trends.',
-    flag: Flag.plusFeatureInsights,
-  ),
-  PlusFeature(
-    icon: Icons.sell_outlined,
-    title: 'Custom categories',
-    description: 'Organize spending your way.',
-    flag: Flag.plusFeatureCustomCategories,
-  ),
-  PlusFeature(
-    icon: Icons.notifications_outlined,
-    title: 'Budget alerts',
-    description: 'Know before you overspend.',
+    icon: Icons.notifications_active_outlined,
+    title: 'Spending alerts',
+    description: 'Large transactions and monthly spending, flagged.',
     flag: Flag.plusFeatureBudgetAlerts,
-  ),
-  PlusFeature(
-    icon: Icons.people_outline,
-    title: 'Household accounts',
-    description: 'Track money together.',
-    flag: Flag.plusFeatureHousehold,
-  ),
-  PlusFeature(
-    icon: Icons.account_balance_outlined,
-    title: 'Net worth tracking',
-    description: 'Your full picture, in one number.',
-    flag: Flag.plusFeatureNetWorth,
-  ),
-  PlusFeature(
-    icon: Icons.receipt_long_outlined,
-    title: 'Tax export pack',
-    description: 'Year-end exports, ready to file.',
-    flag: Flag.plusFeatureTaxExport,
   ),
 ];
 

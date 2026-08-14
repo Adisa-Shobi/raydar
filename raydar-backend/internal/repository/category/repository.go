@@ -27,7 +27,7 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 
 func (r *pgRepository) List(ctx context.Context) ([]domain.TransactionCategory, error) {
 	rows, err := database.From(ctx, r.db).Query(ctx, `
-		SELECT id, name
+		SELECT id, name, description
 		FROM transaction_categories
 		ORDER BY name`)
 	if err != nil {
@@ -38,7 +38,7 @@ func (r *pgRepository) List(ctx context.Context) ([]domain.TransactionCategory, 
 	var results []domain.TransactionCategory
 	for rows.Next() {
 		var c domain.TransactionCategory
-		if err := rows.Scan(&c.ID, &c.Name); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Description); err != nil {
 			return nil, fmt.Errorf("scanning transaction category: %w", err)
 		}
 		results = append(results, c)

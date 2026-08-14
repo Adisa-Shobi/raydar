@@ -224,6 +224,7 @@ func (s *NotificationService) renderEmailBody(ctx context.Context, d notifrepo.D
 			TrialEndDate: d.Data["trial_end_date"],
 			AnnualPrice:  d.Data["annual_price"],
 			MonthlyPrice: d.Data["monthly_price"],
+			IsCardless:   d.Data["server_granted"] == "true",
 		})
 		if err == nil {
 			return h, t

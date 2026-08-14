@@ -103,9 +103,24 @@ flags:
     owner: adisa-shobi
     consumer_ticket: "#N/A"
     removal_target: "N/A"
+  - key: enable_conversion_trial_ending
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#201"
+    removal_target: "N/A"
   - key: enable_robust_currency_heuristic
     default: false
     status: rollout
     owner: adisa-shobi
     consumer_ticket: "#N/A"
+    removal_target: "N/A"
+  # Enforcement toggle, not a dark-launch gate: off means ingestion runs
+  # unconditionally regardless of trial state. Flip on once Phase 2 (frozen-
+  # ledger UI + trial-ending nudge) has shipped, so no one hits a silent stop.
+  - key: enforce_trial_ingestion_gate
+    default: false
+    status: rollout
+    owner: adisa-shobi
+    consumer_ticket: "#201"
     removal_target: "N/A"

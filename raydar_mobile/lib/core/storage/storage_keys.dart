@@ -11,6 +11,7 @@ class StorageKeys {
   static const String notificationTopic = 'notification_topic';
   static const String onboardingComplete = 'onboarding_complete';
   static const String hasSeenWelcome = 'has_seen_welcome';
+  static const String hasSeenFirstTransaction = 'has_seen_first_transaction';
   static const String hasPassword = 'has_password';
   static const String userCreatedAt = 'user_created_at';
   static const String pinData = 'pin_data';

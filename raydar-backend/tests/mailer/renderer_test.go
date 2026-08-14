@@ -102,6 +102,32 @@ func TestRenderTrialEmail_AllTypes(t *testing.T) {
 	}
 }
 
+func TestRenderTrialEmail_CardlessThreeDays_NoStoreBillingCopy(t *testing.T) {
+	// Card-less trials have no card on file and no App Store/Google Play
+	// subscription to cancel; the three-day warning must not claim otherwise.
+	r := mailer.NewRenderer("test.raydarhq.com")
+
+	html, text, err := r.RenderTrialEmail("threedays", mailer.TrialEmailData{TrialEndDate: "July 14", IsCardless: true})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, body := range []string{html, text} {
+		if strings.Contains(body, "App Store") || strings.Contains(body, "charged") {
+			t.Errorf("card-less threedays email must not mention store billing: %s", body)
+		}
+	}
+
+	html, text, err = r.RenderTrialEmail("threedays", mailer.TrialEmailData{TrialEndDate: "July 14", IsCardless: false})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, body := range []string{html, text} {
+		if !strings.Contains(body, "App Store") {
+			t.Errorf("store threedays email should still mention App Store/Google Play cancellation: %s", body)
+		}
+	}
+}
+
 func TestRenderTrialEmail_TrialEndDate_Interpolated(t *testing.T) {
 	r := mailer.NewRenderer("test.raydarhq.com")
 

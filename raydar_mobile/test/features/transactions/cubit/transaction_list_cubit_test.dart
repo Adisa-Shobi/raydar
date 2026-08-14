@@ -14,6 +14,7 @@ void main() {
   late MockSenderRepository senderRepo;
   late MockConversionEventBus conversionBus;
   late MockAppEventBus appEventBus;
+  late MockActivationTracker activationTracker;
 
   setUpAll(() {
     registerFallbackValue(const TransactionsLoaded(recurringCount: 0));
@@ -24,10 +25,14 @@ void main() {
     senderRepo = MockSenderRepository();
     conversionBus = MockConversionEventBus();
     appEventBus = MockAppEventBus();
+    activationTracker = MockActivationTracker();
     when(() => conversionBus.emit(any())).thenReturn(null);
     when(
       () => appEventBus.on<AppEvent>(),
     ).thenAnswer((_) => const Stream.empty());
+    when(
+      () => activationTracker.trackFirstTransactionSeen(),
+    ).thenAnswer((_) async {});
   });
 
   TransactionListCubit buildCubit() => TransactionListCubit(
@@ -35,6 +40,7 @@ void main() {
     senderRepository: senderRepo,
     conversionBus: conversionBus,
     appEventBus: appEventBus,
+    activationTracker: activationTracker,
   );
 
   group('TransactionListCubit', () {

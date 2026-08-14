@@ -75,28 +75,44 @@ func (e *Evaluator) CanAccess(feature Feature) bool {
 		}
 	}
 
-	// 2. Entitlement check (Paywall)
-	if e.gate.resolver == nil {
-		return true // Skip gate if billing is not configured in this environment
+	// 2. Entitlement check (Paywall). Fail-closed on a resolver error: deny is
+	// the safe default for a paywalled feature.
+	hasPlus, err := e.HasPlusOrErr()
+	if err != nil {
+		e.gate.logger.WarnContext(e.ctx, "AccessGate: failed to resolve entitlement", "error", err, "user_id", e.userID, "feature", feature.Name)
+		return false
 	}
-
-	// Lazy load and cache entitlement state to fix N+1 issue
-	if e.state == nil {
-		res, err, _ := e.gate.sf.Do(e.userID, func() (interface{}, error) {
-			return e.gate.resolver.ResolveEntitlement(context.WithoutCancel(e.ctx), e.userID)
-		})
-		if err != nil {
-			e.gate.logger.WarnContext(e.ctx, "AccessGate: failed to resolve entitlement", "error", err, "user_id", e.userID, "feature", feature.Name)
-			return false
-		}
-		ent := res.(domain.EntitlementState)
-		e.state = &ent
-	}
-
-	return e.state.HasPlus
+	return hasPlus
 }
 
 // CanAccess is a convenience method for single checks. For loops, prefer EvaluateForUser.
 func (g *AccessGate) CanAccess(ctx context.Context, userID string, feature Feature) bool {
 	return g.EvaluateForUser(ctx, userID).CanAccess(feature)
+}
+
+// Raw flag read, no entitlement lookup. For enforcement toggles (off = allow all).
+func (e *Evaluator) FlagEnabled(flag featureflags.Flag) bool {
+	if e.gate.ff == nil {
+		return flag.Default
+	}
+	ec := featureflags.EvalContext{UserHash: featureflags.HashUserID(e.userID, e.gate.userIDSecret)}
+	return e.gate.ff.IsEnabled(e.ctx, flag, ec)
+}
+
+// Like CanAccess but surfaces resolver errors instead of collapsing to false.
+func (e *Evaluator) HasPlusOrErr() (bool, error) {
+	if e.gate.resolver == nil {
+		return true, nil // billing not configured in this environment
+	}
+	if e.state == nil {
+		res, err, _ := e.gate.sf.Do(e.userID, func() (interface{}, error) {
+			return e.gate.resolver.ResolveEntitlement(context.WithoutCancel(e.ctx), e.userID)
+		})
+		if err != nil {
+			return false, err
+		}
+		ent := res.(domain.EntitlementState)
+		e.state = &ent
+	}
+	return e.state.HasPlus, nil
 }

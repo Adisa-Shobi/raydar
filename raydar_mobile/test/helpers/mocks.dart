@@ -1,6 +1,7 @@
 import 'package:decimal/decimal.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/analytics/activation_tracker.dart';
 import 'package:raydar_mobile/core/analytics/analytics_service.dart';
 import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
@@ -82,6 +83,8 @@ class MockBillingService extends Mock implements BillingService {}
 class MockConversionEventBus extends Mock implements ConversionEventBus {}
 
 class MockAnalyticsService extends Mock implements AnalyticsService {}
+
+class MockActivationTracker extends Mock implements ActivationTracker {}
 
 /// Reusable Plus entitlement fixture (active paid subscription).
 final testPlusEntitlement = PlusEntitlement(

@@ -173,47 +173,53 @@ void main() {
     blocTest<PlusPaywallCubit, PlusPaywallState>(
       'emits loaded with packages, savings, and annual default',
       setUp: () => stubOfferings(m: monthly, a: annual),
-      build: () => buildCubit(
-        flagOverrides: {
-          'enable_plus_feature_ai': true,
-          'enable_plus_feature_recurring': true,
-          'enable_plus_feature_insights': true,
-          'enable_plus_feature_custom_categories': true,
-          'enable_plus_feature_budget_alerts': true,
-          'enable_plus_feature_household': true,
-          'enable_plus_feature_net_worth': true,
-          'enable_plus_feature_tax_export': true,
-        },
-      ),
+      build: () => buildCubit(flagOverrides: {'enable_plus_feature_ai': true}),
       act: (c) => c.load(),
       verify: (c) {
         expect(c.state.status, PlusPaywallStatus.loaded);
         expect(c.state.plan, PlusPlan.annual);
         expect(c.state.savingsPercent, 39); // 1 - 29/(3.99*12) ≈ 39%
         expect(c.state.selectedTrialEligible, isTrue);
-        expect(c.state.visibleFeatures.length, 9);
+        expect(c.state.visibleFeatures.length, 2);
       },
     );
 
     blocTest<PlusPaywallCubit, PlusPaywallState>(
       'renders only feature rows whose flag is enabled',
       setUp: () => stubOfferings(m: monthly, a: annual),
+      build: () => buildCubit(flagOverrides: {'enable_plus_feature_ai': true}),
+      act: (c) => c.load(),
+      verify: (c) {
+        expect(c.state.visibleFeatures.length, 2);
+        expect(
+          c.state.visibleFeatures.any(
+            (f) => f.title == 'AI auto-categorization',
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    blocTest<PlusPaywallCubit, PlusPaywallState>(
+      'falls back to the full catalog when every feature flag is off',
+      setUp: () => stubOfferings(m: monthly, a: annual),
+      build: () => buildCubit(),
+      act: (c) => c.load(),
+      verify: (c) => expect(c.state.visibleFeatures.length, 3),
+    );
+
+    blocTest<PlusPaywallCubit, PlusPaywallState>(
+      'renders budget alerts when only that flag is on',
+      setUp: () => stubOfferings(m: monthly, a: annual),
       build: () => buildCubit(
-        flagOverrides: {
-          'enable_plus_feature_ai': true,
-          'enable_plus_feature_recurring': true,
-          'enable_plus_feature_insights': true,
-          'enable_plus_feature_custom_categories': true,
-          'enable_plus_feature_budget_alerts': true,
-          // household, net_worth, tax_export remain false (default)
-        },
+        flagOverrides: {'enable_plus_feature_budget_alerts': true},
       ),
       act: (c) => c.load(),
       verify: (c) {
-        expect(c.state.visibleFeatures.length, 6);
+        expect(c.state.visibleFeatures.length, 1);
         expect(
-          c.state.visibleFeatures.any((f) => f.title == 'Net worth tracking'),
-          isFalse,
+          c.state.visibleFeatures.any((f) => f.title == 'Spending alerts'),
+          isTrue,
         );
       },
     );

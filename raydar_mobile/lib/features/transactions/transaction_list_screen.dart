@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/analytics/activation_tracker.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
@@ -28,6 +29,7 @@ class TransactionListScreen extends StatelessWidget {
               senderRepository: context.read<SenderRepository>(),
               conversionBus: sl<ConversionEventBus>(),
               appEventBus: sl<AppEventBus>(),
+              activationTracker: sl<ActivationTracker>(),
             )
             ..loadTransactions()
             ..loadFilterData(),

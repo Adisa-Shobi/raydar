@@ -12,7 +12,11 @@
   <h1 class="h1" style="margin:0 0 16px; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:30px; line-height:1.15; letter-spacing:-0.02em; color:#0A1628; font-weight:400;"><span style="font-weight:700;">3 days</span> left in your Plus trial</h1>
 
   <!-- Lead -->
+  {{if .IsCardless}}
+  <p style="margin:0 0 28px; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; line-height:1.55; color:#29343A;">On <strong style="font-weight:700; color:#0A1628;">{{.TrialEndDate}}</strong>, your trial ends and Raydar goes back to Free. Upgrade before then to keep everything unlocked.</p>
+  {{else}}
   <p style="margin:0 0 28px; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:16px; line-height:1.55; color:#29343A;">On <strong style="font-weight:700; color:#0A1628;">{{.TrialEndDate}}</strong>, your trial ends and your Plus subscription begins. You'll be charged <strong style="font-weight:700; color:#0A1628;">{{.AnnualPrice}}/year</strong> automatically — unless you cancel before then.</p>
+  {{end}}
 
   <!-- Primary CTA -->
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 30px;">
@@ -62,7 +66,9 @@
   </table>
 
   <!-- Cancel note -->
+  {{if not .IsCardless}}
   <p style="margin:24px 0 0; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:14px; line-height:1.55; color:#6B7E99;">Don't want to continue? Cancel anytime before <strong style="font-weight:600; color:#48555E;">{{.TrialEndDate}}</strong> in your App Store or Google Play subscription settings and you won't be charged.</p>
+  {{end}}
 
   <!-- Sign-off -->
   <p style="margin:16px 0 0; font-family:'Inter',-apple-system,Helvetica,Arial,sans-serif; font-size:15px; line-height:1.55; color:#48555E;">The Raydar team</p>
