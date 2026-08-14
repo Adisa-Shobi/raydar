@@ -9,6 +9,8 @@ import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
+import 'package:raydar_mobile/features/plus/screens/plus_paywall_screen.dart';
+import 'package:raydar_mobile/features/plus/widgets/banner_card.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Whether the dashboard should show the trial countdown banner.
@@ -16,20 +18,13 @@ enum TrialBannerMode { hidden, active }
 
 /// Ring denominator when the trial start date is unknown; the ring clamps so a
 /// wrong guess never overflows.
-const _fallbackTrialDays = 14;
+const _fallbackTrialDays = 30;
 
-/// Active while the store free trial is live, hidden otherwise. The trial
-/// auto-converts to paid, so there is no post-trial state.
+/// Active while any trial is live (store-billed or the card-less server
+/// grant), hidden otherwise.
 TrialBannerMode resolveTrialBanner(PlusEntitlement? entitlement) {
   if (entitlement != null && entitlement.inTrial) return TrialBannerMode.active;
   return TrialBannerMode.hidden;
-}
-
-/// Whole days remaining until [end], rounded up so the final 24h reads "1 day".
-int _daysLeft(DateTime end, DateTime now) {
-  final remaining = end.difference(now);
-  if (remaining.inMinutes <= 0) return 0;
-  return (remaining.inMinutes / (60 * 24)).ceil();
 }
 
 /// Trial length in whole days from the entitlement's start/end span, falling
@@ -77,50 +72,19 @@ class TrialBanner extends StatelessWidget {
     // hide rather than fabricate a countdown.
     if (end == null) return const SizedBox.shrink();
 
+    // Card-less server grant (no store subscription): there's nothing to
+    // "manage" and it won't auto-renew, so tapping opens the purchase
+    // paywall rather than the store's subscription page.
+    final isServerGranted = entitlement.source == 'trial';
+
     final now = DateTime.now();
-    final card = _ActiveTrialBanner(
-      days: _daysLeft(end, now),
+    return _ActiveTrialBanner(
+      days: trialDaysLeft(end, now),
       totalDays: _trialTotalDays(entitlement.trialStartedAt, end),
-      // The user already has Plus (in trial), so tap opens the store's native
-      // manage-subscription page — not the purchase paywall.
-      onTap: _openManageSubscriptions,
-    );
-
-    // The banner owns its outer margin so the dashboard places it unconditionally.
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.xl.w,
-        AppSpacing.lg.h,
-        AppSpacing.xl.w,
-        0,
-      ),
-      child: card,
-    );
-  }
-}
-
-/// Tappable full-width rounded [color] fill with a press ripple.
-class _BannerCard extends StatelessWidget {
-  const _BannerCard({
-    required this.color,
-    required this.onTap,
-    required this.child,
-  });
-
-  final Color color;
-  final VoidCallback onTap;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(AppSpacing.md.r),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(width: double.infinity, child: child),
-      ),
+      serverGranted: isServerGranted,
+      onTap: isServerGranted
+          ? () => showPlusPaywall(context, contextLine: 'trial_banner')
+          : _openManageSubscriptions,
     );
   }
 }
@@ -130,6 +94,7 @@ class _ActiveTrialBanner extends StatelessWidget {
   const _ActiveTrialBanner({
     required this.days,
     required this.totalDays,
+    required this.serverGranted,
     required this.onTap,
   });
 
@@ -137,6 +102,10 @@ class _ActiveTrialBanner extends StatelessWidget {
 
   final int days;
   final int totalDays;
+
+  /// True for the card-less server grant, which lapses (not auto-renews) —
+  /// the copy must not promise a conversion that won't happen on its own.
+  final bool serverGranted;
   final VoidCallback onTap;
 
   @override
@@ -145,11 +114,15 @@ class _ActiveTrialBanner extends StatelessWidget {
     final title = lastDay
         ? 'Last day of your Plus trial'
         : '$days days left in your Plus trial';
-    final subtitle = lastDay
-        ? 'Converts to paid tomorrow — cancel anytime.'
-        : "You're on Raydar Plus — cancel anytime before it renews.";
+    final subtitle = serverGranted
+        ? (lastDay
+              ? 'Upgrade today to keep your transactions syncing.'
+              : 'Upgrade before it ends to keep everything unlocked.')
+        : (lastDay
+              ? 'Converts to paid tomorrow — cancel anytime.'
+              : "You're on Raydar Plus — cancel anytime before it renews.");
 
-    return _BannerCard(
+    return BannerCard(
       color: AppColors.accentBlue.withValues(alpha: 0.08),
       onTap: onTap,
       child: Padding(
@@ -162,7 +135,7 @@ class _ActiveTrialBanner extends StatelessWidget {
             _DaysRing(days: lastDay ? 1 : days, totalDays: totalDays),
             SizedBox(width: AppSpacing.md.w),
             Expanded(
-              child: _BannerText(
+              child: BannerText(
                 title: title,
                 titleColor: context.colorScheme.primary,
                 subtitle: subtitle,
@@ -178,50 +151,6 @@ class _ActiveTrialBanner extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Shared title + subline block.
-class _BannerText extends StatelessWidget {
-  const _BannerText({
-    required this.title,
-    required this.titleColor,
-    required this.subtitle,
-    required this.subtitleColor,
-  });
-
-  final String title;
-  final Color titleColor;
-  final String subtitle;
-  final Color subtitleColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: context.textTheme.titleMedium?.copyWith(
-            color: titleColor,
-            height: 1.3,
-          ),
-        ),
-        SizedBox(height: AppSpacing.xxs.h),
-        Text(
-          subtitle,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: context.textTheme.bodySmall?.copyWith(
-            color: subtitleColor,
-            height: 1.35,
-          ),
-        ),
-      ],
     );
   }
 }

@@ -11,17 +11,25 @@ import '../../../helpers/mocks.dart';
 void main() {
   late MockDashboardRepository repository;
   late MockAppEventBus appEventBus;
+  late MockActivationTracker activationTracker;
 
   setUp(() {
     repository = MockDashboardRepository();
     appEventBus = MockAppEventBus();
+    activationTracker = MockActivationTracker();
     when(
       () => appEventBus.on<AppEvent>(),
     ).thenAnswer((_) => const Stream.empty());
+    when(
+      () => activationTracker.trackFirstTransactionSeen(),
+    ).thenAnswer((_) async {});
   });
 
-  DashboardCubit buildCubit() =>
-      DashboardCubit(repository: repository, appEventBus: appEventBus);
+  DashboardCubit buildCubit() => DashboardCubit(
+    repository: repository,
+    appEventBus: appEventBus,
+    activationTracker: activationTracker,
+  );
 
   group('DashboardCubit', () {
     test('initial state is correct', () {

@@ -1,10 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/conversion/conversion_event.dart';
 import 'package:raydar_mobile/core/conversion/conversion_gate.dart';
+import 'package:raydar_mobile/core/conversion/conversion_prompt_store.dart';
 import 'package:raydar_mobile/core/conversion/prompt_style.dart';
 import 'package:raydar_mobile/core/conversion/triggers/tenure_trigger.dart';
+import 'package:raydar_mobile/core/feature_flags/feature_flags_service.dart';
 import 'package:raydar_mobile/core/feature_flags/flag.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../helpers/mocks.dart';
 
 class MockConversionGate extends Mock implements ConversionGate {}
 
@@ -99,5 +105,72 @@ void main() {
         expect(decision.contextLine, contains('month'));
       },
     );
+  });
+
+  group('TenureTrigger self-suppression during a real trial (real gate)', () {
+    // Confirms the invariant TenureTrigger relies on rather than editing the
+    // trigger: ConversionGate.isFree is false while a trial is active, so an
+    // old (30+ day) trial account never sees the tenure banner mid-trial.
+    test('suppresses when the entitlement is a live trial', () async {
+      final repo = MockBillingRepository();
+      when(() => repo.fetchEntitlement()).thenAnswer(
+        (_) async => PlusEntitlement(
+          hasPlus: true,
+          source: 'trial',
+          inTrial: true,
+          trialStartedAt: DateTime.now().subtract(const Duration(days: 40)),
+          trialEndsAt: DateTime.now().add(const Duration(days: 10)),
+        ),
+      );
+      final billing = MockBillingService();
+      when(() => billing.addCustomerInfoUpdateListener(any())).thenReturn(null);
+      final entitlementCubit = EntitlementCubit(
+        repository: repo,
+        billing: billing,
+      );
+      await entitlementCubit.refresh();
+
+      SharedPreferences.setMockInitialValues({});
+      final realGate = ConversionGate(
+        entitlement: entitlementCubit,
+        featureFlags: FeatureFlagsService(
+          overrides: {Flag.conversionTenure.key: true},
+        ),
+        store: ConversionPromptStore(await SharedPreferences.getInstance()),
+      );
+
+      expect(realGate.isFree, isFalse);
+
+      final decision = await TenureTrigger().evaluate(
+        const AppSessionStarted(accountAgeDays: 45),
+        realGate,
+      );
+
+      expect(decision.shouldShow, isFalse);
+    });
+
+    // Documents a known fail-open: a cubit that hasn't refreshed yet reports
+    // hasPlus = false (entitlement?.hasPlus ?? false), so isFree reads true.
+    // This is why the auth listener now awaits EntitlementCubit.refresh()
+    // before emitting AppSessionStarted — see service_locator.dart.
+    test('treats a not-yet-loaded entitlement as free (fails open)', () async {
+      final billing = MockBillingService();
+      when(() => billing.addCustomerInfoUpdateListener(any())).thenReturn(null);
+      final entitlementCubit = EntitlementCubit(
+        repository: MockBillingRepository(),
+        billing: billing,
+      );
+
+      SharedPreferences.setMockInitialValues({});
+      final realGate = ConversionGate(
+        entitlement: entitlementCubit,
+        featureFlags: FeatureFlagsService(
+          overrides: {Flag.conversionTenure.key: true},
+        ),
+        store: ConversionPromptStore(await SharedPreferences.getInstance()),
+      );
+
+      expect(realGate.isFree, isTrue);
+    });
   });
 }

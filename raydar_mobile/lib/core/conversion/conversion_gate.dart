@@ -19,6 +19,9 @@ class ConversionGate {
   /// and are excluded).
   bool get isFree => !_entitlement.state.hasPlus;
 
+  /// End of the current trial window, or null outside a trial.
+  DateTime? get trialEndsAt => _entitlement.state.entitlement?.trialEndsAt;
+
   bool flagEnabled(Flag flag) => _featureFlags.isEnabled(flag);
 
   /// True when the per-trigger cooldown has elapsed (safe to show).
