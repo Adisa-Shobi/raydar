@@ -184,27 +184,42 @@ func (p *TransactionParser) getValidCategories(ctx context.Context) categoryLook
 		p.logger.WarnContext(ctx, "failed to refresh category list; serving stale lookup", "error", err)
 		return p.catLookup // serve stale (possibly zero-value) rather than dropping the category task
 	}
-	// seen dedupes on real category names only; byLower also holds enriched
-	// labels, so a bare name arriving after an earlier category's enriched
-	// label collides with it must not be mistaken for a duplicate.
+	// Dedupe by real category name first, independent of iteration order, so
+	// the labeling pass below can tell an enriched form apart from a name
+	// that belongs to a different category regardless of which is processed
+	// first.
 	seen := make(map[string]bool, len(cats))
-	byLower := make(map[string]string, len(cats))
-	names := make([]string, 0, len(cats))
+	bareKeys := make(map[string]bool, len(cats))
+	deduped := make([]domain.TransactionCategory, 0, len(cats))
 	for _, c := range cats {
 		key := normalizeLabel(c.Name)
 		if key == "" || seen[key] {
 			continue
 		}
 		seen[key] = true
-		byLower[key] = c.Name // bare name always wins, even over an earlier enriched-label collision
+		bareKeys[key] = true
+		deduped = append(deduped, c)
+	}
 
-		// Worker echoes labels back verbatim, so index the enriched form
-		// too, unless it collides with a real bare category name.
+	byLower := make(map[string]string, len(deduped))
+	usedLabels := make(map[string]bool, len(deduped))
+	names := make([]string, 0, len(deduped))
+	for _, c := range deduped {
+		key := normalizeLabel(c.Name)
+		byLower[key] = c.Name
+
+		// Worker echoes labels back verbatim, so index the enriched form too
+		// unless it collides with another category's name or label already
+		// offered — bare names are unique among deduped categories, so
+		// falling back to one is always safe.
 		label := categoryLabel(c)
-		if labelKey := normalizeLabel(label); labelKey != key {
-			if _, taken := byLower[labelKey]; !taken {
-				byLower[labelKey] = c.Name
-			}
+		labelKey := normalizeLabel(label)
+		if labelKey != key && (bareKeys[labelKey] || usedLabels[labelKey]) {
+			label, labelKey = c.Name, key
+		}
+		usedLabels[labelKey] = true
+		if labelKey != key {
+			byLower[labelKey] = c.Name
 		}
 		names = append(names, label)
 	}

@@ -149,16 +149,24 @@ func TestGetValidCategories_EnrichedLabelDoesNotShadowLaterBareName(t *testing.T
 
 	lookup := parser.getValidCategories(context.Background())
 
-	found := false
+	seen := make(map[string]bool, len(lookup.names))
 	for _, n := range lookup.names {
-		if n == "Food (cheap)" {
-			found = true
+		if seen[n] {
+			t.Fatalf("duplicate label %q sent to worker: %v", n, lookup.names)
 		}
+		seen[n] = true
 	}
-	if !found {
+	if !seen["Food (cheap)"] {
 		t.Errorf("real category %q dropped from names: %v", "Food (cheap)", lookup.names)
 	}
+	if !seen["Food"] {
+		t.Errorf("%q's enriched form collided with another category's name, want fallback to bare %q: %v", "Food", "Food", lookup.names)
+	}
+
 	if got := lookup.byLower[normalizeLabel("Food (cheap)")]; got != "Food (cheap)" {
 		t.Errorf("byLower[%q] = %q, want %q", "food (cheap)", got, "Food (cheap)")
+	}
+	if got := lookup.byLower[normalizeLabel("Food")]; got != "Food" {
+		t.Errorf("byLower[%q] = %q, want %q", "food", got, "Food")
 	}
 }
