@@ -1,6 +1,9 @@
 package service
 
 import (
+	"context"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -123,5 +126,39 @@ func TestNormalizeLabel_MatchesIndexingAndResolution(t *testing.T) {
 
 	if got := resolveCategory("food & drink", lookup); got != "Food & Drink" {
 		t.Errorf("resolveCategory(%q) = %q, want %q", "food & drink", got, "Food & Drink")
+	}
+}
+
+// collidingCategoryRepo returns a category whose enriched label ("Food
+// (cheap)") is identical to a later category's bare name, in the same
+// alphabetical order the DB query would produce.
+type collidingCategoryRepo struct{}
+
+func (r *collidingCategoryRepo) List(ctx context.Context) ([]domain.TransactionCategory, error) {
+	return []domain.TransactionCategory{
+		{ID: "1", Name: "Food", Description: strPtr("cheap")},
+		{ID: "2", Name: "Food (cheap)"},
+	}, nil
+}
+
+func strPtr(s string) *string { return &s }
+
+func TestGetValidCategories_EnrichedLabelDoesNotShadowLaterBareName(t *testing.T) {
+	catService := NewCategoryService(&collidingCategoryRepo{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	parser := NewTransactionParser(nil, catService, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+
+	lookup := parser.getValidCategories(context.Background())
+
+	found := false
+	for _, n := range lookup.names {
+		if n == "Food (cheap)" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("real category %q dropped from names: %v", "Food (cheap)", lookup.names)
+	}
+	if got := lookup.byLower[normalizeLabel("Food (cheap)")]; got != "Food (cheap)" {
+		t.Errorf("byLower[%q] = %q, want %q", "food (cheap)", got, "Food (cheap)")
 	}
 }

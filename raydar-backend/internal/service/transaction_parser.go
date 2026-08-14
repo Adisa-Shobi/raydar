@@ -184,14 +184,19 @@ func (p *TransactionParser) getValidCategories(ctx context.Context) categoryLook
 		p.logger.WarnContext(ctx, "failed to refresh category list; serving stale lookup", "error", err)
 		return p.catLookup // serve stale (possibly zero-value) rather than dropping the category task
 	}
+	// seen dedupes on real category names only; byLower also holds enriched
+	// labels, so a bare name arriving after an earlier category's enriched
+	// label collides with it must not be mistaken for a duplicate.
+	seen := make(map[string]bool, len(cats))
 	byLower := make(map[string]string, len(cats))
 	names := make([]string, 0, len(cats))
 	for _, c := range cats {
 		key := normalizeLabel(c.Name)
-		if key == "" || byLower[key] != "" {
+		if key == "" || seen[key] {
 			continue
 		}
-		byLower[key] = c.Name
+		seen[key] = true
+		byLower[key] = c.Name // bare name always wins, even over an earlier enriched-label collision
 
 		// Worker echoes labels back verbatim, so index the enriched form
 		// too, unless it collides with a real bare category name.
