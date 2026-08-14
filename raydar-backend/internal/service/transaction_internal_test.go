@@ -1,8 +1,11 @@
 package service
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/shobi/raydar-backend/internal/domain"
 )
 
 func TestNewTransactionsQuietHoursDeliverAt(t *testing.T) {
@@ -56,5 +59,69 @@ func TestNewTransactionsQuietHoursDeliverAt_TimezoneConversion(t *testing.T) {
 	wantLocal := time.Date(2026, 8, 12, 7, 0, 0, 0, loc)
 	if !got.Equal(wantLocal) {
 		t.Errorf("expected deliverAt %v (== %v UTC), got %v", wantLocal, wantLocal.UTC(), *got)
+	}
+}
+
+func TestCategoryLabel(t *testing.T) {
+	ptr := func(s string) *string { return &s }
+
+	cases := []struct {
+		name string
+		cat  domain.TransactionCategory
+		want string
+	}{
+		{
+			name: "no description",
+			cat:  domain.TransactionCategory{Name: "Other"},
+			want: "Other",
+		},
+		{
+			name: "blank description after trim",
+			cat:  domain.TransactionCategory{Name: "Other", Description: ptr("   ")},
+			want: "Other",
+		},
+		{
+			name: "description trimmed before interpolation",
+			cat:  domain.TransactionCategory{Name: "Food & Drink", Description: ptr("  restaurants, cafes  ")},
+			want: "Food & Drink (restaurants, cafes)",
+		},
+		{
+			name: "description at exactly the length limit is kept",
+			cat:  domain.TransactionCategory{Name: "X", Description: ptr(strings.Repeat("a", maxClassificationLabelLen-len("X ()")))},
+			want: "X (" + strings.Repeat("a", maxClassificationLabelLen-len("X ()")) + ")",
+		},
+		{
+			name: "over-limit description falls back to bare name",
+			cat:  domain.TransactionCategory{Name: "Overlong", Description: ptr(strings.Repeat("x", maxClassificationLabelLen))},
+			want: "Overlong",
+		},
+		{
+			name: "multi-byte description counted in runes, not bytes",
+			cat:  domain.TransactionCategory{Name: "X", Description: ptr(strings.Repeat("é", maxClassificationLabelLen-len("X ()")))},
+			want: "X (" + strings.Repeat("é", maxClassificationLabelLen-len("X ()")) + ")",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := categoryLabel(tc.cat)
+			if got != tc.want {
+				t.Errorf("categoryLabel(%+v) = %q, want %q", tc.cat, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNormalizeLabel_MatchesIndexingAndResolution(t *testing.T) {
+	cats := []domain.TransactionCategory{
+		{ID: "1", Name: " Food & Drink "},
+	}
+	lookup := categoryLookup{byLower: map[string]string{}}
+	for _, c := range cats {
+		lookup.byLower[normalizeLabel(c.Name)] = strings.TrimSpace(c.Name)
+	}
+
+	if got := resolveCategory("food & drink", lookup); got != "Food & Drink" {
+		t.Errorf("resolveCategory(%q) = %q, want %q", "food & drink", got, "Food & Drink")
 	}
 }

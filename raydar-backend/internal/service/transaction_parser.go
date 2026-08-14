@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/shopspring/decimal"
 
@@ -32,6 +33,12 @@ const referenceDataCacheTTL = 5 * time.Minute
 // transient DB blip. A short backoff still collapses retries during a real
 // outage without extending the unvalidated window past what's necessary.
 const referenceDataFailureBackoff = 30 * time.Second
+
+// Mirrors ml-worker's validate_classifications (app/models/schemas.py).
+const (
+	maxClassificationLabels   = 64
+	maxClassificationLabelLen = 128
+)
 
 var transactionExtractionSchema = map[string]any{
 	"amount": map[string]any{
@@ -120,8 +127,9 @@ func (p *TransactionParser) ParseTransaction(ctx context.Context, messageID, ema
 	classifications := map[string][]string{
 		"transaction_type": domain.ValidTransactionTypes,
 	}
-	// Worker rejects classification tasks with fewer than 2 labels.
-	if len(catLookup.names) >= 2 {
+	// Worker rejects classification tasks with fewer than 2 or more than
+	// maxClassificationLabels labels.
+	if n := len(catLookup.names); n >= 2 && n <= maxClassificationLabels {
 		classifications["category"] = catLookup.names
 	}
 
@@ -179,12 +187,21 @@ func (p *TransactionParser) getValidCategories(ctx context.Context) categoryLook
 	byLower := make(map[string]string, len(cats))
 	names := make([]string, 0, len(cats))
 	for _, c := range cats {
-		key := strings.ToLower(strings.TrimSpace(c.Name))
+		key := normalizeLabel(c.Name)
 		if key == "" || byLower[key] != "" {
 			continue
 		}
 		byLower[key] = c.Name
-		names = append(names, c.Name)
+
+		// Worker echoes labels back verbatim, so index the enriched form
+		// too, unless it collides with a real bare category name.
+		label := categoryLabel(c)
+		if labelKey := normalizeLabel(label); labelKey != key {
+			if _, taken := byLower[labelKey]; !taken {
+				byLower[labelKey] = c.Name
+			}
+		}
+		names = append(names, label)
 	}
 	p.catLookup = categoryLookup{names: names, byLower: byLower}
 	return p.catLookup
@@ -423,7 +440,29 @@ func resolveTransactionType(label string) string {
 }
 
 func resolveCategory(label string, catLookup categoryLookup) string {
-	return catLookup.byLower[strings.ToLower(strings.TrimSpace(label))]
+	return catLookup.byLower[normalizeLabel(label)]
+}
+
+// normalizeLabel is shared by indexing and resolution so the two can't drift apart.
+func normalizeLabel(s string) string {
+	return strings.ToLower(strings.TrimSpace(s))
+}
+
+// categoryLabel returns "Name (description)" if a description fits within
+// maxClassificationLabelLen, otherwise the bare name.
+func categoryLabel(c domain.TransactionCategory) string {
+	if c.Description == nil {
+		return c.Name
+	}
+	desc := strings.TrimSpace(*c.Description)
+	if desc == "" {
+		return c.Name
+	}
+	enriched := fmt.Sprintf("%s (%s)", c.Name, desc)
+	if utf8.RuneCountInString(enriched) > maxClassificationLabelLen {
+		return c.Name
+	}
+	return enriched
 }
 
 // resolveCurrency validates the model's raw currency string against the

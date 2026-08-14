@@ -289,6 +289,50 @@ func TestTransactionParser_CategoryCache(t *testing.T) {
 	assert.Equal(t, []string{"Food & Drink", "Other"}, gotClassifications["category"])
 }
 
+type describedCategoryRepo struct{}
+
+func (r *describedCategoryRepo) List(ctx context.Context) ([]domain.TransactionCategory, error) {
+	return []domain.TransactionCategory{
+		{ID: "1", Name: "Food & Drink", Description: ptr("restaurants, cafes, dining, takeaway")},
+		{ID: "2", Name: "Other"},
+	}, nil
+}
+
+// Enrichment/truncation rules are covered by TestCategoryLabel; this proves
+// the enriched label resolves back to the right category end-to-end.
+func TestTransactionParser_CategoryLabels_EnrichedWithDescription(t *testing.T) {
+	repo := &describedCategoryRepo{}
+	catService := service.NewCategoryService(repo, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	var gotClassifications map[string][]string
+	fakeExt := &extractorprov.Fake{
+		ExtractStructuredFn: func(ctx context.Context, text string, schema map[string]interface{}, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+			gotClassifications = classifications
+			return &domain.StructuredExtraction{
+				Fields: map[string]interface{}{
+					"merchant_name":    "Amazon",
+					"amount":           25.50,
+					"currency":         "USD",
+					"transaction_date": recentTxnDate,
+				},
+				Classifications: map[string]domain.ClassificationResult{
+					"transaction_type": {Label: "debit", Confidence: 0.99},
+					// Worker echoes the enriched label back verbatim.
+					"category": {Label: "Food & Drink (restaurants, cafes, dining, takeaway)", Confidence: 0.9},
+				},
+			}, nil
+		},
+	}
+
+	parser := service.NewTransactionParser(fakeExt, catService, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent $25.50 at Amazon", recentTxnTime)
+	require.NoError(t, err)
+
+	assert.Contains(t, gotClassifications["category"], "Food & Drink (restaurants, cafes, dining, takeaway)")
+	assert.Contains(t, gotClassifications["category"], "Other") // no description -> bare name
+	assert.Equal(t, "Food & Drink", tx.Category, "enriched label must resolve back to the canonical DB name")
+}
+
 type failingCategoryRepo struct{ calls int }
 
 func (r *failingCategoryRepo) List(ctx context.Context) ([]domain.TransactionCategory, error) {
