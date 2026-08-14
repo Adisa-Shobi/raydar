@@ -44,9 +44,13 @@ type Repository interface {
 	Upsert(ctx context.Context, p SyncParams) (*domain.PlusEntitlement, error)
 	// GetByUser returns all entitlement rows for a user.
 	GetByUser(ctx context.Context, userID string) ([]domain.PlusEntitlement, error)
-	// Terminate marks the user's non-terminal paid rows expired/refunded. It never
-	// inserts. Monotonic-guarded.
+	// Terminate marks the user's non-terminal rows expired/refunded. It never
+	// inserts. Monotonic-guarded. Covers trial rows too, so a refund can't
+	// re-grant Plus for the rest of the trial window.
 	Terminate(ctx context.Context, userID string, eventTSms int64, status, lastEventID string, refundedAt *time.Time) error
+	// Insert-once (ON CONFLICT DO NOTHING) so reconnects don't re-grant.
+	// Reports whether a row was inserted.
+	GrantTrial(ctx context.Context, userID, environment string, start, end time.Time) (bool, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -169,7 +173,6 @@ func (r *pgRepository) Terminate(ctx context.Context, userID string, eventTSms i
 		    last_event_id           = NULLIF($5, ''),
 		    last_event_timestamp_ms = $2
 		WHERE user_id = $1
-		  AND source = 'paid'
 		  AND status NOT IN ('expired', 'refunded')
 		  AND (last_event_timestamp_ms < $2
 		       OR (last_event_timestamp_ms = $2 AND last_event_id IS DISTINCT FROM NULLIF($5, '')))`,
@@ -178,4 +181,17 @@ func (r *pgRepository) Terminate(ctx context.Context, userID string, eventTSms i
 		return fmt.Errorf("terminating entitlements: %w", err)
 	}
 	return nil
+}
+
+func (r *pgRepository) GrantTrial(ctx context.Context, userID, environment string, start, end time.Time) (bool, error) {
+	tag, err := database.From(ctx, r.db).Exec(ctx, `
+		INSERT INTO plus_entitlements
+			(user_id, source, status, period_start, period_end, will_renew, environment)
+		VALUES ($1, 'trial', 'active', $2, $3, false, NULLIF($4, ''))
+		ON CONFLICT (user_id, source) DO NOTHING`,
+		userID, start, end, environment)
+	if err != nil {
+		return false, fmt.Errorf("granting trial: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
 }

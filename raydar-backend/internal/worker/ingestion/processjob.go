@@ -10,6 +10,7 @@ import (
 
 	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/core/database"
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/parser"
@@ -41,6 +42,22 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 		return nil
 	}
 	log = log.With("user_id", userID)
+
+	// Fail-open Plus gate. Only a resolved "no Plus" drops the message; errors retry.
+	if s.accessGate != nil {
+		ev := s.accessGate.EvaluateForUser(ctx, userID)
+		if ev.FlagEnabled(featureflags.FlagEnforceTrialGate) {
+			hasPlus, entErr := ev.HasPlusOrErr()
+			if entErr != nil {
+				log.ErrorContext(ctx, "trial gate: failed to resolve entitlement", "error", entErr)
+				return fmt.Errorf("resolve entitlement: %w", entErr)
+			}
+			if !hasPlus {
+				log.InfoContext(ctx, "trial lapsed, skipping ingestion")
+				return nil
+			}
+		}
+	}
 
 	_, imported, err := s.processJobLocked(ctx, log, job, userID, opts)
 	if err != nil {

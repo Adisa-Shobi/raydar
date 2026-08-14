@@ -43,11 +43,15 @@ var FlagSubmitNewBank = Flag{Key: "enable_submit_new_bank", Default: false}
 var FlagBudget = Flag{Key: "enable_budget", Default: false}
 
 var (
-	FlagConversionBus    = Flag{Key: "enable_conversion_bus", Default: false}
-	FlagConversionTenure = Flag{Key: "enable_conversion_tenure", Default: false}
+	FlagConversionBus         = Flag{Key: "enable_conversion_bus", Default: false}
+	FlagConversionTenure      = Flag{Key: "enable_conversion_tenure", Default: false}
+	FlagConversionTrialEnding = Flag{Key: "enable_conversion_trial_ending", Default: false}
 
 	FlagRobustCurrencyHeuristic = Flag{Key: "enable_robust_currency_heuristic", Default: false}
 )
+
+// Enforcement toggle: off (default) means ingestion runs unconditionally.
+var FlagEnforceTrialGate = Flag{Key: "enforce_trial_ingestion_gate", Default: false}
 
 var AllFlags = []Flag{
 	FlagPlusPaywall,
@@ -63,7 +67,9 @@ var AllFlags = []Flag{
 	FlagBudget,
 	FlagConversionBus,
 	FlagConversionTenure,
+	FlagConversionTrialEnding,
 	FlagRobustCurrencyHeuristic,
+	FlagEnforceTrialGate,
 }
 
 type EvalContext struct {

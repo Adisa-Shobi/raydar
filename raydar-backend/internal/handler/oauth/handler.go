@@ -24,11 +24,18 @@ type Handler struct {
 	emailSvc          *service.EmailService
 	emailProviderRepo emailprovider.Repository
 	emailRegistry     *provider.Registry[email.EmailProvider]
+	billingSvc        *service.BillingService
 	logger            *slog.Logger
 }
 
 func NewHandler(cfg config.ServerConfig, svc *service.OAuthService, emailSvc *service.EmailService, epRepo emailprovider.Repository, emailRegistry *provider.Registry[email.EmailProvider], logger *slog.Logger) *Handler {
 	return &Handler{config: cfg, service: svc, emailSvc: emailSvc, emailProviderRepo: epRepo, emailRegistry: emailRegistry, logger: logger}
+}
+
+// Set post-construction: billing is built after OAuth in server.go.
+func (h *Handler) WithBillingService(billingSvc *service.BillingService) *Handler {
+	h.billingSvc = billingSvc
+	return h
 }
 
 // RegisterRoutes mounts OAuth endpoints. requireAuth is the auth middleware
@@ -87,6 +94,14 @@ func (h *Handler) Callback(c *fiber.Ctx) error {
 		if subErr := h.emailSvc.SubscribeWatch(c.Context(), userID, provider); subErr != nil {
 			h.logger.WarnContext(c.Context(), "post-callback watch subscribe failed",
 				"user_id", userID, "provider", provider, "error", subErr)
+		}
+	}
+
+	// Best-effort card-less trial grant. Insert-once on the repo side.
+	if h.billingSvc != nil {
+		if grantErr := h.billingSvc.GrantTrial(c.Context(), userID); grantErr != nil {
+			h.logger.WarnContext(c.Context(), "post-callback trial grant failed",
+				"user_id", userID, "provider", provider, "error", grantErr)
 		}
 	}
 

@@ -5,10 +5,10 @@ import "time"
 // Plus entitlements (#198). Rows are derived from RevenueCat's REST subscriber
 // response (the source of truth), never the webhook body.
 
-// Entitlement sources. Every RC-backed entitlement is 'paid'; a free-trial
-// period is a phase of that paid subscription, surfaced via rc_period_type.
+// 'paid' is RC-backed; 'trial' is a server-granted card-less row. Paid wins.
 const (
-	EntitlementSourcePaid = "paid"
+	EntitlementSourcePaid  = "paid"
+	EntitlementSourceTrial = "trial"
 )
 
 // Entitlement statuses. See IsActive for which ones still grant Plus.
@@ -65,10 +65,10 @@ func (e PlusEntitlement) IsActive(now time.Time) bool {
 	return e.PeriodEnd != nil && e.PeriodEnd.After(now)
 }
 
-// InTrialPeriod reports whether this row is currently in its store free-trial
-// phase (RC period_type 'trial'), which drives the dashboard countdown banner.
+// InTrialPeriod reports whether this row is a card-less trial or in its store
+// free-trial phase (RC period_type 'trial'); drives the countdown banner.
 func (e PlusEntitlement) InTrialPeriod() bool {
-	return e.RCPeriodType == RCPeriodTypeTrial
+	return e.Source == EntitlementSourceTrial || e.RCPeriodType == RCPeriodTypeTrial
 }
 
 // EntitlementState is the resolver output for GET /billing/entitlements — the

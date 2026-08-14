@@ -224,6 +224,7 @@ func New(deps Deps) (*Server, error) {
 	var submissionCleanupWorker *submissioncleanup.Worker
 	var txnSvc *service.TransactionService
 	var weeklyBriefWorker *weeklybrief.Worker
+	var oauthHandlerInst *oauthHandler.Handler
 	if len(deps.OAuthProviders.List()) > 0 && deps.Config.OAuth.EncryptionKey != "" && authH != nil {
 		enc, err := crypto.NewAESEncryptor(deps.Config.OAuth.EncryptionKey)
 		if err != nil {
@@ -242,7 +243,8 @@ func New(deps Deps) (*Server, error) {
 		}
 
 		epRepo := emailproviderRepo.NewPgRepository(deps.Pool)
-		oauthHandler.NewHandler(deps.Config.Server, oauthSvc, emailSvc, epRepo, deps.EmailProviders, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
+		oauthHandlerInst = oauthHandler.NewHandler(deps.Config.Server, oauthSvc, emailSvc, epRepo, deps.EmailProviders, deps.Logger)
+		oauthHandlerInst.RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Template (read-only, user-facing) ---
 		tplRepo := templateRepo.NewPgRepository(deps.Pool)
@@ -440,6 +442,9 @@ func New(deps Deps) (*Server, error) {
 		rcClient := revenuecat.NewHTTPClient(deps.Config.RevenueCat.APIBaseURL, deps.Config.RevenueCat.SecretAPIKey)
 
 		billingSvc = service.NewBillingService(entRepo, billingEventRepo, uRepo, rcClient, deps.Config.RevenueCat, deps.Pool, notificationSvc, deps.Logger)
+		if oauthHandlerInst != nil {
+			oauthHandlerInst.WithBillingService(billingSvc)
+		}
 		if txnSvc != nil {
 			accessGate := access.NewAccessGate(deps.FeatureFlags, deps.Config.FeatureFlags.UserIDSecret, billingSvc, deps.Logger)
 			txnSvc.WithAccessGate(accessGate)
