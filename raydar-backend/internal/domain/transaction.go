@@ -1,10 +1,13 @@
 package domain
 
 import (
+	"errors"
 	"time"
 
 	"github.com/shopspring/decimal"
 )
+
+var ErrTransactionFailed = errors.New("transaction marked as failed or declined")
 
 type Transaction struct {
 	ID                     string

@@ -359,6 +359,9 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 	if tx.TransactionType == "" {
 		return nil, fmt.Errorf("AI extraction missing required field: transaction_type")
 	}
+	if tx.TransactionType == domain.TxTypeFailed {
+		return nil, domain.ErrTransactionFailed
+	}
 
 	// Nothing below this line gates validity, so it only runs once the
 	// transaction is already going to be accepted.
