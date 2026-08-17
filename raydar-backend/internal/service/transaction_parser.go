@@ -51,7 +51,7 @@ var transactionExtractionSchema = map[string]any{
 	},
 	"merchant_name": map[string]any{
 		"type":        "str",
-		"description": "The external business, platform, or person who is the counterparty to the transaction (e.g., M-Pesa, Jumia, Oasis Bakery). Do NOT extract the account holder or email recipient's name.",
+		"description": "The specific external business, commercial platform, or person who is the counterparty receiving or sending the transaction funds.",
 	},
 	"transaction_date": map[string]any{
 		"type":        "str",
@@ -59,7 +59,7 @@ var transactionExtractionSchema = map[string]any{
 	},
 	"description": map[string]any{
 		"type":        "str",
-		"description": "The service paid for, person paid to, or reason the transaction was made (e.g., monthly rent, groceries).",
+		"description": "The specific item, service paid for, or exact reason for the transaction.",
 	},
 }
 
@@ -221,6 +221,11 @@ func (p *TransactionParser) getValidCategories(ctx context.Context) categoryLook
 		if labelKey != key {
 			byLower[labelKey] = c.Name
 		}
+
+		// Indexed but not offered: argmax escapes into it on weak signal.
+		if c.Name == domain.CategoryOther {
+			continue
+		}
 		names = append(names, label)
 	}
 	p.catLookup = categoryLookup{names: names, byLower: byLower}
@@ -323,8 +328,17 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 		tx.MerchantName = v
 		tx.RawMerchantName = v
 	}
+
+	fallbackTriggered := false
 	if strings.TrimSpace(tx.MerchantName) == "" {
-		return nil, fmt.Errorf("AI extraction missing required field: merchant_name")
+		fallbackTriggered = true
+		if desc, ok := res.Fields["description"].(string); ok && strings.TrimSpace(desc) != "" {
+			tx.MerchantName = desc
+			tx.RawMerchantName = desc
+		} else {
+			tx.MerchantName = "Unknown Merchant"
+			tx.RawMerchantName = "Unknown Merchant"
+		}
 	}
 
 	tx.TransactionDate = resolveTransactionDate(res.Fields["transaction_date"], emailReceivedAt)
@@ -360,6 +374,10 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 	// value "", which isn't a valid payment_methods code.
 	tx.PaymentMethod = "unknown"
 	tx.Confidence = calculateDampedConfidence(res)
+
+	if fallbackTriggered {
+		tx.Confidence = 0.01
+	}
 
 	return tx, nil
 }
