@@ -43,7 +43,7 @@ const (
 var transactionExtractionSchema = map[string]any{
 	"amount": map[string]any{
 		"type":        "str",
-		"description": "Digits/punctuation only, no symbol or code (£2,450.00→2,450.00, KES 5,500.00→5,500.00). NOT balance, fee, or VAT.",
+		"description": "The exact transaction amount (e.g. 15.99, 1,450.00, 500).",
 	},
 	"currency": map[string]any{
 		"type":        "str",
