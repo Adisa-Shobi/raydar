@@ -16,10 +16,9 @@ const (
 	TxTypeCredit   = "credit"
 	TxTypeDebit    = "debit"
 	TxTypeReversal = "reversal"
-	TxTypeFailed   = "failed"
 )
 
-var ValidTransactionTypes = []string{TxTypeCredit, TxTypeDebit, TxTypeReversal, TxTypeFailed}
+var ValidTransactionTypes = []string{TxTypeCredit, TxTypeDebit, TxTypeReversal}
 
 type ParsingTemplate struct {
 	ID                 string

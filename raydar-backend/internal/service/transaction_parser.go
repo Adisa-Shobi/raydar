@@ -51,7 +51,7 @@ var transactionExtractionSchema = map[string]any{
 	},
 	"merchant_name": map[string]any{
 		"type":        "str",
-		"description": "The specific external business, commercial platform, or person who is the counterparty receiving or sending the transaction funds.",
+		"description": "The specific external business, website, commercial platform, or person who is the counterparty receiving or sending the transaction funds.",
 	},
 	"transaction_date": map[string]any{
 		"type":        "str",
@@ -358,9 +358,6 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 	}
 	if tx.TransactionType == "" {
 		return nil, fmt.Errorf("AI extraction missing required field: transaction_type")
-	}
-	if tx.TransactionType == domain.TxTypeFailed {
-		return nil, domain.ErrTransactionFailed
 	}
 
 	// Nothing below this line gates validity, so it only runs once the
