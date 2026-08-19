@@ -31,3 +31,15 @@ type ProcessOptions struct {
 	AfterEpoch  int64 // override the lookback; 0 = use default (lastSync / start-of-day)
 	MaxMessages int   // override maxMessagesPerFetch; 0 = use default (20)
 }
+
+// SenderCandidate is one address surfaced by sender discovery: who emails
+// this user, ranked by frequency. Not a claim about what the email is about —
+// discovery reads only From headers, never content.
+type SenderCandidate struct {
+	DisplayName string `json:"display_name"`
+	Email       string `json:"email"`
+	Count       int    `json:"count"`
+	// TemplateID is set when Email matches a known parsing template, so the
+	// picker can flag it "covered" and import it template-backed.
+	TemplateID *string `json:"template_id,omitempty"`
+}

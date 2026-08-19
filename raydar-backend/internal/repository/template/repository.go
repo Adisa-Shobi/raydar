@@ -35,6 +35,10 @@ const senderTypeCurrentIndex = "uq_template_current_per_bank"
 type Repository interface {
 	FindByID(ctx context.Context, id string) (*domain.ParsingTemplate, error)
 	FindByBankEmail(ctx context.Context, bankEmail string) (*domain.ParsingTemplate, error)
+	// FindCurrentIDsByBankEmails resolves many bank emails to their current
+	// template ID in one query, keyed by the same normalization FindByBankEmail
+	// applies (lower+trim). Missing keys mean no current template.
+	FindCurrentIDsByBankEmails(ctx context.Context, bankEmails []string) (map[string]string, error)
 	List(ctx context.Context, regionCode, cursor string, limit int, publishedOnly bool) ([]domain.ParsingTemplate, error)
 	ListRegions(ctx context.Context) ([]domain.Region, error)
 	Create(ctx context.Context, t domain.ParsingTemplate, regions []string) (*domain.ParsingTemplate, error)
@@ -99,6 +103,38 @@ func (r *pgRepository) FindByBankEmail(ctx context.Context, bankEmail string) (*
 		return nil, fmt.Errorf("finding parsing template by bank email %s: %w", bankEmail, err)
 	}
 	return &t, nil
+}
+
+// FindCurrentIDsByBankEmails resolves many bank emails to their current
+// template ID in a single query — no JOIN, no parsing_rules payload — for
+// callers (like sender discovery) that only need to know which of a batch
+// of addresses are already covered.
+func (r *pgRepository) FindCurrentIDsByBankEmails(ctx context.Context, bankEmails []string) (map[string]string, error) {
+	if len(bankEmails) == 0 {
+		return nil, nil
+	}
+	rows, err := database.From(ctx, r.db).Query(ctx, `
+		SELECT id, lower(trim(bank_email))
+		FROM parsing_templates
+		WHERE lower(trim(bank_email)) = ANY($1) AND is_current = true`, bankEmails,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("finding current template ids by bank emails: %w", err)
+	}
+	defer rows.Close()
+
+	ids := make(map[string]string)
+	for rows.Next() {
+		var id, bankEmail string
+		if err := rows.Scan(&id, &bankEmail); err != nil {
+			return nil, fmt.Errorf("scanning template id by bank email: %w", err)
+		}
+		ids[bankEmail] = id
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating template ids by bank email: %w", err)
+	}
+	return ids, nil
 }
 
 func (r *pgRepository) List(ctx context.Context, regionCode, cursor string, limit int, publishedOnly bool) ([]domain.ParsingTemplate, error) {

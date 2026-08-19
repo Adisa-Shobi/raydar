@@ -69,9 +69,16 @@ func buildConfigMap(configs []domain.SenderConfiguration) (map[string]domain.Sen
 }
 
 func extractEmailAddr(from string) string {
-	addr, err := mail.ParseAddress(from)
+	addr, _ := parseFromHeader(from)
+	return addr
+}
+
+// parseFromHeader extracts (address, displayName) from a raw From header
+// like `"Standard Chartered" <alerts@stanchart.com>`.
+func parseFromHeader(from string) (addr, name string) {
+	a, err := mail.ParseAddress(from)
 	if err != nil {
-		return strings.ToLower(strings.TrimSpace(from))
+		return strings.ToLower(strings.TrimSpace(from)), ""
 	}
-	return strings.ToLower(addr.Address)
+	return strings.ToLower(a.Address), a.Name
 }

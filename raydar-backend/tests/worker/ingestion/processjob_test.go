@@ -13,8 +13,8 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/core/access"
-	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/core/crypto"
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
@@ -196,6 +196,9 @@ func (r *mockTemplateRepo) FindByID(_ context.Context, id string) (*domain.Parsi
 	if t, ok := r.templates[id]; ok {
 		return t, nil
 	}
+	return nil, nil
+}
+func (r *mockTemplateRepo) FindCurrentIDsByBankEmails(_ context.Context, _ []string) (map[string]string, error) {
 	return nil, nil
 }
 func (r *mockTemplateRepo) FindByBankEmail(_ context.Context, _ string) (*domain.ParsingTemplate, error) {

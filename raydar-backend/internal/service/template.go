@@ -65,6 +65,17 @@ func (s *TemplateService) FindByBankEmail(ctx context.Context, email string) (*d
 	return t, nil
 }
 
+// FindCurrentIDsByBankEmails resolves many bank emails (already normalized
+// by the caller) to their current template ID in one query. Used by sender
+// discovery to flag a batch of candidates as "covered" without an N+1.
+func (s *TemplateService) FindCurrentIDsByBankEmails(ctx context.Context, bankEmails []string) (map[string]string, *domain.ProviderError) {
+	ids, err := s.repo.FindCurrentIDsByBankEmails(ctx, bankEmails)
+	if err != nil {
+		return nil, domain.NewInternalError("template", "FindCurrentIDsByBankEmails", err)
+	}
+	return ids, nil
+}
+
 func (s *TemplateService) List(ctx context.Context, regionCode, cursor string, limit int, publishedOnly bool) ([]domain.ParsingTemplate, bool, *domain.ProviderError) {
 	items, err := s.repo.List(ctx, regionCode, cursor, limit, publishedOnly)
 	if err != nil {

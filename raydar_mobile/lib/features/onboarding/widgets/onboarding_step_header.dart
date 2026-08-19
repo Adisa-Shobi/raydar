@@ -6,13 +6,14 @@ import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
 
 class OnboardingStepHeader extends StatelessWidget {
   const OnboardingStepHeader({
-    required this.onBack,
+    this.onBack,
     required this.step,
     this.total = 4,
     super.key,
   });
 
-  final VoidCallback onBack;
+  /// Null on the flow's first step, which has nowhere to go back to.
+  final VoidCallback? onBack;
   final int step;
   final int total;
 
@@ -20,9 +21,15 @@ class OnboardingStepHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        GestureDetector(
-          onTap: onBack,
-          child: Icon(Icons.arrow_back, color: context.colorScheme.onSurface),
+        Visibility(
+          visible: onBack != null,
+          maintainSize: true,
+          maintainAnimation: true,
+          maintainState: true,
+          child: IconButton(
+            onPressed: onBack,
+            icon: Icon(Icons.arrow_back, color: context.colorScheme.onSurface),
+          ),
         ),
         const Spacer(),
         StepIndicator(current: step, total: total),

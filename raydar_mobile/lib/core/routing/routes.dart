@@ -22,8 +22,8 @@ class Routes {
   static const String emailVerification = '/email-verification';
   static const String forgotPassword = '/forgot-password';
   static const String resetPassword = '/reset-password';
-  static const String onboarding = '/onboarding';
   static const String onboardingEmail = '/onboarding/email';
+  static const String onboardingSenders = '/onboarding/senders';
   static const String onboardingPreferences = '/onboarding/preferences';
   static const String onboardingSync = '/onboarding/sync';
   static const String transactions = '/transactions';

@@ -41,6 +41,10 @@ func (m *mockTemplateRepo) FindByID(_ context.Context, id string) (*domain.Parsi
 	return nil, nil
 }
 
+func (m *mockTemplateRepo) FindCurrentIDsByBankEmails(_ context.Context, _ []string) (map[string]string, error) {
+	return nil, nil
+}
+
 func (m *mockTemplateRepo) FindByBankEmail(_ context.Context, bankEmail string) (*domain.ParsingTemplate, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

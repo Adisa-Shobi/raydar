@@ -75,6 +75,43 @@ func (p *Provider) ListMessages(ctx context.Context, accessToken, query string, 
 	return messages, nil
 }
 
+// GetMessageMetadata fetches only the From header (1 quota unit, no body
+// download) for sender discovery, where we tally who emails the user without
+// reading content.
+func (p *Provider) GetMessageMetadata(ctx context.Context, accessToken, messageID string) (*domain.EmailMessage, *domain.ProviderError) {
+	path := fmt.Sprintf("/users/me/messages/%s?format=metadata&metadataHeaders=From", url.PathEscape(messageID))
+	resp, provErr := p.doAPI(ctx, http.MethodGet, path, accessToken, "")
+	if provErr != nil {
+		return nil, provErr
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	var raw struct {
+		ID           string `json:"id"`
+		InternalDate string `json:"internalDate"`
+		Payload      struct {
+			Headers []struct {
+				Name  string `json:"name"`
+				Value string `json:"value"`
+			} `json:"headers"`
+		} `json:"payload"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, domain.NewInternalError(ProviderName, "GetMessageMetadata", err)
+	}
+
+	msg := &domain.EmailMessage{MessageID: raw.ID, InternalID: raw.ID}
+	for _, h := range raw.Payload.Headers {
+		if h.Name == "From" {
+			msg.From = h.Value
+		}
+	}
+	if ms, err := parseInt64(raw.InternalDate); err == nil {
+		msg.ReceivedAt = time.UnixMilli(ms)
+	}
+	return msg, nil
+}
+
 func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string) (*domain.EmailMessage, *domain.ProviderError) {
 	path := fmt.Sprintf("/users/me/messages/%s?format=full", url.PathEscape(messageID))
 	resp, provErr := p.doAPI(ctx, http.MethodGet, path, accessToken, "")
