@@ -82,6 +82,11 @@ func (r *mockSenderRepo) CountActive(_ context.Context, _ string) (int, error) {
 func (r *mockSenderRepo) CountExisting(_ context.Context, _ string, _ []string) (int, error) {
 	return 0, nil
 }
+
+func (r *mockSenderRepo) LockUser(_ context.Context, _ string) error {
+	return nil
+}
+
 var _ senderrepo.Repository = (*mockSenderRepo)(nil)
 
 // --- Mock transaction repo ---

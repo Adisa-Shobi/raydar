@@ -27,6 +27,9 @@ func (s *SenderService) checkSenderCap(ctx context.Context, userID string, addin
 	if adding <= 0 {
 		return nil
 	}
+	if err := s.repo.LockUser(ctx, userID); err != nil {
+		return domain.NewInternalError("sender", op, err)
+	}
 	active, err := s.repo.CountActive(ctx, userID)
 	if err != nil {
 		return domain.NewInternalError("sender", op, err)
@@ -42,6 +45,9 @@ func (s *SenderService) checkSenderCap(ctx context.Context, userID string, addin
 // both bulk writes upsert on (user_id, email_pattern) and leave is_active
 // alone, so re-submitting an existing sender adds no active row.
 func (s *SenderService) checkSenderCapBatch(ctx context.Context, userID string, patterns []string, op string) *domain.ProviderError {
+	if err := s.repo.LockUser(ctx, userID); err != nil {
+		return domain.NewInternalError("sender", op, err)
+	}
 	seen := make(map[string]struct{}, len(patterns))
 	unique := make([]string, 0, len(patterns))
 	for _, p := range patterns {
