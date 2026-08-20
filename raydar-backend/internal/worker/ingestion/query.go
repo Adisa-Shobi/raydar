@@ -16,15 +16,32 @@ func startOfTodayUTC() int64 {
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix()
 }
 
-// buildSenderQuery composes the transaction Gmail query: sender match ANDed with
-// the lookback. Returns "" when the user has no sender configs. Never RDR- — the
-// submission scan is separate (see buildSubmissionQuery).
-func buildSenderQuery(p email.EmailProvider, addresses []string, afterEpoch int64) string {
-	senderQ := p.BuildSenderQuery(addresses)
-	if senderQ == "" {
-		return ""
+// buildSenderQueries composes the transaction Gmail queries: sender match
+// ANDed with the lookback. Returns nil when the user has no sender configs.
+// Never RDR- — the submission scan is separate (see buildSubmissionQuery).
+//
+// Configs with no template go through the AI parser, which already drops
+// promotional mail (see BulkReason in processjob.go) — so their promotional
+// mail is excluded from the query itself, saving a fetch that would only be
+// thrown away. Template-backed senders are exempt: Gmail sometimes files a
+// real alert as promotional, and a hand-written template can tell the
+// difference. The two groups come back as separate queries rather than one
+// combined query — see BuildSenderQueries for why.
+func buildSenderQueries(p email.EmailProvider, configs []domain.SenderConfiguration, afterEpoch int64) []string {
+	var plain, bulkFiltered []string
+	for _, cfg := range configs {
+		if cfg.TemplateID != nil {
+			plain = append(plain, cfg.EmailPattern)
+		} else {
+			bulkFiltered = append(bulkFiltered, cfg.EmailPattern)
+		}
 	}
-	return senderQ + fmt.Sprintf(" after:%d", afterEpoch)
+	senderQs := p.BuildSenderQueries(plain, bulkFiltered)
+	queries := make([]string, len(senderQs))
+	for i, q := range senderQs {
+		queries[i] = q + fmt.Sprintf(" after:%d", afterEpoch)
+	}
+	return queries
 }
 
 // buildSubmissionQuery composes the forward-token query: RDR- subject ANDed with
@@ -56,16 +73,13 @@ func filterConfigsByID(configs []domain.SenderConfiguration, senderIDs []string)
 	return filtered
 }
 
-// buildConfigMap indexes sender configurations by lowercased email pattern and
-// returns the map alongside a slice of the raw email patterns for query building.
-func buildConfigMap(configs []domain.SenderConfiguration) (map[string]domain.SenderConfiguration, []string) {
+// buildConfigMap indexes sender configurations by lowercased email pattern.
+func buildConfigMap(configs []domain.SenderConfiguration) map[string]domain.SenderConfiguration {
 	byEmail := make(map[string]domain.SenderConfiguration, len(configs))
-	addresses := make([]string, 0, len(configs))
 	for _, cfg := range configs {
 		byEmail[strings.ToLower(cfg.EmailPattern)] = cfg
-		addresses = append(addresses, cfg.EmailPattern)
 	}
-	return byEmail, addresses
+	return byEmail
 }
 
 func extractEmailAddr(from string) string {

@@ -20,7 +20,9 @@ type EmailProvider interface {
 	GetMessageMetadata(ctx context.Context, accessToken, messageID string) (*domain.EmailMessage, *domain.ProviderError)
 
 	ParseNotification(data []byte) (*domain.PushNotification, *domain.ProviderError)
-	BuildSenderQuery(addresses []string) string
+	// BuildSenderQueries returns one query per non-empty group: addresses as-is,
+	// and bulkFiltered with promotional mail excluded from the result.
+	BuildSenderQueries(addresses, bulkFiltered []string) []string
 	BuildSubjectQuery(prefix string) string
 	// BuildDiscoveryQuery returns a broad recency-only query (no keyword filtering)
 	// used to sample the inbox for sender discovery.

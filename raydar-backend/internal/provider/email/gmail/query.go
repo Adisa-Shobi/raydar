@@ -5,7 +5,26 @@ import (
 	"strings"
 )
 
-func (p *Provider) BuildSenderQuery(addresses []string) string {
+// BuildSenderQueries returns one query per group: addresses as-is, and
+// bulkFiltered (senders with no parsing template, whose promotional mail is
+// excluded — the AI path already drops it at processjob.go, so it's never
+// worth fetching). Two flat queries rather than one nested one: Gmail only
+// documents parentheses for grouping values within a single operator
+// (from:(a OR b)), not for nesting -category:promotions under just one side
+// of an OR, so a combined query risks the exclusion silently applying to
+// both groups. Returns nil if both lists are empty.
+func (p *Provider) BuildSenderQueries(addresses, bulkFiltered []string) []string {
+	var queries []string
+	if plain := fromClause(addresses); plain != "" {
+		queries = append(queries, plain)
+	}
+	if filtered := fromClause(bulkFiltered); filtered != "" {
+		queries = append(queries, filtered+" -category:promotions")
+	}
+	return queries
+}
+
+func fromClause(addresses []string) string {
 	if len(addresses) == 0 {
 		return ""
 	}

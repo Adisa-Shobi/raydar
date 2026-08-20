@@ -11,12 +11,28 @@ import (
 )
 
 type SenderService struct {
-	repo   senderconfig.Repository
-	logger *slog.Logger
+	repo      senderconfig.Repository
+	logger    *slog.Logger
+	maxActive int
 }
 
-func NewSenderService(repo senderconfig.Repository, logger *slog.Logger) *SenderService {
-	return &SenderService{repo: repo, logger: logger}
+func NewSenderService(repo senderconfig.Repository, logger *slog.Logger, maxActive int) *SenderService {
+	return &SenderService{repo: repo, logger: logger, maxActive: maxActive}
+}
+
+// checkSenderCap errors if adding more active senders would push the user
+// over maxActive, so a mis-picked sender is bounded to one of a small few
+// rather than an unlimited number.
+func (s *SenderService) checkSenderCap(ctx context.Context, userID string, adding int, op string) *domain.ProviderError {
+	active, err := s.repo.CountActive(ctx, userID)
+	if err != nil {
+		return domain.NewInternalError("sender", op, err)
+	}
+	if active+adding > s.maxActive {
+		return domain.NewValidationError("sender", op,
+			fmt.Sprintf("cannot exceed %d active senders", s.maxActive), nil)
+	}
+	return nil
 }
 
 func (s *SenderService) Create(ctx context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, *domain.ProviderError) {
@@ -27,6 +43,10 @@ func (s *SenderService) Create(ctx context.Context, userID, providerName, emailP
 	}
 	if existing != nil {
 		return existing, nil
+	}
+
+	if provErr := s.checkSenderCap(ctx, userID, 1, "Create"); provErr != nil {
+		return nil, provErr
 	}
 
 	sc, err := s.repo.Create(ctx, userID, providerName, emailProvider, emailPattern)
@@ -80,6 +100,12 @@ func (s *SenderService) Update(ctx context.Context, userID, id string, providerN
 			fmt.Errorf("sender configuration %s not found", id))
 	}
 
+	if isActive != nil && *isActive && !sc.IsActive {
+		if provErr := s.checkSenderCap(ctx, userID, 1, "Update"); provErr != nil {
+			return nil, provErr
+		}
+	}
+
 	updated, err := s.repo.Update(ctx, id, providerName, emailProvider, emailPattern, isActive)
 	if err != nil {
 		if errors.Is(err, senderconfig.ErrInvalidProvider) {
@@ -116,6 +142,10 @@ func (s *SenderService) Delete(ctx context.Context, userID, id string) *domain.P
 }
 
 func (s *SenderService) ImportFromTemplates(ctx context.Context, userID, emailProvider string, templates []domain.ParsingTemplate) ([]domain.SenderConfiguration, *domain.ProviderError) {
+	if provErr := s.checkSenderCap(ctx, userID, len(templates), "ImportFromTemplates"); provErr != nil {
+		return nil, provErr
+	}
+
 	var results []domain.SenderConfiguration
 	for _, tpl := range templates {
 		sc, err := s.repo.CreateWithTemplate(ctx, userID, tpl.ProviderName, emailProvider, tpl.BankEmail, tpl.ID, tpl.Version)
@@ -132,6 +162,10 @@ func (s *SenderService) ImportFromTemplates(ctx context.Context, userID, emailPr
 }
 
 func (s *SenderService) BulkCreate(ctx context.Context, userID string, items []senderconfig.BulkItem) ([]domain.SenderConfiguration, *domain.ProviderError) {
+	if provErr := s.checkSenderCap(ctx, userID, len(items), "BulkCreate"); provErr != nil {
+		return nil, provErr
+	}
+
 	results, err := s.repo.BulkCreate(ctx, userID, items)
 	if err != nil {
 		if errors.Is(err, senderconfig.ErrInvalidProvider) {

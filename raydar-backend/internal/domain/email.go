@@ -15,6 +15,10 @@ type EmailMessage struct {
 	BodyHTML   string // text/html; empty when the email had no HTML part
 	ReceivedAt time.Time
 	InternalID string
+	// BulkReason names the header/label that marked this message as bulk mail
+	// ("list-id", "category:promotions"); empty when none did. The reason,
+	// not a bool, so a sender that goes dark is diagnosable.
+	BulkReason string
 }
 
 // MaxEmailPayloadBytes defines the maximum allowed size for an incoming email payload (1MB).

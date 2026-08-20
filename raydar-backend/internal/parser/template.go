@@ -2,6 +2,7 @@ package parser
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -11,6 +12,15 @@ import (
 
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/money"
+)
+
+// ErrAmountExtraction and ErrCurrencyResolution mark the two required-field
+// failures the ingestion worker classifies separately (see recordFailure in
+// internal/worker/ingestion/processjob.go) — matched with errors.Is rather
+// than the message text, which is free to change.
+var (
+	ErrAmountExtraction   = errors.New("template: amount extraction failed")
+	ErrCurrencyResolution = errors.New("template: currency resolution failed")
 )
 
 func Parse(msg *domain.EmailMessage, tmpl *domain.ParsingTemplate) (*domain.ExtractedTransaction, error) {
@@ -48,7 +58,7 @@ func Parse(msg *domain.EmailMessage, tmpl *domain.ParsingTemplate) (*domain.Extr
 
 	amount, err := extractAmount(msg.Body, eff.AmountPattern)
 	if err != nil {
-		return nil, fmt.Errorf("extract amount: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrAmountExtraction, err)
 	}
 
 	merchant := extractMerchant(msg.Body, eff.MerchantExtraction)
@@ -56,7 +66,7 @@ func Parse(msg *domain.EmailMessage, tmpl *domain.ParsingTemplate) (*domain.Extr
 
 	currency, err := resolveCurrency(msg.Body, eff)
 	if err != nil {
-		return nil, fmt.Errorf("resolve currency: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrCurrencyResolution, err)
 	}
 
 	return &domain.ExtractedTransaction{

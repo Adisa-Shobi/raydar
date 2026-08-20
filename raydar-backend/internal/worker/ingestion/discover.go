@@ -274,6 +274,11 @@ func NewDiscoveryProcessor(svc *Service, logger *slog.Logger) job.ProcessFunc {
 			st.Metadata = make(map[string]any)
 		}
 		st.Metadata["candidates"] = candidates
+		// 0 means WithSenderMaxActive was never called; omit it rather than
+		// tell the picker to allow zero selections.
+		if svc.senderMaxActive > 0 {
+			st.Metadata["max_selectable"] = svc.senderMaxActive
+		}
 
 		// The wrapper will mark the job as completed (progress 100%) and
 		// persist st.Metadata, including the candidates set above.

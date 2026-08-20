@@ -121,8 +121,9 @@ func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string
 	defer func() { _ = resp.Body.Close() }()
 
 	var raw struct {
-		ID           string `json:"id"`
-		InternalDate string `json:"internalDate"`
+		ID           string   `json:"id"`
+		InternalDate string   `json:"internalDate"`
+		LabelIds     []string `json:"labelIds"`
 		Payload      struct {
 			MimeType string `json:"mimeType"`
 			Headers  []struct {
@@ -149,11 +150,21 @@ func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string
 	}
 
 	for _, h := range raw.Payload.Headers {
-		switch h.Name {
-		case "From":
+		switch {
+		case strings.EqualFold(h.Name, "From"):
 			msg.From = h.Value
-		case "Subject":
+		case strings.EqualFold(h.Name, "Subject"):
 			msg.Subject = h.Value
+		case strings.EqualFold(h.Name, "List-Id"):
+			msg.BulkReason = "list-id"
+		}
+	}
+	// Label wins over a header-derived reason: it's Gmail's own classification,
+	// not an inference from a header a real alert could also carry.
+	for _, l := range raw.LabelIds {
+		if l == "CATEGORY_PROMOTIONS" {
+			msg.BulkReason = "category:promotions"
+			break
 		}
 	}
 

@@ -10,6 +10,10 @@ import (
 	"github.com/shobi/raydar-backend/internal/core/database"
 )
 
+// ErrorTypeTransient marks a failure caused by a retryable provider error
+// (e.g. ml-worker timeout/unavailable), not a permanent rejection.
+const ErrorTypeTransient = "transient"
+
 // Failure represents a single parse failure event.
 type Failure struct {
 	ID                    string
@@ -88,7 +92,7 @@ func (r *pgRepository) PermanentlyFailedMessageIDs(ctx context.Context, ids []st
 		WHERE email_message_id = ANY($1) AND error_type <> $2
 		GROUP BY email_message_id
 		HAVING COUNT(*) >= $3`,
-		ids, "transient", minFailures,
+		ids, ErrorTypeTransient, minFailures,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("querying permanently failed messages: %w", err)

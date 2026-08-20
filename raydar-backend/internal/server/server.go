@@ -290,7 +290,7 @@ func New(deps Deps) (*Server, error) {
 
 		// --- Sender configuration CRUD ---
 		senderRepo := senderConfigRepo.NewPgRepository(deps.Pool)
-		senderSvc := service.NewSenderService(senderRepo, deps.Logger)
+		senderSvc := service.NewSenderService(senderRepo, deps.Logger, deps.Config.Ingestion.SenderMaxActive)
 		senderHandler.NewHandler(senderSvc, tplSvc).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Notification service + in-app inbox ---
@@ -367,7 +367,8 @@ func New(deps Deps) (*Server, error) {
 				tplSvc,
 				txnSvc,
 				deps.Logger,
-			).WithSubmissions(submSvc, service.ExtractSubmissionToken)
+			).WithSubmissions(submSvc, service.ExtractSubmissionToken).
+				WithSenderMaxActive(deps.Config.Ingestion.SenderMaxActive)
 
 			switch ingestionMode {
 			case "sweep":

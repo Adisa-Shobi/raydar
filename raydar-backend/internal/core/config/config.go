@@ -74,6 +74,9 @@ type IngestionConfig struct {
 	SweepIntervalSeconds         int    `env:"SWEEP_INTERVAL_SECONDS"          envDefault:"120"`
 	FallbackSweepIntervalSeconds int    `env:"FALLBACK_SWEEP_INTERVAL_SECONDS" envDefault:"1800"`
 	WebhookAudience              string `env:"WEBHOOK_AUDIENCE"                envDefault:""`
+	// SenderMaxActive caps how many senders a user can have active at once, so a
+	// mis-picked non-financial sender can only ever be one of a bounded few.
+	SenderMaxActive int `env:"SENDER_MAX_ACTIVE" envDefault:"10"`
 }
 
 const (
@@ -83,6 +86,7 @@ const (
 
 	minSweepIntervalSeconds         = 10
 	minFallbackSweepIntervalSeconds = 60
+	minSenderMaxActive              = 1
 )
 
 // Validate normalises the ingestion config. Unknown modes fall back to
@@ -108,6 +112,10 @@ func (c *IngestionConfig) Validate() {
 	// below the minimum is clamped.
 	if c.FallbackSweepIntervalSeconds > 0 && c.FallbackSweepIntervalSeconds < minFallbackSweepIntervalSeconds {
 		c.FallbackSweepIntervalSeconds = minFallbackSweepIntervalSeconds
+	}
+
+	if c.SenderMaxActive < minSenderMaxActive {
+		c.SenderMaxActive = minSenderMaxActive
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/core/access"
@@ -107,7 +106,7 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 
 	var tokenSource *TokenSource
 	var configByEmail map[string]domain.SenderConfiguration
-	var addresses []string
+	var configs []domain.SenderConfiguration
 	var afterEpoch int64
 
 	prepErr := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
@@ -118,12 +117,13 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 		}
 		tokenSource = ts
 
-		configs, err := s.senderRepo.ListActiveConfigs(ctx, userID, job.ProviderName)
-		if err != nil {
-			log.ErrorContext(ctx, "failed to list sender configs", "error", err)
-			return fmt.Errorf("list sender configs: %w", err)
+		var cfgErr error
+		configs, cfgErr = s.senderRepo.ListActiveConfigs(ctx, userID, job.ProviderName)
+		if cfgErr != nil {
+			log.ErrorContext(ctx, "failed to list sender configs", "error", cfgErr)
+			return fmt.Errorf("list sender configs: %w", cfgErr)
 		}
-		configByEmail, addresses = buildConfigMap(configs)
+		configByEmail = buildConfigMap(configs)
 
 		if opts != nil && opts.AfterEpoch > 0 {
 			afterEpoch = opts.AfterEpoch
@@ -151,8 +151,8 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 
 	// Transaction scan: sender-only query, never RDR-. Skipped when the user has
 	// no sender configs. Advances last_sync only when it actually runs.
-	query := buildSenderQuery(p, addresses, afterEpoch)
-	if query == "" {
+	queries := buildSenderQueries(p, configs, afterEpoch)
+	if len(queries) == 0 {
 		return 0, 0, nil
 	}
 
@@ -161,10 +161,17 @@ func (s *Service) processJobLocked(ctx context.Context, log *slog.Logger, job Jo
 	if err != nil {
 		return 0, 0, err
 	}
-	messages, provErr := p.ListMessages(ctx, token, query, maxMessages)
-	if provErr != nil {
-		log.ErrorContext(ctx, "failed to list messages", "error", provErr)
-		return 0, 0, fmt.Errorf("list messages: %s", provErr)
+	// One query per group (see BuildSenderQueries), so maxMessages applies per
+	// group, not per sweep — accepted, since last_sync advances past any
+	// truncated tail regardless (see syncPoint above).
+	var messages []domain.EmailMessage
+	for _, query := range queries {
+		batch, provErr := p.ListMessages(ctx, token, query, maxMessages)
+		if provErr != nil {
+			log.ErrorContext(ctx, "failed to list messages", "error", provErr)
+			return 0, 0, fmt.Errorf("list messages: %s", provErr)
+		}
+		messages = append(messages, batch...)
 	}
 
 	processed, imported, procErr := s.processMessages(ctx, log, userID, p, tokenSource, messages, configByEmail, nil, true)
@@ -291,7 +298,18 @@ const (
 // attempt can't block an account's ingestion forever.
 const maxTransientAttempts = 3
 
-const errorTypeTransient = "transient"
+// errBulkMail marks messages skipped by the bulk-mail gate (see msg.BulkReason).
+var errBulkMail = errors.New("skipped: bulk mail")
+
+// parsing_failures.error_type values (see recordFailure). ErrorTypeTransient
+// lives in parsingfailure since PermanentlyFailedMessageIDs also filters on
+// it directly.
+const (
+	errorTypeRules    = "rules"
+	errorTypeAmount   = "amount"
+	errorTypeCurrency = "currency"
+	errorTypeBulkMail = "bulk_mail"
+)
 
 // isRetryable reports whether err is a batch-level failure the job should retry
 // later without advancing last_sync: a transient provider error (e.g. ml-worker
@@ -505,6 +523,12 @@ func (s *Service) processOneMessage(
 				"message_id", msg.MessageID)
 			return false, nil
 		}
+		if msg.BulkReason != "" {
+			// Recorded, not dropped, so a wrong call is visible and replayable.
+			s.recordFailure(ctx, "", senderCfg.ID, msg.MessageID,
+				fmt.Errorf("%w: %s", errBulkMail, msg.BulkReason))
+			return false, nil
+		}
 		body := msg.BodyHTML
 		if body == "" {
 			body = msg.Body
@@ -517,7 +541,7 @@ func (s *Service) processOneMessage(
 				// maxTransientAttempts so a message that fails the same way every
 				// time (e.g. one that reliably exceeds ml-worker's timeout) can't
 				// freeze this account's last_sync forever.
-				priorFailures, cntErr := s.failureRepo.CountByMessage(ctx, msg.MessageID, errorTypeTransient)
+				priorFailures, cntErr := s.failureRepo.CountByMessage(ctx, msg.MessageID, parsingfailure.ErrorTypeTransient)
 				if cntErr != nil {
 					// Can't tell how many attempts this message has had, so we can't
 					// tell whether the cap was hit. Retry rather than risk silently
@@ -602,15 +626,16 @@ func (s *Service) recordFailure(ctx context.Context, templateID, senderConfigID,
 	if s.failureRepo == nil {
 		return
 	}
-	errMsg := parseErr.Error()
-	errorType := "rules"
+	errorType := errorTypeRules
 	switch {
+	case errors.Is(parseErr, errBulkMail):
+		errorType = errorTypeBulkMail
 	case isRetryable(parseErr):
-		errorType = errorTypeTransient
-	case strings.HasPrefix(errMsg, "extract amount"):
-		errorType = "amount"
-	case strings.HasPrefix(errMsg, "resolve currency"):
-		errorType = "currency"
+		errorType = parsingfailure.ErrorTypeTransient
+	case errors.Is(parseErr, parser.ErrAmountExtraction), errors.Is(parseErr, service.ErrMissingAmount):
+		errorType = errorTypeAmount
+	case errors.Is(parseErr, parser.ErrCurrencyResolution), errors.Is(parseErr, service.ErrMissingCurrency):
+		errorType = errorTypeCurrency
 	}
 	var tID *string
 	if templateID != "" {
@@ -624,7 +649,7 @@ func (s *Service) recordFailure(ctx context.Context, templateID, senderConfigID,
 		SenderConfigurationID: senderConfigID,
 		EmailMessageID:        messageID,
 		ErrorType:             errorType,
-		ErrorMessage:          errMsg,
+		ErrorMessage:          parseErr.Error(),
 	}); err != nil {
 		s.logger.WarnContext(ctx, "failed to record parsing failure", "error", err)
 	}

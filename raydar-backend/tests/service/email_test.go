@@ -59,7 +59,7 @@ func (m *mockEmailProvider) GetMessageMetadata(_ context.Context, _, _ string) (
 func (m *mockEmailProvider) ParseNotification(data []byte) (*domain.PushNotification, *domain.ProviderError) {
 	return m.parseNotif, m.parseErr
 }
-func (m *mockEmailProvider) BuildSenderQuery(_ []string) string { return "" }
+func (m *mockEmailProvider) BuildSenderQueries(_, _ []string) []string { return nil }
 func (m *mockEmailProvider) BuildSubjectQuery(_ string) string  { return "" }
 func (m *mockEmailProvider) BuildDiscoveryQuery(_ int64) string { return "" }
 
