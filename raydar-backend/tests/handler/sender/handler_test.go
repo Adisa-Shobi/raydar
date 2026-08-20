@@ -226,6 +226,10 @@ func (m *mockRepo) CountActive(_ context.Context, userID string) (int, error) {
 	return count, nil
 }
 
+func (m *mockRepo) LockUser(_ context.Context, _ string) error {
+	return nil
+}
+
 // --- Mock Template Repository ---
 
 type mockTemplateRepo struct {

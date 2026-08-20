@@ -24,6 +24,9 @@ func NewSenderService(repo senderconfig.Repository, logger *slog.Logger, maxActi
 // over maxActive, so a mis-picked sender is bounded to one of a small few
 // rather than an unlimited number.
 func (s *SenderService) checkSenderCap(ctx context.Context, userID string, adding int, op string) *domain.ProviderError {
+	if err := s.repo.LockUser(ctx, userID); err != nil {
+		return domain.NewInternalError("sender", op, err)
+	}
 	active, err := s.repo.CountActive(ctx, userID)
 	if err != nil {
 		return domain.NewInternalError("sender", op, err)
