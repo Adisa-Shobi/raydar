@@ -24,6 +24,9 @@ func NewSenderService(repo senderconfig.Repository, logger *slog.Logger, maxActi
 // over maxActive, so a mis-picked sender is bounded to one of a small few
 // rather than an unlimited number.
 func (s *SenderService) checkSenderCap(ctx context.Context, userID string, adding int, op string) *domain.ProviderError {
+	if adding <= 0 {
+		return nil
+	}
 	active, err := s.repo.CountActive(ctx, userID)
 	if err != nil {
 		return domain.NewInternalError("sender", op, err)
@@ -33,6 +36,27 @@ func (s *SenderService) checkSenderCap(ctx context.Context, userID string, addin
 			fmt.Sprintf("cannot exceed %d active senders", s.maxActive), nil)
 	}
 	return nil
+}
+
+// checkSenderCapBatch charges only patterns the user doesn't already have:
+// both bulk writes upsert on (user_id, email_pattern) and leave is_active
+// alone, so re-submitting an existing sender adds no active row.
+func (s *SenderService) checkSenderCapBatch(ctx context.Context, userID string, patterns []string, op string) *domain.ProviderError {
+	seen := make(map[string]struct{}, len(patterns))
+	unique := make([]string, 0, len(patterns))
+	for _, p := range patterns {
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		unique = append(unique, p)
+	}
+
+	existing, err := s.repo.CountExisting(ctx, userID, unique)
+	if err != nil {
+		return domain.NewInternalError("sender", op, err)
+	}
+	return s.checkSenderCap(ctx, userID, len(unique)-existing, op)
 }
 
 func (s *SenderService) Create(ctx context.Context, userID, providerName, emailProvider, emailPattern string) (*domain.SenderConfiguration, *domain.ProviderError) {
@@ -142,7 +166,11 @@ func (s *SenderService) Delete(ctx context.Context, userID, id string) *domain.P
 }
 
 func (s *SenderService) ImportFromTemplates(ctx context.Context, userID, emailProvider string, templates []domain.ParsingTemplate) ([]domain.SenderConfiguration, *domain.ProviderError) {
-	if provErr := s.checkSenderCap(ctx, userID, len(templates), "ImportFromTemplates"); provErr != nil {
+	patterns := make([]string, len(templates))
+	for i, tpl := range templates {
+		patterns[i] = tpl.BankEmail
+	}
+	if provErr := s.checkSenderCapBatch(ctx, userID, patterns, "ImportFromTemplates"); provErr != nil {
 		return nil, provErr
 	}
 
@@ -162,7 +190,11 @@ func (s *SenderService) ImportFromTemplates(ctx context.Context, userID, emailPr
 }
 
 func (s *SenderService) BulkCreate(ctx context.Context, userID string, items []senderconfig.BulkItem) ([]domain.SenderConfiguration, *domain.ProviderError) {
-	if provErr := s.checkSenderCap(ctx, userID, len(items), "BulkCreate"); provErr != nil {
+	patterns := make([]string, len(items))
+	for i, item := range items {
+		patterns[i] = item.EmailPattern
+	}
+	if provErr := s.checkSenderCapBatch(ctx, userID, patterns, "BulkCreate"); provErr != nil {
 		return nil, provErr
 	}
 

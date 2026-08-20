@@ -38,6 +38,10 @@ type Repository interface {
 	// CountActive returns how many of the user's senders are active, so
 	// callers can enforce a cap before adding more.
 	CountActive(ctx context.Context, userID string) (int, error)
+	// CountExisting returns how many of the given patterns the user already
+	// has, active or not, so a batch upsert can charge the cap only for
+	// patterns that don't already exist.
+	CountExisting(ctx context.Context, userID string, emailPatterns []string) (int, error)
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -292,6 +296,21 @@ func (r *pgRepository) CountActive(ctx context.Context, userID string) (int, err
 	).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("counting active sender configurations: %w", err)
+	}
+	return count, nil
+}
+
+func (r *pgRepository) CountExisting(ctx context.Context, userID string, emailPatterns []string) (int, error) {
+	if len(emailPatterns) == 0 {
+		return 0, nil
+	}
+	var count int
+	err := database.From(ctx, r.db).QueryRow(ctx, `
+		SELECT COUNT(*) FROM sender_configurations
+		WHERE user_id = $1 AND email_pattern = ANY($2)`, userID, emailPatterns,
+	).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("counting existing sender configurations: %w", err)
 	}
 	return count, nil
 }
