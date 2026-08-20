@@ -38,6 +38,10 @@ type Repository interface {
 	// CountActive returns how many of the user's senders are active, so
 	// callers can enforce a cap before adding more.
 	CountActive(ctx context.Context, userID string) (int, error)
+	// LockUser serializes cap check + write for one user within the caller's
+	// transaction, so concurrent requests can't all pass the cap check before
+	// any of them write.
+	LockUser(ctx context.Context, userID string) error
 }
 
 var _ Repository = (*pgRepository)(nil)
@@ -294,4 +298,17 @@ func (r *pgRepository) CountActive(ctx context.Context, userID string) (int, err
 		return 0, fmt.Errorf("counting active sender configurations: %w", err)
 	}
 	return count, nil
+}
+
+// LockUser is a no-op outside a tx, where an xact lock would release
+// immediately and serialize nothing.
+func (r *pgRepository) LockUser(ctx context.Context, userID string) error {
+	if !database.HasTx(ctx) {
+		return nil
+	}
+	if _, err := database.From(ctx, r.db).Exec(ctx,
+		"SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", userID); err != nil {
+		return fmt.Errorf("locking user for sender cap: %w", err)
+	}
+	return nil
 }
