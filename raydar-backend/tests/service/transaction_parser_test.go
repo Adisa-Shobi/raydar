@@ -254,7 +254,7 @@ type countingCategoryRepo struct{ calls int }
 
 func (r *countingCategoryRepo) List(ctx context.Context) ([]domain.TransactionCategory, error) {
 	r.calls++
-	return []domain.TransactionCategory{{ID: "1", Name: "Food & Drink"}, {ID: "2", Name: "Other"}}, nil
+	return []domain.TransactionCategory{{ID: "1", Name: "Food & Drink"}, {ID: "2", Name: "Transport"}, {ID: "3", Name: "Other"}}, nil
 }
 
 func TestTransactionParser_CategoryCache(t *testing.T) {
@@ -286,7 +286,7 @@ func TestTransactionParser_CategoryCache(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, repo.calls, "categories should be fetched once and cached")
-	assert.Equal(t, []string{"Food & Drink", "Other"}, gotClassifications["category"])
+	assert.Equal(t, []string{"Food & Drink", "Transport"}, gotClassifications["category"])
 }
 
 type describedCategoryRepo struct{}
@@ -294,7 +294,8 @@ type describedCategoryRepo struct{}
 func (r *describedCategoryRepo) List(ctx context.Context) ([]domain.TransactionCategory, error) {
 	return []domain.TransactionCategory{
 		{ID: "1", Name: "Food & Drink", Description: ptr("restaurants, cafes, dining, takeaway")},
-		{ID: "2", Name: "Other"},
+		{ID: "2", Name: "Transport", Description: ptr("uber, taxi, flights, transit, fuel")},
+		{ID: "3", Name: "Other"},
 	}, nil
 }
 
@@ -329,8 +330,36 @@ func TestTransactionParser_CategoryLabels_EnrichedWithDescription(t *testing.T) 
 	require.NoError(t, err)
 
 	assert.Contains(t, gotClassifications["category"], "Food & Drink (restaurants, cafes, dining, takeaway)")
-	assert.Contains(t, gotClassifications["category"], "Other") // no description -> bare name
+	assert.NotContains(t, gotClassifications["category"], "Other", "Other is the fallback, never an offered choice")
 	assert.Equal(t, "Food & Drink", tx.Category, "enriched label must resolve back to the canonical DB name")
+}
+
+// Other stays in the lookup even though it is never offered, so a stale or
+// unexpected echo still resolves instead of falling through to empty.
+func TestTransactionParser_OtherStillResolvesWhenEchoed(t *testing.T) {
+	catService := service.NewCategoryService(&describedCategoryRepo{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	fakeExt := &extractorprov.Fake{
+		ExtractStructuredFn: func(ctx context.Context, text string, schema map[string]interface{}, classifications map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+			return &domain.StructuredExtraction{
+				Fields: map[string]interface{}{
+					"merchant_name":    "Amazon",
+					"amount":           25.50,
+					"currency":         "USD",
+					"transaction_date": recentTxnDate,
+				},
+				Classifications: map[string]domain.ClassificationResult{
+					"transaction_type": {Label: "debit", Confidence: 0.99},
+					"category":         {Label: "Other", Confidence: 0.9},
+				},
+			}, nil
+		},
+	}
+
+	parser := service.NewTransactionParser(fakeExt, catService, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	tx, err := parser.ParseTransaction(context.Background(), "msg1", "You spent $25.50 at Amazon", recentTxnTime)
+	require.NoError(t, err)
+	assert.Equal(t, "Other", tx.Category)
 }
 
 type failingCategoryRepo struct{ calls int }
