@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -43,7 +44,7 @@ const (
 var transactionExtractionSchema = map[string]any{
 	"amount": map[string]any{
 		"type":        "str",
-		"description": "Digits/punctuation only, no symbol or code (£2,450.00→2,450.00, KES 5,500.00→5,500.00). NOT balance, fee, or VAT.",
+		"description": "The transaction amount exactly as written, with its currency symbol/code if adjacent (e.g. $4.00, KES 5,500.00). NOT balance, fee, or VAT.",
 	},
 	"currency": map[string]any{
 		"type":        "str",
@@ -51,7 +52,7 @@ var transactionExtractionSchema = map[string]any{
 	},
 	"merchant_name": map[string]any{
 		"type":        "str",
-		"description": "The external business, platform, or person who is the counterparty to the transaction (e.g., M-Pesa, Jumia, Oasis Bakery). Do NOT extract the account holder or email recipient's name.",
+		"description": "The specific external business, website, commercial platform, or person who is the counterparty receiving or sending the transaction funds.",
 	},
 	"transaction_date": map[string]any{
 		"type":        "str",
@@ -59,7 +60,7 @@ var transactionExtractionSchema = map[string]any{
 	},
 	"description": map[string]any{
 		"type":        "str",
-		"description": "The service paid for, person paid to, or reason the transaction was made (e.g., monthly rent, groceries).",
+		"description": "The specific item, service paid for, or exact reason for the transaction.",
 	},
 }
 
@@ -221,6 +222,11 @@ func (p *TransactionParser) getValidCategories(ctx context.Context) categoryLook
 		if labelKey != key {
 			byLower[labelKey] = c.Name
 		}
+
+		// Indexed but not offered: argmax escapes into it on weak signal.
+		if c.Name == domain.CategoryOther {
+			continue
+		}
 		names = append(names, label)
 	}
 	p.catLookup = categoryLookup{names: names, byLower: byLower}
@@ -292,6 +298,15 @@ func (p *TransactionParser) getValidCurrencies(ctx context.Context) (currencyLoo
 	return p.curLookup, p.heuristicCache
 }
 
+// ErrMissingCurrency and ErrMissingAmount mark the two required-field
+// failures the ingestion worker classifies separately (see recordFailure in
+// internal/worker/ingestion/processjob.go) — matched with errors.Is rather
+// than the message text, which is free to change.
+var (
+	ErrMissingCurrency = errors.New("AI extraction missing required field: currency")
+	ErrMissingAmount   = errors.New("AI extraction missing or unparseable required field: amount")
+)
+
 // parseStructuredResult resolves each required field and validates it
 // immediately, before doing any work on the next one. This is a hot path
 // (one call per parsed email), so a bad required field bails out before
@@ -304,7 +319,7 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 		tx.Currency = resolveCurrency(v, curLookup)
 	}
 	if tx.Currency == "" {
-		return nil, fmt.Errorf("AI extraction missing required field: currency")
+		return nil, ErrMissingCurrency
 	}
 
 	// Resolved before parsing amount so ambiguous "1.234"-style separators
@@ -316,15 +331,24 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 		tx.Amount = parseAmount(rawAmount, decimalPlacesFor(tx.Currency, curLookup))
 	}
 	if !tx.Amount.IsPositive() {
-		return nil, fmt.Errorf("AI extraction missing or unparseable required field: amount (raw=%v)", rawAmount)
+		return nil, fmt.Errorf("%w (raw=%v)", ErrMissingAmount, rawAmount)
 	}
 
 	if v, ok := res.Fields["merchant_name"].(string); ok {
 		tx.MerchantName = v
 		tx.RawMerchantName = v
 	}
+
+	fallbackTriggered := false
 	if strings.TrimSpace(tx.MerchantName) == "" {
-		return nil, fmt.Errorf("AI extraction missing required field: merchant_name")
+		fallbackTriggered = true
+		if desc, ok := res.Fields["description"].(string); ok && strings.TrimSpace(desc) != "" {
+			tx.MerchantName = desc
+			tx.RawMerchantName = desc
+		} else {
+			tx.MerchantName = "Unknown Merchant"
+			tx.RawMerchantName = "Unknown Merchant"
+		}
 	}
 
 	tx.TransactionDate = resolveTransactionDate(res.Fields["transaction_date"], emailReceivedAt)
@@ -360,6 +384,10 @@ func parseStructuredResult(res *domain.StructuredExtraction, catLookup categoryL
 	// value "", which isn't a valid payment_methods code.
 	tx.PaymentMethod = "unknown"
 	tx.Confidence = calculateDampedConfidence(res)
+
+	if fallbackTriggered {
+		tx.Confidence = 0.01
+	}
 
 	return tx, nil
 }

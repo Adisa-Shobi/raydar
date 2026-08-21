@@ -214,6 +214,41 @@ func (m *mockRepo) CreateWithTemplate(_ context.Context, userID, providerName, e
 	return sc, nil
 }
 
+func (m *mockRepo) CountActive(_ context.Context, userID string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for _, sc := range m.configs {
+		if sc.UserID == userID && sc.IsActive {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (m *mockRepo) CountExisting(_ context.Context, userID string, emailPatterns []string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	want := make(map[string]struct{}, len(emailPatterns))
+	for _, p := range emailPatterns {
+		want[p] = struct{}{}
+	}
+	count := 0
+	for _, sc := range m.configs {
+		if sc.UserID != userID {
+			continue
+		}
+		if _, ok := want[sc.EmailPattern]; ok {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (m *mockRepo) LockUser(_ context.Context, _ string) error {
+	return nil
+}
+
 // --- Mock Template Repository ---
 
 type mockTemplateRepo struct {
@@ -234,6 +269,10 @@ func (m *mockTemplateRepo) FindByID(_ context.Context, id string) (*domain.Parsi
 			return &t, nil
 		}
 	}
+	return nil, nil
+}
+
+func (m *mockTemplateRepo) FindCurrentIDsByBankEmails(_ context.Context, _ []string) (map[string]string, error) {
 	return nil, nil
 }
 
@@ -303,8 +342,12 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
+// testSenderMaxActive matches the production default (SENDER_MAX_ACTIVE),
+// large enough not to interfere with tests that aren't exercising the cap.
+const testSenderMaxActive = 10
+
 func setupApp(repo senderconfig.Repository, tplRepo ...templateRepo.Repository) *fiber.App {
-	svc := service.NewSenderService(repo, discardLogger())
+	svc := service.NewSenderService(repo, discardLogger(), testSenderMaxActive)
 
 	var tplSvc *service.TemplateService
 	if len(tplRepo) > 0 && tplRepo[0] != nil {
@@ -615,6 +658,73 @@ func TestBulkCreateSuccess(t *testing.T) {
 	}
 }
 
+func TestCreate_RejectsOverCap(t *testing.T) {
+	repo := newMockRepo()
+	app := setupApp(repo)
+
+	for i := range testSenderMaxActive {
+		_, _ = repo.Create(context.Background(), "user-1", "M-Pesa", "gmail", fmt.Sprintf("sender%d@test.com", i))
+	}
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(map[string]string{
+		"provider_name": "M-Pesa", "email_provider": "gmail", "email_pattern": "one-too-many@test.com",
+	}))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
+	}
+}
+
+func TestCreate_InactiveSenderDoesNotCountTowardCap(t *testing.T) {
+	repo := newMockRepo()
+	app := setupApp(repo)
+
+	inactive := false
+	for i := range testSenderMaxActive {
+		sc, _ := repo.Create(context.Background(), "user-1", "M-Pesa", "gmail", fmt.Sprintf("sender%d@test.com", i))
+		if i == 0 {
+			_, _ = repo.Update(context.Background(), sc.ID, nil, nil, nil, &inactive)
+		}
+	}
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/senders", jsonBody(map[string]string{
+		"provider_name": "M-Pesa", "email_provider": "gmail", "email_pattern": "room-for-one@test.com",
+	}))
+	if resp.StatusCode != http.StatusCreated {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+}
+
+func TestBulkCreate_RejectsOverCap(t *testing.T) {
+	app := setupApp(newMockRepo())
+
+	senders := make([]map[string]string, testSenderMaxActive+1)
+	for i := range senders {
+		senders[i] = map[string]string{"provider_name": "M-Pesa", "email_provider": "gmail", "email_pattern": fmt.Sprintf("sender%d@test.com", i)}
+	}
+
+	resp := doRequest(app, http.MethodPost, "/api/v1/senders/bulk", jsonBody(map[string]any{"senders": senders}))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
+	}
+}
+
+func TestBulkCreate_ResubmitAtCapSucceeds(t *testing.T) {
+	repo := newMockRepo()
+	app := setupApp(repo)
+
+	senders := make([]map[string]string, testSenderMaxActive)
+	for i := range senders {
+		senders[i] = map[string]string{"provider_name": "M-Pesa", "email_provider": "gmail", "email_pattern": fmt.Sprintf("sender%d@test.com", i)}
+		_, _ = repo.Create(context.Background(), "user-1", "M-Pesa", "gmail", senders[i]["email_pattern"])
+	}
+
+	// Re-submitting the same senders should upsert, not add new active rows.
+	resp := doRequest(app, http.MethodPost, "/api/v1/senders/bulk", jsonBody(map[string]any{"senders": senders}))
+	if resp.StatusCode != http.StatusCreated {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+}
+
 // --- Import Tests ---
 
 func makeTemplate(id, providerName, senderEmail string, version int) domain.ParsingTemplate {
@@ -714,6 +824,87 @@ func TestImportFromTemplates_Overwrite(t *testing.T) {
 	}
 	if first["template_version"] != float64(2) {
 		t.Errorf("template_version = %v, want 2", first["template_version"])
+	}
+}
+
+func TestImportFromTemplates_ResubmitAtCapSucceeds(t *testing.T) {
+	senderRepo := newMockRepo()
+	tplRepo := newMockTemplateRepo()
+
+	templateIDs := make([]string, testSenderMaxActive)
+	for i := range testSenderMaxActive {
+		email := fmt.Sprintf("bank%d@test.com", i)
+		id := fmt.Sprintf("tpl-%d", i)
+		templateIDs[i] = id
+		tplRepo.seed(makeTemplate(id, "Bank", email, 1))
+		_, _ = senderRepo.Create(context.Background(), "user-1", "Bank", "gmail", email)
+	}
+
+	app := setupApp(senderRepo, tplRepo)
+
+	// Re-importing templates the user already has should upsert, not add
+	// new active rows, so this must not trip the cap.
+	resp := doRequest(app, http.MethodPost, "/api/v1/senders/import", jsonBody(map[string]any{
+		"template_ids":   templateIDs,
+		"email_provider": "gmail",
+	}))
+	if resp.StatusCode != http.StatusCreated {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+}
+
+func TestImportFromTemplates_PartialOverlapChargesOnlyNew(t *testing.T) {
+	senderRepo := newMockRepo()
+	tplRepo := newMockTemplateRepo()
+
+	for i := range testSenderMaxActive - 1 {
+		_, _ = senderRepo.Create(context.Background(), "user-1", "Bank", "gmail", fmt.Sprintf("bank%d@test.com", i))
+	}
+	tplRepo.seed(
+		makeTemplate("tpl-existing", "Bank", "bank0@test.com", 1),
+		makeTemplate("tpl-new", "NewBank", "newbank@test.com", 1),
+	)
+
+	app := setupApp(senderRepo, tplRepo)
+
+	// 9 active + 1 existing (re-import, charges 0) + 1 new (charges 1) = 10, at cap.
+	resp := doRequest(app, http.MethodPost, "/api/v1/senders/import", jsonBody(map[string]any{
+		"template_ids":   []string{"tpl-existing", "tpl-new"},
+		"email_provider": "gmail",
+	}))
+	if resp.StatusCode != http.StatusCreated {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+
+	// One more new sender should now be rejected: 10 active + 1 new > 10.
+	tplRepo.seed(makeTemplate("tpl-over", "OverBank", "overbank@test.com", 1))
+	resp = doRequest(app, http.MethodPost, "/api/v1/senders/import", jsonBody(map[string]any{
+		"template_ids":   []string{"tpl-over"},
+		"email_provider": "gmail",
+	}))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
+	}
+}
+
+func TestImportFromTemplates_DuplicateTemplateIDChargedOnce(t *testing.T) {
+	senderRepo := newMockRepo()
+	tplRepo := newMockTemplateRepo()
+
+	for i := range testSenderMaxActive - 1 {
+		_, _ = senderRepo.Create(context.Background(), "user-1", "Bank", "gmail", fmt.Sprintf("bank%d@test.com", i))
+	}
+	tplRepo.seed(makeTemplate("tpl-new", "NewBank", "newbank@test.com", 1))
+
+	app := setupApp(senderRepo, tplRepo)
+
+	// Same fresh template ID twice should charge the cap once, not twice.
+	resp := doRequest(app, http.MethodPost, "/api/v1/senders/import", jsonBody(map[string]any{
+		"template_ids":   []string{"tpl-new", "tpl-new"},
+		"email_provider": "gmail",
+	}))
+	if resp.StatusCode != http.StatusCreated {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
 	}
 }
 

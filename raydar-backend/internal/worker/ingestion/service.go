@@ -60,6 +60,9 @@ type Service struct {
 	accessGate *access.AccessGate
 	txnParser  *service.TransactionParser
 
+	// senderMaxActive defaults to 0 (unset) until WithSenderMaxActive is called.
+	senderMaxActive int
+
 	logger *slog.Logger
 }
 
@@ -109,6 +112,13 @@ func (s *Service) WithSubmissions(submissions SubmissionIngester, extractor Subm
 func (s *Service) WithAI(accessGate *access.AccessGate, txnParser *service.TransactionParser) *Service {
 	s.accessGate = accessGate
 	s.txnParser = txnParser
+	return s
+}
+
+// WithSenderMaxActive wires the config-driven sender cap, surfaced to the
+// discovery response so the picker can enforce it.
+func (s *Service) WithSenderMaxActive(maxActive int) *Service {
+	s.senderMaxActive = maxActive
 	return s
 }
 

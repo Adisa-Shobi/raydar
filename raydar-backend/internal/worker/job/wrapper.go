@@ -5,12 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/hibiken/asynq"
 )
 
-// ProcessFunc is the business logic function wrapped by HandlerWrapper.
+// ProcessFunc is the business logic function wrapped by HandlerWrapper. The
+// progress callback it receives is safe to call concurrently — process
+// implementations that fan work out across goroutines (e.g. sender
+// discovery) don't need their own locking around it.
 type ProcessFunc func(ctx context.Context, st *JobStatus, progress func(progress int, metadata map[string]any)) error
 
 // HandlerWrapper centralizes the boilerplate for generic background jobs,
@@ -79,8 +83,12 @@ func (h *HandlerWrapper) ProcessTask(ctx context.Context, task *asynq.Task) (err
 
 	lastUpdate := time.Now()
 	updateInterval := 2 * time.Second
+	var progressMu sync.Mutex
 
 	progressFunc := func(n int, metadata map[string]any) {
+		progressMu.Lock()
+		defer progressMu.Unlock()
+
 		if time.Since(lastUpdate) < updateInterval {
 			return
 		}

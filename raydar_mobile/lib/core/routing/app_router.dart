@@ -91,7 +91,7 @@ GoRouter buildRouter(
           location == Routes.welcome;
 
       const onboardingRoutes = [
-        Routes.onboarding,
+        Routes.onboardingSenders,
         Routes.onboardingEmail,
         Routes.onboardingPreferences,
         Routes.onboardingSync,
@@ -124,13 +124,13 @@ GoRouter buildRouter(
         // Authenticated users leave auth routes.
         if (isOnAuthRoute) {
           return authState.user?.onboardingComplete == false
-              ? Routes.onboarding
+              ? Routes.onboardingEmail
               : Routes.home;
         }
 
         // Onboarding gate: redirect to onboarding if not complete.
         if (authState.user?.onboardingComplete == false && !isOnOnboarding) {
-          return Routes.onboarding;
+          return Routes.onboardingEmail;
         }
 
         final onboarded = authState.user?.onboardingComplete == true;
@@ -325,8 +325,8 @@ GoRouter buildRouter(
         },
       ),
       GoRoute(
-        path: Routes.onboarding,
-        name: Routes.onboarding,
+        path: Routes.onboardingSenders,
+        name: Routes.onboardingSenders,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const OnboardingSendersScreen(),
       ),

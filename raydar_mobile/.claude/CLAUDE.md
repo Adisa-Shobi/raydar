@@ -13,41 +13,6 @@ flutterfire configure                       # select the shared Firebase project
 
 iOS push notifications additionally require an APNs `.p8` auth key uploaded to Firebase Console → Cloud Messaging → iOS app, and the Push Notifications capability enabled in Xcode.
 
-## Directory Structure
-
-```
-lib/
-  main.dart                          # Entry point — runZonedGuarded + global error handling
-  app.dart                           # MaterialApp.router — theme + routing setup
-  core/
-    extensions/
-      build_context_extensions.dart  # Getters: theme, colorScheme, textTheme, mediaQuery, screenSize
-      extensions.dart                # Barrel export
-    utils/
-      app_logger.dart                # AppLogger — info/warning/error via dart:developer
-    theme/
-      app_colors.dart                # Color constants + light ColorScheme
-      app_typography.dart            # Inter text theme with design system weight rules
-      app_spacing.dart               # 4dp grid tokens + SizedBox shortcuts
-      app_theme.dart                 # Light ThemeData using above tokens
-    routing/
-      routes.dart                    # Route path constants
-      app_router.dart                # GoRouter with flat routes
-    widgets/
-      app_scaffold.dart              # Configurable scaffold — AppBar, back button, listeners
-      app_text_field.dart            # Theme-aware text input wrapper
-      app_button.dart                # Filled/outlined/text button + loading state
-      widgets.dart                   # Barrel export
-  features/
-    home/
-      cubit/
-        home_cubit.dart              # Example Cubit for state management
-        home_state.dart              # Immutable state with copyWith
-      home_screen.dart               # Home screen using BlocBuilder
-    settings/
-      settings_screen.dart           # Settings screen (stateless)
-```
-
 ## How to Add a New Screen
 
 1. **Create the screen** in `lib/features/<name>/<name>_screen.dart`
@@ -63,23 +28,11 @@ lib/
 
 ## Extensions
 
-`BuildContext` extensions in `core/extensions/` provide shorthand getters:
-- `context.theme` → `Theme.of(context)`
-- `context.colorScheme` → `Theme.of(context).colorScheme`
-- `context.textTheme` → `Theme.of(context).textTheme`
-- `context.mediaQuery` → `MediaQuery.of(context)`
-- `context.screenSize` → `MediaQuery.sizeOf(context)`
-
-Import via `import 'package:raydar_mobile/core/extensions/extensions.dart';`
+`BuildContext` extensions in `core/extensions/` provide shorthand getters for theme/colorScheme/textTheme/mediaQuery/screenSize. Import via `import 'package:raydar_mobile/core/extensions/extensions.dart';`
 
 ## Logging
 
-Use `AppLogger` for structured logging via `dart:developer`:
-- `AppLogger.info('message')` — general info (level 0)
-- `AppLogger.warning('message')` — warnings (level 900)
-- `AppLogger.error('message', error, stackTrace)` — errors (level 1000)
-
-All log entries are tagged with the app name. Global error handlers in `main.dart` automatically log uncaught Flutter framework errors, platform errors, and unhandled zone errors.
+Use `AppLogger` (`core/utils/app_logger.dart`) for structured logging via `dart:developer`. Global error handlers in `main.dart` automatically log uncaught Flutter framework errors, platform errors, and unhandled zone errors.
 
 ## Theme Tokens
 
@@ -97,15 +50,10 @@ To customize the palette:
 Role groups: primary (deep navy), secondary (slate gray), tertiary (muted teal accent), error, surface (cool gray tonal range), outline, inverse
 
 ### Typography
-Use `Theme.of(context).textTheme.<style>`:
-- `displayLarge`, `headlineMedium`, `bodyLarge`, `labelSmall`, etc.
-
-To change the font, swap `GoogleFonts.interTextTheme()` in `app_typography.dart`.
+Use `Theme.of(context).textTheme.<style>`. To change the font, swap `GoogleFonts.interTextTheme()` in `app_typography.dart`.
 
 ### Spacing
-Use `AppSpacing` constants:
-- Values: `xs(4)`, `sm(8)`, `md(12)`, `lg(16)`, `xl(24)`, `xxl(32)`, `xxxl(48)`, `huge(64)`
-- SizedBox shortcuts: `AppSpacing.verticalLg`, `AppSpacing.horizontalSm`, etc.
+Use `AppSpacing` constants (`app_spacing.dart`) — 4dp grid values plus `SizedBox` shortcuts.
 
 ## State Management
 

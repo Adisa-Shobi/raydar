@@ -28,6 +28,7 @@ import (
 
 	"github.com/shobi/raydar-backend/internal/core/access"
 	jobHandler "github.com/shobi/raydar-backend/internal/handler/job"
+	onboardingHandler "github.com/shobi/raydar-backend/internal/handler/onboarding"
 	scanHandler "github.com/shobi/raydar-backend/internal/handler/scan"
 	senderHandler "github.com/shobi/raydar-backend/internal/handler/sender"
 	templateHandler "github.com/shobi/raydar-backend/internal/handler/template"
@@ -289,7 +290,7 @@ func New(deps Deps) (*Server, error) {
 
 		// --- Sender configuration CRUD ---
 		senderRepo := senderConfigRepo.NewPgRepository(deps.Pool)
-		senderSvc := service.NewSenderService(senderRepo, deps.Logger)
+		senderSvc := service.NewSenderService(senderRepo, deps.Logger, deps.Config.Ingestion.SenderMaxActive)
 		senderHandler.NewHandler(senderSvc, tplSvc).RegisterRoutes(api, authH.RequireAuth())
 
 		// --- Notification service + in-app inbox ---
@@ -366,7 +367,8 @@ func New(deps Deps) (*Server, error) {
 				tplSvc,
 				txnSvc,
 				deps.Logger,
-			).WithSubmissions(submSvc, service.ExtractSubmissionToken)
+			).WithSubmissions(submSvc, service.ExtractSubmissionToken).
+				WithSenderMaxActive(deps.Config.Ingestion.SenderMaxActive)
 
 			switch ingestionMode {
 			case "sweep":
@@ -419,6 +421,8 @@ func New(deps Deps) (*Server, error) {
 			scanProcessor := emailIngestion.NewScanProcessor(ingestionSvc, deps.Logger)
 			asynqMux.Handle(job.TypeScan, job.NewHandlerWrapper(jobStatusStore, deps.Logger, scanProcessor))
 			asynqMux.Handle(job.TypeSenderScan, job.NewHandlerWrapper(jobStatusStore, deps.Logger, scanProcessor))
+			discoveryProcessor := emailIngestion.NewDiscoveryProcessor(ingestionSvc, deps.Logger)
+			asynqMux.Handle(job.TypeSenderDiscovery, job.NewHandlerWrapper(jobStatusStore, deps.Logger, discoveryProcessor))
 
 			jobPipeline := job.NewPipeline(asynqClient, jobStatusStore)
 			scanSvc := service.NewScanService(jobPipeline)
@@ -429,6 +433,7 @@ func New(deps Deps) (*Server, error) {
 				true,
 			)
 			scanHandler.NewHandler(scanSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth(), scanRL)
+			onboardingHandler.NewHandler(scanSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth(), scanRL)
 			jobHandler.NewHandler(jobStatusStore, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		}
 	}

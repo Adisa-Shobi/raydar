@@ -33,8 +33,11 @@ const (
 	// so its active-job lock (keyed on userID+Type) doesn't collide with a
 	// concurrently running full scan.
 	TypeSenderScan = "sender:scan"
-	QueueCritical  = "critical"
-	QueueDefault   = "default"
+	// TypeSenderDiscovery samples a newly connected inbox for candidate
+	// senders (see internal/worker/ingestion/discover.go).
+	TypeSenderDiscovery = "onboarding:discover"
+	QueueCritical       = "critical"
+	QueueDefault        = "default"
 	// QueueMLWorker isolates jobs that call the ml-worker sidecar (which
 	// serializes inference behind a single lock in one process) so their
 	// concurrency can be capped independently of other job types.

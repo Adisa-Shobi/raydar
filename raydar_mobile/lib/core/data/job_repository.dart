@@ -13,30 +13,36 @@ class JobRepository {
 
   JobRepository({required DioClient dioClient}) : _dioClient = dioClient;
 
-  Future<String> startScan({
-    int lookbackDays = 30,
-    List<String>? senderIds,
-  }) async {
-    try {
-      final response = await _dioClient.dio.post(
-        ApiEndpoints.scan,
-        data: {
-          'lookback_days': lookbackDays,
-          if (senderIds != null && senderIds.isNotEmpty)
-            'sender_ids': senderIds,
-        },
-      );
+  Future<String> startScan({int lookbackDays = 30, List<String>? senderIds}) {
+    return _postForJobId(
+      ApiEndpoints.scan,
+      data: {
+        'lookback_days': lookbackDays,
+        if (senderIds != null && senderIds.isNotEmpty) 'sender_ids': senderIds,
+      },
+    );
+  }
 
-      // Backend returns 202 Accepted with Location header for scans
+  /// POST /onboarding/senders/discover → 202 Accepted with a Location header
+  /// pointing at the job status endpoint. Returns the job id.
+  Future<String> startSenderDiscovery() {
+    return _postForJobId(ApiEndpoints.onboardingSendersDiscover);
+  }
+
+  /// Backend returns 202 Accepted with a Location header (e.g.
+  /// `/api/v1/job/{id}`) for every async job-kickoff endpoint; extracts the id.
+  Future<String> _postForJobId(String path, {Object? data}) async {
+    try {
+      final response = await _dioClient.dio.post(path, data: data);
+
       final location = response.headers.value('Location');
       if (location == null || location.isEmpty) {
         throw const ApiException(
           code: 'invalid_response',
-          message: 'No Location header received from scan trigger',
+          message: 'No Location header received from job trigger',
         );
       }
 
-      // Extract job id from location (e.g. /api/v1/job/<id>)
       final segments = Uri.parse(location).pathSegments;
       if (segments.isEmpty) {
         throw const ApiException(

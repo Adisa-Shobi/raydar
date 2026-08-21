@@ -26,6 +26,8 @@ class ApiEndpoints {
 
   // Onboarding
   static const String onboardingComplete = '/user/onboarding-complete';
+  static const String onboardingSendersDiscover =
+      '/onboarding/senders/discover';
 
   // Jobs & Scanning
   static const String scan = '/scan';

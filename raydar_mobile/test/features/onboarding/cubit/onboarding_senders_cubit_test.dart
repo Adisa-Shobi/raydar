@@ -1,548 +1,500 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_cubit.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_state.dart';
+import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 
 import '../../../helpers/mocks.dart';
 
+const _covered = SenderCandidate(
+  displayName: 'UBA',
+  email: 'uba.alert@ubagroup.com',
+  count: 31,
+  templateId: 'tmpl-uba',
+);
+const _uncovered = SenderCandidate(
+  displayName: 'M-Pesa',
+  email: 'no-reply@safaricom.co.ke',
+  count: 118,
+);
+
 void main() {
   late MockSenderRepository senderRepository;
+  late MockJobRepository jobRepository;
 
   setUp(() {
     senderRepository = MockSenderRepository();
+    jobRepository = MockJobRepository();
+    // Default: discovery never resolves. Tests that care about its outcome
+    // override this in their own setUp.
+    when(
+      () => jobRepository.startSenderDiscovery(),
+    ).thenAnswer((_) => Completer<String>().future);
+    when(
+      () => senderRepository.importFromTemplates(
+        templateIds: any(named: 'templateIds'),
+        emailProvider: any(named: 'emailProvider'),
+      ),
+    ).thenAnswer((_) async => []);
+    when(
+      () => senderRepository.bulkCreate(senders: any(named: 'senders')),
+    ).thenAnswer((_) async => []);
   });
 
-  /// Builds cubit with stubs for _init().
-  OnboardingSendersCubit buildCubit() {
-    when(
-      () => senderRepository.fetchRegions(),
-    ).thenAnswer((_) async => testRegions);
-    when(
-      () => senderRepository.fetchTemplates(region: any(named: 'region')),
-    ).thenAnswer((_) async => testTemplates);
-    when(
-      () => senderRepository.fetchTemplates(),
-    ).thenAnswer((_) async => testTemplates);
-    return OnboardingSendersCubit(senderRepository: senderRepository);
-  }
+  OnboardingSendersCubit buildCubit() => OnboardingSendersCubit(
+    senderRepository: senderRepository,
+    jobRepository: jobRepository,
+    jobPoller: JobPoller(repository: jobRepository),
+  );
 
-  /// Delays act so _init() completes first.
-  Future<void> Function(OnboardingSendersCubit) actAfterInit(
-    void Function(OnboardingSendersCubit) action,
-  ) {
-    return (cubit) async {
-      await Future.delayed(const Duration(milliseconds: 50));
-      action(cubit);
-    };
+  void stubDiscoveryCompletes(List<SenderCandidate> candidates) {
+    when(
+      () => jobRepository.startSenderDiscovery(),
+    ).thenAnswer((_) async => 'job-123');
+    when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
+      (_) async => JobStatus(
+        jobId: 'job-123',
+        type: 'onboarding:discover',
+        userId: 'user',
+        status: 'completed',
+        progress: 100,
+        metadata: {
+          'candidates': candidates
+              .map(
+                (c) => {
+                  'display_name': c.displayName,
+                  'email': c.email,
+                  'count': c.count,
+                  'template_id': c.templateId,
+                },
+              )
+              .toList(),
+        },
+      ),
+    );
   }
 
   group('OnboardingSendersCubit', () {
-    test('initial state is correct', () {
-      final cubit = buildCubit();
-      expect(cubit.state.status, OnboardingSendersStatus.initial);
-      expect(cubit.state.regions, isEmpty);
-      expect(cubit.state.selectedRegion, isNull);
-      expect(cubit.state.templates, isEmpty);
-      expect(cubit.state.selectedTemplateIds, isEmpty);
-      expect(cubit.state.isLoadingTemplates, isTrue);
-      expect(cubit.state.customProviderName, '');
-      expect(cubit.state.customEmailPattern, '');
-      expect(cubit.state.customSenders, isEmpty);
-      expect(cubit.state.isCustomExpanded, isFalse);
+    test('initial state has correct defaults', () {
+      const state = OnboardingSendersState();
+      expect(state.status, OnboardingSendersStatus.discovering);
+      expect(state.discoveryProgress, 0);
+      expect(state.candidates, isEmpty);
+      expect(state.selectedEmails, isEmpty);
+      expect(state.manualSenders, isEmpty);
     });
 
-    group('_init', () {
+    group('discovery', () {
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'loads regions and templates on construction',
+        'pre-selects only template-covered candidates on completion',
+        setUp: () => stubDiscoveryCompletes([_covered, _uncovered]),
         build: buildCubit,
         wait: const Duration(milliseconds: 100),
         expect: () => [
           isA<OnboardingSendersState>()
-              .having((s) => s.regions.length, 'regions.length', 3)
-              .having((s) => s.templates.length, 'templates.length', 3)
+              .having((s) => s.status, 'status', OnboardingSendersStatus.ready)
               .having(
-                (s) => s.isLoadingTemplates,
-                'isLoadingTemplates',
-                isFalse,
-              ),
+                (s) => s.candidates.map((c) => c.email),
+                'candidate emails',
+                [_covered.email, _uncovered.email],
+              )
+              .having((s) => s.selectedEmails, 'selectedEmails', {
+                _covered.email,
+              }),
         ],
       );
 
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'handles API error gracefully',
+        'drops to ready with no candidates when discovery fails to start',
         setUp: () {
-          when(() => senderRepository.fetchRegions()).thenAnswer(
-            (_) async =>
-                throw const ApiException(code: '500', message: 'Server error'),
-          );
-          when(() => senderRepository.fetchTemplates()).thenAnswer(
+          when(() => jobRepository.startSenderDiscovery()).thenAnswer(
             (_) async =>
                 throw const ApiException(code: '500', message: 'Server error'),
           );
         },
-        build: () => OnboardingSendersCubit(senderRepository: senderRepository),
+        build: buildCubit,
         wait: const Duration(milliseconds: 100),
         expect: () => [
           isA<OnboardingSendersState>()
-              .having(
-                (s) => s.isLoadingTemplates,
-                'isLoadingTemplates',
-                isFalse,
-              )
-              .having(
-                (s) => s.status,
-                'status',
-                OnboardingSendersStatus.failure,
-              )
-              .having((s) => s.errorMessage, 'errorMessage', 'Server error'),
+              .having((s) => s.status, 'status', OnboardingSendersStatus.ready)
+              .having((s) => s.candidates, 'candidates', isEmpty),
         ],
       );
-    });
 
-    group('selectRegion', () {
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'sets region and reloads templates',
-        build: () {
+        'drops to ready even when start fails with something other than '
+        'ApiException, so the screen never dead-ends on discovering',
+        setUp: () {
           when(
-            () => senderRepository.fetchRegions(),
-          ).thenAnswer((_) async => testRegions);
-          when(
-            () => senderRepository.fetchTemplates(),
-          ).thenAnswer((_) async => testTemplates);
-          when(
-            () => senderRepository.fetchTemplates(region: any(named: 'region')),
-          ).thenAnswer((_) async => testTemplates);
-          when(
-            () => senderRepository.fetchTemplates(region: 'us'),
-          ).thenAnswer((_) async => [testTemplates.first]);
-          return OnboardingSendersCubit(senderRepository: senderRepository);
+            () => jobRepository.startSenderDiscovery(),
+          ).thenAnswer((_) async => throw StateError('unexpected'));
         },
-        act: actAfterInit((cubit) => cubit.selectRegion('us')),
-        wait: const Duration(milliseconds: 200),
-        skip: 1,
+        build: buildCubit,
+        wait: const Duration(milliseconds: 100),
         expect: () => [
           isA<OnboardingSendersState>()
-              .having((s) => s.selectedRegion, 'selectedRegion', 'us')
-              .having(
-                (s) => s.isLoadingTemplates,
-                'isLoadingTemplates',
-                isTrue,
-              ),
+              .having((s) => s.status, 'status', OnboardingSendersStatus.ready)
+              .having((s) => s.candidates, 'candidates', isEmpty),
+        ],
+      );
+
+      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
+        'drops to ready with no candidates when the job fails',
+        setUp: () {
+          when(
+            () => jobRepository.startSenderDiscovery(),
+          ).thenAnswer((_) async => 'job-123');
+          when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
+            (_) async => JobStatus(
+              jobId: 'job-123',
+              type: 'onboarding:discover',
+              userId: 'user',
+              status: 'failed',
+              progress: 0,
+              error: 'boom',
+            ),
+          );
+        },
+        build: buildCubit,
+        wait: const Duration(milliseconds: 100),
+        expect: () => [
           isA<OnboardingSendersState>()
-              .having((s) => s.templates.length, 'templates.length', 1)
-              .having(
-                (s) => s.isLoadingTemplates,
-                'isLoadingTemplates',
-                isFalse,
-              ),
+              .having((s) => s.status, 'status', OnboardingSendersStatus.ready)
+              .having((s) => s.candidates, 'candidates', isEmpty),
+        ],
+      );
+
+      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
+        'drops to ready instead of hanging when candidate metadata is malformed',
+        setUp: () {
+          when(
+            () => jobRepository.startSenderDiscovery(),
+          ).thenAnswer((_) async => 'job-123');
+          when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
+            (_) async => JobStatus(
+              jobId: 'job-123',
+              type: 'onboarding:discover',
+              userId: 'user',
+              status: 'completed',
+              progress: 100,
+              // 'count' should be an int; this shape used to throw inside
+              // the stream listener and leave the cubit stuck discovering.
+              metadata: {
+                'candidates': [
+                  {'display_name': 'UBA', 'email': 'uba@ubagroup.com'},
+                ],
+              },
+            ),
+          );
+        },
+        build: buildCubit,
+        wait: const Duration(milliseconds: 100),
+        expect: () => [
+          isA<OnboardingSendersState>()
+              .having((s) => s.status, 'status', OnboardingSendersStatus.ready)
+              .having((s) => s.candidates, 'candidates', isEmpty),
         ],
       );
     });
 
-    group('clearRegion', () {
+    group('selection', () {
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'clears region and reloads all templates',
+        'toggleCandidate adds then removes an email',
         build: buildCubit,
-        act: actAfterInit((cubit) => cubit.clearRegion()),
-        wait: const Duration(milliseconds: 200),
-        skip: 1,
-        expect: () => [
-          isA<OnboardingSendersState>()
-              .having((s) => s.selectedRegion, 'selectedRegion', isNull)
-              .having(
-                (s) => s.isLoadingTemplates,
-                'isLoadingTemplates',
-                isTrue,
-              ),
-          isA<OnboardingSendersState>().having(
-            (s) => s.isLoadingTemplates,
-            'isLoadingTemplates',
-            isFalse,
-          ),
-        ],
-      );
-    });
-
-    group('toggleTemplate', () {
-      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'adds template to selection',
-        build: buildCubit,
-        act: actAfterInit((cubit) => cubit.toggleTemplate('tmpl-1')),
-        wait: const Duration(milliseconds: 200),
-        skip: 1,
+        act: (cubit) {
+          cubit.toggleCandidate(_uncovered.email);
+          cubit.toggleCandidate(_uncovered.email);
+        },
         expect: () => [
           isA<OnboardingSendersState>().having(
-            (s) => s.selectedTemplateIds,
-            'selectedTemplateIds',
-            {'tmpl-1'},
-          ),
-        ],
-      );
-
-      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'removes template from selection when already selected',
-        build: buildCubit,
-        act: actAfterInit((cubit) {
-          cubit.toggleTemplate('tmpl-1');
-          cubit.toggleTemplate('tmpl-1');
-        }),
-        wait: const Duration(milliseconds: 200),
-        skip: 1,
-        expect: () => [
-          isA<OnboardingSendersState>().having(
-            (s) => s.selectedTemplateIds,
-            'selectedTemplateIds',
-            {'tmpl-1'},
+            (s) => s.selectedEmails,
+            'selectedEmails',
+            {_uncovered.email},
           ),
           isA<OnboardingSendersState>().having(
-            (s) => s.selectedTemplateIds,
-            'selectedTemplateIds',
+            (s) => s.selectedEmails,
+            'selectedEmails',
             isEmpty,
           ),
         ],
       );
-    });
 
-    group('toggleCustomExpanded', () {
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'flips isCustomExpanded',
+        'addManualSender dedupes by email pattern',
         build: buildCubit,
-        act: actAfterInit((cubit) => cubit.toggleCustomExpanded()),
-        wait: const Duration(milliseconds: 200),
-        skip: 1,
+        act: (cubit) {
+          cubit.addManualSender('Standard Chartered', 'alerts@stanchart.com');
+          cubit.addManualSender('Standard Chartered', 'alerts@stanchart.com');
+        },
         expect: () => [
           isA<OnboardingSendersState>().having(
-            (s) => s.isCustomExpanded,
-            'isCustomExpanded',
-            isTrue,
-          ),
-        ],
-      );
-    });
-
-    group('updateCustomProviderName', () {
-      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'updates custom provider name',
-        build: buildCubit,
-        act: actAfterInit((cubit) => cubit.updateCustomProviderName('M-Pesa')),
-        wait: const Duration(milliseconds: 200),
-        skip: 1,
-        expect: () => [
-          isA<OnboardingSendersState>().having(
-            (s) => s.customProviderName,
-            'customProviderName',
-            'M-Pesa',
-          ),
-        ],
-      );
-    });
-
-    group('updateCustomEmailPattern', () {
-      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'updates custom email pattern',
-        build: buildCubit,
-        act: actAfterInit(
-          (cubit) => cubit.updateCustomEmailPattern('alerts@mpesa.co.ke'),
-        ),
-        wait: const Duration(milliseconds: 200),
-        skip: 1,
-        expect: () => [
-          isA<OnboardingSendersState>().having(
-            (s) => s.customEmailPattern,
-            'customEmailPattern',
-            'alerts@mpesa.co.ke',
-          ),
-        ],
-      );
-    });
-
-    group('addCustomSender', () {
-      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'adds valid custom sender and clears form',
-        build: buildCubit,
-        act: actAfterInit((cubit) {
-          cubit.updateCustomProviderName('M-Pesa');
-          cubit.updateCustomEmailPattern('alerts@mpesa.co.ke');
-          cubit.addCustomSender();
-        }),
-        wait: const Duration(milliseconds: 200),
-        skip: 1,
-        expect: () => [
-          // updateCustomProviderName
-          isA<OnboardingSendersState>().having(
-            (s) => s.customProviderName,
-            'customProviderName',
-            'M-Pesa',
-          ),
-          // updateCustomEmailPattern
-          isA<OnboardingSendersState>().having(
-            (s) => s.customEmailPattern,
-            'customEmailPattern',
-            'alerts@mpesa.co.ke',
-          ),
-          // addCustomSender
-          isA<OnboardingSendersState>()
-              .having((s) => s.customSenders.length, 'customSenders.length', 1)
-              .having(
-                (s) => s.customSenders.first.providerName,
-                'first sender name',
-                'M-Pesa',
-              )
-              .having((s) => s.customProviderName, 'customProviderName', '')
-              .having((s) => s.customEmailPattern, 'customEmailPattern', ''),
-        ],
-      );
-
-      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'does nothing when form is invalid',
-        build: buildCubit,
-        act: actAfterInit((cubit) => cubit.addCustomSender()),
-        wait: const Duration(milliseconds: 200),
-        skip: 1,
-        expect: () => [],
-      );
-    });
-
-    group('removeCustomSender', () {
-      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'removes custom sender at given index',
-        build: buildCubit,
-        act: actAfterInit((cubit) {
-          // First add a sender, then remove it
-          cubit.updateCustomProviderName('M-Pesa');
-          cubit.updateCustomEmailPattern('alerts@mpesa.co.ke');
-          cubit.addCustomSender();
-          cubit.removeCustomSender(0);
-        }),
-        wait: const Duration(milliseconds: 200),
-        skip: 1,
-        expect: () => [
-          // updateCustomProviderName
-          isA<OnboardingSendersState>(),
-          // updateCustomEmailPattern
-          isA<OnboardingSendersState>(),
-          // addCustomSender
-          isA<OnboardingSendersState>().having(
-            (s) => s.customSenders.length,
-            'customSenders.length',
+            (s) => s.manualSenders.length,
+            'manualSenders.length',
             1,
           ),
-          // removeCustomSender
+        ],
+      );
+
+      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
+        'addManualSender dedupes case-insensitively',
+        build: buildCubit,
+        act: (cubit) {
+          cubit.addManualSender('Standard Chartered', 'Alerts@StanChart.com');
+          cubit.addManualSender('Standard Chartered', 'alerts@stanchart.com');
+        },
+        expect: () => [
           isA<OnboardingSendersState>().having(
-            (s) => s.customSenders,
-            'customSenders',
+            (s) => s.manualSenders.length,
+            'manualSenders.length',
+            1,
+          ),
+        ],
+      );
+
+      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
+        'addManualSender refuses an address already ticked as a candidate',
+        build: buildCubit,
+        seed: () => OnboardingSendersState(
+          status: OnboardingSendersStatus.ready,
+          candidates: const [_uncovered],
+          selectedEmails: {_uncovered.email},
+        ),
+        act: (cubit) => cubit.addManualSender('M-Pesa (dup)', _uncovered.email),
+        expect: () => [],
+      );
+
+      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
+        'removeManualSender removes by index',
+        build: buildCubit,
+        seed: () => const OnboardingSendersState(
+          manualSenders: [
+            CustomSenderEntry(
+              providerName: 'Standard Chartered',
+              emailPattern: 'alerts@stanchart.com',
+            ),
+          ],
+        ),
+        act: (cubit) => cubit.removeManualSender(0),
+        expect: () => [
+          isA<OnboardingSendersState>().having(
+            (s) => s.manualSenders,
+            'manualSenders',
             isEmpty,
           ),
         ],
       );
-    });
-
-    group('totalSelected', () {
-      test('counts templates plus custom senders', () {
-        final state = OnboardingSendersState(
-          selectedTemplateIds: const {'tmpl-1', 'tmpl-2'},
-          customSenders: [
-            CustomSenderEntry(
-              providerName: 'Test',
-              emailPattern: 'test@test.com',
-            ),
-          ],
-        );
-        expect(state.totalSelected, 3);
-      });
-    });
-
-    group('isCustomFormValid', () {
-      test('returns false when provider name is empty', () {
-        const state = OnboardingSendersState(
-          customEmailPattern: 'test@test.com',
-        );
-        expect(state.isCustomFormValid, isFalse);
-      });
-
-      test('returns false when email pattern is empty', () {
-        const state = OnboardingSendersState(customProviderName: 'Test Bank');
-        expect(state.isCustomFormValid, isFalse);
-      });
-
-      test('returns true when both fields are filled', () {
-        const state = OnboardingSendersState(
-          customProviderName: 'Test Bank',
-          customEmailPattern: 'test@test.com',
-        );
-        expect(state.isCustomFormValid, isTrue);
-      });
     });
 
     group('proceed', () {
-      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'imports templates and emits done',
-        setUp: () {
-          when(
-            () => senderRepository.importFromTemplates(
-              templateIds: any(named: 'templateIds'),
-              emailProvider: any(named: 'emailProvider'),
-            ),
-          ).thenAnswer((_) async => [testSender]);
-        },
-        build: buildCubit,
-        act: actAfterInit((cubit) {
-          cubit.toggleTemplate('tmpl-1');
-          cubit.proceed();
-        }),
-        wait: const Duration(milliseconds: 300),
-        skip: 1,
-        expect: () => [
-          // toggleTemplate
-          isA<OnboardingSendersState>().having(
-            (s) => s.selectedTemplateIds,
-            'selectedTemplateIds',
-            {'tmpl-1'},
-          ),
-          // proceed: submitting
-          isA<OnboardingSendersState>().having(
-            (s) => s.status,
-            'status',
-            OnboardingSendersStatus.submitting,
-          ),
-          // proceed: done
-          isA<OnboardingSendersState>().having(
-            (s) => s.status,
-            'status',
-            OnboardingSendersStatus.done,
-          ),
-        ],
-        verify: (_) {
+      test(
+        'imports covered picks and bulk-creates uncovered + manual entries',
+        () async {
+          stubDiscoveryCompletes([_covered, _uncovered]);
+          final cubit = buildCubit();
+          addTearDown(cubit.close);
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          expect(cubit.state.status, OnboardingSendersStatus.ready);
+
+          cubit.toggleCandidate(_uncovered.email);
+          cubit.addManualSender('Jumia', 'order@jumia.com');
+          await cubit.proceed();
+
+          expect(cubit.state.status, OnboardingSendersStatus.done);
           verify(
             () => senderRepository.importFromTemplates(
-              templateIds: any(named: 'templateIds'),
-              emailProvider: 'gmail',
+              templateIds: [_covered.templateId!],
+              emailProvider: SenderRepository.defaultEmailProvider,
+            ),
+          ).called(1);
+          verify(
+            () => senderRepository.bulkCreate(
+              senders: [
+                (
+                  providerName: _uncovered.displayName,
+                  emailProvider: SenderRepository.defaultEmailProvider,
+                  emailPattern: _uncovered.email,
+                ),
+                (
+                  providerName: 'Jumia',
+                  emailProvider: SenderRepository.defaultEmailProvider,
+                  emailPattern: 'order@jumia.com',
+                ),
+              ],
             ),
           ).called(1);
         },
       );
 
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'creates custom senders when present',
-        setUp: () {
-          when(
-            () => senderRepository.bulkCreate(senders: any(named: 'senders')),
-          ).thenAnswer((_) async => [testSender]);
-        },
+        'dedupes at submit time when a manual entry coincides with a '
+        'selected candidate (safety net behind the add-time guard)',
         build: buildCubit,
-        act: actAfterInit((cubit) {
-          cubit.updateCustomProviderName('M-Pesa');
-          cubit.updateCustomEmailPattern('alerts@mpesa.co.ke');
-          cubit.addCustomSender();
-          cubit.proceed();
-        }),
-        wait: const Duration(milliseconds: 300),
-        skip: 1,
-        expect: () => [
-          // updateCustomProviderName
-          isA<OnboardingSendersState>(),
-          // updateCustomEmailPattern
-          isA<OnboardingSendersState>(),
-          // addCustomSender
-          isA<OnboardingSendersState>().having(
-            (s) => s.customSenders.length,
-            'customSenders.length',
-            1,
-          ),
-          // proceed: submitting
-          isA<OnboardingSendersState>().having(
-            (s) => s.status,
-            'status',
-            OnboardingSendersStatus.submitting,
-          ),
-          // proceed: done
-          isA<OnboardingSendersState>().having(
-            (s) => s.status,
-            'status',
-            OnboardingSendersStatus.done,
-          ),
-        ],
+        seed: () => OnboardingSendersState(
+          status: OnboardingSendersStatus.ready,
+          candidates: const [_uncovered],
+          selectedEmails: {_uncovered.email},
+          manualSenders: [
+            CustomSenderEntry(
+              providerName: 'Dup entry',
+              emailPattern: _uncovered.email,
+            ),
+          ],
+        ),
+        act: (cubit) => cubit.proceed(),
         verify: (_) {
           verify(
-            () => senderRepository.bulkCreate(senders: any(named: 'senders')),
+            () => senderRepository.bulkCreate(
+              senders: [
+                (
+                  providerName: _uncovered.displayName,
+                  emailProvider: SenderRepository.defaultEmailProvider,
+                  emailPattern: _uncovered.email,
+                ),
+              ],
+            ),
           ).called(1);
         },
       );
 
-      blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'emits failure on sender creation error',
-        setUp: () {
+      test(
+        'emits failure with the server message when submission fails',
+        () async {
           when(
-            () => senderRepository.importFromTemplates(
-              templateIds: any(named: 'templateIds'),
-              emailProvider: any(named: 'emailProvider'),
-            ),
-          ).thenThrow(
-            const ApiException(code: '500', message: 'Import failed'),
+            () => senderRepository.bulkCreate(senders: any(named: 'senders')),
+          ).thenAnswer(
+            (_) async =>
+                throw const ApiException(code: '500', message: 'Server error'),
           );
+          final cubit = buildCubit();
+          addTearDown(cubit.close);
+
+          cubit.addManualSender('Jumia', 'order@jumia.com');
+          await cubit.proceed();
+
+          expect(cubit.state.status, OnboardingSendersStatus.failure);
+          expect(cubit.state.errorMessage, 'Server error');
         },
-        build: buildCubit,
-        act: actAfterInit((cubit) {
-          cubit.toggleTemplate('tmpl-1');
-          cubit.proceed();
-        }),
-        wait: const Duration(milliseconds: 300),
-        skip: 1,
-        expect: () => [
-          // toggleTemplate
-          isA<OnboardingSendersState>().having(
-            (s) => s.selectedTemplateIds,
-            'selectedTemplateIds',
-            {'tmpl-1'},
-          ),
-          // proceed: submitting
-          isA<OnboardingSendersState>().having(
-            (s) => s.status,
-            'status',
-            OnboardingSendersStatus.submitting,
-          ),
-          // proceed: failure with error message
-          isA<OnboardingSendersState>()
-              .having(
-                (s) => s.status,
-                'status',
-                OnboardingSendersStatus.failure,
-              )
-              .having((s) => s.errorMessage, 'errorMessage', 'Import failed'),
-        ],
       );
+
+      test('recovers with a generic failure (not stuck submitting) when '
+          'submission throws something other than ApiException', () async {
+        when(
+          () => senderRepository.bulkCreate(senders: any(named: 'senders')),
+        ).thenAnswer((_) async => throw StateError('unexpected'));
+        final cubit = buildCubit();
+        addTearDown(cubit.close);
+
+        cubit.addManualSender('Jumia', 'order@jumia.com');
+        await cubit.proceed();
+
+        expect(cubit.state.status, OnboardingSendersStatus.failure);
+        expect(cubit.state.errorMessage, isNotNull);
+      });
+
+      test('does not bulkCreate a manual entry already imported as a covered '
+          'candidate (addManualSender only guards ticked candidates, not '
+          'covered-but-unticked ones)', () async {
+        stubDiscoveryCompletes([_covered, _uncovered]);
+        final cubit = buildCubit();
+        addTearDown(cubit.close);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        // _covered starts ticked (template match); untick it, then add it
+        // back manually under a different case. Also tick _uncovered so
+        // bulkCreate has a real, non-duplicate entry to compare against.
+        cubit.toggleCandidate(_covered.email);
+        cubit.toggleCandidate(_uncovered.email);
+        cubit.addManualSender('UBA (typed)', _covered.email.toUpperCase());
+        cubit.toggleCandidate(_covered.email);
+        await cubit.proceed();
+
+        verify(
+          () => senderRepository.importFromTemplates(
+            templateIds: [_covered.templateId!],
+            emailProvider: SenderRepository.defaultEmailProvider,
+          ),
+        ).called(1);
+        verify(
+          () => senderRepository.bulkCreate(
+            senders: [
+              (
+                providerName: _uncovered.displayName,
+                emailProvider: SenderRepository.defaultEmailProvider,
+                emailPattern: _uncovered.email,
+              ),
+            ],
+          ),
+        ).called(1);
+      });
+
+      test('errorMessage is cleared once a retry starts', () async {
+        when(
+          () => senderRepository.bulkCreate(senders: any(named: 'senders')),
+        ).thenAnswer(
+          (_) async =>
+              throw const ApiException(code: '500', message: 'Server error'),
+        );
+        final cubit = buildCubit();
+        addTearDown(cubit.close);
+
+        cubit.addManualSender('Jumia', 'order@jumia.com');
+        await cubit.proceed();
+        expect(cubit.state.errorMessage, 'Server error');
+
+        when(
+          () => senderRepository.bulkCreate(senders: any(named: 'senders')),
+        ).thenAnswer((_) async => []);
+        unawaited(cubit.proceed());
+        expect(cubit.state.status, OnboardingSendersStatus.submitting);
+        expect(cubit.state.errorMessage, isNull);
+      });
     });
 
     group('skip', () {
       blocTest<OnboardingSendersCubit, OnboardingSendersState>(
-        'emits done without creating senders',
+        'moves straight to done',
         build: buildCubit,
-        act: actAfterInit((cubit) => cubit.skip()),
-        wait: const Duration(milliseconds: 300),
-        skip: 1,
+        act: (cubit) => cubit.skip(),
         expect: () => [
-          isA<OnboardingSendersState>().having(
-            (s) => s.status,
-            'status',
-            OnboardingSendersStatus.submitting,
-          ),
           isA<OnboardingSendersState>().having(
             (s) => s.status,
             'status',
             OnboardingSendersStatus.done,
           ),
         ],
-        verify: (_) {
-          verifyNever(
-            () => senderRepository.importFromTemplates(
-              templateIds: any(named: 'templateIds'),
-              emailProvider: any(named: 'emailProvider'),
-            ),
-          );
-        },
       );
+    });
+
+    group('OnboardingSendersState copyWith', () {
+      test('preserves values when no arguments given', () {
+        const state = OnboardingSendersState(
+          status: OnboardingSendersStatus.ready,
+          discoveryProgress: 50,
+          candidates: [_covered],
+          selectedEmails: {'uba.alert@ubagroup.com'},
+        );
+        final copy = state.copyWith();
+        expect(copy.status, OnboardingSendersStatus.ready);
+        expect(copy.discoveryProgress, 50);
+        expect(copy.candidates, [_covered]);
+        expect(copy.selectedEmails, {'uba.alert@ubagroup.com'});
+      });
+
+      test('totalSelected sums selected candidates and manual entries', () {
+        const state = OnboardingSendersState(
+          selectedEmails: {'a@x.com', 'b@x.com'},
+          manualSenders: [
+            CustomSenderEntry(providerName: 'X', emailPattern: 'x@y.com'),
+          ],
+        );
+        expect(state.totalSelected, 3);
+      });
     });
   });
 }

@@ -1,158 +1,167 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_state.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 
 class OnboardingSendersCubit extends Cubit<OnboardingSendersState> {
-  OnboardingSendersCubit({required SenderRepository senderRepository})
-    : _senderRepo = senderRepository,
-      super(const OnboardingSendersState()) {
-    _init();
+  OnboardingSendersCubit({
+    required SenderRepository senderRepository,
+    required JobRepository jobRepository,
+    required JobPoller jobPoller,
+  }) : _senderRepo = senderRepository,
+       _jobRepo = jobRepository,
+       _jobPoller = jobPoller,
+       super(const OnboardingSendersState()) {
+    _jobPoller.statusStream.listen(_onJobStatus, onError: _onJobError);
+    _startDiscovery();
   }
 
   final SenderRepository _senderRepo;
+  final JobRepository _jobRepo;
+  final JobPoller _jobPoller;
 
-  Future<void> _init() async {
+  Future<void> _startDiscovery() async {
     try {
-      final results = await Future.wait([
-        _senderRepo.fetchRegions(),
-        _senderRepo.fetchTemplates(),
-      ]);
+      final jobId = await _jobRepo.startSenderDiscovery();
       if (isClosed) return;
-
-      final regions = results[0] as List;
-      final templates = results[1] as List;
-
-      emit(
-        state.copyWith(
-          regions: List.unmodifiable(regions),
-          templates: List.unmodifiable(templates),
-          isLoadingTemplates: false,
-        ),
-      );
-    } on ApiException catch (e) {
+      _jobPoller.start(jobId);
+    } catch (e) {
+      // Broad catch: any failure here must fall through to the manual form,
+      // not leave the screen stuck on "discovering".
+      AppLogger.warning('Sender discovery failed to start: $e');
       if (isClosed) return;
-      AppLogger.warning('Could not load templates: ${e.message}');
-      emit(
-        state.copyWith(
-          status: OnboardingSendersStatus.failure,
-          isLoadingTemplates: false,
-          errorMessage: e.message,
-        ),
-      );
+      emit(state.copyWith(status: OnboardingSendersStatus.ready));
     }
   }
 
-  Future<void> selectRegion(String regionCode) async {
-    emit(state.copyWith(selectedRegion: regionCode, isLoadingTemplates: true));
-
-    try {
-      final templates = await _senderRepo.fetchTemplates(region: regionCode);
-      if (isClosed) return;
+  void _onJobStatus(JobStatus status) {
+    if (isClosed) return;
+    if (status.status == 'completed') {
+      List<SenderCandidate> candidates;
+      try {
+        final raw = status.metadata['candidates'] as List<dynamic>? ?? [];
+        candidates = raw
+            .map((e) => SenderCandidate.fromJson(e as Map<String, dynamic>))
+            .toList();
+      } catch (e) {
+        AppLogger.warning('Sender discovery returned malformed metadata: $e');
+        emit(state.copyWith(status: OnboardingSendersStatus.ready));
+        return;
+      }
+      // Pre-tick template matches only — everything else starts unticked so
+      // nobody has to untick newsletters.
+      final preselected = candidates
+          .where((c) => c.isCovered)
+          .map((c) => c.email)
+          .toSet();
       emit(
         state.copyWith(
-          templates: List.unmodifiable(templates),
-          isLoadingTemplates: false,
+          status: OnboardingSendersStatus.ready,
+          candidates: candidates,
+          selectedEmails: preselected,
+          discoveryProgress: 100,
         ),
       );
-    } on ApiException catch (e) {
-      if (isClosed) return;
-      AppLogger.warning('Could not load templates for region: ${e.message}');
-      emit(state.copyWith(isLoadingTemplates: false, errorMessage: e.message));
-    }
-  }
-
-  Future<void> clearRegion() async {
-    emit(state.copyWith(selectedRegion: null, isLoadingTemplates: true));
-
-    try {
-      final templates = await _senderRepo.fetchTemplates();
-      if (isClosed) return;
-      emit(
-        state.copyWith(
-          templates: List.unmodifiable(templates),
-          isLoadingTemplates: false,
-        ),
-      );
-    } on ApiException catch (e) {
-      if (isClosed) return;
-      AppLogger.warning('Could not load templates: ${e.message}');
-      emit(state.copyWith(isLoadingTemplates: false, errorMessage: e.message));
-    }
-  }
-
-  void toggleTemplate(String templateId) {
-    final updated = Set<String>.from(state.selectedTemplateIds);
-    if (updated.contains(templateId)) {
-      updated.remove(templateId);
+    } else if (status.status == 'failed') {
+      AppLogger.warning('Sender discovery job failed: ${status.error}');
+      emit(state.copyWith(status: OnboardingSendersStatus.ready));
     } else {
-      updated.add(templateId);
+      emit(state.copyWith(discoveryProgress: status.progress));
     }
-    emit(state.copyWith(selectedTemplateIds: updated));
   }
 
-  void toggleCustomExpanded() {
-    emit(state.copyWith(isCustomExpanded: !state.isCustomExpanded));
+  void _onJobError(Object e) {
+    if (isClosed) return;
+    AppLogger.warning('Sender discovery polling failed: $e');
+    emit(state.copyWith(status: OnboardingSendersStatus.ready));
   }
 
-  void updateCustomProviderName(String value) {
-    emit(state.copyWith(customProviderName: value));
+  void toggleCandidate(String email) {
+    final updated = Set<String>.from(state.selectedEmails);
+    if (updated.contains(email)) {
+      updated.remove(email);
+    } else {
+      updated.add(email);
+    }
+    emit(state.copyWith(selectedEmails: updated));
   }
 
-  void updateCustomEmailPattern(String value) {
-    emit(state.copyWith(customEmailPattern: value));
-  }
-
-  void addCustomSender() {
-    if (!state.isCustomFormValid) return;
-
+  void addManualSender(String providerName, String emailPattern) {
     final entry = CustomSenderEntry(
-      providerName: state.customProviderName.trim(),
-      emailPattern: state.customEmailPattern.trim(),
+      providerName: providerName,
+      emailPattern: emailPattern.toLowerCase(),
     );
-    final isDuplicate = state.customSenders.any(
-      (e) => e.emailPattern == entry.emailPattern,
-    );
+    // Case-insensitive, matching proceed()'s authoritative dedupe.
+    final isDuplicate =
+        state.manualSenders.any((e) => e.emailPattern == entry.emailPattern) ||
+        state.candidates.any(
+          (c) =>
+              c.email.toLowerCase() == entry.emailPattern &&
+              state.selectedEmails.contains(c.email),
+        );
     if (isDuplicate) return;
-
-    emit(
-      state.copyWith(
-        customSenders: [...state.customSenders, entry],
-        customProviderName: '',
-        customEmailPattern: '',
-      ),
-    );
+    emit(state.copyWith(manualSenders: [...state.manualSenders, entry]));
   }
 
-  void removeCustomSender(int index) {
-    final updated = List<CustomSenderEntry>.of(state.customSenders)
+  void removeManualSender(int index) {
+    final updated = List<CustomSenderEntry>.of(state.manualSenders)
       ..removeAt(index);
-    emit(state.copyWith(customSenders: updated));
+    emit(state.copyWith(manualSenders: updated));
   }
 
   Future<void> proceed() async {
-    emit(state.copyWith(status: OnboardingSendersStatus.submitting));
+    emit(
+      state.copyWith(
+        status: OnboardingSendersStatus.submitting,
+        errorMessage: null,
+      ),
+    );
+
+    final selected = state.candidates.where(
+      (c) => state.selectedEmails.contains(c.email),
+    );
+    final templateIds = [
+      for (final c in selected)
+        if (c.templateId != null) c.templateId!,
+    ];
+    final covered = selected.where((c) => c.templateId != null);
+    final uncovered = selected.where((c) => c.templateId == null);
 
     try {
-      if (state.selectedTemplateIds.isNotEmpty) {
+      if (templateIds.isNotEmpty) {
         await _senderRepo.importFromTemplates(
-          templateIds: state.selectedTemplateIds.toList(),
+          templateIds: templateIds,
           emailProvider: SenderRepository.defaultEmailProvider,
         );
       }
 
-      if (state.customSenders.isNotEmpty) {
-        await _senderRepo.bulkCreate(
-          senders: [
-            for (final e in state.customSenders)
-              (
-                providerName: e.providerName,
-                emailProvider: SenderRepository.defaultEmailProvider,
-                emailPattern: e.emailPattern,
-              ),
-          ],
-        );
+      final manualCandidates = [
+        for (final c in uncovered)
+          (
+            providerName: c.displayName,
+            emailProvider: SenderRepository.defaultEmailProvider,
+            emailPattern: c.email,
+          ),
+        for (final e in state.manualSenders)
+          (
+            providerName: e.providerName,
+            emailProvider: SenderRepository.defaultEmailProvider,
+            emailPattern: e.emailPattern,
+          ),
+      ];
+      // Seed with covered emails so bulkCreate never re-sends an address
+      // already imported via importFromTemplates.
+      final seenEmails = covered.map((c) => c.email.toLowerCase()).toSet();
+      final manual = [
+        for (final m in manualCandidates)
+          if (seenEmails.add(m.emailPattern.toLowerCase())) m,
+      ];
+      if (manual.isNotEmpty) {
+        await _senderRepo.bulkCreate(senders: manual);
       }
     } on ApiException catch (e) {
       if (isClosed) return;
@@ -163,15 +172,30 @@ class OnboardingSendersCubit extends Cubit<OnboardingSendersState> {
         ),
       );
       return;
+    } catch (e) {
+      // Broad catch, same reasoning as _startDiscovery.
+      AppLogger.warning('Sender onboarding submission failed: $e');
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          status: OnboardingSendersStatus.failure,
+          errorMessage: 'Something went wrong. Please try again.',
+        ),
+      );
+      return;
     }
 
     if (isClosed) return;
     emit(state.copyWith(status: OnboardingSendersStatus.done));
   }
 
-  Future<void> skip() async {
-    emit(state.copyWith(status: OnboardingSendersStatus.submitting));
-    if (isClosed) return;
+  void skip() {
     emit(state.copyWith(status: OnboardingSendersStatus.done));
+  }
+
+  @override
+  Future<void> close() {
+    _jobPoller.dispose();
+    return super.close();
   }
 }

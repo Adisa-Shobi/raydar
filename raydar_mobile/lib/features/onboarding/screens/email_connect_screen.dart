@@ -48,7 +48,7 @@ class _EmailConnectView extends StatelessWidget {
         listenWhen: (prev, curr) => prev.status != curr.status,
         listener: (context, state) {
           if (state.status == EmailConnectStatus.done) {
-            context.go(Routes.onboardingPreferences);
+            context.go(Routes.onboardingSenders);
           }
         },
         builder: (context, state) {
@@ -64,10 +64,7 @@ class _EmailConnectView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     AppSpacing.verticalXxxl,
-                    OnboardingStepHeader(
-                      step: 2,
-                      onBack: () => context.go(Routes.onboarding),
-                    ),
+                    const OnboardingStepHeader(step: 1),
                     AppSpacing.verticalXl,
                     const _Title(),
                     AppSpacing.verticalXxl,
@@ -170,7 +167,7 @@ class _Title extends StatelessWidget {
         ),
         SizedBox(height: AppSpacing.sm.h),
         Text(
-          'Link your email so Raydar can locate transactions from the services you selected.',
+          'Link your email so Raydar can find the transactions in it.',
           style: context.textTheme.bodyMedium?.copyWith(
             color: context.colorScheme.onSurfaceVariant,
           ),

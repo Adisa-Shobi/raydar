@@ -10,12 +10,25 @@ import 'package:raydar_mobile/core/theme/app_spacing.dart';
 ///
 /// Use this instead of hand-rolling the `BoxDecoration` on every screen.
 class AppCard extends StatelessWidget {
-  const AppCard({required this.child, this.padding, super.key});
+  const AppCard({
+    required this.child,
+    this.padding,
+    this.borderRadius,
+    this.border,
+    super.key,
+  });
 
   final Widget child;
 
   /// Defaults to `AppSpacing.xl` on both axes — the standard card padding.
   final EdgeInsetsGeometry? padding;
+
+  /// Defaults to 16.r. Override for a tighter card (e.g. a list row).
+  final BorderRadiusGeometry? borderRadius;
+
+  /// Defaults to the ghost border (outlineVariant @ 15%). Override for a
+  /// stateful edge, e.g. an accent border when a row is selected.
+  final BoxBorder? border;
 
   @override
   Widget build(BuildContext context) {
@@ -29,10 +42,12 @@ class AppCard extends StatelessWidget {
           ),
       decoration: BoxDecoration(
         color: context.colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16.r),
-        border: Border.all(
-          color: context.colorScheme.outlineVariant.withValues(alpha: 0.15),
-        ),
+        borderRadius: borderRadius ?? BorderRadius.circular(16.r),
+        border:
+            border ??
+            Border.all(
+              color: context.colorScheme.outlineVariant.withValues(alpha: 0.15),
+            ),
       ),
       child: child,
     );

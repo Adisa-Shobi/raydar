@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/shobi/raydar-backend/internal/core/config"
@@ -19,27 +20,31 @@ func newProvider() *gmail.Provider {
 	})
 }
 
-// --- BuildSenderQuery ---
+// --- BuildSenderQueries ---
 
-func TestBuildSenderQuery(t *testing.T) {
+func TestBuildSenderQueries(t *testing.T) {
 	p := newProvider()
 
 	tests := []struct {
-		name      string
-		addresses []string
-		want      string
+		name         string
+		addresses    []string
+		bulkFiltered []string
+		want         []string
 	}{
-		{"empty", nil, ""},
-		{"single", []string{"a@b.com"}, "from:a@b.com"},
-		{"multiple", []string{"a@b.com", "c@d.com"}, "from:(a@b.com OR c@d.com)"},
-		{"three", []string{"a@b.com", "c@d.com", "e@f.com"}, "from:(a@b.com OR c@d.com OR e@f.com)"},
+		{"empty", nil, nil, nil},
+		{"single plain", []string{"a@b.com"}, nil, []string{"from:a@b.com"}},
+		{"multiple plain", []string{"a@b.com", "c@d.com"}, nil, []string{"from:(a@b.com OR c@d.com)"}},
+		{"three plain", []string{"a@b.com", "c@d.com", "e@f.com"}, nil, []string{"from:(a@b.com OR c@d.com OR e@f.com)"}},
+		{"single bulk-filtered", nil, []string{"a@b.com"}, []string{"from:a@b.com -category:promotions"}},
+		{"multiple bulk-filtered", nil, []string{"a@b.com", "c@d.com"}, []string{"from:(a@b.com OR c@d.com) -category:promotions"}},
+		{"plain and bulk-filtered", []string{"a@b.com"}, []string{"c@d.com"}, []string{"from:a@b.com", "from:c@d.com -category:promotions"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := p.BuildSenderQuery(tt.addresses)
-			if got != tt.want {
-				t.Errorf("BuildSenderQuery(%v) = %q, want %q", tt.addresses, got, tt.want)
+			got := p.BuildSenderQueries(tt.addresses, tt.bulkFiltered)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("BuildSenderQueries(%v, %v) = %q, want %q", tt.addresses, tt.bulkFiltered, got, tt.want)
 			}
 		})
 	}
@@ -161,6 +166,93 @@ func TestAPIErrorClassification(t *testing.T) {
 			}
 			if provErr.Kind != tt.wantKind {
 				t.Errorf("HTTP %d: Kind = %v, want %v", tt.status, provErr.Kind, tt.wantKind)
+			}
+		})
+	}
+}
+
+// --- GetMessage: BulkReason ---
+
+func gmailMessageServer(t *testing.T, headers map[string]string) *httptest.Server {
+	t.Helper()
+	return gmailMessageServerWithLabels(t, headers, nil)
+}
+
+func gmailMessageServerWithLabels(t *testing.T, headers map[string]string, labelIds []string) *httptest.Server {
+	t.Helper()
+	hdrs := make([]map[string]string, 0, len(headers))
+	for name, value := range headers {
+		hdrs = append(hdrs, map[string]string{"name": name, "value": value})
+	}
+	body := map[string]any{
+		"id":           "msg1",
+		"internalDate": "1700000000000",
+		"labelIds":     labelIds,
+		"payload": map[string]any{
+			"mimeType": "text/plain",
+			"headers":  hdrs,
+			"body":     map[string]any{"data": base64.URLEncoding.EncodeToString([]byte("hello"))},
+		},
+	}
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(body)
+	}))
+}
+
+func TestGetMessageBulkReason(t *testing.T) {
+	tests := []struct {
+		name    string
+		headers map[string]string
+		want    string
+	}{
+		{"list-id", map[string]string{"List-Id": "<promo.example.com>"}, "list-id"},
+		{"list-id lowercase header name", map[string]string{"list-id": "<promo.example.com>"}, "list-id"},
+		{"list-unsubscribe alone is not a bulk signal", map[string]string{"List-Unsubscribe": "<mailto:x@y.com>"}, ""},
+		{"precedence bulk is not a bulk signal", map[string]string{"Precedence": "bulk"}, ""},
+		{"clean receipt", map[string]string{"From": "bank@example.com", "Subject": "Receipt"}, ""},
+		{"transactional alert with list-unsubscribe stays clean", map[string]string{"From": "bank@example.com", "Subject": "Receipt", "List-Unsubscribe": "<mailto:x@y.com>"}, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := gmailMessageServer(t, tt.headers)
+			defer srv.Close()
+
+			p := gmail.NewWithBaseURL(config.GmailConfig{}, srv.URL)
+			msg, provErr := p.GetMessage(t.Context(), "token", "msg1")
+			if provErr != nil {
+				t.Fatalf("unexpected error: %v", provErr)
+			}
+			if msg.BulkReason != tt.want {
+				t.Errorf("BulkReason = %q, want %q", msg.BulkReason, tt.want)
+			}
+		})
+	}
+}
+
+func TestGetMessageBulkReasonFromLabels(t *testing.T) {
+	tests := []struct {
+		name     string
+		labelIds []string
+		want     string
+	}{
+		{"promotions label", []string{"CATEGORY_PROMOTIONS"}, "category:promotions"},
+		{"updates label only", []string{"CATEGORY_UPDATES"}, ""},
+		{"no labels", nil, ""},
+		{"promotions among other labels", []string{"INBOX", "CATEGORY_PROMOTIONS", "UNREAD"}, "category:promotions"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := gmailMessageServerWithLabels(t, nil, tt.labelIds)
+			defer srv.Close()
+
+			p := gmail.NewWithBaseURL(config.GmailConfig{}, srv.URL)
+			msg, provErr := p.GetMessage(t.Context(), "token", "msg1")
+			if provErr != nil {
+				t.Fatalf("unexpected error: %v", provErr)
+			}
+			if msg.BulkReason != tt.want {
+				t.Errorf("BulkReason = %q, want %q", msg.BulkReason, tt.want)
 			}
 		})
 	}
