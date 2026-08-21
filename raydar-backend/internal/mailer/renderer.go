@@ -23,11 +23,54 @@ type Renderer struct {
 	trialThreeDays            *template.Template
 	trialEnded                *template.Template
 	templateLive              *template.Template
+	templateRejected          *template.Template
+	scanComplete              *template.Template
+	largeTransaction          *template.Template
+	monthlySpending           *template.Template
+	weeklyBrief               *template.Template
 }
 
 // TemplateLiveData is the template data for the contributor "template now live" email.
 type TemplateLiveData struct {
 	BankName       string
+	DeepLinkDomain string
+}
+
+// TemplateRejectedData is the template data for the contributor "submission
+// wasn't approved" email.
+type TemplateRejectedData struct {
+	BankName       string
+	DeepLinkDomain string
+}
+
+// ScanCompleteData is the template data for the post-onboarding-scan "new
+// transactions" email. Body is the sentence the dispatcher already composed
+// ("Imported N transactions"); reused here rather than re-derived.
+type ScanCompleteData struct {
+	Body           string
+	DeepLinkDomain string
+}
+
+// LargeTransactionData is the template data for the large-transaction alert
+// email. Body is the sentence the dispatcher already composed (formatted
+// amount + merchant name); reused here rather than re-derived in the template.
+type LargeTransactionData struct {
+	Body           string
+	DeepLinkDomain string
+}
+
+// MonthlySpendingData is the template data for the monthly-spending-pace email.
+// Body is the sentence the dispatcher already composed (level-specific copy);
+// reused here rather than re-derived in the template.
+type MonthlySpendingData struct {
+	Body           string
+	DeepLinkDomain string
+}
+
+// WeeklyBriefData is the template data for the weekly spending digest email.
+// Body is the digest sentence the worker already composed.
+type WeeklyBriefData struct {
+	Body           string
 	DeepLinkDomain string
 }
 
@@ -93,6 +136,11 @@ func NewRenderer(deepLinkDomain string) *Renderer {
 		trialThreeDays:            parse("trial_threedays"),
 		trialEnded:                parse("trial_ended"),
 		templateLive:              parse("template_live"),
+		templateRejected:          parse("template_rejected"),
+		scanComplete:              parse("scan_complete"),
+		largeTransaction:          parse("large_transaction"),
+		monthlySpending:           parse("monthly_spending"),
+		weeklyBrief:               parse("weekly_brief"),
 	}
 }
 
@@ -154,6 +202,52 @@ func (r *Renderer) RenderTemplateLive(data TemplateLiveData) (html string, text 
 	}
 	text = fmt.Sprintf("Your %s template has been approved and is now live on Raydar. Transactions from this bank will be automatically tracked.\n\nThank you for contributing to the Raydar community.", data.BankName)
 	return html, text, nil
+}
+
+func (r *Renderer) RenderTemplateRejected(data TemplateRejectedData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
+	html, err = execute(r.templateRejected, data)
+	if err != nil {
+		return "", "", err
+	}
+	text = fmt.Sprintf("Your %s submission wasn't approved. Tap to see why.", data.BankName)
+	return html, text, nil
+}
+
+func (r *Renderer) RenderScanComplete(data ScanCompleteData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
+	html, err = execute(r.scanComplete, data)
+	if err != nil {
+		return "", "", err
+	}
+	return html, data.Body, nil
+}
+
+func (r *Renderer) RenderLargeTransaction(data LargeTransactionData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
+	html, err = execute(r.largeTransaction, data)
+	if err != nil {
+		return "", "", err
+	}
+	return html, data.Body, nil
+}
+
+func (r *Renderer) RenderMonthlySpending(data MonthlySpendingData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
+	html, err = execute(r.monthlySpending, data)
+	if err != nil {
+		return "", "", err
+	}
+	return html, data.Body, nil
+}
+
+func (r *Renderer) RenderWeeklyBrief(data WeeklyBriefData) (html string, text string, err error) {
+	data.DeepLinkDomain = r.deepLinkDomain
+	html, err = execute(r.weeklyBrief, data)
+	if err != nil {
+		return "", "", err
+	}
+	return html, data.Body, nil
 }
 
 // RenderTrialEmail renders the trial lifecycle email for the given emailType.

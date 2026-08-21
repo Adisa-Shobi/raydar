@@ -1130,3 +1130,46 @@ func TestSendDelivery_TrialEmail_UnknownType_FallsBackToPlain(t *testing.T) {
 		t.Error("HTMLBody should not be a full template document on render-error fallback")
 	}
 }
+
+func TestSendDelivery_UsesTemplateHTML(t *testing.T) {
+	cases := []struct {
+		name     string
+		category string
+		data     map[string]string
+	}{
+		{"template_rejected", domain.CategoryTemplateRejected, map[string]string{"bank_name": "GTBank"}},
+		{"updates_scan_complete", domain.CategoryUpdates, nil},
+		{"large_transaction", domain.CategoryLargeTransaction, nil},
+		{"monthly_spending", domain.CategoryMonthlySpending, nil},
+		{"weekly_brief", domain.CategoryWeeklyBrief, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			prov := &mockNotificationProvider{}
+			fm := &fakeMailer{}
+			notifSvc := newNotifSvcWithRenderer(prov, fm)
+
+			d := notifrepo.DueDelivery{
+				ID:       "del-" + tc.name,
+				Channel:  domain.ChannelEmail,
+				Category: tc.category,
+				UserID:   "user-1",
+				Email:    "user@example.com",
+				Title:    "Notification",
+				Body:     "plain fallback body",
+				Data:     tc.data,
+			}
+
+			if err := notifSvc.SendDelivery(context.Background(), d); err != nil {
+				t.Fatalf("SendDelivery returned error: %v", err)
+			}
+			if fm.called != 1 {
+				t.Fatalf("expected mailer called once, got %d", fm.called)
+			}
+			// Rendered template output is a full HTML document, not a bare <p> fallback.
+			if !strings.Contains(fm.lastMsg.HTMLBody, "<!DOCTYPE") {
+				t.Errorf("%s: HTMLBody should be the rendered template, not the plain-text fallback", tc.name)
+			}
+		})
+	}
+}

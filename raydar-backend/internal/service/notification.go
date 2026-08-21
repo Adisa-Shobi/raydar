@@ -240,6 +240,51 @@ func (s *NotificationService) renderEmailBody(ctx context.Context, d notifrepo.D
 		}
 		s.logger.WarnContext(ctx, "template_live email render failed, using plain body",
 			"error", err)
+	case domain.CategoryTemplateRejected:
+		h, t, err := s.renderer.RenderTemplateRejected(rendererPkg.TemplateRejectedData{
+			BankName: d.Data["bank_name"],
+		})
+		if err == nil {
+			return h, t
+		}
+		s.logger.WarnContext(ctx, "template_rejected email render failed, using plain body",
+			"error", err)
+	case domain.CategoryUpdates:
+		h, t, err := s.renderer.RenderScanComplete(rendererPkg.ScanCompleteData{
+			Body: d.Body,
+		})
+		if err == nil {
+			return h, t
+		}
+		s.logger.WarnContext(ctx, "scan_complete email render failed, using plain body",
+			"error", err)
+	case domain.CategoryLargeTransaction:
+		h, t, err := s.renderer.RenderLargeTransaction(rendererPkg.LargeTransactionData{
+			Body: d.Body,
+		})
+		if err == nil {
+			return h, t
+		}
+		s.logger.WarnContext(ctx, "large_transaction email render failed, using plain body",
+			"error", err)
+	case domain.CategoryMonthlySpending:
+		h, t, err := s.renderer.RenderMonthlySpending(rendererPkg.MonthlySpendingData{
+			Body: d.Body,
+		})
+		if err == nil {
+			return h, t
+		}
+		s.logger.WarnContext(ctx, "monthly_spending email render failed, using plain body",
+			"error", err)
+	case domain.CategoryWeeklyBrief:
+		h, t, err := s.renderer.RenderWeeklyBrief(rendererPkg.WeeklyBriefData{
+			Body: d.Body,
+		})
+		if err == nil {
+			return h, t
+		}
+		s.logger.WarnContext(ctx, "weekly_brief email render failed, using plain body",
+			"error", err)
 	}
 	return "<p>" + html.EscapeString(d.Body) + "</p>", d.Body
 }
