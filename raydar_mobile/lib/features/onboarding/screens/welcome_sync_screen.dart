@@ -53,6 +53,8 @@ class _WelcomeSyncViewState extends State<_WelcomeSyncView> {
   String _subtitleFor(WelcomeSyncState state) {
     return switch (state.status) {
       WelcomeSyncStatus.scanning => 'Scanning your inbox...',
+      WelcomeSyncStatus.backgrounding =>
+        "Still scanning. We'll notify you when it's done",
       WelcomeSyncStatus.scanDone =>
         (state.processedCount ?? 0) > 0 ? 'Scan complete' : 'Inbox scanned',
       WelcomeSyncStatus.scanFailed =>
@@ -115,7 +117,7 @@ class _WelcomeSyncViewState extends State<_WelcomeSyncView> {
             return Center(
               child: RadarSweep(
                 size: RadarSweep.defaultSize.r,
-                isActive: state.status == WelcomeSyncStatus.scanning,
+                isActive: state.isScanInFlight,
               ),
             );
           }
@@ -200,15 +202,12 @@ class _BottomBar extends StatelessWidget {
     return BlocBuilder<WelcomeSyncCubit, WelcomeSyncState>(
       buildWhen: (prev, curr) => prev.status != curr.status,
       builder: (context, state) {
-        final canProceed =
-            state.status == WelcomeSyncStatus.scanDone ||
-            state.status == WelcomeSyncStatus.scanFailed;
         return OnboardingBottomBar(
           child: SizedBox(
             width: double.infinity,
             child: AppButton(
               label: 'Go to Dashboard',
-              onPressed: canProceed
+              onPressed: state.canLeave
                   ? () async {
                       await context
                           .read<WelcomeSyncCubit>()

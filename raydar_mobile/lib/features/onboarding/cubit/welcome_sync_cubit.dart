@@ -20,9 +20,14 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
     required JobRepository jobRepository,
     required AuthCubit authCubit,
     required JobPoller jobPoller,
+    // The AI parse path routinely runs past the old fast-scan budget, so this
+    // is a wait budget for the user, not a job deadline — the scan keeps
+    // going server-side after this and the poller still gets its chance.
+    Duration backgroundAfter = const Duration(seconds: 20),
   }) : _jobRepository = jobRepository,
        _authCubit = authCubit,
        _jobPoller = jobPoller,
+       _backgroundAfter = backgroundAfter,
        super(const WelcomeSyncState()) {
     _jobPoller.statusStream.listen(
       (status) {
@@ -31,7 +36,7 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
         final processed = status.metadata['processed'] as int? ?? 0;
 
         if (status.status == 'completed') {
-          _tipTimer?.cancel();
+          _cancelTimers();
           emit(
             state.copyWith(
               status: WelcomeSyncStatus.scanDone,
@@ -39,7 +44,7 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
             ),
           );
         } else if (status.status == 'failed') {
-          _tipTimer?.cancel();
+          _cancelTimers();
           emit(
             state.copyWith(
               status: WelcomeSyncStatus.scanFailed,
@@ -53,7 +58,16 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
       },
       onError: (e) {
         if (isClosed) return;
-        _tipTimer?.cancel();
+        // The poller's own 5-minute cap surfaces as a TimeoutException — the
+        // job is still running server-side, so this isn't a real failure,
+        // just a sign the user's been waiting too long in-app. In practice
+        // _backgroundTimer already fired well before this (backgroundAfter <<
+        // maxPollDuration); this is the fallback if that's ever not true.
+        if (e is TimeoutException) {
+          _handOffToBackground();
+          return;
+        }
+        _cancelTimers();
         emit(
           state.copyWith(
             status: WelcomeSyncStatus.scanFailed,
@@ -68,7 +82,9 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
   final JobRepository _jobRepository;
   final AuthCubit _authCubit;
   final JobPoller _jobPoller;
+  final Duration _backgroundAfter;
   Timer? _tipTimer;
+  Timer? _backgroundTimer;
 
   Future<void> _init() async {
     if (isClosed) return;
@@ -85,18 +101,33 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
       );
       if (isClosed) return;
 
+      // Assigned before start() so an immediate poll that somehow resolves
+      // synchronously can't race the timer's own assignment.
+      _backgroundTimer = Timer(_backgroundAfter, _handOffToBackground);
       _jobPoller.start(jobId);
-    } on ApiException catch (e) {
-      AppLogger.warning('Inbox scan failed to start: ${e.message}');
+    } catch (e) {
+      AppLogger.warning('Inbox scan failed to start: $e');
       if (isClosed) return;
-      _tipTimer?.cancel();
+      _cancelTimers();
       emit(
         state.copyWith(
           status: WelcomeSyncStatus.scanFailed,
-          errorMessage: e.message,
+          errorMessage: e is ApiException ? e.message : 'Could not start scan',
         ),
       );
     }
+  }
+
+  /// Unblocks the screen while the scan keeps running server-side; the
+  /// completion push is what tells the user it finished.
+  void _handOffToBackground() {
+    if (isClosed || state.status != WelcomeSyncStatus.scanning) return;
+    emit(state.copyWith(status: WelcomeSyncStatus.backgrounding));
+  }
+
+  void _cancelTimers() {
+    _tipTimer?.cancel();
+    _backgroundTimer?.cancel();
   }
 
   Future<void> completeOnboarding() async {
@@ -127,7 +158,7 @@ class WelcomeSyncCubit extends Cubit<WelcomeSyncState> {
 
   @override
   Future<void> close() {
-    _tipTimer?.cancel();
+    _cancelTimers();
     _jobPoller.dispose();
     return super.close();
   }
