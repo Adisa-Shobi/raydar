@@ -258,6 +258,35 @@ func TestGetMessageBulkReasonFromLabels(t *testing.T) {
 	}
 }
 
+// --- GetMessageMetadata ---
+
+func TestGetMessageMetadataFromHeaderCasing(t *testing.T) {
+	tests := []struct {
+		name       string
+		headerName string
+	}{
+		{"canonical case", "From"},
+		{"lowercase", "from"},
+		{"uppercase", "FROM"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := gmailMessageServer(t, map[string]string{tt.headerName: "bank@example.com"})
+			defer srv.Close()
+
+			p := gmail.NewWithBaseURL(config.GmailConfig{}, srv.URL)
+			meta, provErr := p.GetMessageMetadata(t.Context(), "token", "msg1")
+			if provErr != nil {
+				t.Fatalf("unexpected error: %v", provErr)
+			}
+			if meta.From != "bank@example.com" {
+				t.Errorf("From = %q, want %q", meta.From, "bank@example.com")
+			}
+		})
+	}
+}
+
 // --- Name ---
 
 func TestName(t *testing.T) {
