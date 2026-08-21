@@ -1,4 +1,5 @@
 import 'package:bloc_test/bloc_test.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/jobs/job_poller.dart';
@@ -93,6 +94,131 @@ void main() {
           verifyNever(() => authCubit.markOnboardingComplete());
         },
       );
+
+      test('emits backgrounding after backgroundAfter elapses while still '
+          'running, then scanDone once the job completes', () {
+        fakeAsync((async) {
+          when(
+            () => jobRepository.startScan(
+              lookbackDays: any(named: 'lookbackDays'),
+            ),
+          ).thenAnswer((_) async => 'job-123');
+          var call = 0;
+          when(() => jobRepository.getJobStatus('job-123')).thenAnswer((
+            _,
+          ) async {
+            call++;
+            return JobStatus(
+              jobId: 'job-123',
+              type: 'scan',
+              userId: 'user',
+              status: call == 1 ? 'running' : 'completed',
+              progress: call == 1 ? 10 : 100,
+              metadata: {'processed': call == 1 ? 0 : 3},
+            );
+          });
+
+          final cubit = WelcomeSyncCubit(
+            jobRepository: jobRepository,
+            authCubit: authCubit,
+            jobPoller: JobPoller(
+              repository: jobRepository,
+              // Longer than backgroundAfter so the periodic poll's second
+              // tick (returning "completed") can't land before the
+              // background timer fires.
+              pollInterval: const Duration(seconds: 10),
+            ),
+            backgroundAfter: const Duration(seconds: 5),
+          );
+          final statuses = <WelcomeSyncStatus>[];
+          cubit.stream.listen((s) => statuses.add(s.status));
+
+          async
+              .flushMicrotasks(); // startScan resolves + immediate poll (running)
+          expect(statuses, [WelcomeSyncStatus.scanning]);
+
+          async.elapse(const Duration(seconds: 5)); // backgroundAfter fires
+          async.flushMicrotasks();
+          expect(statuses.last, WelcomeSyncStatus.backgrounding);
+
+          async.elapse(const Duration(seconds: 5)); // next poll tick: completed
+          async.flushMicrotasks();
+          expect(statuses.last, WelcomeSyncStatus.scanDone);
+          expect(cubit.state.processedCount, 3);
+
+          cubit.close();
+        });
+      });
+
+      test('never emits backgrounding when the scan completes before '
+          'backgroundAfter', () {
+        fakeAsync((async) {
+          when(
+            () => jobRepository.startScan(
+              lookbackDays: any(named: 'lookbackDays'),
+            ),
+          ).thenAnswer((_) async => 'job-123');
+          when(() => jobRepository.getJobStatus('job-123')).thenAnswer(
+            (_) async => JobStatus(
+              jobId: 'job-123',
+              type: 'scan',
+              userId: 'user',
+              status: 'completed',
+              progress: 100,
+              metadata: {'processed': 3},
+            ),
+          );
+
+          final cubit = WelcomeSyncCubit(
+            jobRepository: jobRepository,
+            authCubit: authCubit,
+            jobPoller: JobPoller(repository: jobRepository),
+            backgroundAfter: const Duration(seconds: 5),
+          );
+          final statuses = <WelcomeSyncStatus>[];
+          cubit.stream.listen((s) => statuses.add(s.status));
+
+          async
+              .flushMicrotasks(); // startScan resolves + immediate poll (completed)
+          expect(statuses, [WelcomeSyncStatus.scanDone]);
+
+          async.elapse(const Duration(seconds: 10)); // past backgroundAfter
+          async.flushMicrotasks();
+          expect(statuses, [WelcomeSyncStatus.scanDone]); // unchanged
+
+          cubit.close();
+        });
+      });
+
+      blocTest<WelcomeSyncCubit, WelcomeSyncState>(
+        'emits scanFailed when startScan throws something other than '
+        'ApiException, and the button stays enabled',
+        setUp: () {
+          when(
+            () => jobRepository.startScan(
+              lookbackDays: any(named: 'lookbackDays'),
+            ),
+          ).thenAnswer((_) async => throw Exception('socket closed'));
+        },
+        build: () => WelcomeSyncCubit(
+          jobRepository: jobRepository,
+          authCubit: authCubit,
+          jobPoller: JobPoller(repository: jobRepository),
+        ),
+        wait: const Duration(milliseconds: 100),
+        expect: () => [
+          isA<WelcomeSyncState>()
+              .having((s) => s.status, 'status', WelcomeSyncStatus.scanFailed)
+              .having(
+                (s) => s.errorMessage,
+                'errorMessage',
+                'Could not start scan',
+              ),
+        ],
+        verify: (cubit) {
+          expect(cubit.state.canLeave, isTrue);
+        },
+      );
     });
 
     group('completeOnboarding', () {
@@ -178,6 +304,34 @@ void main() {
         expect(copy.currentTipIndex, 3);
         expect(copy.onboardingMarked, isTrue);
         expect(copy.processedCount, 10);
+      });
+    });
+
+    group('WelcomeSyncState derived getters', () {
+      test('isScanInFlight is true only while scanning or backgrounding', () {
+        for (final status in WelcomeSyncStatus.values) {
+          final inFlight =
+              status == WelcomeSyncStatus.scanning ||
+              status == WelcomeSyncStatus.backgrounding;
+          expect(
+            WelcomeSyncState(status: status).isScanInFlight,
+            inFlight,
+            reason: status.toString(),
+          );
+        }
+      });
+
+      test('canLeave is false only for initial and scanning', () {
+        for (final status in WelcomeSyncStatus.values) {
+          final canLeave =
+              status != WelcomeSyncStatus.initial &&
+              status != WelcomeSyncStatus.scanning;
+          expect(
+            WelcomeSyncState(status: status).canLeave,
+            canLeave,
+            reason: status.toString(),
+          );
+        }
       });
     });
   });
