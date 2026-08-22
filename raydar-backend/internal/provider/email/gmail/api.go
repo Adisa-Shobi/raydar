@@ -102,7 +102,7 @@ func (p *Provider) GetMessageMetadata(ctx context.Context, accessToken, messageI
 
 	msg := &domain.EmailMessage{MessageID: raw.ID, InternalID: raw.ID}
 	for _, h := range raw.Payload.Headers {
-		if h.Name == "From" {
+		if strings.EqualFold(h.Name, "From") {
 			msg.From = h.Value
 		}
 	}
