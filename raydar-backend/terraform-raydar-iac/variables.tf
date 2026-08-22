@@ -140,3 +140,22 @@ variable "ghcr_credentials" {
     error_message = "ghcr_credentials must be \"username:token\"."
   }
 }
+
+# ==========================================
+# DATABASE (SUPABASE)
+# ==========================================
+variable "supabase_pooler_host" {
+  description = "Supabase session pooler host, e.g. aws-0-<region>.pooler.supabase.com"
+  type        = string
+}
+
+variable "supabase_project_ref" {
+  description = "Supabase project ref -- pooler usernames are <role>.<project_ref>"
+  type        = string
+}
+
+variable "supabase_db_owner_password" {
+  description = "Password for Supabase's postgres role -- used only by the postgresql provider to manage raydar_api"
+  type        = string
+  sensitive   = true
+}
