@@ -7,7 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/social"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/token"
 )
@@ -28,6 +31,7 @@ type AdminAuthService struct {
 	verifier  social.IDTokenVerifier
 	issuer    scopedTokenIssuer
 	allowlist allowlistRepository
+	pool      *pgxpool.Pool
 	logger    *slog.Logger
 }
 
@@ -35,12 +39,14 @@ func NewAdminAuthService(
 	verifier social.IDTokenVerifier,
 	issuer scopedTokenIssuer,
 	allowlist allowlistRepository,
+	pool *pgxpool.Pool,
 	logger *slog.Logger,
 ) *AdminAuthService {
 	return &AdminAuthService{
 		verifier:  verifier,
 		issuer:    issuer,
 		allowlist: allowlist,
+		pool:      pool,
 		logger:    logger,
 	}
 }
@@ -55,7 +61,14 @@ func (s *AdminAuthService) AuthenticateAdmin(ctx context.Context, rawIDToken str
 	}
 
 	normalizedEmail := strings.ToLower(identity.Email)
-	ok, err := s.allowlist.Contains(ctx, normalizedEmail)
+	var ok bool
+	// Unauthenticated path (this call is the login itself): no principal on
+	// ctx to drive rls.Do, so open the RLS tx explicitly as raydar_admin.
+	err = rls.RunAsAdmin(ctx, s.pool, func(ctx context.Context) error {
+		var err error
+		ok, err = s.allowlist.Contains(ctx, normalizedEmail)
+		return err
+	})
 	if err != nil {
 		s.logger.ErrorContext(ctx, "admin allowlist lookup failed", "error", err)
 		return "", time.Time{}, domain.NewInternalError("adminAuth", "AuthenticateAdmin", err)

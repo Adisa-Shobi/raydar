@@ -37,15 +37,15 @@ func RequirePlus(r access.Resolver, feature access.Feature, logger *slog.Logger)
 	return func(c *fiber.Ctx) error {
 		user := c.Locals("user").(*domain.AuthUser)
 
-		state, err := r.ResolveEntitlement(c.Context(), user.ID)
+		state, err := r.ResolveEntitlement(c.UserContext(), user.ID)
 		if err != nil {
-			logger.ErrorContext(c.Context(), "entitlement: resolver error in RequirePlus",
+			logger.ErrorContext(c.UserContext(), "entitlement: resolver error in RequirePlus",
 				"user_id", user.ID, "feature", feature.Name, "err", err)
 			return httputil.WriteProviderError(c, domain.NewInternalError("entitlement", "require_plus", err))
 		}
 
 		if !state.HasPlus {
-			logger.DebugContext(c.Context(), "entitlement: plus required, denying",
+			logger.DebugContext(c.UserContext(), "entitlement: plus required, denying",
 				"user_id", user.ID, "feature", feature.Name)
 			return httputil.WriteProviderError(c, domain.NewPaymentRequiredError(
 				"entitlement", "require_plus",
@@ -69,9 +69,9 @@ func Load(r access.Resolver, logger *slog.Logger) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		user := c.Locals("user").(*domain.AuthUser)
 
-		state, err := r.ResolveEntitlement(c.Context(), user.ID)
+		state, err := r.ResolveEntitlement(c.UserContext(), user.ID)
 		if err != nil {
-			logger.ErrorContext(c.Context(), "entitlement: resolver error in Load, defaulting to free",
+			logger.ErrorContext(c.UserContext(), "entitlement: resolver error in Load, defaulting to free",
 				"user_id", user.ID, "err", err)
 			c.Locals(stateLocal, stashed{State: domain.FreeEntitlement(), Resolved: false})
 			return c.Next()

@@ -14,6 +14,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/core/logging"
 	"github.com/shobi/raydar-backend/internal/core/redis"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom"
 	"github.com/shobi/raydar-backend/internal/provider/email"
@@ -61,12 +62,18 @@ func run() error {
 	defer cancel()
 
 	// Connect DB
-	pool, err := database.Connect(ctx, cfg.Database.URL)
+	pool, err := database.Connect(ctx, cfg.Database.URL, database.PoolSettings{
+		MaxConns:        cfg.Database.MaxConns,
+		MinConns:        cfg.Database.MinConns,
+		MaxConnLifetime: cfg.Database.MaxConnLifetime,
+		MaxConnIdleTime: cfg.Database.MaxConnIdleTime,
+	})
 	if err != nil {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer pool.Close()
 	logger.Info("connected to database")
+	rls.Init(pool, cfg.Database.AcquireTimeout)
 
 	// Connect Redis
 	rdb, err := redis.Connect(ctx, cfg.Redis.URL)

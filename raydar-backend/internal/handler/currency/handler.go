@@ -38,7 +38,7 @@ type listCurrenciesResponse struct {
 // --- Handlers ---
 
 func (h *Handler) List(c *fiber.Ctx) error {
-	currencies, provErr := h.service.List(c.Context())
+	currencies, provErr := h.service.List(c.UserContext())
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

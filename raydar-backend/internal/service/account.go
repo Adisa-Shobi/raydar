@@ -9,8 +9,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/provider/auth/custom/otp"
 	oauthrepo "github.com/shobi/raydar-backend/internal/repository/oauth"
 	"github.com/shobi/raydar-backend/internal/repository/user"
@@ -47,7 +49,7 @@ type AccountService struct {
 	oauthRepo oauthrepo.Repository
 	oauthSvc  *OAuthService
 	otp       otp.Store
-	rawPool   *pgxpool.Pool
+	pool      *pgxpool.Pool
 	logger    *slog.Logger
 }
 
@@ -65,7 +67,7 @@ func NewAccountService(
 	oauthRepo oauthrepo.Repository,
 	oauthSvc *OAuthService,
 	otpStore otp.Store,
-	rawPool *pgxpool.Pool,
+	pool *pgxpool.Pool,
 	logger *slog.Logger,
 ) *AccountService {
 	return &AccountService{
@@ -75,7 +77,7 @@ func NewAccountService(
 		oauthRepo: oauthRepo,
 		oauthSvc:  oauthSvc,
 		otp:       otpStore,
-		rawPool:   rawPool,
+		pool:      pool,
 		logger:    logger,
 	}
 }
@@ -84,8 +86,16 @@ func NewAccountService(
 // step-up. Password accounts are silently skipped (they use their password).
 // Always returns nil — enumeration-safe from the caller's perspective.
 func (s *AccountService) RequestDeletionCode(ctx context.Context, userID string) *domain.ProviderError {
-	u, err := s.users.FindByID(ctx, userID)
-	if err != nil || u == nil {
+	var u *user.User
+	if err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		u, err = s.users.FindByID(ctx, userID)
+		return err
+	}); err != nil {
+		s.logger.WarnContext(ctx, "RequestDeletionCode: lookup failed", "user_id", userID, "error", err)
+		return nil
+	}
+	if u == nil {
 		return nil
 	}
 
@@ -108,7 +118,12 @@ func (s *AccountService) RequestDeletionCode(ctx context.Context, userID string)
 // revokes all active sessions. Returns purge_at on success.
 // password is used for password accounts; code for social-only (OTP step-up).
 func (s *AccountService) DeleteAccount(ctx context.Context, userID string, password, code *string) (purgeAt time.Time, _ *domain.ProviderError) {
-	u, err := s.users.FindByID(ctx, userID)
+	var u *user.User
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		u, err = s.users.FindByID(ctx, userID)
+		return err
+	})
 	if err != nil {
 		return time.Time{}, domain.NewInternalError("account", "DeleteAccount", err)
 	}
@@ -142,7 +157,9 @@ func (s *AccountService) DeleteAccount(ctx context.Context, userID string, passw
 		}
 	}
 
-	if err := s.users.SoftDelete(ctx, userID); err != nil {
+	if err := rls.Do(ctx, func(ctx context.Context) error {
+		return s.users.SoftDelete(ctx, userID)
+	}); err != nil {
 		return time.Time{}, domain.NewInternalError("account", "DeleteAccount", err)
 	}
 
@@ -153,7 +170,12 @@ func (s *AccountService) DeleteAccount(ctx context.Context, userID string, passw
 
 	// Re-fetch the user to obtain the DB-written deleted_at, so purge_at is
 	// anchored to the same timestamp the purge ticker will use.
-	fresh, err := s.users.FindByID(ctx, userID)
+	var fresh *user.User
+	err = rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		fresh, err = s.users.FindByID(ctx, userID)
+		return err
+	})
 	if err != nil || fresh == nil || fresh.DeletedAt == nil {
 		return time.Time{}, domain.NewInternalError("account", "DeleteAccount",
 			fmt.Errorf("re-fetching user after soft-delete: %w", err))
@@ -167,7 +189,12 @@ func (s *AccountService) DeleteAccount(ctx context.Context, userID string, passw
 func (s *AccountService) PurgeExpired(ctx context.Context) (purged int, candidates int, revokeFailures int) {
 	cutoff := time.Now().UTC().Add(-domain.GraceWindow)
 
-	ids, err := s.users.PurgeDeletedBefore(ctx, cutoff)
+	var ids []string
+	err := rls.RunAsAdmin(ctx, s.pool, func(ctx context.Context) error {
+		var err error
+		ids, err = s.users.PurgeDeletedBefore(ctx, cutoff)
+		return err
+	})
 	if err != nil {
 		s.logger.ErrorContext(ctx, "purge: querying candidates failed", "error", err)
 		return
@@ -207,15 +234,18 @@ func (s *AccountService) PurgeExpired(ctx context.Context) (purged int, candidat
 		return
 	}
 
-	// Hard-delete on the raw BYPASSRLS pool — ON DELETE CASCADE removes all
-	// child rows. Running as raydar_app would fail permission-denied on
-	// refresh_tokens, otp_codes, and social_identities.
-	tag, err := s.rawPool.Exec(ctx, `DELETE FROM users WHERE deleted_at < $1`, cutoff)
+	// raydar_api has no direct grant on users; raydar_admin does (000024).
+	var rowsAffected int64
+	err = rls.RunAsAdmin(ctx, s.pool, func(ctx context.Context) error {
+		tag, err := database.From(ctx, s.pool).Exec(ctx, `DELETE FROM users WHERE deleted_at < $1`, cutoff)
+		rowsAffected = tag.RowsAffected()
+		return err
+	})
 	if err != nil {
 		s.logger.ErrorContext(ctx, "purge: hard-delete failed", "error", err)
 		return
 	}
-	purged = int(tag.RowsAffected())
+	purged = int(rowsAffected)
 	return
 }
 

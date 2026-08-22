@@ -17,7 +17,7 @@ import (
 
 func setupSecurityApp(mock auth.AuthProvider) *fiber.App {
 	svc := service.NewAuthService(mock, nilMail(), discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", nil, 0)
+	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", 0)
 	app := fiber.New()
 	h.RegisterRoutes(app.Group("/api/v1"), passthroughRL())
 	return app

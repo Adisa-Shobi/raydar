@@ -91,7 +91,12 @@ func (s *TransactionService) lookupCurrencyMeta(ctx context.Context, code string
 
 	m := currencyMeta{Symbol: code, DecimalPlaces: 2}
 	if s.currencyRepo != nil {
-		cur, err := s.currencyRepo.FindByCode(ctx, code)
+		var cur *domain.Currency
+		err := rls.Do(ctx, func(ctx context.Context) error {
+			var err error
+			cur, err = s.currencyRepo.FindByCode(ctx, code)
+			return err
+		})
 		if err != nil {
 			s.logger.WarnContext(ctx, "failed to look up currency", "currency", code, "error", err)
 			return m
@@ -107,14 +112,15 @@ func (s *TransactionService) lookupCurrencyMeta(ctx context.Context, code string
 }
 
 func (s *TransactionService) applyConversion(ctx context.Context, userID string, txns []domain.Transaction) {
-	// CurrencySymbol/DecimalPlaces describe the transaction's own currency and
-	// must be set regardless of whether base-currency conversion is available,
-	// since dto.ToTransactionResponse uses them to format the original Amount.
-	for i := range txns {
-		meta := s.lookupCurrencyMeta(ctx, txns[i].OriginalCurrency)
-		txns[i].CurrencySymbol = meta.Symbol
-		txns[i].DecimalPlaces = meta.DecimalPlaces
-	}
+	// rls.Do is reentrant: collapses per-currency cache-miss lookups onto one tx.
+	_ = rls.Do(ctx, func(ctx context.Context) error {
+		for i := range txns {
+			meta := s.lookupCurrencyMeta(ctx, txns[i].OriginalCurrency)
+			txns[i].CurrencySymbol = meta.Symbol
+			txns[i].DecimalPlaces = meta.DecimalPlaces
+		}
+		return nil
+	})
 
 	if s.exchangeRateSvc == nil || s.userSettingsSvc == nil {
 		return
@@ -149,7 +155,12 @@ func (s *TransactionService) applyConversion(ctx context.Context, userID string,
 }
 
 func (s *TransactionService) Get(ctx context.Context, userID, id string) (*domain.Transaction, *domain.ProviderError) {
-	txn, err := s.repo.FindByID(ctx, id)
+	var txn *domain.Transaction
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		txn, err = s.repo.FindByID(ctx, id)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("transaction", "Get", err)
 	}
@@ -166,7 +177,12 @@ func (s *TransactionService) Get(ctx context.Context, userID, id string) (*domai
 }
 
 func (s *TransactionService) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, bool, *domain.ProviderError) {
-	items, err := s.repo.List(ctx, userID, cursor, limit, filters)
+	var items []domain.Transaction
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		items, err = s.repo.List(ctx, userID, cursor, limit, filters)
+		return err
+	})
 	if err != nil {
 		return nil, false, domain.NewInternalError("transaction", "List", err)
 	}
@@ -182,21 +198,31 @@ func (s *TransactionService) List(ctx context.Context, userID, cursor string, li
 }
 
 func (s *TransactionService) Review(ctx context.Context, userID, id string, params domain.ReviewTransactionParams) (*domain.Transaction, *domain.ProviderError) {
-	txn, err := s.repo.FindByID(ctx, id)
-	if err != nil {
-		return nil, domain.NewInternalError("transaction", "Review", err)
+	var txn *domain.Transaction
+	var updated *domain.Transaction
+	var provErr *domain.ProviderError
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		txn, err = s.repo.FindByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		if txn == nil || txn.UserID != userID {
+			provErr = domain.NewNotFoundError("transaction", "Review",
+				fmt.Errorf("transaction %s not found", id))
+			return nil
+		}
+		if params.Action == domain.ReviewActionCorrect && params.CorrectedCategory == nil && !params.CorrectedAmount.Valid && params.CorrectedMerchant == nil {
+			provErr = domain.NewValidationError("transaction", "Review",
+				"correct action requires at least one of corrected_category, corrected_amount, or corrected_merchant", nil)
+			return nil
+		}
+		updated, err = s.repo.UpdateReview(ctx, id, string(params.Action.ReviewStatus()), params.CorrectedCategory, params.CorrectedAmount, params.CorrectedMerchant)
+		return err
+	})
+	if provErr != nil {
+		return nil, provErr
 	}
-	if txn == nil || txn.UserID != userID {
-		return nil, domain.NewNotFoundError("transaction", "Review",
-			fmt.Errorf("transaction %s not found", id))
-	}
-
-	if params.Action == domain.ReviewActionCorrect && params.CorrectedCategory == nil && !params.CorrectedAmount.Valid && params.CorrectedMerchant == nil {
-		return nil, domain.NewValidationError("transaction", "Review",
-			"correct action requires at least one of corrected_category, corrected_amount, or corrected_merchant", nil)
-	}
-
-	updated, err := s.repo.UpdateReview(ctx, id, string(params.Action.ReviewStatus()), params.CorrectedCategory, params.CorrectedAmount, params.CorrectedMerchant)
 	if err != nil {
 		return nil, domain.NewInternalError("transaction", "Review", err)
 	}
@@ -212,10 +238,12 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 	if params.CorrectedAmount.Valid && s.notificationSvc != nil {
 		bgCtx := database.WithoutTx(context.WithoutCancel(ctx))
 		go func() {
-			_ = s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
+			if err := s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
 				s.CheckMonthlySpending(c, userID, nil, true)
 				return nil
-			})
+			}); err != nil {
+				s.logger.ErrorContext(bgCtx, "spending check failed to open tx", "user_id", userID, "error", err)
+			}
 		}()
 	}
 
@@ -229,7 +257,11 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 		}
 		normalized := normalizeMerchantName(merchantName)
 		if normalized != "" {
-			if _, upsertErr := s.merchantRepo.Upsert(ctx, normalized, *params.CorrectedCategory, nil, "user_correction"); upsertErr != nil {
+			upsertErr := rls.Do(ctx, func(ctx context.Context) error {
+				_, err := s.merchantRepo.Upsert(ctx, normalized, *params.CorrectedCategory, nil, "user_correction")
+				return err
+			})
+			if upsertErr != nil {
 				s.logger.Warn("failed to upsert merchant category lookup",
 					"merchant", normalized,
 					"category", *params.CorrectedCategory,
@@ -243,46 +275,31 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 }
 
 func (s *TransactionService) ListTransactionReview(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, bool, int, *domain.ProviderError) {
-	type listResult struct {
-		items []domain.Transaction
-		err   error
-	}
-	type countResult struct {
-		count int
-		err   error
-	}
-
-	listCh := make(chan listResult, 1)
-	countCh := make(chan countResult, 1)
-
-	go func() {
-		items, err := s.repo.ListTransactionReview(ctx, userID, cursor, limit)
-		listCh <- listResult{items, err}
-	}()
-
-	go func() {
-		count, err := s.repo.CountTransactionReview(ctx, userID)
-		countCh <- countResult{count, err}
-	}()
-
-	lr := <-listCh
-	if lr.err != nil {
-		return nil, false, 0, domain.NewInternalError("transaction", "ListTransactionReview", lr.err)
+	// One tx, two statements — READ COMMITTED, so page and count aren't a
+	// single snapshot. A stale count is cosmetic, not worth SERIALIZABLE.
+	var items []domain.Transaction
+	var count int
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		items, err = s.repo.ListTransactionReview(ctx, userID, cursor, limit)
+		if err != nil {
+			return err
+		}
+		count, err = s.repo.CountTransactionReview(ctx, userID)
+		return err
+	})
+	if err != nil {
+		return nil, false, 0, domain.NewInternalError("transaction", "ListTransactionReview", err)
 	}
 
-	cr := <-countCh
-	if cr.err != nil {
-		return nil, false, 0, domain.NewInternalError("transaction", "CountTransactionReview", cr.err)
-	}
-
-	hasMore := len(lr.items) > limit
+	hasMore := len(items) > limit
 	if hasMore {
-		lr.items = lr.items[:limit]
+		items = items[:limit]
 	}
 
-	s.applyConversion(ctx, userID, lr.items)
+	s.applyConversion(ctx, userID, items)
 
-	return lr.items, hasMore, cr.count, nil
+	return items, hasMore, count, nil
 }
 
 // largeTransactionMaxAge bounds how old a transaction can be and still
@@ -430,7 +447,12 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 				return cachedTotal, nil
 			}
 
-			sums, sumErr := s.repo.SumByCurrency(ctx, userID, monthStart, monthEnd)
+			var sums map[string]decimal.Decimal
+			sumErr := rls.Do(ctx, func(ctx context.Context) error {
+				var err error
+				sums, err = s.repo.SumByCurrency(ctx, userID, monthStart, monthEnd)
+				return err
+			})
 			if sumErr != nil {
 				return nil, sumErr
 			}
@@ -688,69 +710,37 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 	curEnd := curStart.AddDate(0, 1, 0)
 	prevStart := curStart.AddDate(0, -1, 0)
 
-	// Run independent queries concurrently.
-	type prevResult struct {
-		sums map[string]decimal.Decimal
-		err  error
+	// rls.Do is reentrant: one wrap collapses these four queries (and s.List's
+	// own internal rls.Do) onto a single tx/connection.
+	var prevSums map[string]decimal.Decimal
+	var catSums []domain.CategoryCurrencySum
+	var recentTxns []domain.Transaction
+	var reviewCount int
+	var listProvErr *domain.ProviderError
+	err = rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		prevSums, err = s.repo.SumByCurrency(ctx, userID, prevStart, curStart)
+		if err != nil {
+			return err
+		}
+		catSums, err = s.repo.SumByCategoryAndCurrency(ctx, userID, curStart, curEnd)
+		if err != nil {
+			return err
+		}
+		var pe *domain.ProviderError
+		recentTxns, _, pe = s.List(ctx, userID, "", dashboardRecentLimit, domain.TransactionFilters{})
+		if pe != nil {
+			listProvErr = pe
+			return pe
+		}
+		reviewCount, err = s.repo.CountTransactionReview(ctx, userID)
+		return err
+	})
+	if listProvErr != nil {
+		return nil, listProvErr
 	}
-	type catResult struct {
-		sums []domain.CategoryCurrencySum
-		err  error
-	}
-	type txnResult struct {
-		txns    []domain.Transaction
-		hasMore bool
-		provErr *domain.ProviderError
-	}
-
-	type reviewCountResult struct {
-		count int
-		err   error
-	}
-
-	prevCh := make(chan prevResult, 1)
-	catCh := make(chan catResult, 1)
-	txnCh := make(chan txnResult, 1)
-	reviewCh := make(chan reviewCountResult, 1)
-
-	go func() {
-		sums, err := s.repo.SumByCurrency(ctx, userID, prevStart, curStart)
-		prevCh <- prevResult{sums, err}
-	}()
-
-	go func() {
-		sums, err := s.repo.SumByCategoryAndCurrency(ctx, userID, curStart, curEnd)
-		catCh <- catResult{sums, err}
-	}()
-
-	go func() {
-		txns, hasMore, provErr := s.List(ctx, userID, "", dashboardRecentLimit, domain.TransactionFilters{})
-		txnCh <- txnResult{txns, hasMore, provErr}
-	}()
-
-	go func() {
-		count, err := s.repo.CountTransactionReview(ctx, userID)
-		reviewCh <- reviewCountResult{count, err}
-	}()
-
-	prev := <-prevCh
-	if prev.err != nil {
-		return nil, domain.NewInternalError("dashboard", "GetOverview", prev.err)
-	}
-
-	cat := <-catCh
-	if cat.err != nil {
-		return nil, domain.NewInternalError("dashboard", "GetOverview", cat.err)
-	}
-
-	txn := <-txnCh
-	if txn.provErr != nil {
-		return nil, txn.provErr
-	}
-
-	review := <-reviewCh
-	if review.err != nil {
-		return nil, domain.NewInternalError("dashboard", "GetOverview", review.err)
+	if err != nil {
+		return nil, domain.NewInternalError("dashboard", "GetOverview", err)
 	}
 
 	meta := s.lookupCurrencyMeta(ctx, baseCurrency)
@@ -758,13 +748,13 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 	decimalPlaces := meta.DecimalPlaces
 
 	// Convert previous month totals to base currency
-	prevTotal := s.sumToBaseCurrency(ctx, prev.sums, baseCurrency)
+	prevTotal := s.sumToBaseCurrency(ctx, prevSums, baseCurrency)
 
 	// Convert category breakdown to base currency and compute current month total
 	// (no separate SumByCurrency call for current month — the category breakdown
 	// already contains all the data to derive it).
 	categoryTotals := make(map[string]decimal.Decimal)
-	for _, cs := range cat.sums {
+	for _, cs := range catSums {
 		converted := s.convertToBase(ctx, cs.Total, cs.Currency, baseCurrency)
 		if converted != nil {
 			categoryTotals[cs.Category] = categoryTotals[cs.Category].Add(*converted)
@@ -804,8 +794,8 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 		PreviousMonthSpending:       domain.MonthSpending{Total: prevTotal, Currency: baseCurrency, CurrencySymbol: currencySymbol, DecimalPlaces: decimalPlaces},
 		MonthOverMonthChangePercent: changePercent,
 		CategoryBreakdown:           breakdown,
-		RecentTransactions:          txn.txns,
-		PendingReviewCount:          review.count,
+		RecentTransactions:          recentTxns,
+		PendingReviewCount:          reviewCount,
 	}, nil
 }
 

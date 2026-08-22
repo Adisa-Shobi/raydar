@@ -34,7 +34,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler,
 func (h *Handler) Discover(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 
-	jobID, err := h.scanSvc.EnqueueDiscovery(c.Context(), user.ID, defaultDiscoveryLookbackDays)
+	jobID, err := h.scanSvc.EnqueueDiscovery(c.UserContext(), user.ID, defaultDiscoveryLookbackDays)
 	return httputil.RespondEnqueued(c, h.logger, user.ID, jobID, err,
 		"Sender discovery is already in progress for this user.",
 		"Failed to start sender discovery")

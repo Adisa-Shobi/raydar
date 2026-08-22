@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/repository/parsingfailure"
 )
 
@@ -17,5 +18,11 @@ func NewParseFailureService(repo parsingfailure.Repository, logger *slog.Logger)
 }
 
 func (s *ParseFailureService) StatsForTemplate(ctx context.Context, templateID string) (parsingfailure.Stats, error) {
-	return s.repo.StatsForTemplate(ctx, templateID)
+	var stats parsingfailure.Stats
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		stats, err = s.repo.StatsForTemplate(ctx, templateID)
+		return err
+	})
+	return stats, err
 }

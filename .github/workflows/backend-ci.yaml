@@ -47,10 +47,20 @@ jobs:
       - name: Apply migrations
         working-directory: raydar-backend
         run: migrate -path internal/core/database/migrations -database "$DATABASE_URL" up
+      - name: Give raydar_api a login password
+        working-directory: raydar-backend
+        run: ./scripts/dev-db-role.sh
+        env:
+          OWNER_DATABASE_URL: postgres://raydar:raydar_local@localhost:5432/raydar?sslmode=disable
       # -tags=integration includes the build-tagged integration tests (RLS,
-      # concurrent claim, dedup, backoff) so they run against the Postgres service.
+      # concurrent claim, dedup, backoff). Run as raydar_api, not the table
+      # owner: raydar_api is NOINHERIT with no direct grants (migration
+      # 000023), so a query that forgot its RLS wrapper fails loud here
+      # instead of silently reading every tenant's rows in production.
       - run: go test -count=1 -tags=integration ./...
         working-directory: raydar-backend
+        env:
+          DATABASE_URL: postgres://raydar_api:raydar_api_local_only@localhost:5432/raydar?sslmode=disable
 
   build:
     needs: test

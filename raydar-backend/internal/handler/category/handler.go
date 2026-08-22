@@ -35,7 +35,7 @@ type listCategoriesResponse struct {
 // --- Handlers ---
 
 func (h *Handler) List(c *fiber.Ctx) error {
-	categories, provErr := h.service.ListCategories(c.Context())
+	categories, provErr := h.service.ListCategories(c.UserContext())
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

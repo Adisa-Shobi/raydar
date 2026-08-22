@@ -16,6 +16,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/core/access"
 	"github.com/shobi/raydar-backend/internal/core/crypto"
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
 	"github.com/shobi/raydar-backend/internal/provider/oauth"
@@ -41,6 +42,11 @@ func scanIntegrationPool(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
+
+	// rls.Init is a package global; unset it after so it doesn't leak into
+	// this binary's other (mock-pool) tests.
+	rls.Init(pool, 5*time.Second)
+	t.Cleanup(func() { rls.Init(nil, 0) })
 	return pool
 }
 
@@ -107,11 +113,17 @@ func TestRunScan_OneAccountFailingTransientlyDoesNotRollBackAnother(t *testing.T
 	realOauthRepo := oauthrepo.NewPgRepository(pool)
 	googleEmail := "google-account@example.com"
 	microsoftEmail := "microsoft-account@example.com"
-	if err := realOauthRepo.Upsert(context.Background(), userID.String(), "google", accessEnc, accessEnc, &future, &googleEmail); err != nil {
-		t.Fatalf("seed google connection: %v", err)
-	}
-	if err := realOauthRepo.Upsert(context.Background(), userID.String(), "microsoft", accessEnc, accessEnc, &future, &microsoftEmail); err != nil {
-		t.Fatalf("seed microsoft connection: %v", err)
+	// Upsert is a bare repo method — production callers wrap it in an RLS tx
+	// via the service layer; this test must do the same instead of calling
+	// it on a bare ctx.
+	err = rls.RunInTx(context.Background(), pool, userID.String(), func(ctx context.Context) error {
+		if err := realOauthRepo.Upsert(ctx, userID.String(), "google", accessEnc, accessEnc, &future, &googleEmail); err != nil {
+			return fmt.Errorf("seed google connection: %w", err)
+		}
+		return realOauthRepo.Upsert(ctx, userID.String(), "microsoft", accessEnc, accessEnc, &future, &microsoftEmail)
+	})
+	if err != nil {
+		t.Fatalf("seed oauth connections: %v", err)
 	}
 
 	oauthReg := provider.NewRegistry[oauth.OAuthProvider]()
@@ -186,18 +198,25 @@ func TestRunScan_OneAccountFailingTransientlyDoesNotRollBackAnother(t *testing.T
 		t.Fatalf("expected RunScan to surface the microsoft account's retryable failure")
 	}
 
-	googleLastSync, gErr := realOauthRepo.GetLastSync(context.Background(), userID.String(), "google")
-	if gErr != nil {
-		t.Fatalf("get google last sync: %v", gErr)
+	var googleLastSync, microsoftLastSync *time.Time
+	err = rls.RunInTx(context.Background(), pool, userID.String(), func(ctx context.Context) error {
+		var err error
+		googleLastSync, err = realOauthRepo.GetLastSync(ctx, userID.String(), "google")
+		if err != nil {
+			return fmt.Errorf("get google last sync: %w", err)
+		}
+		microsoftLastSync, err = realOauthRepo.GetLastSync(ctx, userID.String(), "microsoft")
+		if err != nil {
+			return fmt.Errorf("get microsoft last sync: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("%v", err)
 	}
 	if googleLastSync == nil {
 		t.Fatalf("google account's last_sync was rolled back by the microsoft account's transient failure — " +
 			"RunScan must not let one account's retryable error abort the whole batch's transaction")
-	}
-
-	microsoftLastSync, mErr := realOauthRepo.GetLastSync(context.Background(), userID.String(), "microsoft")
-	if mErr != nil {
-		t.Fatalf("get microsoft last sync: %v", mErr)
 	}
 	if microsoftLastSync != nil {
 		t.Fatalf("microsoft account's last_sync should not have advanced (it failed transiently)")

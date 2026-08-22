@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -20,18 +19,13 @@ type Handler struct {
 	logger             *slog.Logger
 	userIDSecret       string
 	resetSessionExpiry time.Duration
-	// pool is used by RequireAuth/RequireScope to open the per-request RLS tx.
-	// May be nil in tests that don't touch the DB; middleware then skips the
-	// tx step.
-	pool *pgxpool.Pool
 }
 
-func NewHandler(svc *service.AuthService, logger *slog.Logger, userIDSecret string, pool *pgxpool.Pool, resetSessionExpiry time.Duration) *Handler {
+func NewHandler(svc *service.AuthService, logger *slog.Logger, userIDSecret string, resetSessionExpiry time.Duration) *Handler {
 	return &Handler{
 		service:            svc,
 		logger:             logger,
 		userIDSecret:       userIDSecret,
-		pool:               pool,
 		resetSessionExpiry: resetSessionExpiry,
 	}
 }
@@ -296,7 +290,7 @@ func (h *Handler) ResetPassword(c *fiber.Ctx) error {
 	user, _ := c.Locals("user").(*domain.AuthUser)
 	resetToken, _ := c.Locals("token").(string)
 
-	provErr := h.service.ResetPassword(c.Context(), user.ID, resetToken, req.NewPassword)
+	provErr := h.service.ResetPassword(c.UserContext(), user.ID, resetToken, req.NewPassword)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -341,7 +335,7 @@ func (h *Handler) ResendVerification(c *fiber.Ctx) error {
 func (h *Handler) Logout(c *fiber.Ctx) error {
 	token, _ := c.Locals("token").(string)
 
-	provErr := h.service.Logout(c.Context(), token)
+	provErr := h.service.Logout(c.UserContext(), token)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

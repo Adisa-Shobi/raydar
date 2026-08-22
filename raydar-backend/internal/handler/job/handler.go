@@ -31,9 +31,9 @@ func (h *Handler) GetJobStatus(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	jobID := c.Params("job_id")
 
-	st, err := h.statusStore.Get(c.Context(), jobID)
+	st, err := h.statusStore.Get(c.UserContext(), jobID)
 	if err != nil {
-		h.logger.ErrorContext(c.Context(), "failed to get job status", "job_id", jobID, "error", err)
+		h.logger.ErrorContext(c.UserContext(), "failed to get job status", "job_id", jobID, "error", err)
 		return httputil.NoCacheJSON(c, http.StatusInternalServerError, httputil.ErrorResponse{
 			Error: httputil.ErrorBody{
 				Code:    "INTERNAL_ERROR",

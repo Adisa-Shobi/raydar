@@ -424,7 +424,7 @@ func (r *pgRepository) RevertVersion(ctx context.Context, oldID, newID string) e
 }
 
 func (r *pgRepository) Publish(ctx context.Context, id string) (*domain.ParsingTemplate, bool, error) {
-	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	tx, err := database.From(ctx, r.db).Begin(ctx)
 	if err != nil {
 		return nil, false, fmt.Errorf("beginning publish transaction: %w", err)
 	}

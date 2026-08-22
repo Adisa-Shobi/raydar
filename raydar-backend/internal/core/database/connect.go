@@ -3,18 +3,40 @@ package database
 import (
 	"context"
 	"fmt"
+	"time"
 
 	pgxdecimal "github.com/jackc/pgx-shopspring-decimal"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// PoolSettings configures the connection pool. Zero values leave pgx's own
+// defaults in place for that field.
+type PoolSettings struct {
+	MaxConns        int32
+	MinConns        int32
+	MaxConnLifetime time.Duration
+	MaxConnIdleTime time.Duration
+}
+
 // Connect creates a new connection pool and verifies connectivity.
 // The caller is responsible for closing the returned pool.
-func Connect(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+func Connect(ctx context.Context, databaseURL string, settings PoolSettings) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parsing database config: %w", err)
+	}
+	if settings.MaxConns > 0 {
+		cfg.MaxConns = settings.MaxConns
+	}
+	if settings.MinConns > 0 {
+		cfg.MinConns = settings.MinConns
+	}
+	if settings.MaxConnLifetime > 0 {
+		cfg.MaxConnLifetime = settings.MaxConnLifetime
+	}
+	if settings.MaxConnIdleTime > 0 {
+		cfg.MaxConnIdleTime = settings.MaxConnIdleTime
 	}
 	// Register shopspring/decimal so NUMERIC columns scan/value as decimal.Decimal
 	// instead of float64 — money must never round-trip through a binary float.

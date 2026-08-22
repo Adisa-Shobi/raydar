@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/repository/currency"
 )
 
@@ -18,7 +19,12 @@ func NewCurrencyService(repo currency.Repository, logger *slog.Logger) *Currency
 }
 
 func (s *CurrencyService) List(ctx context.Context) ([]domain.Currency, *domain.ProviderError) {
-	currencies, err := s.repo.List(ctx)
+	var currencies []domain.Currency
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		currencies, err = s.repo.List(ctx)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("currency", "List", err)
 	}

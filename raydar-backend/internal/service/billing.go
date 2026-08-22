@@ -77,8 +77,8 @@ func (s *BillingService) runAsUserIfPool(ctx context.Context, userID string, fn 
 	return rls.RunAsUserIfPool(ctx, s.pool, userID, fn)
 }
 
-func (s *BillingService) runAsAdminIfPool(ctx context.Context, fn func(context.Context) error) error {
-	return rls.RunAsAdminIfPool(ctx, s.pool, fn)
+func (s *BillingService) runAsAdmin(ctx context.Context, fn func(context.Context) error) error {
+	return rls.RunAsAdmin(ctx, s.pool, fn)
 }
 
 // VerifyWebhookAuth constant-time compares the Authorization header against the
@@ -99,7 +99,7 @@ func (s *BillingService) EnqueueWebhook(ctx context.Context, raw []byte) error {
 		return nil
 	}
 	evt := wh.Event
-	return s.runAsAdminIfPool(ctx, func(ctx context.Context) error {
+	return s.runAsAdmin(ctx, func(ctx context.Context) error {
 		inserted, _, err := s.eventRepo.InsertIfNew(ctx, billingwebhookevent.InsertParams{
 			RCEventID:        evt.ID,
 			EventType:        evt.Type,
@@ -122,7 +122,7 @@ func (s *BillingService) EnqueueWebhook(ctx context.Context, raw []byte) error {
 // ClaimDueEvents leases up to limit due webhook rows for the worker to process.
 func (s *BillingService) ClaimDueEvents(ctx context.Context, limit int, lease time.Duration) ([]billingwebhookevent.Event, error) {
 	var out []billingwebhookevent.Event
-	err := s.runAsAdminIfPool(ctx, func(ctx context.Context) error {
+	err := s.runAsAdmin(ctx, func(ctx context.Context) error {
 		ev, err := s.eventRepo.ClaimBatch(ctx, limit, lease)
 		out = ev
 		return err
@@ -152,7 +152,7 @@ func (s *BillingService) FailEvent(ctx context.Context, e billingwebhookevent.Ev
 			"rc_event_id", e.RCEventID, "event_type", e.EventType, "retries", retry,
 			"retryable", !nonRetryable, "error", cause)
 	}
-	if err := s.runAsAdminIfPool(ctx, func(ctx context.Context) error {
+	if err := s.runAsAdmin(ctx, func(ctx context.Context) error {
 		return s.eventRepo.MarkFailed(ctx, e.RCEventID, retry, next, cause.Error())
 	}); err != nil {
 		s.logger.ErrorContext(ctx, "billing: could not persist failed status",
@@ -257,7 +257,7 @@ func (s *BillingService) resolveUser(ctx context.Context, appUserID string) (str
 		return "", nil // anonymous / non-uuid app_user_id
 	}
 	var found string
-	err := s.runAsAdminIfPool(ctx, func(ctx context.Context) error {
+	err := s.runAsAdmin(ctx, func(ctx context.Context) error {
 		u, err := s.userRepo.FindByID(ctx, appUserID)
 		if err != nil {
 			return err
@@ -293,7 +293,7 @@ func (s *BillingService) syncUser(ctx context.Context, userID, regionFromBody, e
 	var prevTrialEndDate string
 	var prevTrialEndUnix int64
 	if decision.upsert == nil && s.notifDispatcher != nil {
-		_ = s.runAsAdminIfPool(ctx, func(ctx context.Context) error {
+		_ = s.runAsAdmin(ctx, func(ctx context.Context) error {
 			rows, err := s.entRepo.GetByUser(ctx, userID)
 			if err != nil {
 				return nil // best-effort; missed ended email is preferable to a hard error
@@ -624,7 +624,7 @@ func (s *BillingService) computeSync(sub *domain.RCSubscriber, regionFromBody, e
 }
 
 func (s *BillingService) markProcessed(ctx context.Context, rcEventID string) error {
-	return s.runAsAdminIfPool(ctx, func(ctx context.Context) error {
+	return s.runAsAdmin(ctx, func(ctx context.Context) error {
 		return s.eventRepo.MarkProcessed(ctx, rcEventID)
 	})
 }
@@ -634,7 +634,7 @@ func (s *BillingService) markStatus(ctx context.Context, rcEventID, status, errM
 	if errMsg != "" {
 		msg = &errMsg
 	}
-	return s.runAsAdminIfPool(ctx, func(ctx context.Context) error {
+	return s.runAsAdmin(ctx, func(ctx context.Context) error {
 		return s.eventRepo.MarkStatus(ctx, rcEventID, status, msg)
 	})
 }
@@ -672,7 +672,14 @@ func (s *BillingService) GrantTrial(ctx context.Context, userID string) error {
 // ResolveEntitlement collapses a user's rows into one state. An active paid
 // row beats an active trial row.
 func (s *BillingService) ResolveEntitlement(ctx context.Context, userID string) (domain.EntitlementState, error) {
-	rows, err := s.entRepo.GetByUser(ctx, userID)
+	// Explicit userID, not rls.Do, since callers include the billing worker
+	// (no request-scoped principal on ctx) as well as HTTP handlers.
+	var rows []domain.PlusEntitlement
+	err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
+		var err error
+		rows, err = s.entRepo.GetByUser(ctx, userID)
+		return err
+	})
 	if err != nil {
 		return domain.EntitlementState{}, err
 	}

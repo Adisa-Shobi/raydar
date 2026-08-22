@@ -49,7 +49,7 @@ func (h *Handler) Scan(c *fiber.Ctx) error {
 		lookbackDays = *req.LookbackDays
 	}
 
-	jobID, err := h.scanSvc.EnqueueScan(c.Context(), user.ID, lookbackDays, req.SenderIDs)
+	jobID, err := h.scanSvc.EnqueueScan(c.UserContext(), user.ID, lookbackDays, req.SenderIDs)
 	return httputil.RespondEnqueued(c, h.logger, user.ID, jobID, err,
 		"A scan is already in progress for this user.",
 		"Failed to start inbox scan")

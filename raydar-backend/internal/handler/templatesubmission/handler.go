@@ -127,7 +127,7 @@ func (h *Handler) CreateIntent(c *fiber.Ctx) error {
 	}
 	user := c.Locals("user").(*domain.AuthUser)
 
-	sub, provErr := h.service.CreateIntent(c.Context(), user.ID, domain.CreateIntentParams{
+	sub, provErr := h.service.CreateIntent(c.UserContext(), user.ID, domain.CreateIntentParams{
 		BankName:        req.BankName,
 		TransactionType: req.TransactionType,
 	})
@@ -139,7 +139,7 @@ func (h *Handler) CreateIntent(c *fiber.Ctx) error {
 
 func (h *Handler) Get(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
-	sub, provErr := h.service.Get(c.Context(), user.ID, c.Params("id"))
+	sub, provErr := h.service.Get(c.UserContext(), user.ID, c.Params("id"))
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -148,7 +148,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 
 func (h *Handler) Confirm(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
-	sub, provErr := h.service.Confirm(c.Context(), user.ID, c.Params("id"))
+	sub, provErr := h.service.Confirm(c.UserContext(), user.ID, c.Params("id"))
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -157,7 +157,7 @@ func (h *Handler) Confirm(c *fiber.Ctx) error {
 
 func (h *Handler) Discard(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
-	if provErr := h.service.Discard(c.Context(), user.ID, c.Params("id")); provErr != nil {
+	if provErr := h.service.Discard(c.UserContext(), user.ID, c.Params("id")); provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
 	return c.SendStatus(http.StatusNoContent)
@@ -165,7 +165,7 @@ func (h *Handler) Discard(c *fiber.Ctx) error {
 
 func (h *Handler) ListMine(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
-	submissions, provErr := h.service.ListMine(c.Context(), user.ID)
+	submissions, provErr := h.service.ListMine(c.UserContext(), user.ID)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -177,7 +177,7 @@ func (h *Handler) ListMine(c *fiber.Ctx) error {
 }
 
 func (h *Handler) Coverage(c *fiber.Ctx) error {
-	banks, provErr := h.service.Coverage(c.Context())
+	banks, provErr := h.service.Coverage(c.UserContext())
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

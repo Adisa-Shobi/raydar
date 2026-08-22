@@ -7,6 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 )
 
 const (
@@ -36,14 +37,24 @@ func (s *TransactionService) GetBudgetPace(ctx context.Context, userID string) (
 	daysInMonth := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, loc).Day()
 	daysLeft := daysInMonth - today
 
-	current, err := s.repo.CurrentMonthSpendByDay(ctx, userID, now)
+	var current []domain.DayCurrencySum
+	err = rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		current, err = s.repo.CurrentMonthSpendByDay(ctx, userID, now)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("budget", "GetPace", err)
 	}
 	actualCumulative := cumulativeByDay(s.sumsByDayToBaseCurrency(ctx, current, baseCurrency, daysInMonth))
 	actualMTD := actualCumulative[today]
 
-	monthsWithSpend, err := s.repo.MonthsWithSpend(ctx, userID, budgetBaselineMonths, now)
+	var monthsWithSpend int
+	err = rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		monthsWithSpend, err = s.repo.MonthsWithSpend(ctx, userID, budgetBaselineMonths, now)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("budget", "GetPace", err)
 	}
@@ -58,7 +69,12 @@ func (s *TransactionService) GetBudgetPace(ctx context.Context, userID string) (
 		}, nil
 	}
 
-	baseline, err := s.repo.BaselineSpendByDay(ctx, userID, budgetBaselineMonths, now)
+	var baseline []domain.DayCurrencySum
+	err = rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		baseline, err = s.repo.BaselineSpendByDay(ctx, userID, budgetBaselineMonths, now)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("budget", "GetPace", err)
 	}

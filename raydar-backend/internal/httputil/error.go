@@ -1,11 +1,13 @@
 package httputil
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 )
 
 type ErrorBody struct {
@@ -24,6 +26,16 @@ type ErrorResponse struct {
 func MapProviderError(provErr *domain.ProviderError) (int, ErrorResponse) {
 	var status int
 	var code string
+
+	// Services wrap rls.Do's pool-saturation error into NewInternalError like
+	// any other Cause; catch it here in one place rather than at each of the
+	// ~70 call sites, so it sheds load with a 503 instead of masquerading as 500.
+	if errors.Is(provErr.Cause, rls.ErrAcquireTimeout) {
+		return http.StatusServiceUnavailable, ErrorResponse{Error: ErrorBody{
+			Code:    "SERVICE_UNAVAILABLE",
+			Message: "service temporarily unavailable, please retry",
+		}}
+	}
 
 	switch provErr.Kind {
 	case domain.ErrAuthentication:

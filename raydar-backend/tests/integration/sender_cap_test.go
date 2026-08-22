@@ -76,8 +76,12 @@ func TestCreateSenderConfigEnforcesCapUnderConcurrency(t *testing.T) {
 		t.Fatalf("successful creates = %d, want exactly 1 (one free cap slot)", won)
 	}
 
-	active, err := repo.CountActive(context.Background(), userID)
-	if err != nil {
+	var active int
+	if err := rls.RunInTx(context.Background(), pool, userID, func(ctx context.Context) error {
+		var err error
+		active, err = repo.CountActive(ctx, userID)
+		return err
+	}); err != nil {
 		t.Fatalf("CountActive: %v", err)
 	}
 	if active != maxActive {

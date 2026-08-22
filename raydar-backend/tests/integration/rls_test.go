@@ -3,6 +3,12 @@
 // Package integration verifies that the RLS migration policies actually
 // enforce row isolation at the database level. Skipped unless DATABASE_URL
 // is set. Run via: go test -tags integration ./tests/integration/...
+//
+// DATABASE_URL must point at raydar_api, not the owner role — the owner is
+// BYPASSRLS and makes every RLS assertion here vacuously pass. Local dev:
+// after migrating up, run scripts/dev-db-role.sh once to give raydar_api a
+// working password, then point DATABASE_URL at
+// postgres://raydar_api:raydar_api_local_only@localhost:5432/raydar?sslmode=disable.
 package integration_test
 
 import (
@@ -15,7 +21,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const appRole = "raydar_app"
+const (
+	appRole   = "raydar_app"
+	adminRole = "raydar_admin"
+)
 
 func dbURL(t *testing.T) string {
 	t.Helper()
@@ -66,15 +75,15 @@ func setupTwoUsers(t *testing.T, pool *pgxpool.Pool) (uuid.UUID, uuid.UUID) {
 	idA := seedUser(t, pool, "rls-a-"+prefix+"@test.local")
 	idB := seedUser(t, pool, "rls-b-"+prefix+"@test.local")
 	t.Cleanup(func() {
-		// Admin context can DELETE (USING permits, WITH CHECK doesn't apply to delete).
+		// raydar_admin's unconditional-read/delete policy (USING true) permits
+		// this; its owner-mirrored WITH CHECK doesn't apply to DELETE.
 		ctx := context.Background()
 		c, err := pool.BeginTx(ctx, pgx.TxOptions{})
 		if err != nil {
 			return
 		}
 		defer func() { _ = c.Rollback(ctx) }()
-		_, _ = c.Exec(ctx, "SET LOCAL ROLE "+appRole)
-		_, _ = c.Exec(ctx, "SELECT set_config('app.is_admin', 'true', true)")
+		_, _ = c.Exec(ctx, "SET LOCAL ROLE "+adminRole)
 		_, _ = c.Exec(ctx, "DELETE FROM users WHERE id IN ($1, $2)", idA, idB)
 		_ = c.Commit(ctx)
 	})
@@ -105,9 +114,9 @@ func countUsersAs(t *testing.T, pool *pgxpool.Pool, asUserID uuid.UUID) int {
 	return n
 }
 
-// countUsersAsAdmin sets app.is_admin='true'. The policy ORs with a uuid
-// cast of app.current_user_id, so we also set that to a placeholder (a real
-// admin request always carries both GUCs — see openRLSContext in middleware).
+// countUsersAsAdmin runs as raydar_admin with no current_user_id set — the
+// pure cross-tenant-worker shape (RunAsAdmin never sets a user id). Its
+// unconditional SELECT policy (USING true) must see every user regardless.
 func countUsersAsAdmin(t *testing.T, pool *pgxpool.Pool) int {
 	t.Helper()
 	ctx := context.Background()
@@ -116,16 +125,8 @@ func countUsersAsAdmin(t *testing.T, pool *pgxpool.Pool) int {
 		t.Fatalf("begin: %v", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+appRole); err != nil {
+	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+adminRole); err != nil {
 		t.Fatalf("set role: %v", err)
-	}
-	if _, err := tx.Exec(ctx,
-		"SELECT set_config('app.current_user_id', $1, true)", uuid.New().String(),
-	); err != nil {
-		t.Fatalf("set ctx: %v", err)
-	}
-	if _, err := tx.Exec(ctx, "SELECT set_config('app.is_admin', 'true', true)"); err != nil {
-		t.Fatalf("set admin: %v", err)
 	}
 	var n int
 	if err := tx.QueryRow(ctx,
@@ -167,10 +168,13 @@ func TestRLS_AdminSeesAllUsers(t *testing.T) {
 	}
 }
 
-// TestRLS_AdminLookupSurvivesConnectionReuse reproduces the 22P02 bug fixed by
-// the NULLIF guard in migration 000010: a pooled connection that served a user
-// tx resets app.current_user_id to '' at commit, and a later admin tx on the
-// SAME connection then casts ''::uuid. With NULLIF it succeeds.
+// TestRLS_AdminLookupSurvivesConnectionReuse checks the migration 000024
+// fix for the same connection-reuse hazard the old NULLIF guard (000010)
+// worked around: a pooled connection that served a user tx resets
+// app.current_user_id to '' at commit. Because raydar_admin's cross-tenant
+// policy is an unconditional USING (true) rather than an OR'd equality
+// check against that GUC, a later admin tx on the SAME connection never
+// evaluates the stale '' at all and can't hit the 22P02 cast error.
 func TestRLS_AdminLookupSurvivesConnectionReuse(t *testing.T) {
 	pool, err := pgxpool.New(context.Background(), dbURL(t))
 	if err != nil {
@@ -209,18 +213,15 @@ func TestRLS_AdminLookupSurvivesConnectionReuse(t *testing.T) {
 		t.Fatalf("user commit: %v", err)
 	}
 
-	// 2) Admin-scoped tx on the SAME connection: ROLE + is_admin, no
+	// 2) Admin-scoped tx on the SAME connection: raydar_admin, no
 	//    current_user_id. Must NOT throw 22P02.
 	atx, err := conn.Begin(ctx)
 	if err != nil {
 		t.Fatalf("admin begin: %v", err)
 	}
 	defer func() { _ = atx.Rollback(ctx) }()
-	if _, err := atx.Exec(ctx, "SET LOCAL ROLE "+appRole); err != nil {
+	if _, err := atx.Exec(ctx, "SET LOCAL ROLE "+adminRole); err != nil {
 		t.Fatalf("set role: %v", err)
-	}
-	if _, err := atx.Exec(ctx, "SELECT set_config('app.is_admin', 'true', true)"); err != nil {
-		t.Fatalf("set admin: %v", err)
 	}
 	var n int
 	if err := atx.QueryRow(ctx, "SELECT count(*) FROM user_oauth_connections").Scan(&n); err != nil {
@@ -260,5 +261,72 @@ func TestRLS_CrossUserUpdateAffectsZeroRows(t *testing.T) {
 	}
 	if tag.RowsAffected() != 0 {
 		t.Fatalf("RLS allowed cross-user update; rows affected = %d", tag.RowsAffected())
+	}
+}
+
+// TestRLS_AdminCanUpdateAnotherUsersTemplateSubmission covers R4: before the
+// tsub_admin_update policy, tsub_admin_owner was the only admin policy
+// touching UPDATE and it required user_id == app.current_user_id, so
+// AdminApprove/AdminReject failed against every submission not owned by the
+// admin itself. raydar_admin here has no current_user_id set at all — the
+// exact shape AdminApprove/AdminReject run under (see auth/middleware.go's
+// setPrincipal(c, user.ID, true) on admin routes, where user.ID is the
+// admin's own id, never threaded into app.current_user_id for this call).
+func TestRLS_AdminCanUpdateAnotherUsersTemplateSubmission(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), dbURL(t))
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	defer pool.Close()
+
+	idA, _ := setupTwoUsers(t, pool)
+
+	// Seed a submission owned by user A, as user A.
+	subID := uuid.New()
+	seedCtx := context.Background()
+	seedTx, err := pool.BeginTx(seedCtx, pgx.TxOptions{})
+	if err != nil {
+		t.Fatalf("begin seed: %v", err)
+	}
+	if _, err := seedTx.Exec(seedCtx, "SET LOCAL ROLE "+appRole); err != nil {
+		t.Fatalf("set role: %v", err)
+	}
+	if _, err := seedTx.Exec(seedCtx,
+		"SELECT set_config('app.current_user_id', $1, true)", idA.String(),
+	); err != nil {
+		t.Fatalf("set ctx: %v", err)
+	}
+	if _, err := seedTx.Exec(seedCtx, `
+		INSERT INTO template_submissions
+			(id, user_id, bank_name, country, status, submission_token, token_expires_at)
+		VALUES ($1, $2, 'Test Bank', 'US', 'pending', $3, now() + interval '1 day')`,
+		subID, idA, subID.String(),
+	); err != nil {
+		t.Fatalf("insert submission: %v", err)
+	}
+	if err := seedTx.Commit(seedCtx); err != nil {
+		t.Fatalf("commit seed: %v", err)
+	}
+
+	// As raydar_admin, with no current_user_id set (AdminApprove/AdminReject's
+	// actual shape), update user A's submission — this is the update
+	// AdminApprove/AdminReject perform.
+	ctx := context.Background()
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+adminRole); err != nil {
+		t.Fatalf("set role: %v", err)
+	}
+	tag, err := tx.Exec(ctx,
+		"UPDATE template_submissions SET status = 'approved' WHERE id = $1", subID,
+	)
+	if err != nil {
+		t.Fatalf("admin update: %v", err)
+	}
+	if tag.RowsAffected() != 1 {
+		t.Fatalf("admin update of another user's submission affected %d rows, want 1", tag.RowsAffected())
 	}
 }

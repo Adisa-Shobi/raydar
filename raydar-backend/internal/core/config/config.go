@@ -200,6 +200,18 @@ type ServerConfig struct {
 type DatabaseConfig struct {
 	URL         string `env:"DATABASE_URL,required"`
 	AutoMigrate bool   `env:"DATABASE_AUTO_MIGRATE" envDefault:"true"`
+
+	// Pool sizing. Defaults sized for a single instance against a modestly
+	// provisioned Postgres; multiply MaxConns by instance count and compare
+	// against Postgres max_connections when scaling out.
+	MaxConns          int32         `env:"DATABASE_MAX_CONNS" envDefault:"25"`
+	MinConns          int32         `env:"DATABASE_MIN_CONNS" envDefault:"5"`
+	MaxConnLifetime   time.Duration `env:"DATABASE_MAX_CONN_LIFETIME" envDefault:"30m"`
+	MaxConnIdleTime   time.Duration `env:"DATABASE_MAX_CONN_IDLE_TIME" envDefault:"5m"`
+	// AcquireTimeout bounds how long a request waits for a pool connection
+	// (used to open the RLS transaction) before failing fast with a 503
+	// instead of queuing indefinitely.
+	AcquireTimeout time.Duration `env:"DATABASE_ACQUIRE_TIMEOUT" envDefault:"5s"`
 }
 
 type RedisConfig struct {

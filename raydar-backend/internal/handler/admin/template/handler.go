@@ -67,7 +67,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		})
 	}
 
-	items, hasMore, provErr := h.service.List(c.Context(), c.Query("region"), pp.Cursor, pp.Limit, false)
+	items, hasMore, provErr := h.service.List(c.UserContext(), c.Query("region"), pp.Cursor, pp.Limit, false)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -90,7 +90,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 }
 
 func (h *Handler) ListRegions(c *fiber.Ctx) error {
-	regions, provErr := h.service.ListRegions(c.Context())
+	regions, provErr := h.service.ListRegions(c.UserContext())
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -98,7 +98,7 @@ func (h *Handler) ListRegions(c *fiber.Ctx) error {
 }
 
 func (h *Handler) Get(c *fiber.Ctx) error {
-	t, provErr := h.service.Get(c.Context(), c.Params("id"))
+	t, provErr := h.service.Get(c.UserContext(), c.Params("id"))
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -107,7 +107,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 
 func (h *Handler) GetByBank(c *fiber.Ctx) error {
 	email := c.Query("email")
-	t, provErr := h.service.FindByBankEmail(c.Context(), domain.NormalizeBankEmail(email))
+	t, provErr := h.service.FindByBankEmail(c.UserContext(), domain.NormalizeBankEmail(email))
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -120,7 +120,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 		return nil
 	}
 
-	created, provErr := h.service.Create(c.Context(), service.CreateTemplateInput{
+	created, provErr := h.service.Create(c.UserContext(), service.CreateTemplateInput{
 		ProviderName:    req.ProviderName,
 		BankEmail:       req.BankEmail,
 		CategoryDefault: req.CategoryDefault,
@@ -141,7 +141,7 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		return nil
 	}
 
-	updated, provErr := h.service.Update(c.Context(), c.Params("id"), service.UpdateTemplateInput{
+	updated, provErr := h.service.Update(c.UserContext(), c.Params("id"), service.UpdateTemplateInput{
 		ProviderName:    req.ProviderName,
 		CategoryDefault: req.CategoryDefault,
 		LogoURL:         req.LogoURL,
@@ -156,18 +156,18 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 
 func (h *Handler) Publish(c *fiber.Ctx) error {
 	id := c.Params("id")
-	tpl, justPublished, provErr := h.service.Publish(c.Context(), id)
+	tpl, justPublished, provErr := h.service.Publish(c.UserContext(), id)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
 	if h.notifier != nil && justPublished {
-		h.notifier.NotifyContributorsForPublishedTemplate(c.Context(), tpl.ID, tpl.ProviderName)
+		h.notifier.NotifyContributorsForPublishedTemplate(c.UserContext(), tpl.ID, tpl.ProviderName)
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, toTemplateResponse(tpl))
 }
 
 func (h *Handler) Delete(c *fiber.Ctx) error {
-	if provErr := h.service.Delete(c.Context(), c.Params("id")); provErr != nil {
+	if provErr := h.service.Delete(c.UserContext(), c.Params("id")); provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
 	return c.SendStatus(http.StatusNoContent)
@@ -186,7 +186,7 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 		ReceivedAt: req.ReceivedAt,
 	}
 
-	extracted, provErr := h.service.Test(c.Context(), c.Params("id"), msg)
+	extracted, provErr := h.service.Test(c.UserContext(), c.Params("id"), msg)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -207,11 +207,11 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 }
 
 func (h *Handler) Stats(c *fiber.Ctx) error {
-	if _, provErr := h.service.Get(c.Context(), c.Params("id")); provErr != nil {
+	if _, provErr := h.service.Get(c.UserContext(), c.Params("id")); provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
 
-	stats, err := h.failures.StatsForTemplate(c.Context(), c.Params("id"))
+	stats, err := h.failures.StatsForTemplate(c.UserContext(), c.Params("id"))
 	if err != nil {
 		return httputil.NoCacheJSON(c, http.StatusInternalServerError, httputil.ErrorResponse{
 			Error: httputil.ErrorBody{Code: "INTERNAL_ERROR", Message: "failed to load stats"},

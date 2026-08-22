@@ -8,6 +8,7 @@ import (
 	"github.com/hibiken/asynq"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider/email"
+	oauthrepo "github.com/shobi/raydar-backend/internal/repository/oauth"
 )
 
 // accountWork bundles everything needed to process messages for one connected account.
@@ -22,119 +23,110 @@ type accountWork struct {
 // RunScan fetches messages for all of a user's connected accounts,
 // and processes them in chunks, reporting progress.
 //
-// RLS: ctx is expected to already carry a user-scoped tx (the HTTP middleware
-// for onboarding mounted it); runAsUserIfPool reuses it.
+// RLS: each DB call gets its own short tx; OAuth/Gmail/AI calls run untransacted.
 func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, senderIDs []string, progress func(progress int, metadata map[string]any)) (int, error) {
 	log := s.logger.With("user_id", userID)
 
-	var total int
-	// procErr carries a per-account retryable failure out of the closure below
-	// without returning it from inside runAsUserIfPool: that closure runs
-	// inside one ambient RLS transaction shared by every account in this
-	// batch (rls.RunInTx via runAsUserIfPool), so returning a non-nil error
-	// from it aborts that transaction — rolling back every account's
-	// UpdateLastSyncTo in the batch, not just the failing one. processWork
-	// already skips UpdateLastSyncTo for the specific account that failed;
-	// procErr only needs to reach the caller (e.g. asynq) as a retry signal,
-	// which it does via RunScan's own return value below.
-	var procErr error
+	var conns []oauthrepo.ConnectedEmail
 	err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
-		conns, err := s.oauthRepo.ListProviders(ctx, userID)
-		if err != nil {
-			log.ErrorContext(ctx, "failed to list connected emails", "error", err)
-			return fmt.Errorf("list connected emails: %w", err)
-		}
-		if len(conns) == 0 {
-			return fmt.Errorf("%w: no connected email accounts found", asynq.SkipRetry)
-		}
-
-		syncPoint := time.Now()
-		var work []accountWork
-
-		for _, conn := range conns {
-			emailProvName := s.ResolveEmailProviderName(conn.Provider)
-			if emailProvName == "" {
-				log.WarnContext(ctx, "no email provider for oauth provider",
-					"oauth_provider", conn.Provider)
-				continue
-			}
-
-			p, pErr := s.providers.Get(emailProvName)
-			if pErr != nil {
-				log.ErrorContext(ctx, "failed to get email provider",
-					"provider", emailProvName, "error", pErr)
-				continue
-			}
-
-			ts, tsErr := NewTokenSource(ctx, s.oauthSvc, userID, p.OAuthProvider())
-			if tsErr != nil {
-				log.ErrorContext(ctx, "failed to initialize token source",
-					"provider", emailProvName, "error", tsErr)
-				continue
-			}
-
-			token, err := ts.Token(ctx, false)
-			if err != nil {
-				log.ErrorContext(ctx, "failed to get access token",
-					"provider", emailProvName, "error", err)
-				continue
-			}
-
-			configs, cfgErr := s.senderRepo.ListActiveConfigs(ctx, userID, emailProvName)
-			if cfgErr != nil {
-				log.ErrorContext(ctx, "failed to list sender configs",
-					"provider", emailProvName, "error", cfgErr)
-				continue
-			}
-
-			configs = filterConfigsByID(configs, senderIDs)
-			configByEmail := buildConfigMap(configs)
-			// Onboarding imports transactions only — never RDR- (worker's job).
-			queries := buildSenderQueries(p, configs, afterEpoch)
-			if len(queries) == 0 {
-				continue
-			}
-
-			var messages []domain.EmailMessage
-			var listErr *domain.ProviderError
-			for _, query := range queries {
-				batch, err := p.ListMessages(ctx, token, query, scanMaxMessages)
-				if err != nil {
-					listErr = err
-					break
-				}
-				messages = append(messages, batch...)
-			}
-			if listErr != nil {
-				log.ErrorContext(ctx, "failed to list messages",
-					"provider", emailProvName, "error", listErr)
-				continue
-			}
-
-			if len(messages) == 0 {
-				continue
-			}
-
-			work = append(work, accountWork{
-				providerName:  emailProvName,
-				provider:      p,
-				tokenSource:   ts,
-				messages:      messages,
-				configByEmail: configByEmail,
-			})
-		}
-
-		if len(work) == 0 {
-			return nil
-		}
-
-		total, procErr = s.processWork(ctx, userID, syncPoint, work, progress)
-		return nil
+		var err error
+		conns, err = s.oauthRepo.ListProviders(ctx, userID)
+		return err
 	})
 	if err != nil {
-		return total, err
+		log.ErrorContext(ctx, "failed to list connected emails", "error", err)
+		return 0, fmt.Errorf("list connected emails: %w", err)
 	}
-	return total, procErr
+	if len(conns) == 0 {
+		return 0, fmt.Errorf("%w: no connected email accounts found", asynq.SkipRetry)
+	}
+
+	syncPoint := time.Now()
+	var work []accountWork
+
+	for _, conn := range conns {
+		emailProvName := s.ResolveEmailProviderName(conn.Provider)
+		if emailProvName == "" {
+			log.WarnContext(ctx, "no email provider for oauth provider",
+				"oauth_provider", conn.Provider)
+			continue
+		}
+
+		p, pErr := s.providers.Get(emailProvName)
+		if pErr != nil {
+			log.ErrorContext(ctx, "failed to get email provider",
+				"provider", emailProvName, "error", pErr)
+			continue
+		}
+
+		ts, tsErr := NewTokenSource(ctx, s.oauthSvc, userID, p.OAuthProvider())
+		if tsErr != nil {
+			log.ErrorContext(ctx, "failed to initialize token source",
+				"provider", emailProvName, "error", tsErr)
+			continue
+		}
+
+		token, err := ts.Token(ctx, false)
+		if err != nil {
+			log.ErrorContext(ctx, "failed to get access token",
+				"provider", emailProvName, "error", err)
+			continue
+		}
+
+		var configs []domain.SenderConfiguration
+		cfgErr := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
+			var err error
+			configs, err = s.senderRepo.ListActiveConfigs(ctx, userID, emailProvName)
+			return err
+		})
+		if cfgErr != nil {
+			log.ErrorContext(ctx, "failed to list sender configs",
+				"provider", emailProvName, "error", cfgErr)
+			continue
+		}
+
+		configs = filterConfigsByID(configs, senderIDs)
+		configByEmail := buildConfigMap(configs)
+		// Onboarding imports transactions only — never RDR- (worker's job).
+		queries := buildSenderQueries(p, configs, afterEpoch)
+		if len(queries) == 0 {
+			continue
+		}
+
+		var messages []domain.EmailMessage
+		var listErr *domain.ProviderError
+		for _, query := range queries {
+			batch, err := p.ListMessages(ctx, token, query, scanMaxMessages)
+			if err != nil {
+				listErr = err
+				break
+			}
+			messages = append(messages, batch...)
+		}
+		if listErr != nil {
+			log.ErrorContext(ctx, "failed to list messages",
+				"provider", emailProvName, "error", listErr)
+			continue
+		}
+
+		if len(messages) == 0 {
+			continue
+		}
+
+		work = append(work, accountWork{
+			providerName:  emailProvName,
+			provider:      p,
+			tokenSource:   ts,
+			messages:      messages,
+			configByEmail: configByEmail,
+		})
+	}
+
+	if len(work) == 0 {
+		return 0, nil
+	}
+
+	return s.processWork(ctx, userID, syncPoint, work, progress)
 }
 
 func (s *Service) processWork(ctx context.Context, userID string, syncPoint time.Time, work []accountWork, progress func(progress int, metadata map[string]any)) (int, error) {
@@ -194,7 +186,10 @@ func (s *Service) processWork(ctx context.Context, userID string, syncPoint time
 			// messages rather than skip past the ones that failed transiently.
 			continue
 		}
-		if err := s.oauthRepo.UpdateLastSyncTo(ctx, userID, w.provider.OAuthProvider(), syncPoint); err != nil {
+		err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
+			return s.oauthRepo.UpdateLastSyncTo(ctx, userID, w.provider.OAuthProvider(), syncPoint)
+		})
+		if err != nil {
 			log.ErrorContext(ctx, "failed to update last sync",
 				"provider", w.providerName, "error", err)
 		}

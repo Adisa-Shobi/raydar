@@ -12,6 +12,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/core/config"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/httputil"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
 	emailprovider "github.com/shobi/raydar-backend/internal/repository/emailprovider"
@@ -84,23 +85,26 @@ func (h *Handler) Callback(c *fiber.Ctx) error {
 		})
 	}
 
-	userID, provErr := h.service.Callback(c.Context(), provider, code, state)
+	userID, provErr := h.service.Callback(c.UserContext(), provider, code, state)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
+	// Callback is unauthenticated, so c.UserContext() carries no principal yet.
+	// The calls below reach rls.Do and need one.
+	ctx := rls.WithPrincipal(c.UserContext(), userID, false)
 
 	// Best-effort: subscribe to push notifications after successful OAuth connect.
 	if h.emailSvc != nil {
-		if subErr := h.emailSvc.SubscribeWatch(c.Context(), userID, provider); subErr != nil {
-			h.logger.WarnContext(c.Context(), "post-callback watch subscribe failed",
+		if subErr := h.emailSvc.SubscribeWatch(ctx, userID, provider); subErr != nil {
+			h.logger.WarnContext(ctx, "post-callback watch subscribe failed",
 				"user_id", userID, "provider", provider, "error", subErr)
 		}
 	}
 
 	// Best-effort card-less trial grant. Insert-once on the repo side.
 	if h.billingSvc != nil {
-		if grantErr := h.billingSvc.GrantTrial(c.Context(), userID); grantErr != nil {
-			h.logger.WarnContext(c.Context(), "post-callback trial grant failed",
+		if grantErr := h.billingSvc.GrantTrial(ctx, userID); grantErr != nil {
+			h.logger.WarnContext(ctx, "post-callback trial grant failed",
 				"user_id", userID, "provider", provider, "error", grantErr)
 		}
 	}
@@ -110,7 +114,7 @@ func (h *Handler) Callback(c *fiber.Ctx) error {
 
 	var buf bytes.Buffer
 	if err := successTmpl.Execute(&buf, struct{ DeepLinkDomain string }{h.config.DeepLinkDomain}); err != nil {
-		h.logger.ErrorContext(c.Context(), "failed to execute success HTML template", "error", err)
+		h.logger.ErrorContext(ctx, "failed to execute success HTML template", "error", err)
 		return c.SendStatus(http.StatusInternalServerError)
 	}
 
@@ -123,10 +127,10 @@ func (h *Handler) Disconnect(c *fiber.Ctx) error {
 
 	// Best-effort: unsubscribe from push notifications before disconnecting.
 	if h.emailSvc != nil {
-		h.emailSvc.UnsubscribeWatch(c.Context(), user.ID, provider)
+		h.emailSvc.UnsubscribeWatch(c.UserContext(), user.ID, provider)
 	}
 
-	provErr := h.service.Disconnect(c.Context(), user.ID, provider)
+	provErr := h.service.Disconnect(c.UserContext(), user.ID, provider)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -148,7 +152,7 @@ type statusResponse struct {
 func (h *Handler) Status(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 
-	conns, provErr := h.service.Status(c.Context(), user.ID)
+	conns, provErr := h.service.Status(c.UserContext(), user.ID)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -174,7 +178,7 @@ type emailProvidersResponse struct {
 }
 
 func (h *Handler) EmailProviders(c *fiber.Ctx) error {
-	rows, err := h.emailProviderRepo.ListActive(c.Context())
+	rows, err := h.emailProviderRepo.ListActive(c.UserContext())
 	if err != nil {
 		return httputil.NoCacheJSON(c, http.StatusInternalServerError, httputil.ErrorResponse{
 			Error: httputil.ErrorBody{
