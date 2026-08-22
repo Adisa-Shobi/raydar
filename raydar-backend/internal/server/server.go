@@ -159,7 +159,7 @@ func New(deps Deps) (*Server, error) {
 			ratelimit.LimiterSpec{Group: "password_reset", Limit: cfg.PasswordResetLimit, Window: cfg.PasswordResetWindow, KeyFunc: ratelimit.EmailBodyKey(), FailClosed: true},
 		)
 
-		authH = authHandler.NewHandler(authSvc, deps.Logger, deps.Config.FeatureFlags.UserIDSecret, deps.Pool, deps.Config.Auth.PasswordResetTokenExpiry)
+		authH = authHandler.NewHandler(authSvc, deps.Logger, deps.Config.FeatureFlags.UserIDSecret, deps.Config.Auth.PasswordResetTokenExpiry)
 		authH.RegisterRoutes(api, pwResetRL, authRL)
 
 		// --- User settings + account deletion ---
@@ -282,7 +282,7 @@ func New(deps Deps) (*Server, error) {
 		if deps.GoogleIDTokenVerifier != nil {
 			allowlistRepo := adminallowlistRepo.NewPgRepository(deps.Pool)
 			adminAuthSvc := service.NewAdminAuthService(
-				deps.GoogleIDTokenVerifier, deps.AuthProvider, allowlistRepo, deps.Logger,
+				deps.GoogleIDTokenVerifier, deps.AuthProvider, allowlistRepo, deps.Pool, deps.Logger,
 			)
 			adminHandler.NewHandler(adminAuthSvc, tplSvc, failureSvc, submSvc).
 				RegisterRoutes(api, authH.RequireScope(token.ScopeAdminTemplates))

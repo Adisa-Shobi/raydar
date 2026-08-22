@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/parser"
 	"github.com/shobi/raydar-backend/internal/repository/template"
 )
@@ -42,7 +43,12 @@ func NewTemplateService(repo template.Repository, logger *slog.Logger) *Template
 }
 
 func (s *TemplateService) Get(ctx context.Context, id string) (*domain.ParsingTemplate, *domain.ProviderError) {
-	t, err := s.repo.FindByID(ctx, id)
+	var t *domain.ParsingTemplate
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		t, err = s.repo.FindByID(ctx, id)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("template", "Get", err)
 	}
@@ -54,7 +60,12 @@ func (s *TemplateService) Get(ctx context.Context, id string) (*domain.ParsingTe
 }
 
 func (s *TemplateService) FindByBankEmail(ctx context.Context, email string) (*domain.ParsingTemplate, *domain.ProviderError) {
-	t, err := s.repo.FindByBankEmail(ctx, email)
+	var t *domain.ParsingTemplate
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		t, err = s.repo.FindByBankEmail(ctx, email)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("template", "FindByBankEmail", err)
 	}
@@ -69,7 +80,12 @@ func (s *TemplateService) FindByBankEmail(ctx context.Context, email string) (*d
 // by the caller) to their current template ID in one query. Used by sender
 // discovery to flag a batch of candidates as "covered" without an N+1.
 func (s *TemplateService) FindCurrentIDsByBankEmails(ctx context.Context, bankEmails []string) (map[string]string, *domain.ProviderError) {
-	ids, err := s.repo.FindCurrentIDsByBankEmails(ctx, bankEmails)
+	var ids map[string]string
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		ids, err = s.repo.FindCurrentIDsByBankEmails(ctx, bankEmails)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("template", "FindCurrentIDsByBankEmails", err)
 	}
@@ -77,7 +93,12 @@ func (s *TemplateService) FindCurrentIDsByBankEmails(ctx context.Context, bankEm
 }
 
 func (s *TemplateService) List(ctx context.Context, regionCode, cursor string, limit int, publishedOnly bool) ([]domain.ParsingTemplate, bool, *domain.ProviderError) {
-	items, err := s.repo.List(ctx, regionCode, cursor, limit, publishedOnly)
+	var items []domain.ParsingTemplate
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		items, err = s.repo.List(ctx, regionCode, cursor, limit, publishedOnly)
+		return err
+	})
 	if err != nil {
 		return nil, false, domain.NewInternalError("template", "List", err)
 	}
@@ -91,7 +112,12 @@ func (s *TemplateService) List(ctx context.Context, regionCode, cursor string, l
 }
 
 func (s *TemplateService) ListRegions(ctx context.Context) ([]domain.Region, *domain.ProviderError) {
-	regions, err := s.repo.ListRegions(ctx)
+	var regions []domain.Region
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		regions, err = s.repo.ListRegions(ctx)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("template", "ListRegions", err)
 	}
@@ -134,7 +160,12 @@ func (s *TemplateService) Create(ctx context.Context, input CreateTemplateInput)
 		SourceSubmissionID: input.SourceSubmissionID,
 		IsPublished:        input.IsPublished,
 	}
-	created, err := s.repo.Create(ctx, t, input.Regions)
+	var created *domain.ParsingTemplate
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		created, err = s.repo.Create(ctx, t, input.Regions)
+		return err
+	})
 	if err != nil {
 		switch err {
 		case template.ErrSenderTypeExists:
@@ -161,7 +192,12 @@ func (s *TemplateService) Update(ctx context.Context, id string, input UpdateTem
 		LogoURL:         input.LogoURL,
 		ParsingRules:    rulesJSON,
 	}
-	updated, err := s.repo.UpdateRules(ctx, id, t, input.Regions)
+	var updated *domain.ParsingTemplate
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		updated, err = s.repo.UpdateRules(ctx, id, t, input.Regions)
+		return err
+	})
 	if err != nil {
 		if err == template.ErrNotFound {
 			return nil, domain.NewNotFoundError("template", "Update", err)
@@ -172,7 +208,9 @@ func (s *TemplateService) Update(ctx context.Context, id string, input UpdateTem
 }
 
 func (s *TemplateService) Delete(ctx context.Context, id string) *domain.ProviderError {
-	err := s.repo.Delete(ctx, id)
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		return s.repo.Delete(ctx, id)
+	})
 	if err != nil {
 		if err == template.ErrNotFound {
 			return domain.NewNotFoundError("template", "Delete", err)
@@ -186,7 +224,9 @@ func (s *TemplateService) Delete(ctx context.Context, id string) *domain.Provide
 }
 
 func (s *TemplateService) DeleteByID(ctx context.Context, id string) *domain.ProviderError {
-	err := s.repo.DeleteByID(ctx, id)
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		return s.repo.DeleteByID(ctx, id)
+	})
 	if err != nil {
 		if err == template.ErrNotFound {
 			return domain.NewNotFoundError("template", "DeleteByID", err)
@@ -204,14 +244,22 @@ func (s *TemplateService) DeleteByID(ctx context.Context, id string) *domain.Pro
 // version bump (e.g. marking a submission approved) failed, so the new
 // version must not be left live for a change that was never actually approved.
 func (s *TemplateService) RevertVersion(ctx context.Context, oldID, newID string) *domain.ProviderError {
-	if err := s.repo.RevertVersion(ctx, oldID, newID); err != nil {
+	if err := rls.Do(ctx, func(ctx context.Context) error {
+		return s.repo.RevertVersion(ctx, oldID, newID)
+	}); err != nil {
 		return domain.NewInternalError("template", "RevertVersion", err)
 	}
 	return nil
 }
 
 func (s *TemplateService) Publish(ctx context.Context, id string) (*domain.ParsingTemplate, bool, *domain.ProviderError) {
-	t, justPublished, err := s.repo.Publish(ctx, id)
+	var t *domain.ParsingTemplate
+	var justPublished bool
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		t, justPublished, err = s.repo.Publish(ctx, id)
+		return err
+	})
 	if err != nil {
 		if err == template.ErrNotFound {
 			return nil, false, domain.NewNotFoundError("template", "Publish", err)

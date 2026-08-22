@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/core/crypto"
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/oauth"
 	oauthrepo "github.com/shobi/raydar-backend/internal/repository/oauth"
@@ -79,6 +81,9 @@ func (s *OAuthService) Callback(ctx context.Context, providerName, code, state s
 	if err != nil {
 		return "", domain.NewValidationError("oauth", "Callback", "invalid state parameter", err)
 	}
+	// Callback is unauthenticated (no auth middleware ran), so ctx carries no
+	// principal yet. storeTokens below reaches rls.Do, which requires one.
+	ctx = rls.WithPrincipal(ctx, userID, false)
 
 	token, provErr := p.ExchangeCode(ctx, code)
 	if provErr != nil {
@@ -104,7 +109,12 @@ func (s *OAuthService) Disconnect(ctx context.Context, userID, providerName stri
 		return provErr
 	}
 
-	conn, err := s.repo.FindByUserAndProvider(ctx, userID, providerName)
+	var conn *oauthrepo.Connection
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		conn, err = s.repo.FindByUserAndProvider(ctx, userID, providerName)
+		return err
+	})
 	if err != nil {
 		return domain.NewInternalError("oauth", "Disconnect", err)
 	}
@@ -123,7 +133,9 @@ func (s *OAuthService) Disconnect(ctx context.Context, userID, providerName stri
 		}
 	}
 
-	if err := s.repo.Delete(ctx, userID, providerName); err != nil {
+	if err := rls.Do(ctx, func(ctx context.Context) error {
+		return s.repo.Delete(ctx, userID, providerName)
+	}); err != nil {
 		if errors.Is(err, oauthrepo.ErrNotFound) {
 			return domain.NewNotFoundError("oauth", "Disconnect",
 				fmt.Errorf("connection for provider %s was disconnected concurrently", providerName))
@@ -147,7 +159,12 @@ func (s *OAuthService) GetAccessToken(ctx context.Context, userID, providerName 
 		return "", provErr
 	}
 
-	conn, err := s.repo.FindByUserAndProvider(ctx, userID, providerName)
+	var conn *oauthrepo.Connection
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		conn, err = s.repo.FindByUserAndProvider(ctx, userID, providerName)
+		return err
+	})
 	if err != nil {
 		return "", domain.NewInternalError("oauth", "GetAccessToken", err)
 	}
@@ -174,7 +191,10 @@ func (s *OAuthService) GetAccessToken(ctx context.Context, userID, providerName 
 
 		sfKey := userID + ":" + providerName
 		v, sfErr, _ := s.sf.Do(sfKey, func() (any, error) {
-			freshCtx := context.WithoutCancel(ctx)
+			// ponytail: WithoutTx so a token refresh outliving the request
+			// (via singleflight, or serving a different waiter) doesn't write
+			// through a tx the request handler is about to commit/rollback.
+			freshCtx := database.WithoutTx(context.WithoutCancel(ctx))
 			newToken, provErr := p.RefreshToken(freshCtx, string(refreshPlain))
 			if provErr != nil {
 				return nil, provErr
@@ -205,7 +225,12 @@ func (s *OAuthService) GetAccessToken(ctx context.Context, userID, providerName 
 }
 
 func (s *OAuthService) Status(ctx context.Context, userID string) ([]oauthrepo.ConnectedEmail, *domain.ProviderError) {
-	conns, err := s.repo.ListProviders(ctx, userID)
+	var conns []oauthrepo.ConnectedEmail
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		conns, err = s.repo.ListProviders(ctx, userID)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("oauth", "Status", err)
 	}
@@ -263,7 +288,9 @@ func (s *OAuthService) storeTokens(ctx context.Context, userID, providerName str
 		expiresAt = &token.ExpiresAt
 	}
 
-	if err := s.repo.Upsert(ctx, userID, providerName, accessEnc, refreshEnc, expiresAt, email); err != nil {
+	if err := rls.Do(ctx, func(ctx context.Context) error {
+		return s.repo.Upsert(ctx, userID, providerName, accessEnc, refreshEnc, expiresAt, email)
+	}); err != nil {
 		return domain.NewInternalError("oauth", "storeTokens", err)
 	}
 

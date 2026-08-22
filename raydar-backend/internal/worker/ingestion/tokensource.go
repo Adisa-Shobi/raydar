@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/service"
 )
 
@@ -18,7 +19,7 @@ type TokenSource struct {
 
 // NewTokenSource initializes a TokenSource by fetching the initial valid token.
 func NewTokenSource(ctx context.Context, oauthSvc *service.OAuthService, userID, providerName string) (*TokenSource, error) {
-	tok, err := oauthSvc.GetAccessToken(ctx, userID, providerName, false)
+	tok, err := oauthSvc.GetAccessToken(rls.WithPrincipal(ctx, userID, false), userID, providerName, false)
 	if err != nil {
 		return nil, fmt.Errorf("get initial access token: %w", err)
 	}
@@ -36,7 +37,7 @@ func (t *TokenSource) Token(ctx context.Context, forceRefresh bool) (string, err
 		return t.currentToken, nil
 	}
 
-	tok, err := t.oauthSvc.GetAccessToken(ctx, t.userID, t.providerName, true)
+	tok, err := t.oauthSvc.GetAccessToken(rls.WithPrincipal(ctx, t.userID, false), t.userID, t.providerName, true)
 	if err != nil {
 		return "", fmt.Errorf("refresh access token: %w", err)
 	}

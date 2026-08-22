@@ -84,7 +84,7 @@ func toSettingsResponse(s *domain.UserSettings) settingsResponse {
 func (h *Handler) GetSettings(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 
-	settings, provErr := h.service.Get(c.Context(), user.ID)
+	settings, provErr := h.service.Get(c.UserContext(), user.ID)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -95,7 +95,7 @@ func (h *Handler) GetSettings(c *fiber.Ctx) error {
 func (h *Handler) CompleteOnboarding(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 
-	provErr := h.service.CompleteOnboarding(c.Context(), user.ID)
+	provErr := h.service.CompleteOnboarding(c.UserContext(), user.ID)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -133,7 +133,7 @@ func (h *Handler) UpdateSettings(c *fiber.Ctx) error {
 		NotificationPreferences: req.NotificationPreferences,
 	}
 
-	settings, provErr := h.service.Update(c.Context(), user.ID, params)
+	settings, provErr := h.service.Update(c.UserContext(), user.ID, params)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -145,7 +145,7 @@ func (h *Handler) RequestDeletionCode(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 
 	// Enumeration-safe: always return 200 regardless of account type or internal errors.
-	_ = h.accountSvc.RequestDeletionCode(c.Context(), user.ID)
+	_ = h.accountSvc.RequestDeletionCode(c.UserContext(), user.ID)
 
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{
 		Message: domain.MsgDeletionCodeSent,
@@ -160,7 +160,7 @@ func (h *Handler) DeleteAccount(c *fiber.Ctx) error {
 
 	user := c.Locals("user").(*domain.AuthUser)
 
-	purgeAt, provErr := h.accountSvc.DeleteAccount(c.Context(), user.ID, req.Password, req.Code)
+	purgeAt, provErr := h.accountSvc.DeleteAccount(c.UserContext(), user.ID, req.Password, req.Code)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

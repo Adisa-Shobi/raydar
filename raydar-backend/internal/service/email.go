@@ -4,7 +4,9 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
 	oauthRepo "github.com/shobi/raydar-backend/internal/repository/oauth"
@@ -78,7 +80,9 @@ func (s *EmailService) SubscribeWatch(ctx context.Context, userID, oauthProvider
 		return provErr
 	}
 
-	if err := s.repo.UpdateSubscription(ctx, userID, oauthProvider, sub.SubscriptionID); err != nil {
+	if err := rls.Do(ctx, func(ctx context.Context) error {
+		return s.repo.UpdateSubscription(ctx, userID, oauthProvider, sub.SubscriptionID)
+	}); err != nil {
 		return domain.NewInternalError("email", "SubscribeWatch", err)
 	}
 
@@ -118,8 +122,16 @@ func (s *EmailService) UnsubscribeWatch(ctx context.Context, userID, oauthProvid
 // by scanning the registry for a provider whose OAuthProvider() matches.
 func (s *EmailService) RenewWatches(ctx context.Context) {
 	_, _, _ = s.sf.Do("renew", func() (any, error) {
-		freshCtx := context.WithoutCancel(ctx)
-		connections, err := s.repo.ListConnected(freshCtx)
+		// ponytail: WithoutTx — this outlives any request tx and fans out
+		// across every connected user, not just the caller's. Admin principal
+		// since it lists connections cross-tenant.
+		freshCtx := rls.WithPrincipal(database.WithoutTx(context.WithoutCancel(ctx)), "", true)
+		var connections []oauthRepo.Connection
+		err := rls.Do(freshCtx, func(ctx context.Context) error {
+			var err error
+			connections, err = s.repo.ListConnected(ctx)
+			return err
+		})
 		if err != nil {
 			s.logger.ErrorContext(freshCtx, "renew watches: failed to list connections", "error", err)
 			return nil, nil

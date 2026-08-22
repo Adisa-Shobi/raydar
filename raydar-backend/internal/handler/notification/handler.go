@@ -83,7 +83,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		})
 	}
 
-	items, hasMore, listErr := h.service.List(c.Context(), user.ID, pp.Cursor, pp.Limit)
+	items, hasMore, listErr := h.service.List(c.UserContext(), user.ID, pp.Cursor, pp.Limit)
 	if listErr != nil {
 		return httputil.WriteProviderError(c, domain.NewInternalError("notifications", "list", listErr))
 	}
@@ -104,7 +104,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 func (h *Handler) UnreadCount(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 
-	count, err := h.service.UnreadCount(c.Context(), user.ID)
+	count, err := h.service.UnreadCount(c.UserContext(), user.ID)
 	if err != nil {
 		return httputil.WriteProviderError(c, domain.NewInternalError("notifications", "unread_count", err))
 	}
@@ -113,7 +113,7 @@ func (h *Handler) UnreadCount(c *fiber.Ctx) error {
 
 func (h *Handler) MarkRead(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
-	if err := h.service.MarkRead(c.Context(), user.ID, c.Params("id")); err != nil {
+	if err := h.service.MarkRead(c.UserContext(), user.ID, c.Params("id")); err != nil {
 		return httputil.WriteProviderError(c, domain.NewInternalError("notifications", "mark_read", err))
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{Message: "ok"})
@@ -121,7 +121,7 @@ func (h *Handler) MarkRead(c *fiber.Ctx) error {
 
 func (h *Handler) MarkAllRead(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
-	if err := h.service.MarkAllRead(c.Context(), user.ID); err != nil {
+	if err := h.service.MarkAllRead(c.UserContext(), user.ID); err != nil {
 		return httputil.WriteProviderError(c, domain.NewInternalError("notifications", "mark_all_read", err))
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{Message: "ok"})
@@ -129,7 +129,7 @@ func (h *Handler) MarkAllRead(c *fiber.Ctx) error {
 
 func (h *Handler) Archive(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
-	if err := h.service.Archive(c.Context(), user.ID, c.Params("id")); err != nil {
+	if err := h.service.Archive(c.UserContext(), user.ID, c.Params("id")); err != nil {
 		return httputil.WriteProviderError(c, domain.NewInternalError("notifications", "archive", err))
 	}
 	return httputil.NoCacheJSON(c, http.StatusOK, httputil.MessageResponse{Message: "ok"})

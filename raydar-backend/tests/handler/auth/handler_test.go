@@ -152,7 +152,7 @@ func passthroughRL() fiber.Handler { return func(c *fiber.Ctx) error { return c.
 
 func setupApp(mock *mockAuthProvider) *fiber.App {
 	svc := service.NewAuthService(mock, nilMail(), discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", nil, 0)
+	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", 0)
 	app := fiber.New()
 	h.RegisterRoutes(app.Group("/api/v1"), passthroughRL())
 	return app
@@ -393,7 +393,7 @@ func TestLoginEmitsEmptyUserHashWhenSecretEmpty(t *testing.T) {
 		loginToken: &domain.AuthToken{AccessToken: "at", RefreshToken: "rt", ExpiresAt: time.Now().Add(15 * time.Minute), TokenType: "Bearer"},
 	}
 	svc := service.NewAuthService(mock, nilMail(), discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger(), "", nil, 0)
+	h := authhandler.NewHandler(svc, discardLogger(), "", 0)
 	app := fiber.New()
 	h.RegisterRoutes(app.Group("/api/v1"), passthroughRL())
 
@@ -585,7 +585,7 @@ func TestVerifyResetPINExpiresInReflectsConfig(t *testing.T) {
 	const resetExpiry = 10 * time.Minute
 	mock := &mockAuthProvider{}
 	svc := service.NewAuthService(mock, nilMail(), discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", nil, resetExpiry)
+	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", resetExpiry)
 	app := fiber.New()
 	h.RegisterRoutes(app.Group("/api/v1"), passthroughRL())
 

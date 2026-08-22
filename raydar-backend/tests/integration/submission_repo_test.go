@@ -93,8 +93,7 @@ func cleanupSubmissions(pool *pgxpool.Pool, userID uuid.UUID) {
 		return
 	}
 	defer func() { _ = c.Rollback(ctx) }()
-	_, _ = c.Exec(ctx, "SET LOCAL ROLE "+appRole)
-	_, _ = c.Exec(ctx, "SELECT set_config('app.is_admin', 'true', true)")
+	_, _ = c.Exec(ctx, "SET LOCAL ROLE "+adminRole)
 	_, _ = c.Exec(ctx, "DELETE FROM template_submissions WHERE user_id = $1", userID)
 	_ = c.Commit(ctx)
 }

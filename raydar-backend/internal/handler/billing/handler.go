@@ -52,9 +52,9 @@ func (h *Handler) HandleWebhook(c *fiber.Ctx) error {
 // requireAuth guarantees c.Locals("user") is set (it 401s otherwise).
 func (h *Handler) GetEntitlements(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
-	state, err := h.service.ResolveEntitlement(c.Context(), user.ID)
+	state, err := h.service.ResolveEntitlement(c.UserContext(), user.ID)
 	if err != nil {
-		h.logger.ErrorContext(c.Context(), "billing: resolving entitlement failed",
+		h.logger.ErrorContext(c.UserContext(), "billing: resolving entitlement failed",
 			"user_id", user.ID, "error", err)
 		return httputil.NoCacheJSON(c, http.StatusInternalServerError,
 			httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "INTERNAL_ERROR", Message: "could not resolve entitlement"}})

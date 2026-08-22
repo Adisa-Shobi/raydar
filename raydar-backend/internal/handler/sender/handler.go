@@ -102,7 +102,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	}
 
 	user := c.Locals("user").(*domain.AuthUser)
-	sc, provErr := h.service.Create(c.Context(), user.ID, req.ProviderName, req.EmailProvider, req.EmailPattern)
+	sc, provErr := h.service.Create(c.UserContext(), user.ID, req.ProviderName, req.EmailProvider, req.EmailPattern)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -114,7 +114,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	id := c.Params("id")
 
-	sc, provErr := h.service.Get(c.Context(), user.ID, id)
+	sc, provErr := h.service.Get(c.UserContext(), user.ID, id)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -130,7 +130,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "invalid cursor"}})
 	}
 
-	items, hasMore, provErr := h.service.List(c.Context(), user.ID, pp.Cursor, pp.Limit)
+	items, hasMore, provErr := h.service.List(c.UserContext(), user.ID, pp.Cursor, pp.Limit)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -165,7 +165,7 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		return nil
 	}
 
-	sc, provErr := h.service.Update(c.Context(), user.ID, id, req.ProviderName, req.EmailProvider, req.EmailPattern, req.IsActive)
+	sc, provErr := h.service.Update(c.UserContext(), user.ID, id, req.ProviderName, req.EmailProvider, req.EmailPattern, req.IsActive)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -177,7 +177,7 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	id := c.Params("id")
 
-	provErr := h.service.Delete(c.Context(), user.ID, id)
+	provErr := h.service.Delete(c.UserContext(), user.ID, id)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -201,7 +201,7 @@ func (h *Handler) BulkCreate(c *fiber.Ctx) error {
 	}
 
 	user := c.Locals("user").(*domain.AuthUser)
-	results, provErr := h.service.BulkCreate(c.Context(), user.ID, items)
+	results, provErr := h.service.BulkCreate(c.UserContext(), user.ID, items)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -222,7 +222,7 @@ func (h *Handler) ImportFromTemplates(c *fiber.Ctx) error {
 
 	var templates []domain.ParsingTemplate
 	for _, id := range req.TemplateIDs {
-		tpl, provErr := h.templateSvc.Get(c.Context(), id)
+		tpl, provErr := h.templateSvc.Get(c.UserContext(), id)
 		if provErr != nil {
 			return httputil.WriteProviderError(c, provErr)
 		}
@@ -230,7 +230,7 @@ func (h *Handler) ImportFromTemplates(c *fiber.Ctx) error {
 	}
 
 	user := c.Locals("user").(*domain.AuthUser)
-	results, provErr := h.service.ImportFromTemplates(c.Context(), user.ID, req.EmailProvider, templates)
+	results, provErr := h.service.ImportFromTemplates(c.UserContext(), user.ID, req.EmailProvider, templates)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

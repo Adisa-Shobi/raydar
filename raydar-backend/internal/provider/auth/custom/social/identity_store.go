@@ -7,6 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shobi/raydar-backend/internal/core/database"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 )
 
 // IdentityRecord represents a persisted social identity link.
@@ -30,21 +33,22 @@ type IdentityStore interface {
 }
 
 type pgIdentityStore struct {
-	db *pgxpool.Pool
+	pool *pgxpool.Pool
 }
 
-func NewPgIdentityStore(db *pgxpool.Pool) *pgIdentityStore {
-	return &pgIdentityStore{db: db}
+func NewPgIdentityStore(pool *pgxpool.Pool) *pgIdentityStore {
+	return &pgIdentityStore{pool: pool}
 }
 
 func (s *pgIdentityStore) FindByProviderSubject(ctx context.Context, provider, subject string) (*IdentityRecord, error) {
-	row := s.db.QueryRow(ctx, `
-		SELECT id, user_id, provider, subject
-		FROM social_identities
-		WHERE provider = $1 AND subject = $2`, provider, subject)
-
 	var r IdentityRecord
-	err := row.Scan(&r.ID, &r.UserID, &r.Provider, &r.Subject)
+	err := rls.RunInTx(ctx, s.pool, "", func(ctx context.Context) error {
+		row := database.From(ctx, s.pool).QueryRow(ctx, `
+			SELECT id, user_id, provider, subject
+			FROM social_identities
+			WHERE provider = $1 AND subject = $2`, provider, subject)
+		return row.Scan(&r.ID, &r.UserID, &r.Provider, &r.Subject)
+	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -55,10 +59,13 @@ func (s *pgIdentityStore) FindByProviderSubject(ctx context.Context, provider, s
 }
 
 func (s *pgIdentityStore) Insert(ctx context.Context, userID, provider, subject string) error {
-	_, err := s.db.Exec(ctx, `
-		INSERT INTO social_identities (user_id, provider, subject)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (provider, subject) DO NOTHING`, userID, provider, subject)
+	err := rls.RunInTx(ctx, s.pool, "", func(ctx context.Context) error {
+		_, err := database.From(ctx, s.pool).Exec(ctx, `
+			INSERT INTO social_identities (user_id, provider, subject)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (provider, subject) DO NOTHING`, userID, provider, subject)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("inserting social identity: %w", err)
 	}
@@ -66,10 +73,13 @@ func (s *pgIdentityStore) Insert(ctx context.Context, userID, provider, subject 
 }
 
 func (s *pgIdentityStore) SetRefreshToken(ctx context.Context, userID, provider string, enc []byte) error {
-	_, err := s.db.Exec(ctx, `
-		UPDATE social_identities
-		SET refresh_token_enc = $3
-		WHERE user_id = $1 AND provider = $2`, userID, provider, enc)
+	err := rls.RunInTx(ctx, s.pool, "", func(ctx context.Context) error {
+		_, err := database.From(ctx, s.pool).Exec(ctx, `
+			UPDATE social_identities
+			SET refresh_token_enc = $3
+			WHERE user_id = $1 AND provider = $2`, userID, provider, enc)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("storing refresh token for provider %s: %w", provider, err)
 	}
@@ -78,10 +88,12 @@ func (s *pgIdentityStore) SetRefreshToken(ctx context.Context, userID, provider 
 
 func (s *pgIdentityStore) FindRefreshToken(ctx context.Context, userID, provider string) ([]byte, error) {
 	var tok []byte
-	err := s.db.QueryRow(ctx, `
-		SELECT refresh_token_enc FROM social_identities
-		WHERE user_id = $1 AND provider = $2 AND refresh_token_enc IS NOT NULL
-		LIMIT 1`, userID, provider).Scan(&tok)
+	err := rls.RunInTx(ctx, s.pool, "", func(ctx context.Context) error {
+		return database.From(ctx, s.pool).QueryRow(ctx, `
+			SELECT refresh_token_enc FROM social_identities
+			WHERE user_id = $1 AND provider = $2 AND refresh_token_enc IS NOT NULL
+			LIMIT 1`, userID, provider).Scan(&tok)
+	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil

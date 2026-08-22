@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/repository/category"
 )
 
@@ -18,7 +19,12 @@ func NewCategoryService(repo category.Repository, logger *slog.Logger) *Category
 }
 
 func (s *CategoryService) ListCategories(ctx context.Context) ([]domain.TransactionCategory, *domain.ProviderError) {
-	categories, err := s.repo.List(ctx)
+	var categories []domain.TransactionCategory
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		categories, err = s.repo.List(ctx)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("category", "ListCategories", err)
 	}

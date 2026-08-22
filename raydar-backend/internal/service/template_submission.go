@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/parser"
 	"github.com/shobi/raydar-backend/internal/repository/templatesubmission"
 )
@@ -65,13 +66,18 @@ func (s *TemplateSubmissionService) CreateIntent(ctx context.Context, userID str
 		if err != nil {
 			return nil, domain.NewInternalError("template_submission", "CreateIntent", err)
 		}
-		sub, err := s.repo.CreateIntent(ctx, templatesubmission.CreateIntentParams{
-			UserID:          userID,
-			BankName:        params.BankName,
-			Country:         params.Country,
-			TransactionType: params.TransactionType,
-			Token:           token,
-			TokenExpiresAt:  expiry,
+		var sub *domain.TemplateSubmission
+		err = rls.Do(ctx, func(ctx context.Context) error {
+			var err error
+			sub, err = s.repo.CreateIntent(ctx, templatesubmission.CreateIntentParams{
+				UserID:          userID,
+				BankName:        params.BankName,
+				Country:         params.Country,
+				TransactionType: params.TransactionType,
+				Token:           token,
+				TokenExpiresAt:  expiry,
+			})
+			return err
 		})
 		if err == nil {
 			return sub, nil
@@ -98,7 +104,12 @@ func (s *TemplateSubmissionService) CreateIntent(ctx context.Context, userID str
 // userID to redacted_preview. Returns ErrStaleSubmissionToken when the
 // (userID, token) pair matches no active intent.
 func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, token string, msg *domain.EmailMessage) error {
-	intent, err := s.repo.FindActiveByToken(ctx, userID, token)
+	var intent *domain.TemplateSubmission
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		intent, err = s.repo.FindActiveByToken(ctx, userID, token)
+		return err
+	})
 	if err != nil {
 		if errors.Is(err, templatesubmission.ErrNotFound) {
 			return ErrStaleSubmissionToken
@@ -126,7 +137,9 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 			if parseErr == nil && extracted.TransactionType == intent.TransactionType {
 				reason := fmt.Sprintf("%s: approved template already exists for %s %s",
 					CodeTemplateAlreadyCovered, bankEmail, intent.TransactionType)
-				if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
+				if rejectErr := rls.Do(ctx, func(ctx context.Context) error {
+					return s.repo.SystemReject(ctx, intent.ID, reason)
+				}); rejectErr != nil {
 					if errors.Is(rejectErr, templatesubmission.ErrWrongState) {
 						// Another worker already advanced the submission past awaiting_forward;
 						// the dedup reject is moot.
@@ -161,12 +174,15 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 		t := msg.ReceivedAt
 		receivedAt = &t
 	}
-	_, err = s.repo.AttachRedactedEmail(ctx, intent.ID, templatesubmission.AttachEmailParams{
-		Subject:           msg.Subject,
-		Body:              redactedBody,
-		BankEmail:         bankEmailPtr,
-		ReceivedAt:        receivedAt,
-		RedactionMetadata: meta,
+	err = rls.Do(ctx, func(ctx context.Context) error {
+		_, err := s.repo.AttachRedactedEmail(ctx, intent.ID, templatesubmission.AttachEmailParams{
+			Subject:           msg.Subject,
+			Body:              redactedBody,
+			BankEmail:         bankEmailPtr,
+			ReceivedAt:        receivedAt,
+			RedactionMetadata: meta,
+		})
+		return err
 	})
 	if err != nil {
 		// Two pods racing the same Gmail message: the loser's status guard
@@ -183,7 +199,9 @@ func (s *TemplateSubmissionService) AttachForward(ctx context.Context, userID, t
 			}
 			reason := fmt.Sprintf("%s: another submission already covers %s %s",
 				CodeTemplateAlreadyCovered, bankLabel, intent.TransactionType)
-			if rejectErr := s.repo.SystemReject(ctx, intent.ID, reason); rejectErr != nil {
+			if rejectErr := rls.Do(ctx, func(ctx context.Context) error {
+				return s.repo.SystemReject(ctx, intent.ID, reason)
+			}); rejectErr != nil {
 				if !errors.Is(rejectErr, templatesubmission.ErrWrongState) {
 					s.logger.ErrorContext(ctx, "race-reject failed",
 						"intent_id", intent.ID, "error", rejectErr)
@@ -223,11 +241,22 @@ func maskForwardedRecipients(plainBody, redactedBody string, meta *domain.Redact
 // HasActiveIntent reports whether the user has a live awaiting_forward intent.
 // The ingestion worker calls this to decide whether to run a submission scan.
 func (s *TemplateSubmissionService) HasActiveIntent(ctx context.Context, userID string) (bool, error) {
-	return s.repo.HasActiveAwaitingForward(ctx, userID)
+	var has bool
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		has, err = s.repo.HasActiveAwaitingForward(ctx, userID)
+		return err
+	})
+	return has, err
 }
 
 func (s *TemplateSubmissionService) Get(ctx context.Context, userID, intentID string) (*domain.TemplateSubmission, *domain.ProviderError) {
-	sub, err := s.repo.Get(ctx, userID, intentID)
+	var sub *domain.TemplateSubmission
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		sub, err = s.repo.Get(ctx, userID, intentID)
+		return err
+	})
 	if errors.Is(err, templatesubmission.ErrNotFound) {
 		return nil, s.notFoundErr("Get")
 	}
@@ -239,7 +268,12 @@ func (s *TemplateSubmissionService) Get(ctx context.Context, userID, intentID st
 
 // Confirm flips redacted_preview -> pending.
 func (s *TemplateSubmissionService) Confirm(ctx context.Context, userID, intentID string) (*domain.TemplateSubmission, *domain.ProviderError) {
-	sub, err := s.repo.Confirm(ctx, userID, intentID)
+	var sub *domain.TemplateSubmission
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		sub, err = s.repo.Confirm(ctx, userID, intentID)
+		return err
+	})
 	switch {
 	case err == nil:
 		return sub, nil
@@ -255,7 +289,9 @@ func (s *TemplateSubmissionService) Confirm(ctx context.Context, userID, intentI
 // Discard deletes an awaiting_forward or redacted_preview intent. Terminal
 // states (pending, approved, rejected) belong to the admin queue.
 func (s *TemplateSubmissionService) Discard(ctx context.Context, userID, intentID string) *domain.ProviderError {
-	err := s.repo.Discard(ctx, userID, intentID)
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		return s.repo.Discard(ctx, userID, intentID)
+	})
 	switch {
 	case err == nil:
 		return nil
@@ -269,7 +305,12 @@ func (s *TemplateSubmissionService) Discard(ctx context.Context, userID, intentI
 }
 
 func (s *TemplateSubmissionService) ListMine(ctx context.Context, userID string) ([]domain.TemplateSubmission, *domain.ProviderError) {
-	submissions, err := s.repo.ListByUser(ctx, userID)
+	var submissions []domain.TemplateSubmission
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		submissions, err = s.repo.ListByUser(ctx, userID)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("template_submission", "ListMine", err)
 	}
@@ -310,7 +351,12 @@ func (s *TemplateSubmissionService) AdminApprove(
 	submissionID, adminEmail string,
 	input AdminApproveInput,
 ) ([]*domain.ParsingTemplate, *domain.ProviderError) {
-	sub, err := s.repo.GetForAdmin(ctx, submissionID)
+	var sub *domain.TemplateSubmission
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		sub, err = s.repo.GetForAdmin(ctx, submissionID)
+		return err
+	})
 	if err != nil {
 		if errors.Is(err, templatesubmission.ErrNotFound) {
 			return nil, s.notFoundErr("AdminApprove")
@@ -376,7 +422,9 @@ func (s *TemplateSubmissionService) AdminApprove(
 	}
 
 	// Atomic approve; ErrWrongState means a concurrent request beat us.
-	if err := s.repo.Approve(ctx, submissionID, adminEmail, []string{saved.ID}); err != nil {
+	if err := rls.Do(ctx, func(ctx context.Context) error {
+		return s.repo.Approve(ctx, submissionID, adminEmail, []string{saved.ID})
+	}); err != nil {
 		if existing == nil {
 			if errDel := s.templateSvc.DeleteByID(ctx, saved.ID); errDel != nil {
 				s.logger.WarnContext(ctx, "AdminApprove rollback: failed to delete orphaned template",
@@ -411,21 +459,36 @@ func (s *TemplateSubmissionService) AdminReject(
 	ctx context.Context,
 	submissionID, adminEmail, reason string,
 ) *domain.ProviderError {
-	sub, err := s.repo.GetForAdmin(ctx, submissionID)
-	if err != nil {
-		if errors.Is(err, templatesubmission.ErrNotFound) {
-			return s.notFoundErr("AdminReject")
+	var sub *domain.TemplateSubmission
+	var provErr *domain.ProviderError
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		sub, err = s.repo.GetForAdmin(ctx, submissionID)
+		if err != nil {
+			if errors.Is(err, templatesubmission.ErrNotFound) {
+				provErr = s.notFoundErr("AdminReject")
+				return nil
+			}
+			return err
 		}
-		return domain.NewInternalError("template_submission", "AdminReject", err)
-	}
-	if sub.Status != domain.SubmissionStatusPending {
-		return s.wrongStateErr("AdminReject")
-	}
+		if sub.Status != domain.SubmissionStatusPending {
+			provErr = s.wrongStateErr("AdminReject")
+			return nil
+		}
 
-	if err := s.repo.Reject(ctx, submissionID, adminEmail, reason); err != nil {
-		if errors.Is(err, templatesubmission.ErrWrongState) {
-			return s.wrongStateErr("AdminReject")
+		if err := s.repo.Reject(ctx, submissionID, adminEmail, reason); err != nil {
+			if errors.Is(err, templatesubmission.ErrWrongState) {
+				provErr = s.wrongStateErr("AdminReject")
+				return nil
+			}
+			return err
 		}
+		return nil
+	})
+	if provErr != nil {
+		return provErr
+	}
+	if err != nil {
 		return domain.NewInternalError("template_submission", "AdminReject", err)
 	}
 
@@ -461,7 +524,12 @@ func (s *TemplateSubmissionService) NotifyContributorPublished(ctx context.Conte
 	if s.notifSvc == nil {
 		return
 	}
-	sub, err := s.repo.GetForAdmin(ctx, submissionID)
+	var sub *domain.TemplateSubmission
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		sub, err = s.repo.GetForAdmin(ctx, submissionID)
+		return err
+	})
 	if err != nil || sub == nil {
 		s.logger.WarnContext(ctx, "NotifyContributorPublished: submission lookup failed",
 			"submission_id", submissionID, "error", err)
@@ -486,7 +554,12 @@ func (s *TemplateSubmissionService) NotifyContributorsForPublishedTemplate(ctx c
 	if s.notifSvc == nil {
 		return
 	}
-	userIds, err := s.repo.GetApprovedContributorIDsForBankTemplate(ctx, templateID)
+	var userIds []string
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		userIds, err = s.repo.GetApprovedContributorIDsForBankTemplate(ctx, templateID)
+		return err
+	})
 	if err != nil {
 		s.logger.WarnContext(ctx, "NotifyContributorsForPublishedTemplate: querying contributors failed",
 			"template_id", templateID, "error", err)
@@ -509,7 +582,13 @@ func (s *TemplateSubmissionService) NotifyContributorsForPublishedTemplate(ctx c
 
 // ListPending returns pending submissions (no emails loaded) for the admin queue.
 func (s *TemplateSubmissionService) ListPending(ctx context.Context, sort, order string, limit, offset int) ([]domain.TemplateSubmission, int, *domain.ProviderError) {
-	subs, total, err := s.repo.ListPending(ctx, sort, order, limit, offset)
+	var subs []domain.TemplateSubmission
+	var total int
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		subs, total, err = s.repo.ListPending(ctx, sort, order, limit, offset)
+		return err
+	})
 	if err != nil {
 		return nil, 0, domain.NewInternalError("template_submission", "ListPending", err)
 	}
@@ -518,7 +597,12 @@ func (s *TemplateSubmissionService) ListPending(ctx context.Context, sort, order
 
 // GetForAdmin returns a submission by ID with all emails, no user_id check.
 func (s *TemplateSubmissionService) GetForAdmin(ctx context.Context, submissionID string) (*domain.TemplateSubmission, *domain.ProviderError) {
-	sub, err := s.repo.GetForAdmin(ctx, submissionID)
+	var sub *domain.TemplateSubmission
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		sub, err = s.repo.GetForAdmin(ctx, submissionID)
+		return err
+	})
 	if err != nil {
 		if errors.Is(err, templatesubmission.ErrNotFound) {
 			return nil, s.notFoundErr("GetForAdmin")
@@ -536,7 +620,12 @@ func (s *TemplateSubmissionService) TestSubmissionRules(
 	emailIndex int,
 	rules domain.ParsingRules,
 ) (*domain.ExtractedTransaction, *domain.ProviderError) {
-	sub, err := s.repo.GetForAdmin(ctx, submissionID)
+	var sub *domain.TemplateSubmission
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		sub, err = s.repo.GetForAdmin(ctx, submissionID)
+		return err
+	})
 	if err != nil {
 		if errors.Is(err, templatesubmission.ErrNotFound) {
 			return nil, s.notFoundErr("TestSubmissionRules")
@@ -719,7 +808,12 @@ func (s *TemplateSubmissionService) Coverage(ctx context.Context) ([]BankCoverag
 		}
 	}
 
-	inReview, err := s.repo.ListInReview(ctx)
+	var inReview []templatesubmission.InReviewBank
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		inReview, err = s.repo.ListInReview(ctx)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("template_submission", "Coverage", err)
 	}

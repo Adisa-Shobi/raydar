@@ -49,12 +49,28 @@ type alertNotifProvider struct {
 	mu           sync.Mutex
 	sent         int
 	lastInserted *notifrepo.InsertParams
+	inserted     []notifrepo.InsertParams
 }
 
 func (p *alertNotifProvider) sentCount() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.sent
+}
+
+// categoryCount counts only notifications of the given category. ProcessJob
+// also fires an unrelated "new_transactions" summary notification whenever
+// imported > 0 (processjob.go), so raw sentCount conflates the two.
+func (p *alertNotifProvider) categoryCount(category string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, ins := range p.inserted {
+		if ins.Category == category {
+			n++
+		}
+	}
+	return n
 }
 
 func (p *alertNotifProvider) Name() string                                { return "mock" }
@@ -71,6 +87,7 @@ func (p *alertNotifProvider) InsertNotification(_ context.Context, params notifr
 	p.sent++
 	cp := params
 	p.lastInserted = &cp
+	p.inserted = append(p.inserted, cp)
 	return true, "n1", nil
 }
 
@@ -270,14 +287,7 @@ func TestProcessJob_LiveSyncStillAlerts(t *testing.T) {
 		t.Fatalf("ProcessJob: %v", err)
 	}
 
-	// The alert dispatch runs in a detached goroutine (its tx outlives
-	// processOneMessage's own), so poll briefly instead of asserting immediately.
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for prov.sentCount() == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	if got := prov.sentCount(); got != 1 {
+	if got := prov.categoryCount(domain.CategoryLargeTransaction); got != 1 {
 		t.Errorf("expected 1 live large-transaction alert, got %d", got)
 	}
 }

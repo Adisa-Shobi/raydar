@@ -16,7 +16,7 @@ import (
 
 func setupMiddlewareApp(mock *mockAuthProvider) *fiber.App {
 	svc := service.NewAuthService(mock, nilMail(), discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", nil, 0)
+	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", 0)
 	app := fiber.New()
 
 	// Register a protected route for testing
@@ -115,7 +115,7 @@ func TestRequireAuthExpiredToken(t *testing.T) {
 
 func setupAuthOrScopeApp(mock *mockAuthProvider) *fiber.App {
 	svc := service.NewAuthService(mock, nilMail(), discardLogger())
-	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", nil, 0)
+	h := authhandler.NewHandler(svc, discardLogger(), "test-user-id-secret", 0)
 	app := fiber.New()
 	app.Get("/shared", h.RequireAuthOrScope("admin_templates"), func(c *fiber.Ctx) error {
 		user := c.Locals("user").(*domain.AuthUser)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/shobi/raydar-backend/internal/core/database"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/money"
 	"github.com/shobi/raydar-backend/internal/provider/exchangerate"
@@ -112,7 +113,9 @@ func (s *ExchangeRateService) getRate(ctx context.Context, from, to string) *dom
 
 	// Cache miss — refresh from provider and retry.
 	v, err, _ := s.sf.Do("refresh", func() (any, error) {
-		return s.refreshCache(context.WithoutCancel(ctx))
+		// ponytail: WithoutTx — refresh is shared across singleflight callers
+		// and outlives the request tx that happened to trigger it.
+		return s.refreshCache(database.WithoutTx(context.WithoutCancel(ctx)))
 	})
 	if err != nil {
 		s.logger.WarnContext(ctx, "exchange rate cache refresh failed", "error", err)

@@ -88,7 +88,7 @@ func toSeriesResponse(points []domain.BudgetSeriesPoint, decimalPlaces int32) []
 func (h *Handler) Overview(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 
-	pace, provErr := h.service.GetBudgetPace(c.Context(), user.ID)
+	pace, provErr := h.service.GetBudgetPace(c.UserContext(), user.ID)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

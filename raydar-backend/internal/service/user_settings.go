@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 	"github.com/shobi/raydar-backend/internal/repository/user"
 )
 
@@ -19,7 +20,12 @@ func NewUserSettingsService(repo user.Repository, logger *slog.Logger) *UserSett
 }
 
 func (s *UserSettingsService) Get(ctx context.Context, userID string) (*domain.UserSettings, *domain.ProviderError) {
-	settings, err := s.repo.GetSettings(ctx, userID)
+	var settings *domain.UserSettings
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		var err error
+		settings, err = s.repo.GetSettings(ctx, userID)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("user_settings", "Get", err)
 	}
@@ -31,7 +37,9 @@ func (s *UserSettingsService) Get(ctx context.Context, userID string) (*domain.U
 }
 
 func (s *UserSettingsService) CompleteOnboarding(ctx context.Context, userID string) *domain.ProviderError {
-	if err := s.repo.SetOnboardingComplete(ctx, userID, true); err != nil {
+	if err := rls.Do(ctx, func(ctx context.Context) error {
+		return s.repo.SetOnboardingComplete(ctx, userID, true)
+	}); err != nil {
 		return domain.NewInternalError("user_settings", "CompleteOnboarding", err)
 	}
 	return nil
@@ -43,30 +51,35 @@ func (s *UserSettingsService) Update(ctx context.Context, userID string, params 
 		params.CountriesOfBanking = &deduped
 	}
 
-	// When base currency changes without explicit prefs, reset spending limits —
-	// thresholds set in the old currency are meaningless in the new one.
-	// When the caller supplies NotificationPreferences in the same request
-	// (e.g. onboarding), honour them and skip the reset.
-	if params.BaseCurrency != nil && params.NotificationPreferences == nil {
-		current, err := s.repo.GetSettings(ctx, userID)
-		if err != nil {
-			return nil, domain.NewInternalError("user_settings", "Update", err)
+	var settings *domain.UserSettings
+	err := rls.Do(ctx, func(ctx context.Context) error {
+		// When base currency changes without explicit prefs, reset spending limits —
+		// thresholds set in the old currency are meaningless in the new one.
+		// When the caller supplies NotificationPreferences in the same request
+		// (e.g. onboarding), honour them and skip the reset.
+		if params.BaseCurrency != nil && params.NotificationPreferences == nil {
+			current, err := s.repo.GetSettings(ctx, userID)
+			if err != nil {
+				return err
+			}
+			if current != nil && current.BaseCurrency != *params.BaseCurrency {
+				s.logger.Info("base currency changed, resetting spending limits",
+					"user_id", userID,
+					"old", current.BaseCurrency,
+					"new", *params.BaseCurrency,
+				)
+				// Keep the channel matrix; zero the thresholds (meaningless in the
+				// new currency). Zeroed thresholds disable the spending checks.
+				reset := current.NotificationPreferences
+				reset.Thresholds = domain.NotificationThresholds{}
+				params.NotificationPreferences = &reset
+			}
 		}
-		if current != nil && current.BaseCurrency != *params.BaseCurrency {
-			s.logger.Info("base currency changed, resetting spending limits",
-				"user_id", userID,
-				"old", current.BaseCurrency,
-				"new", *params.BaseCurrency,
-			)
-			// Keep the channel matrix; zero the thresholds (meaningless in the
-			// new currency). Zeroed thresholds disable the spending checks.
-			reset := current.NotificationPreferences
-			reset.Thresholds = domain.NotificationThresholds{}
-			params.NotificationPreferences = &reset
-		}
-	}
 
-	settings, err := s.repo.UpdateSettings(ctx, userID, params)
+		var err error
+		settings, err = s.repo.UpdateSettings(ctx, userID, params)
+		return err
+	})
 	if err != nil {
 		return nil, domain.NewInternalError("user_settings", "Update", err)
 	}

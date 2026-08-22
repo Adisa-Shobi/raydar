@@ -128,7 +128,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		limit = 100
 	}
 
-	subs, total, provErr := h.svc.ListPending(c.Context(), sort, order, limit, offset)
+	subs, total, provErr := h.svc.ListPending(c.UserContext(), sort, order, limit, offset)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -144,7 +144,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 }
 
 func (h *Handler) Get(c *fiber.Ctx) error {
-	sub, provErr := h.svc.GetForAdmin(c.Context(), c.Params("id"))
+	sub, provErr := h.svc.GetForAdmin(c.UserContext(), c.Params("id"))
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -161,7 +161,7 @@ func (h *Handler) Test(c *fiber.Ctx) error {
 		emailIndex = *req.EmailIndex
 	}
 
-	extracted, provErr := h.svc.TestSubmissionRules(c.Context(), c.Params("id"), emailIndex, dto.ToRules(req.Rules))
+	extracted, provErr := h.svc.TestSubmissionRules(c.UserContext(), c.Params("id"), emailIndex, dto.ToRules(req.Rules))
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -185,7 +185,7 @@ func (h *Handler) Approve(c *fiber.Ctx) error {
 
 	adminEmail := c.Locals("user").(*domain.AuthUser).Email
 
-	templates, provErr := h.svc.AdminApprove(c.Context(), c.Params("id"), adminEmail, service.AdminApproveInput{
+	templates, provErr := h.svc.AdminApprove(c.UserContext(), c.Params("id"), adminEmail, service.AdminApproveInput{
 		BankEmail:       req.BankEmail,
 		LogoURL:         req.LogoURL,
 		CategoryDefault: req.CategoryDefault,
@@ -214,7 +214,7 @@ func (h *Handler) Reject(c *fiber.Ctx) error {
 
 	adminEmail := c.Locals("user").(*domain.AuthUser).Email
 
-	if provErr := h.svc.AdminReject(c.Context(), c.Params("id"), adminEmail, req.Reason); provErr != nil {
+	if provErr := h.svc.AdminReject(c.UserContext(), c.Params("id"), adminEmail, req.Reason); provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
 	return c.SendStatus(http.StatusNoContent)

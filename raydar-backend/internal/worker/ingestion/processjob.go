@@ -28,7 +28,7 @@ func (s *Service) ProcessJob(ctx context.Context, job Job, opts *domain.ProcessO
 	log := s.logger.With("provider", job.ProviderName, "email", job.EmailAddress)
 
 	var userID string
-	if err := s.runAsAdminIfPool(ctx, func(ctx context.Context) error {
+	if err := s.runAsAdmin(ctx, func(ctx context.Context) error {
 		var lookupErr error
 		userID, lookupErr = s.oauthRepo.FindUserIDByConnectedEmail(ctx, job.EmailAddress)
 		return lookupErr
@@ -281,10 +281,8 @@ func (s *Service) runAsUserIfPool(ctx context.Context, userID string, fn func(co
 	return rls.RunAsUserIfPool(ctx, s.pool, userID, fn)
 }
 
-// runAsAdminIfPool wraps fn in an admin-scoped RLS tx when a pool is
-// configured and ctx doesn't already carry one.
-func (s *Service) runAsAdminIfPool(ctx context.Context, fn func(context.Context) error) error {
-	return rls.RunAsAdminIfPool(ctx, s.pool, fn)
+func (s *Service) runAsAdmin(ctx context.Context, fn func(context.Context) error) error {
+	return rls.RunAsAdmin(ctx, s.pool, fn)
 }
 
 const (
@@ -592,29 +590,11 @@ func (s *Service) processOneMessage(
 		return false, fmt.Errorf("create transaction: %w", createErr)
 	}
 
+	// Runs inside processOneMessage's own tx (outbox pattern: the alert row
+	// commits with the transaction it describes, never after).
 	if txn != nil && s.txnSvc != nil && dispatchAlerts {
-		// Detach the tx — this message's own RunInTx commits when
-		// processOneMessage returns, before these goroutines finish. Each
-		// goroutine reopens its own user-scoped tx so the spending queries pass RLS.
-		bgCtx := database.WithoutTx(context.WithoutCancel(ctx))
-		go func() {
-			if err := s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
-				s.txnSvc.CheckLargeTransaction(c, userID, txn)
-				return nil
-			}); err != nil {
-				log.ErrorContext(bgCtx, "large transaction check failed to open tx",
-					"message_id", txn.EmailMessageID, "error", err)
-			}
-		}()
-		go func() {
-			if err := s.runAsUserIfPool(bgCtx, userID, func(c context.Context) error {
-				s.txnSvc.CheckMonthlySpending(c, userID, txn, false)
-				return nil
-			}); err != nil {
-				log.ErrorContext(bgCtx, "monthly spending check failed to open tx",
-					"message_id", txn.EmailMessageID, "error", err)
-			}
-		}()
+		s.txnSvc.CheckLargeTransaction(ctx, userID, txn)
+		s.txnSvc.CheckMonthlySpending(ctx, userID, txn, false)
 	}
 
 	return true, nil

@@ -8,6 +8,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shobi/raydar-backend/internal/core/database"
+	"github.com/shobi/raydar-backend/internal/middleware/rls"
 )
 
 var ErrInvalidCode = errors.New("invalid or expired code")
@@ -18,36 +21,40 @@ type Store interface {
 }
 
 type pgStore struct {
-	db *pgxpool.Pool
+	pool *pgxpool.Pool
 }
 
-func NewPgStore(db *pgxpool.Pool) Store {
-	return &pgStore{db: db}
+func NewPgStore(pool *pgxpool.Pool) Store {
+	return &pgStore{pool: pool}
 }
 
 func (s *pgStore) Issue(ctx context.Context, userID string, purpose string, expiry time.Duration) (string, error) {
-	_, err := s.db.Exec(ctx, `
-		UPDATE otp_codes SET used_at = now()
-		WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL`, userID, purpose)
-	if err != nil {
-		return "", fmt.Errorf("invalidating old OTP codes: %w", err)
-	}
-
 	code, err := Generate()
 	if err != nil {
 		return "", err
 	}
-
 	hash := Hash(code)
 	expiresAt := time.Now().Add(expiry)
 
-	_, err = s.db.Exec(ctx, `
-		INSERT INTO otp_codes (user_id, purpose, token_hash, expires_at)
-		VALUES ($1, $2, $3, $4)`, userID, purpose, hash, expiresAt)
+	err = rls.RunInTx(ctx, s.pool, "", func(ctx context.Context) error {
+		q := database.From(ctx, s.pool)
+		if _, err := q.Exec(ctx, `
+			UPDATE otp_codes SET used_at = now()
+			WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL`, userID, purpose,
+		); err != nil {
+			return fmt.Errorf("invalidating old OTP codes: %w", err)
+		}
+		if _, err := q.Exec(ctx, `
+			INSERT INTO otp_codes (user_id, purpose, token_hash, expires_at)
+			VALUES ($1, $2, $3, $4)`, userID, purpose, hash, expiresAt,
+		); err != nil {
+			return fmt.Errorf("inserting OTP code: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return "", fmt.Errorf("inserting OTP code: %w", err)
+		return "", err
 	}
-
 	return code, nil
 }
 
@@ -56,24 +63,26 @@ func (s *pgStore) Consume(ctx context.Context, userID string, code string, purpo
 
 	var matched bool
 	var expired bool
-	err := s.db.QueryRow(ctx, `
-		UPDATE otp_codes
-		SET attempts = attempts + 1,
-		    used_at = CASE
-		        WHEN token_hash = $3 THEN now()
-		        WHEN attempts + 1 >= $4 THEN now()
-		        ELSE used_at
-		    END
-		WHERE id = (
-		    SELECT id FROM otp_codes
-		    WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL
-		    ORDER BY created_at DESC
-		    LIMIT 1
-		    FOR UPDATE
-		)
-		RETURNING (token_hash = $3), (expires_at < now())`,
-		userID, purpose, hash, MaxAttempts,
-	).Scan(&matched, &expired)
+	err := rls.RunInTx(ctx, s.pool, "", func(ctx context.Context) error {
+		return database.From(ctx, s.pool).QueryRow(ctx, `
+			UPDATE otp_codes
+			SET attempts = attempts + 1,
+			    used_at = CASE
+			        WHEN token_hash = $3 THEN now()
+			        WHEN attempts + 1 >= $4 THEN now()
+			        ELSE used_at
+			    END
+			WHERE id = (
+			    SELECT id FROM otp_codes
+			    WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL
+			    ORDER BY created_at DESC
+			    LIMIT 1
+			    FOR UPDATE
+			)
+			RETURNING (token_hash = $3), (expires_at < now())`,
+			userID, purpose, hash, MaxAttempts,
+		).Scan(&matched, &expired)
+	})
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

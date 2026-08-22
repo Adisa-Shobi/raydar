@@ -100,7 +100,7 @@ func toOverviewResponse(o *domain.DashboardOverview) overviewResponse {
 func (h *Handler) Overview(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 
-	overview, provErr := h.service.GetDashboardOverview(c.Context(), user.ID)
+	overview, provErr := h.service.GetDashboardOverview(c.UserContext(), user.ID)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

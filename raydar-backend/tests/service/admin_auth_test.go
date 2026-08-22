@@ -53,7 +53,7 @@ func newAdminAuthSvc(verifier *mockIDTokenVerifier, issuer *mockTokenIssuer, all
 	for _, e := range allowed {
 		m[e] = struct{}{}
 	}
-	return service.NewAdminAuthService(verifier, issuer, &mockAllowlist{allowed: m}, slog.New(slog.DiscardHandler))
+	return service.NewAdminAuthService(verifier, issuer, &mockAllowlist{allowed: m}, nil, slog.New(slog.DiscardHandler))
 }
 
 // --- Tests ---
@@ -167,6 +167,7 @@ func TestAdminAuthService_AllowlistError_ReturnsInternalError(t *testing.T) {
 	issuer := &mockTokenIssuer{}
 	svc := service.NewAdminAuthService(verifier, issuer,
 		&mockAllowlist{err: errors.New("db connection lost")},
+		nil,
 		slog.New(slog.DiscardHandler),
 	)
 

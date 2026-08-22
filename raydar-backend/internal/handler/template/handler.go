@@ -83,7 +83,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 
 	regionCode := c.Query("region")
 
-	items, hasMore, provErr := h.service.List(c.Context(), regionCode, pp.Cursor, pp.Limit, true)
+	items, hasMore, provErr := h.service.List(c.UserContext(), regionCode, pp.Cursor, pp.Limit, true)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -110,7 +110,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 }
 
 func (h *Handler) ListRegions(c *fiber.Ctx) error {
-	regions, provErr := h.service.ListRegions(c.Context())
+	regions, provErr := h.service.ListRegions(c.UserContext())
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -126,7 +126,7 @@ func (h *Handler) ListRegions(c *fiber.Ctx) error {
 func (h *Handler) Get(c *fiber.Ctx) error {
 	id := c.Params("id")
 
-	t, provErr := h.service.Get(c.Context(), id)
+	t, provErr := h.service.Get(c.UserContext(), id)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}

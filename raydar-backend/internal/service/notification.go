@@ -60,12 +60,13 @@ func NewNotificationService(
 	}
 }
 
-// Dispatch records a notification and queues its enabled channels. Writes run in
-// their own isolated transaction so a notification fault cannot roll back the
-// caller's ingestion transaction. Returns an error only if the outbox write fails
-// (callers that want River-backed retry should propagate it; others may discard).
+// Dispatch records a notification and queues its enabled channels. The outbox
+// write joins the caller's existing RLS transaction when there is one, so a
+// notification can never be sent for a change that later rolls back — which
+// also means a failed outbox write aborts that transaction; a caller sharing
+// one must propagate this error, not swallow it.
 func (s *NotificationService) Dispatch(ctx context.Context, p domain.DispatchParams) error {
-	err := s.inIsolatedTx(ctx, p.UserID, func(ctx context.Context) error {
+	err := s.userTx(ctx, p.UserID, func(ctx context.Context) error {
 		inserted, notifID, err := s.repo.InsertNotification(ctx, notifrepo.InsertParams{
 			UserID:   p.UserID,
 			Category: p.Category,
@@ -85,9 +86,10 @@ func (s *NotificationService) Dispatch(ctx context.Context, p domain.DispatchPar
 		// No in_app delivery row — the notifications row is the in-app delivery.
 		// Email is gated on a configured mailer so an enabled-but-unsendable
 		// channel records skipped_by_pref instead of churning the DLQ.
-		s.queueChannel(ctx, notifID, domain.ChannelPush, channels.Push, p.DeliverAt)
-		s.queueChannel(ctx, notifID, domain.ChannelEmail, channels.Email && s.mailer != nil, p.DeliverAt)
-		return nil
+		if err := s.queueChannel(ctx, notifID, domain.ChannelPush, channels.Push, p.DeliverAt); err != nil {
+			return err
+		}
+		return s.queueChannel(ctx, notifID, domain.ChannelEmail, channels.Email && s.mailer != nil, p.DeliverAt)
 	})
 	if err != nil {
 		s.logger.WarnContext(ctx, "notification dispatch failed",
@@ -97,7 +99,7 @@ func (s *NotificationService) Dispatch(ctx context.Context, p domain.DispatchPar
 	return nil
 }
 
-func (s *NotificationService) queueChannel(ctx context.Context, notifID, channel string, enabled bool, deliverAt *time.Time) {
+func (s *NotificationService) queueChannel(ctx context.Context, notifID, channel string, enabled bool, deliverAt *time.Time) error {
 	status := notifrepo.StatusSkippedByPref
 	if enabled {
 		status = notifrepo.StatusQueued
@@ -107,16 +109,11 @@ func (s *NotificationService) queueChannel(ctx context.Context, notifID, channel
 	if enabled {
 		at = deliverAt
 	}
-	if err := s.repo.InsertDelivery(ctx, notifID, channel, status, at); err != nil {
-		s.logger.WarnContext(ctx, "failed to insert delivery row",
-			"notification_id", notifID, "channel", channel, "error", err)
-	}
+	return s.repo.InsertDelivery(ctx, notifID, channel, status, at)
 }
 
-// resolveChannels picks channels from the user's prefs. Critical categories
-// bypass prefs; a prefs lookup failure degrades to in_app-only (the row itself).
-// Only Push/Email are acted on (queueChannel) — the in_app channel is always
-// delivered via the notifications row itself, so ChannelPrefs.InApp is not gated.
+// resolveChannels picks channels from the user's prefs; critical categories
+// bypass prefs, a lookup failure degrades to in_app-only.
 func (s *NotificationService) resolveChannels(ctx context.Context, p domain.DispatchParams) domain.ChannelPrefs {
 	if domain.CategoryBypassesPrefs(p.Category) {
 		return domain.ChannelPrefs{Push: true, Email: true, InApp: true}
@@ -130,16 +127,9 @@ func (s *NotificationService) resolveChannels(ctx context.Context, p domain.Disp
 	return settings.NotificationPreferences.ChannelsFor(p.Category)
 }
 
-// inIsolatedTx runs fn in its own user-scoped tx. Unlike rls.RunAsUserIfPool it
-// always opens a fresh tx even when the caller already holds one (Dispatch runs
-// nested inside the spending-check tx), so a best-effort notification write can
-// neither abort the caller's tx nor be lost if that tx rolls back. With a nil
-// pool (unit tests) fn runs directly on ctx.
-func (s *NotificationService) inIsolatedTx(ctx context.Context, userID string, fn func(context.Context) error) error {
-	if s.pool == nil {
-		return fn(ctx)
-	}
-	return rls.RunInTx(ctx, s.pool, userID, fn)
+// userTx joins the caller's ambient RLS tx if there is one, else opens a fresh one.
+func (s *NotificationService) userTx(ctx context.Context, userID string, fn func(context.Context) error) error {
+	return rls.RunAsUserIfPool(ctx, s.pool, userID, fn)
 }
 
 // --- Worker-facing (outbox drain; runs admin-scoped for cross-user sends) ---
@@ -147,7 +137,7 @@ func (s *NotificationService) inIsolatedTx(ctx context.Context, userID string, f
 // ClaimDueDeliveries leases due push/email delivery rows for the worker.
 func (s *NotificationService) ClaimDueDeliveries(ctx context.Context, limit int, lease time.Duration) ([]notifrepo.DueDelivery, error) {
 	var out []notifrepo.DueDelivery
-	err := rls.RunAsAdminIfPool(ctx, s.pool, func(ctx context.Context) error {
+	err := rls.RunAsAdmin(ctx, s.pool, func(ctx context.Context) error {
 		ds, err := s.repo.ClaimDueDeliveries(ctx, limit, lease)
 		out = ds
 		return err
@@ -160,7 +150,7 @@ func (s *NotificationService) ClaimDueDeliveries(ctx context.Context, limit int,
 // re-synced. Runs under admin context so RLS does not filter across users.
 func (s *NotificationService) CancelCategoryDeliveries(ctx context.Context, userID, category string) (int, error) {
 	var n int
-	err := rls.RunAsAdminIfPool(ctx, s.pool, func(ctx context.Context) error {
+	err := rls.RunAsAdmin(ctx, s.pool, func(ctx context.Context) error {
 		cancelled, err := s.repo.CancelDeliveries(ctx, userID, category)
 		n = cancelled
 		return err
@@ -299,7 +289,7 @@ func (s *NotificationService) getSenderForCategory(category string) string {
 }
 
 func (s *NotificationService) markSent(ctx context.Context, deliveryID, provider, receiptID string) error {
-	return rls.RunAsAdminIfPool(ctx, s.pool, func(ctx context.Context) error {
+	return rls.RunAsAdmin(ctx, s.pool, func(ctx context.Context) error {
 		return s.repo.MarkSent(ctx, deliveryID, provider, receiptID)
 	})
 }
@@ -324,7 +314,7 @@ func (s *NotificationService) FailDelivery(ctx context.Context, d notifrepo.DueD
 			"delivery_id", d.ID, "channel", d.Channel, "retries", retry,
 			"retryable", !nonRetryable, "error", cause)
 	}
-	err := rls.RunAsAdminIfPool(ctx, s.pool, func(ctx context.Context) error {
+	err := rls.RunAsAdmin(ctx, s.pool, func(ctx context.Context) error {
 		return s.repo.MarkFailed(ctx, d.ID, retry, next, cause.Error())
 	})
 	if err != nil {
@@ -333,10 +323,15 @@ func (s *NotificationService) FailDelivery(ctx context.Context, d notifrepo.DueD
 	}
 }
 
-// --- Inbox reads (run in the request's user-scoped RLS tx) ---
+// --- Inbox reads (open their own user-scoped RLS tx via userTx) ---
 
 func (s *NotificationService) List(ctx context.Context, userID, cursor string, limit int) ([]notifrepo.Item, bool, error) {
-	items, err := s.repo.List(ctx, userID, cursor, limit)
+	var items []notifrepo.Item
+	err := s.userTx(ctx, userID, func(ctx context.Context) error {
+		var err error
+		items, err = s.repo.List(ctx, userID, cursor, limit)
+		return err
+	})
 	if err != nil {
 		return nil, false, err
 	}
@@ -348,22 +343,40 @@ func (s *NotificationService) List(ctx context.Context, userID, cursor string, l
 }
 
 func (s *NotificationService) UnreadCount(ctx context.Context, userID string) (int, error) {
-	return s.repo.UnreadCount(ctx, userID)
+	var n int
+	err := s.userTx(ctx, userID, func(ctx context.Context) error {
+		var err error
+		n, err = s.repo.UnreadCount(ctx, userID)
+		return err
+	})
+	return n, err
 }
 
 // LastNotifiedAt returns when userID was last sent a notification in category, or nil if never.
 func (s *NotificationService) LastNotifiedAt(ctx context.Context, userID, category string) (*time.Time, error) {
-	return s.repo.LastNotifiedAt(ctx, userID, category)
+	var t *time.Time
+	err := s.userTx(ctx, userID, func(ctx context.Context) error {
+		var err error
+		t, err = s.repo.LastNotifiedAt(ctx, userID, category)
+		return err
+	})
+	return t, err
 }
 
 func (s *NotificationService) MarkRead(ctx context.Context, userID, id string) error {
-	return s.repo.MarkRead(ctx, userID, id)
+	return s.userTx(ctx, userID, func(ctx context.Context) error {
+		return s.repo.MarkRead(ctx, userID, id)
+	})
 }
 
 func (s *NotificationService) MarkAllRead(ctx context.Context, userID string) error {
-	return s.repo.MarkAllRead(ctx, userID)
+	return s.userTx(ctx, userID, func(ctx context.Context) error {
+		return s.repo.MarkAllRead(ctx, userID)
+	})
 }
 
 func (s *NotificationService) Archive(ctx context.Context, userID, id string) error {
-	return s.repo.Archive(ctx, userID, id)
+	return s.userTx(ctx, userID, func(ctx context.Context) error {
+		return s.repo.Archive(ctx, userID, id)
+	})
 }

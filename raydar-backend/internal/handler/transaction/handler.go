@@ -101,7 +101,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: err.Error()}})
 	}
 
-	items, hasMore, provErr := h.service.List(c.Context(), user.ID, pp.Cursor, pp.Limit, filters)
+	items, hasMore, provErr := h.service.List(c.UserContext(), user.ID, pp.Cursor, pp.Limit, filters)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -148,7 +148,7 @@ func (h *Handler) Search(c *fiber.Ctx) error {
 	}
 	filters.Query = q
 
-	items, hasMore, provErr := h.service.List(c.Context(), user.ID, pp.Cursor, pp.Limit, filters)
+	items, hasMore, provErr := h.service.List(c.UserContext(), user.ID, pp.Cursor, pp.Limit, filters)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -178,7 +178,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	user := c.Locals("user").(*domain.AuthUser)
 	id := c.Params("id")
 
-	txn, provErr := h.service.Get(c.Context(), user.ID, id)
+	txn, provErr := h.service.Get(c.UserContext(), user.ID, id)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -220,7 +220,7 @@ func (h *Handler) Review(c *fiber.Ctx) error {
 		CorrectedMerchant: req.CorrectedMerchant,
 	}
 
-	txn, provErr := h.service.Review(c.Context(), user.ID, id, params)
+	txn, provErr := h.service.Review(c.UserContext(), user.ID, id, params)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
@@ -238,7 +238,7 @@ func (h *Handler) ListTransactionReview(c *fiber.Ctx) error {
 		})
 	}
 
-	items, hasMore, total, provErr := h.service.ListTransactionReview(c.Context(), user.ID, pp.Cursor, pp.Limit)
+	items, hasMore, total, provErr := h.service.ListTransactionReview(c.UserContext(), user.ID, pp.Cursor, pp.Limit)
 	if provErr != nil {
 		return httputil.WriteProviderError(c, provErr)
 	}
