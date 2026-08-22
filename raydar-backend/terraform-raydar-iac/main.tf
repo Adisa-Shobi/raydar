@@ -139,3 +139,23 @@ resource "cloudflare_ruleset" "origin_auth" {
     }
   }
 }
+
+# --- DATABASE ---
+resource "random_password" "raydar_api_db_password" {
+  length  = 32
+  special = false
+}
+
+# raydar_api already exists (migration 000023); terraform import postgresql_role.raydar_api raydar_api before first apply.
+resource "postgresql_role" "raydar_api" {
+  name     = "raydar_api"
+  login    = true
+  password = random_password.raydar_api_db_password.result
+}
+
+resource "doppler_secret" "database_url" {
+  project = var.doppler_project
+  config  = var.doppler_config
+  name    = "DATABASE_URL"
+  value   = "postgresql://raydar_api.${var.supabase_project_ref}:${random_password.raydar_api_db_password.result}@${var.supabase_pooler_host}:5432/postgres?sslmode=require"
+}
