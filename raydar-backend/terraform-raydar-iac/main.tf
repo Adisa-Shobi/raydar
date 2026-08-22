@@ -154,6 +154,9 @@ resource "postgresql_role" "raydar_api" {
 }
 
 resource "doppler_secret" "database_url" {
+  # Force ordering -- avoids publishing a password the role rotation may not have applied yet.
+  depends_on = [postgresql_role.raydar_api]
+
   project = var.doppler_project
   config  = var.doppler_config
   name    = "DATABASE_URL"
