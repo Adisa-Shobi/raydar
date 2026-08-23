@@ -6,6 +6,7 @@ abstract final class BackendErrorCode {
   static const accountPendingDeletion = 'ACCOUNT_PENDING_DELETION';
   static const otpInvalid = 'OTP_INVALID';
   static const rateLimited = 'RATE_LIMITED';
+  static const conflict = 'CONFLICT';
 }
 
 class ApiException implements Exception {
@@ -13,11 +14,16 @@ class ApiException implements Exception {
     required this.code,
     required this.message,
     this.details = const [],
+    this.retryAfter,
   });
 
   final String code;
   final String message;
   final List<String> details;
+
+  /// Parsed from a 429's `Retry-After` header (seconds form only — the
+  /// backend never sends the HTTP-date form).
+  final Duration? retryAfter;
 
   factory ApiException.fromDioError(DioException error) {
     final response = error.response;
@@ -79,8 +85,19 @@ class ApiException implements Exception {
         code: code,
       ),
       >= 500 => ServerException(message: message, details: details),
+      429 => ApiException(
+        code: code,
+        message: message,
+        details: details,
+        retryAfter: _parseRetryAfter(response.headers.value('retry-after')),
+      ),
       _ => ApiException(code: code, message: message, details: details),
     };
+  }
+
+  static Duration? _parseRetryAfter(String? header) {
+    final seconds = int.tryParse(header ?? '');
+    return seconds == null ? null : Duration(seconds: seconds);
   }
 
   @override

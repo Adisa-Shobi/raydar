@@ -427,13 +427,18 @@ func New(deps Deps) (*Server, error) {
 			jobPipeline := job.NewPipeline(asynqClient, jobStatusStore)
 			scanSvc := service.NewScanService(jobPipeline)
 
-			scanRLFactory := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger)
-			scanRL := scanRLFactory.Build("scan", deps.Config.RateLimit.ScanLimit, deps.Config.RateLimit.ScanWindow,
+			rlFactory := ratelimit.NewFactory(ratelimit.NewRedisStore(deps.RDB), deps.Logger)
+			scanRL := rlFactory.Build("scan", deps.Config.RateLimit.ScanLimit, deps.Config.RateLimit.ScanWindow,
+				func(c *fiber.Ctx) string { return c.Locals("user").(*domain.AuthUser).ID },
+				true,
+			)
+			// Own budget so discovery can't exhaust the post-add scan's limit.
+			discoveryRL := rlFactory.Build("discovery", deps.Config.RateLimit.DiscoveryLimit, deps.Config.RateLimit.DiscoveryWindow,
 				func(c *fiber.Ctx) string { return c.Locals("user").(*domain.AuthUser).ID },
 				true,
 			)
 			scanHandler.NewHandler(scanSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth(), scanRL)
-			onboardingHandler.NewHandler(scanSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth(), scanRL)
+			onboardingHandler.NewHandler(scanSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth(), discoveryRL)
 			jobHandler.NewHandler(jobStatusStore, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
 		}
 	}
