@@ -27,4 +27,11 @@ class SenderCandidate {
       templateId: json['template_id'] as String?,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'display_name': displayName,
+    'email': email,
+    'count': count,
+    'template_id': templateId,
+  };
 }

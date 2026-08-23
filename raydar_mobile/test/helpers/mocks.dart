@@ -19,6 +19,7 @@ import 'package:raydar_mobile/features/lock/cubit/lock_state.dart';
 import 'package:raydar_mobile/features/lock/data/lock_repository.dart';
 import 'package:raydar_mobile/features/lock/services/biometric_service.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
+import 'package:raydar_mobile/features/senders/data/discovery_cache_store.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
 import 'package:raydar_mobile/features/budget/data/budget_repository.dart';
@@ -51,6 +52,8 @@ class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 class MockGoogleSignInAccount extends Mock implements GoogleSignInAccount {}
 
 class MockSenderRepository extends Mock implements SenderRepository {}
+
+class MockDiscoveryCacheStore extends Mock implements DiscoveryCacheStore {}
 
 class MockAccountRepository extends Mock implements AccountRepository {}
 
