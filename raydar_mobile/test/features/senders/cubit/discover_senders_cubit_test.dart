@@ -229,6 +229,45 @@ void main() {
       });
 
       test(
+        'a slow constructor-time filter never clobbers fresh discovery results',
+        () async {
+          const third = SenderCandidate(
+            displayName: 'Equity',
+            email: 'alerts@equitybank.co.ke',
+            count: 12,
+          );
+          // Cache holds a stale candidate; discovery returns a different set.
+          when(() => cacheStore.getCandidates()).thenReturn([_covered]);
+          stubDiscoveryCompletes([_uncovered, third]);
+          // Resolves only after discovery has already emitted.
+          when(() => senderRepository.fetchSenders()).thenAnswer((_) async {
+            await Future<void>.delayed(const Duration(milliseconds: 60));
+            return [
+              Sender(
+                id: 's1',
+                userId: 'user',
+                providerName: third.displayName,
+                emailProvider: 'gmail',
+                emailPattern: third.email,
+                isActive: true,
+                createdAt: DateTime(2025, 1, 1),
+                updatedAt: DateTime(2025, 1, 1),
+              ),
+            ];
+          });
+
+          final cubit = buildCubit();
+          addTearDown(cubit.close);
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+
+          // Fresh list minus the already-configured one, not the stale cache.
+          expect(cubit.state.candidates.map((c) => c.email), [
+            _uncovered.email,
+          ]);
+        },
+      );
+
+      test(
         'leaves cached candidates unfiltered when fetchSenders throws',
         () async {
           when(() => cacheStore.getCandidates()).thenReturn([_covered]);
