@@ -46,3 +46,23 @@ func (s *ScanService) EnqueueScan(ctx context.Context, userID string, lookbackDa
 
 	return s.pipeline.Dispatch(ctx, spec)
 }
+
+// EnqueueDiscovery triggers sender discovery: sampling a newly connected
+// inbox's From headers to rank candidate senders by frequency, for the
+// onboarding checklist. Unique is short since this only ever runs once per
+// onboarding attempt — a re-tap should just return the in-flight job.
+func (s *ScanService) EnqueueDiscovery(ctx context.Context, userID string, lookbackDays int) (string, error) {
+	spec := job.JobSpec{
+		Type:       job.TypeSenderDiscovery,
+		UserID:     userID,
+		Queue:      job.QueueDefault,
+		MaxRetries: 2,
+		Unique:     10 * time.Minute,
+		Metadata: map[string]any{
+			"user_id":       userID,
+			"lookback_days": lookbackDays,
+		},
+	}
+
+	return s.pipeline.Dispatch(ctx, spec)
+}

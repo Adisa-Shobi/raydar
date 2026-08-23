@@ -13,8 +13,8 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/core/access"
-	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/core/crypto"
+	"github.com/shobi/raydar-backend/internal/core/featureflags"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider"
 	"github.com/shobi/raydar-backend/internal/provider/email"
@@ -69,6 +69,22 @@ func (r *mockSenderRepo) BulkCreate(_ context.Context, _ string, _ []senderrepo.
 }
 func (r *mockSenderRepo) CreateWithTemplate(_ context.Context, _, _, _, _, _ string, _ int) (*domain.SenderConfiguration, error) {
 	return nil, nil
+}
+func (r *mockSenderRepo) CountActive(_ context.Context, _ string) (int, error) {
+	count := 0
+	for _, c := range r.configs {
+		if c.IsActive {
+			count++
+		}
+	}
+	return count, nil
+}
+func (r *mockSenderRepo) CountExisting(_ context.Context, _ string, _ []string) (int, error) {
+	return 0, nil
+}
+
+func (r *mockSenderRepo) LockUser(_ context.Context, _ string) error {
+	return nil
 }
 
 var _ senderrepo.Repository = (*mockSenderRepo)(nil)
@@ -196,6 +212,9 @@ func (r *mockTemplateRepo) FindByID(_ context.Context, id string) (*domain.Parsi
 	if t, ok := r.templates[id]; ok {
 		return t, nil
 	}
+	return nil, nil
+}
+func (r *mockTemplateRepo) FindCurrentIDsByBankEmails(_ context.Context, _ []string) (map[string]string, error) {
 	return nil, nil
 }
 func (r *mockTemplateRepo) FindByBankEmail(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
@@ -410,6 +429,83 @@ func TestProcessJob_NoLastSync_DefaultsToToday(t *testing.T) {
 	expected := fmt.Sprintf("after:%d", startOfToday)
 	if !strings.Contains(emailProv.CapturedQuery(), expected) {
 		t.Errorf("query %q does not contain %q", emailProv.CapturedQuery(), expected)
+	}
+}
+
+func TestProcessJob_MixedSendersSplitIntoTwoQueries(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &emailprov.Fake{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	templateID := "tmpl-1"
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc,
+		oauthRepo, &mockSenderRepo{configs: []domain.SenderConfiguration{
+			{EmailPattern: "bank@example.com", TemplateID: &templateID},
+			{EmailPattern: "wallet@example.com"},
+		}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob returned unexpected error: %v", err)
+	}
+
+	queries := emailProv.CapturedQueries()
+	if len(queries) != 2 {
+		t.Fatalf("expected 2 queries for a mixed sender set, got %d: %q", len(queries), queries)
+	}
+	if !anyQueryContains(queries, "from:bank@example.com") {
+		t.Errorf("no query for the template-backed sender: %q", queries)
+	}
+	if anyQueryContains(queries, "bank@example.com -category:promotions") {
+		t.Errorf("template-backed sender must not be promo-excluded: %q", queries)
+	}
+	if !anyQueryContains(queries, "from:wallet@example.com -category:promotions") {
+		t.Errorf("no promo-excluded query for the AI-path sender: %q", queries)
+	}
+}
+
+func TestProcessJob_TemplateOnlySendersProduceOneQuery(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &emailprov.Fake{}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	templateID := "tmpl-1"
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc,
+		oauthRepo, &mockSenderRepo{configs: []domain.SenderConfiguration{
+			{EmailPattern: "bank@example.com", TemplateID: &templateID},
+		}},
+		&mockTransactionRepo{},
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob returned unexpected error: %v", err)
+	}
+
+	queries := emailProv.CapturedQueries()
+	if len(queries) != 1 {
+		t.Fatalf("expected 1 query for an all-template sender set, got %d: %q", len(queries), queries)
+	}
+	if strings.Contains(queries[0], "-category:promotions") {
+		t.Errorf("template-only query must be byte-identical to pre-change behavior, got %q", queries[0])
 	}
 }
 
@@ -1691,6 +1787,136 @@ func TestProcessJob_TransientAIFailure_CapsRetriesThenAdvances(t *testing.T) {
 	}
 	if len(oauthRepo.lastSyncToUpdates) != 1 {
 		t.Fatalf("attempt 4: expected last_sync to advance once the poison message is given up on, got %d updates", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
+func TestProcessJob_BulkMail_AIPath_SkipsAndRecordsFailure(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	emailProv := &emailprov.Fake{
+		Messages: []domain.EmailMessage{{MessageID: "msg-1", From: "promo@example.com"}},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			return &domain.EmailMessage{
+				MessageID:  id,
+				From:       "promo@example.com",
+				Subject:    "You've been approved for a ₦20bn commercial paper",
+				Body:       "Make payment of $500 to invest today",
+				ReceivedAt: time.Now(),
+				BulkReason: "list-id",
+			}, nil
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	senderRepo := &mockSenderRepo{
+		configs: []domain.SenderConfiguration{{
+			ID:           "sc-1",
+			EmailPattern: "promo@example.com",
+			TemplateID:   nil,
+		}},
+	}
+	failureRepo := &fakeFailureRepo{}
+	extProv := &extractorprov.Fake{
+		ExtractStructuredFn: func(_ context.Context, _ string, _ map[string]interface{}, _ map[string][]string) (*domain.StructuredExtraction, *domain.ProviderError) {
+			t.Fatal("ExtractStructured must not be called for a bulk-mail-gated message")
+			return nil, nil
+		},
+	}
+	txnParser := service.NewTransactionParser(extProv, nil, nil, discardLogger(), nil)
+	gate := access.NewAccessGate(nil, "", nil, discardLogger())
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo, senderRepo, &mockTransactionRepo{},
+		failureRepo, &mockQueue{}, &mockDirtyFlagger{}, "immediate", nil, nil, discardLogger(),
+	).WithAI(gate, txnParser)
+
+	job := ingestion.Job{ProviderName: "gmail", EmailAddress: "user@test.com"}
+	if err := svc.ProcessJob(context.Background(), job, nil); err != nil {
+		t.Fatalf("expected job to succeed (gate skip is not an error), got %v", err)
+	}
+
+	if len(failureRepo.inserted) != 1 {
+		t.Fatalf("expected 1 recorded failure, got %d", len(failureRepo.inserted))
+	}
+	f := failureRepo.inserted[0]
+	if f.ErrorType != "bulk_mail" {
+		t.Errorf("error_type = %q, want bulk_mail", f.ErrorType)
+	}
+	if !strings.Contains(f.ErrorMessage, "list-id") {
+		t.Errorf("error_message = %q, want it to contain the bulk reason", f.ErrorMessage)
+	}
+	if f.TemplateID != nil {
+		t.Errorf("template_id = %v, want nil (AI path)", f.TemplateID)
+	}
+
+	if len(oauthRepo.lastSyncToUpdates) != 1 {
+		t.Errorf("expected last_sync to advance once (gated skip still succeeds the job), got %d updates", len(oauthRepo.lastSyncToUpdates))
+	}
+}
+
+func TestProcessJob_BulkMail_TemplatePath_StillParses(t *testing.T) {
+	oauthRepo := &processJobOAuthRepo{lastSync: nil}
+	oauthSvc := newOAuthSvc(t, oauthRepo)
+
+	tplID := "tpl-mpesa-001"
+	tplRepo := &mockTemplateRepo{
+		templates: map[string]*domain.ParsingTemplate{
+			tplID: {
+				ID:           tplID,
+				ProviderName: "M-PESA",
+				BankEmail:    "mpesa@safaricom.co.ke",
+				Version:      1,
+				IsCurrent:    true,
+				ParsingRules: mpesaParsingRules(t),
+			},
+		},
+	}
+	tplSvc := service.NewTemplateService(tplRepo, slog.New(slog.DiscardHandler))
+
+	msgBody := "Ksh1,234.56 sent to JOHN DOE on 5/3/26 at 10:00 AM."
+	emailProv := &emailprov.Fake{
+		Messages: []domain.EmailMessage{{MessageID: "msg-1", From: "M-PESA <mpesa@safaricom.co.ke>"}},
+		GetMessageFn: func(id string) (*domain.EmailMessage, *domain.ProviderError) {
+			return &domain.EmailMessage{
+				MessageID:  id,
+				From:       "M-PESA <mpesa@safaricom.co.ke>",
+				Subject:    "M-PESA Transaction",
+				Body:       msgBody,
+				ReceivedAt: time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC),
+				BulkReason: "list-id",
+			}, nil
+		},
+	}
+	emailReg := provider.NewRegistry[email.EmailProvider]()
+	_ = emailReg.Register("gmail", emailProv)
+
+	txnRepo := &mockTransactionRepo{}
+	senderRepo := &mockSenderRepo{
+		configs: []domain.SenderConfiguration{{
+			ID:           "sc-1",
+			EmailPattern: "mpesa@safaricom.co.ke",
+			TemplateID:   &tplID,
+		}},
+	}
+
+	svc := ingestion.NewService(
+		nil, // pool — tests skip the RLS tx
+		emailReg, oauthSvc, oauthRepo, senderRepo, txnRepo,
+		nil, &mockQueue{}, &mockDirtyFlagger{}, "immediate", tplSvc, nil, discardLogger(),
+	)
+
+	if err := svc.ProcessJob(context.Background(), ingestion.Job{
+		ProviderName: "gmail",
+		EmailAddress: "user@test.com",
+	}, nil); err != nil {
+		t.Fatalf("ProcessJob error: %v", err)
+	}
+
+	if len(txnRepo.created) != 1 {
+		t.Fatalf("expected 1 transaction created despite bulk-mail header on template path, got %d", len(txnRepo.created))
 	}
 }
 

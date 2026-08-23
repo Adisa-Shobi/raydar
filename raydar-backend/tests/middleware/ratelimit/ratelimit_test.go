@@ -400,3 +400,37 @@ func TestRejectionMatchesErrorResponseFormat(t *testing.T) {
 		t.Errorf("body = %+v, want code RATE_LIMITED message 'rate limit exceeded'", er)
 	}
 }
+
+// Mirrors the scan/discovery split in server.go: two Factory.Build limiters
+// for the same user must draw from separate buckets, so exhausting one
+// doesn't block the other.
+func TestFactoryBuild_DifferentGroupsHaveIndependentBuckets(t *testing.T) {
+	store := ratelimit.NewMemoryStore()
+	factory := ratelimit.NewFactory(store, discardLogger())
+	sameUser := func(c *fiber.Ctx) string { return "user-1" }
+
+	scanRL := factory.Build("scan", 1, time.Minute, sameUser, false)
+	discoveryRL := factory.Build("discovery", 1, time.Minute, sameUser, false)
+
+	app := fiber.New()
+	app.Get("/scan", scanRL, func(c *fiber.Ctx) error { return c.SendString("ok") })
+	app.Get("/discover", discoveryRL, func(c *fiber.Ctx) error { return c.SendString("ok") })
+
+	resp := doGet(app, "/scan")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("first scan request: status = %d, want 200", resp.StatusCode)
+	}
+	closeBody(t, resp)
+
+	resp = doGet(app, "/scan")
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("second scan request: status = %d, want 429 (limit exhausted)", resp.StatusCode)
+	}
+	closeBody(t, resp)
+
+	resp = doGet(app, "/discover")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("discovery request: status = %d, want 200 (separate bucket from scan)", resp.StatusCode)
+	}
+	closeBody(t, resp)
+}

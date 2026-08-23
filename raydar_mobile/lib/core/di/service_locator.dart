@@ -29,6 +29,7 @@ import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
 import 'package:raydar_mobile/features/auth/data/social_auth_service.dart';
 import 'package:raydar_mobile/features/budget/data/budget_repository.dart';
 import 'package:raydar_mobile/features/onboarding/data/onboarding_repository.dart';
+import 'package:raydar_mobile/features/senders/data/discovery_cache_store.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
 import 'package:raydar_mobile/features/senders/data/template_submission_repository.dart';
 import 'package:raydar_mobile/features/dashboard/data/dashboard_repository.dart';
@@ -154,6 +155,9 @@ Future<void> setupDependencies() async {
     () => JobPoller(repository: sl<JobRepository>()),
   );
 
+  sl.registerLazySingleton<DiscoveryCacheStore>(
+    () => DiscoveryCacheStore(sl<SharedPreferences>()),
+  );
   sl.registerLazySingleton<SenderRepository>(
     () => SenderRepository(dio: sl<DioClient>().dio),
   );
@@ -274,6 +278,11 @@ Future<void> setupDependencies() async {
       await sl<NotificationReminderStore>().clear();
     } catch (err, stack) {
       AppLogger.error('Notification reminder store clear failed', err, stack);
+    }
+    try {
+      await sl<DiscoveryCacheStore>().clear();
+    } catch (err, stack) {
+      AppLogger.error('Discovery cache store clear failed', err, stack);
     }
     // Flush in-memory cubit state — the singleton survives across logins so
     // active banners and queued requests must be cleared to prevent cross-user

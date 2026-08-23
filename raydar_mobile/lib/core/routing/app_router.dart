@@ -22,11 +22,10 @@ import 'package:raydar_mobile/features/onboarding/screens/onboarding_preferences
 import 'package:raydar_mobile/features/onboarding/screens/onboarding_senders_screen.dart';
 import 'package:raydar_mobile/features/onboarding/screens/welcome_sync_screen.dart';
 import 'package:raydar_mobile/core/models/models.dart';
-import 'package:raydar_mobile/features/senders/screens/add_sender_screen.dart';
+import 'package:raydar_mobile/features/senders/screens/discover_senders_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/manage_senders_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/my_submissions_screen.dart';
 import 'package:raydar_mobile/features/senders/screens/submit_bank_screen.dart';
-import 'package:raydar_mobile/features/senders/screens/template_library_screen.dart';
 import 'package:raydar_mobile/features/lock/lock.dart';
 import 'package:raydar_mobile/features/splash/splash.dart';
 import 'package:raydar_mobile/features/settings/screens/account_profile_screen.dart';
@@ -91,7 +90,7 @@ GoRouter buildRouter(
           location == Routes.welcome;
 
       const onboardingRoutes = [
-        Routes.onboarding,
+        Routes.onboardingSenders,
         Routes.onboardingEmail,
         Routes.onboardingPreferences,
         Routes.onboardingSync,
@@ -124,13 +123,13 @@ GoRouter buildRouter(
         // Authenticated users leave auth routes.
         if (isOnAuthRoute) {
           return authState.user?.onboardingComplete == false
-              ? Routes.onboarding
+              ? Routes.onboardingEmail
               : Routes.home;
         }
 
         // Onboarding gate: redirect to onboarding if not complete.
         if (authState.user?.onboardingComplete == false && !isOnOnboarding) {
-          return Routes.onboarding;
+          return Routes.onboardingEmail;
         }
 
         final onboarded = authState.user?.onboardingComplete == true;
@@ -195,15 +194,10 @@ GoRouter buildRouter(
                     builder: (context, state) => const ManageSendersScreen(),
                     routes: [
                       GoRoute(
-                        path: Routes.addSender,
-                        parentNavigatorKey: _rootNavigatorKey,
-                        builder: (context, state) => const AddSenderScreen(),
-                      ),
-                      GoRoute(
-                        path: Routes.templateLibrary,
+                        path: Routes.discoverSenders,
                         parentNavigatorKey: _rootNavigatorKey,
                         builder: (context, state) =>
-                            const TemplateLibraryScreen(),
+                            const DiscoverSendersScreen(),
                       ),
                     ],
                   ),
@@ -325,8 +319,8 @@ GoRouter buildRouter(
         },
       ),
       GoRoute(
-        path: Routes.onboarding,
-        name: Routes.onboarding,
+        path: Routes.onboardingSenders,
+        name: Routes.onboardingSenders,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const OnboardingSendersScreen(),
       ),

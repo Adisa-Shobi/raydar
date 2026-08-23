@@ -8,6 +8,7 @@ import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/models/email_provider.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
+import 'package:raydar_mobile/core/widgets/app_bottom_sheet.dart';
 import 'package:raydar_mobile/core/widgets/app_button.dart';
 import 'package:raydar_mobile/core/widgets/app_card.dart';
 import 'package:raydar_mobile/core/widgets/drag_handle.dart';
@@ -52,55 +53,47 @@ Future<bool> maybeShowConnectPrimer(
 }
 
 Future<bool> _showConnectPrimerSheet(BuildContext context) async {
-  final colors = context.colorScheme;
-
   final proceed = await showModalBottomSheet<bool>(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
     useRootNavigator: true,
     builder: (sheetContext) {
-      return Container(
-        constraints: BoxConstraints(maxHeight: 0.85.sh),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLowest,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(32.r)),
-        ),
-        child: SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AppSpacing.verticalLg,
-              const DragHandle(),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.xl.w,
-                    0,
-                    AppSpacing.xl.w,
-                    AppSpacing.lg.h,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const _PrimerContent(),
-                      AppSpacing.verticalXl,
-                      AppButton(
-                        label: 'Continue to Google',
-                        onPressed: () => Navigator.pop(sheetContext, true),
-                      ),
-                      AppSpacing.verticalSm,
-                      AppButton(
-                        label: 'Not now',
-                        variant: AppButtonVariant.text,
-                        onPressed: () => Navigator.pop(sheetContext, false),
-                      ),
-                    ],
-                  ),
+      return AppBottomSheetShell(
+        maxHeight: 0.85.sh,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppSpacing.verticalLg,
+            const DragHandle(),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.xl.w,
+                  0,
+                  AppSpacing.xl.w,
+                  AppSpacing.lg.h,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const _PrimerContent(),
+                    AppSpacing.verticalXl,
+                    AppButton(
+                      label: 'Continue to Google',
+                      onPressed: () => Navigator.pop(sheetContext, true),
+                    ),
+                    AppSpacing.verticalSm,
+                    AppButton(
+                      label: 'Not now',
+                      variant: AppButtonVariant.text,
+                      onPressed: () => Navigator.pop(sheetContext, false),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     },

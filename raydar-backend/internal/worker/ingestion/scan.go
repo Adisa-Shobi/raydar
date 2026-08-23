@@ -88,14 +88,23 @@ func (s *Service) RunScan(ctx context.Context, userID string, afterEpoch int64, 
 			}
 
 			configs = filterConfigsByID(configs, senderIDs)
-			configByEmail, addresses := buildConfigMap(configs)
+			configByEmail := buildConfigMap(configs)
 			// Onboarding imports transactions only — never RDR- (worker's job).
-			query := buildSenderQuery(p, addresses, afterEpoch)
-			if query == "" {
+			queries := buildSenderQueries(p, configs, afterEpoch)
+			if len(queries) == 0 {
 				continue
 			}
 
-			messages, listErr := p.ListMessages(ctx, token, query, scanMaxMessages)
+			var messages []domain.EmailMessage
+			var listErr *domain.ProviderError
+			for _, query := range queries {
+				batch, err := p.ListMessages(ctx, token, query, scanMaxMessages)
+				if err != nil {
+					listErr = err
+					break
+				}
+				messages = append(messages, batch...)
+			}
 			if listErr != nil {
 				log.ErrorContext(ctx, "failed to list messages",
 					"provider", emailProvName, "error", listErr)

@@ -3,15 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
-import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
-import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
-import 'package:raydar_mobile/core/widgets/feature_gate.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
-import 'package:raydar_mobile/features/plus/plus.dart';
 import 'package:raydar_mobile/features/senders/cubit/manage_senders_cubit.dart';
 import 'package:raydar_mobile/features/senders/cubit/manage_senders_state.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
@@ -70,7 +66,7 @@ class _ManageSendersView extends StatelessWidget {
               subtitle: 'Add banks to start tracking your financial emails.',
               actionLabel: 'Add Bank',
               onAction: () {
-                unawaited(_showAddBankOptions(context));
+                unawaited(_addBank(context));
               },
             );
           }
@@ -94,7 +90,7 @@ class _ManageSendersView extends StatelessWidget {
               _SectionHeader(
                 count: state.senders.length,
                 onAddBank: () {
-                  unawaited(_showAddBankOptions(context));
+                  unawaited(_addBank(context));
                 },
               ),
               SizedBox(height: AppSpacing.lg.h),
@@ -121,94 +117,12 @@ class _ManageSendersView extends StatelessWidget {
     );
   }
 
-  Future<void> _showAddBankOptions(BuildContext context) async {
-    final colors = context.colorScheme;
-    final result = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sheetContext) => Container(
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLowest,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.xl.w,
-              0,
-              AppSpacing.xl.w,
-              AppSpacing.xl.h,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const DragHandle(),
-                AppSpacing.verticalLg,
-                Text(
-                  'Add a Bank',
-                  style: context.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colors.primary,
-                  ),
-                ),
-                AppSpacing.verticalLg,
-                FeatureGate(
-                  flag: Flag.plusFeatureAi,
-                  child: Builder(
-                    builder: (context) {
-                      final hasPlus = context
-                          .watch<EntitlementCubit>()
-                          .state
-                          .hasPlus;
-                      return ActionBanner(
-                        message:
-                            'Auto parse: Add the email address and name and we will handle the rest.',
-                        actionLabel: 'Smart Add',
-                        icon: Icons.auto_awesome_outlined,
-                        isLocked: !hasPlus,
-                        onAction: hasPlus
-                            ? () => Navigator.pop(
-                                sheetContext,
-                                SettingsRoutes.addSender,
-                              )
-                            : () => showPlusPaywall(sheetContext),
-                      );
-                    },
-                  ),
-                ),
-                AppSpacing.verticalMd,
-                ActionBanner(
-                  message:
-                      'Supported banks: Use templates to parse the information.',
-                  actionLabel: 'Browse',
-                  icon: Icons.account_balance_outlined,
-                  onAction: () => Navigator.pop(
-                    sheetContext,
-                    SettingsRoutes.templateLibrary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    if (!context.mounted || result == null) return;
-
-    if (result == SettingsRoutes.templateLibrary) {
-      final imported = await context.push<bool>(SettingsRoutes.templateLibrary);
-      if (imported == true && context.mounted) {
-        unawaited(context.read<ManageSendersCubit>().loadSenders());
-      }
-    } else {
-      await context.push(result);
-      if (context.mounted) {
-        unawaited(context.read<ManageSendersCubit>().loadSenders());
-      }
-    }
+  Future<void> _addBank(BuildContext context) async {
+    final cubit = context.read<ManageSendersCubit>();
+    // Always refetch — discovery can pop after a partial success (banks
+    // added, follow-up scan rate-limited), so there's no clean signal to key off.
+    await context.push(SettingsRoutes.discoverSenders);
+    if (context.mounted) unawaited(cubit.loadSenders());
   }
 }
 

@@ -142,7 +142,7 @@ class _OnboardingPreferencesView extends StatelessWidget {
                     SizedBox(height: AppSpacing.lg.h),
                     OnboardingStepHeader(
                       step: 3,
-                      onBack: () => context.go(Routes.onboardingEmail),
+                      onBack: () => context.go(Routes.onboardingSenders),
                     ),
                     AppSpacing.verticalXl,
                     const _Title(),

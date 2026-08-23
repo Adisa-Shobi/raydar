@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
+import 'package:raydar_mobile/core/widgets/app_bottom_sheet.dart';
 
 /// An item in a [showSelectionSheet].
 class SelectionItem<T> {
@@ -39,8 +40,6 @@ Future<SelectionResult<T>?> showSelectionSheet<T>({
   bool searchable = false,
   String searchHint = 'Search',
 }) {
-  final colors = context.colorScheme;
-
   return showModalBottomSheet<SelectionResult<T>>(
     context: context,
     backgroundColor: Colors.transparent,
@@ -51,12 +50,10 @@ Future<SelectionResult<T>?> showSelectionSheet<T>({
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
         ),
-        child: Container(
-          constraints: BoxConstraints(maxHeight: 0.85.sh),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
-          ),
+        child: AppBottomSheetShell(
+          radius: 24,
+          maxHeight: 0.85.sh,
+          wrapSafeArea: false,
           child: _SelectionSheetBody<T>(
             title: title,
             subtitle: subtitle,

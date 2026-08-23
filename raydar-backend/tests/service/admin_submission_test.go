@@ -71,6 +71,9 @@ func (m *mockTplRepo) liveCount() int {
 func (m *mockTplRepo) FindByID(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
 	return nil, nil
 }
+func (m *mockTplRepo) FindCurrentIDsByBankEmails(_ context.Context, _ []string) (map[string]string, error) {
+	return nil, nil
+}
 func (m *mockTplRepo) FindByBankEmail(_ context.Context, email string) (*domain.ParsingTemplate, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -377,6 +380,9 @@ func (r *failSecondCreateRepo) liveCount() int {
 }
 
 func (r *failSecondCreateRepo) FindByID(_ context.Context, _ string) (*domain.ParsingTemplate, error) {
+	return nil, nil
+}
+func (r *failSecondCreateRepo) FindCurrentIDsByBankEmails(_ context.Context, _ []string) (map[string]string, error) {
 	return nil, nil
 }
 func (r *failSecondCreateRepo) FindByBankEmail(_ context.Context, _ string) (*domain.ParsingTemplate, error) {

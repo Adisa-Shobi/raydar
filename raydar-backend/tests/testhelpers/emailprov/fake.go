@@ -6,12 +6,19 @@ package emailprov
 
 import (
 	"context"
-	"strings"
+	"fmt"
 	"sync"
 
+	"github.com/shobi/raydar-backend/internal/core/config"
 	"github.com/shobi/raydar-backend/internal/domain"
 	"github.com/shobi/raydar-backend/internal/provider/email"
+	"github.com/shobi/raydar-backend/internal/provider/email/gmail"
 )
+
+// realProvider backs the query-building methods below, so tests that
+// pattern-match query strings see the real Gmail formatting instead of a
+// hand-copied one that can drift from it.
+var realProvider = gmail.New(config.GmailConfig{})
 
 type Fake struct {
 	NameValue          string // default "gmail"
@@ -23,7 +30,8 @@ type Fake struct {
 	Messages []domain.EmailMessage
 	ListErr  *domain.ProviderError
 
-	GetMessageFn func(id string) (*domain.EmailMessage, *domain.ProviderError)
+	GetMessageFn  func(id string) (*domain.EmailMessage, *domain.ProviderError)
+	GetMetadataFn func(id string) (*domain.EmailMessage, *domain.ProviderError)
 
 	SubscribeFn   func(ctx context.Context, token string) (*domain.EmailSubscription, *domain.ProviderError)
 	UnsubscribeFn func(ctx context.Context, token string) *domain.ProviderError
@@ -92,28 +100,27 @@ func (f *Fake) GetMessage(_ context.Context, _, id string) (*domain.EmailMessage
 	return f.GetMessageFn(id)
 }
 
+func (f *Fake) GetMessageMetadata(_ context.Context, _, id string) (*domain.EmailMessage, *domain.ProviderError) {
+	if f.GetMetadataFn == nil {
+		return nil, nil
+	}
+	return f.GetMetadataFn(id)
+}
+
 func (f *Fake) ParseNotification(_ []byte) (*domain.PushNotification, *domain.ProviderError) {
 	return f.ParseNotif, f.ParseErr
 }
 
-// BuildSenderQuery mirrors the production Gmail provider's format so tests
-// that pattern-match the query string see the real shape.
-func (f *Fake) BuildSenderQuery(addresses []string) string {
-	if len(addresses) == 0 {
-		return ""
-	}
-	if len(addresses) == 1 {
-		return "from:" + addresses[0]
-	}
-	return "from:(" + strings.Join(addresses, " OR ") + ")"
+func (f *Fake) BuildSenderQueries(addresses, bulkFiltered []string) []string {
+	return realProvider.BuildSenderQueries(addresses, bulkFiltered)
 }
 
 func (f *Fake) BuildSubjectQuery(prefix string) string {
-	trimmed := strings.TrimRight(prefix, "-")
-	if trimmed == "" {
-		return ""
-	}
-	return "subject:" + trimmed
+	return realProvider.BuildSubjectQuery(prefix)
+}
+
+func (f *Fake) BuildDiscoveryQuery(afterEpoch int64) string {
+	return fmt.Sprintf("-in:chats -in:sent -in:draft after:%d", afterEpoch)
 }
 
 var _ email.EmailProvider = (*Fake)(nil)

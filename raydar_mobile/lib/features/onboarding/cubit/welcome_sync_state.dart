@@ -1,6 +1,12 @@
 import 'package:raydar_mobile/core/utils/copy_with_sentinel.dart';
 
-enum WelcomeSyncStatus { initial, scanning, scanDone, scanFailed }
+enum WelcomeSyncStatus {
+  initial,
+  scanning,
+  backgrounding,
+  scanDone,
+  scanFailed,
+}
 
 class WelcomeSyncState {
   const WelcomeSyncState({
@@ -16,6 +22,14 @@ class WelcomeSyncState {
   final bool onboardingMarked;
   final int? processedCount;
   final String? errorMessage;
+
+  bool get isScanInFlight =>
+      status == WelcomeSyncStatus.scanning ||
+      status == WelcomeSyncStatus.backgrounding;
+
+  bool get canLeave =>
+      status != WelcomeSyncStatus.initial &&
+      status != WelcomeSyncStatus.scanning;
 
   WelcomeSyncState copyWith({
     WelcomeSyncStatus? status,

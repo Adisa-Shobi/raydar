@@ -9,6 +9,7 @@ export 'dashboard_overview.dart';
 export 'money_amount.dart';
 export 'region.dart';
 export 'sender.dart';
+export 'sender_candidate.dart';
 export 'sender_template.dart';
 export 'social_provider.dart';
 export 'template_submission.dart';

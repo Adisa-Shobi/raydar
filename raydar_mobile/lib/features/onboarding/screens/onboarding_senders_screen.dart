@@ -1,18 +1,21 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:raydar_mobile/core/data/job_repository.dart';
+import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
+import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
-import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_cubit.dart';
-import 'package:raydar_mobile/features/onboarding/cubit/onboarding_senders_state.dart';
-import 'package:raydar_mobile/features/onboarding/widgets/custom_sender_section.dart';
 import 'package:raydar_mobile/features/onboarding/widgets/onboarding_bottom_bar.dart';
-import 'package:raydar_mobile/features/onboarding/widgets/step_indicator.dart';
+import 'package:raydar_mobile/features/onboarding/widgets/onboarding_step_header.dart';
+import 'package:raydar_mobile/features/senders/cubit/discover_senders_cubit.dart';
+import 'package:raydar_mobile/features/senders/cubit/discover_senders_state.dart';
+import 'package:raydar_mobile/features/senders/data/discovery_cache_store.dart';
 import 'package:raydar_mobile/features/senders/data/sender_repository.dart';
+import 'package:raydar_mobile/features/senders/widgets/discover_senders_body.dart';
 
 class OnboardingSendersScreen extends StatelessWidget {
   const OnboardingSendersScreen({super.key});
@@ -20,8 +23,12 @@ class OnboardingSendersScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => OnboardingSendersCubit(
+      create: (context) => DiscoverSendersCubit(
         senderRepository: context.read<SenderRepository>(),
+        jobRepository: context.read<JobRepository>(),
+        jobPoller: sl<JobPoller>(),
+        cacheStore: sl<DiscoveryCacheStore>(),
+        autoDiscover: true,
       ),
       child: const _OnboardingSendersView(),
     );
@@ -35,13 +42,13 @@ class _OnboardingSendersView extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppScaffold(
       bottomNavigationBar: const _BottomBar(),
-      body: BlocConsumer<OnboardingSendersCubit, OnboardingSendersState>(
+      body: BlocConsumer<DiscoverSendersCubit, DiscoverSendersState>(
         listenWhen: (prev, curr) =>
             prev.status != curr.status ||
             prev.errorMessage != curr.errorMessage,
         listener: (context, state) {
-          if (state.status == OnboardingSendersStatus.done) {
-            context.go(Routes.onboardingEmail);
+          if (state.status == DiscoverSendersStatus.done) {
+            context.go(Routes.onboardingPreferences);
           }
           if (state.errorMessage != null) {
             ScaffoldMessenger.of(
@@ -49,6 +56,16 @@ class _OnboardingSendersView extends StatelessWidget {
             ).showSnackBar(SnackBar(content: Text(state.errorMessage!)));
           }
         },
+        // Discovery progress ticks every couple seconds while discovering;
+        // once a terminal status is reached only status itself (and the
+        // lists it gates) should trigger a rebuild of this section.
+        buildWhen: (prev, curr) =>
+            prev.status != curr.status ||
+            prev.candidates != curr.candidates ||
+            prev.manualSenders != curr.manualSenders ||
+            prev.selectedEmails != curr.selectedEmails ||
+            (curr.status == DiscoverSendersStatus.discovering &&
+                prev.discoveryProgress != curr.discoveryProgress),
         builder: (context, state) {
           return SingleChildScrollView(
             child: SafeArea(
@@ -57,31 +74,15 @@ class _OnboardingSendersView extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SizedBox(height: AppSpacing.xxl.h),
-                    const Center(child: StepIndicator(current: 1, total: 4)),
-                    AppSpacing.verticalXl,
-                    _Title(),
-                    AppSpacing.verticalXl,
-                    if (state.regions.isNotEmpty) ...[
-                      Center(child: _RegionChip(state: state)),
-                      AppSpacing.verticalLg,
-                    ],
-                    TemplateGrid(
-                      templates: state.templates,
-                      selectedIds: state.selectedTemplateIds,
-                      onToggle: context
-                          .read<OnboardingSendersCubit>()
-                          .toggleTemplate,
-                      isLoading: state.isLoadingTemplates,
+                    SizedBox(height: AppSpacing.lg.h),
+                    OnboardingStepHeader(
+                      step: 2,
+                      onBack: () => context.go(Routes.onboardingEmail),
                     ),
-                    AppSpacing.verticalLg,
-                    const CustomSenderSection(),
+                    AppSpacing.verticalXl,
+                    const _Title(),
                     AppSpacing.verticalXxl,
-                    const InfoBanner(
-                      message:
-                          "Don't see your bank? Don't worry, you can request it or add it later in settings.",
-                    ),
-                    // Extra bottom padding for scroll clearance above bottom bar
+                    DiscoverSendersBody(state: state),
                     SizedBox(height: 100.h),
                   ],
                 ),
@@ -95,55 +96,30 @@ class _OnboardingSendersView extends StatelessWidget {
 }
 
 class _Title extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      'Which financial services\nsend you emails?',
-      style: context.textTheme.headlineMedium?.copyWith(
-        fontWeight: FontWeight.w700,
-        color: context.colorScheme.primary,
-      ),
-      textAlign: TextAlign.center,
-    );
-  }
-}
-
-class _RegionChip extends StatelessWidget {
-  const _RegionChip({required this.state});
-
-  final OnboardingSendersState state;
+  const _Title();
 
   @override
   Widget build(BuildContext context) {
-    final selectedName = state.regions
-        .where((r) => r.code == state.selectedRegion)
-        .map((r) => r.name)
-        .firstOrNull;
-
-    return SelectorChip(
-      label: selectedName ?? 'All Regions',
-      onTap: () async {
-        final result = await showSelectionSheet<String>(
-          context: context,
-          title: 'Select Region',
-          subtitle: 'Choose a region to see local financial services',
-          items: state.regions
-              .map((r) => SelectionItem(value: r.code, label: r.name))
-              .toList(),
-          selectedValue: state.selectedRegion,
-          clearLabel: 'All Regions',
-        );
-        if (!context.mounted) return;
-        final cubit = context.read<OnboardingSendersCubit>();
-        switch (result) {
-          case Selected(:final value):
-            unawaited(cubit.selectRegion(value));
-          case Cleared():
-            unawaited(cubit.clearRegion());
-          case null:
-            break;
-        }
-      },
+    return Column(
+      children: [
+        Text(
+          'Choose which senders to track',
+          style: context.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: context.colorScheme.primary,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        SizedBox(height: AppSpacing.sm.h),
+        Text(
+          'Tick the ones you bank with. We only read who emailed you, never '
+          'what they said.',
+          style: context.textTheme.bodyMedium?.copyWith(
+            color: context.colorScheme.onSurfaceVariant,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
   }
 }
@@ -154,20 +130,18 @@ class _BottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colorScheme;
-
-    return BlocBuilder<OnboardingSendersCubit, OnboardingSendersState>(
+    return BlocBuilder<DiscoverSendersCubit, DiscoverSendersState>(
       buildWhen: (prev, curr) =>
           prev.totalSelected != curr.totalSelected ||
           prev.status != curr.status,
       builder: (context, state) {
-        final cubit = context.read<OnboardingSendersCubit>();
-        final isSubmitting = state.status == OnboardingSendersStatus.submitting;
-
+        final cubit = context.read<DiscoverSendersCubit>();
+        final isDiscovering = state.status == DiscoverSendersStatus.discovering;
         return OnboardingBottomBar(
           child: Row(
             children: [
               TextButton(
-                onPressed: isSubmitting ? null : cubit.skip,
+                onPressed: state.isSubmitting ? null : cubit.skip,
                 child: Text(
                   'Skip for now',
                   style: context.textTheme.bodyMedium?.copyWith(
@@ -180,8 +154,10 @@ class _BottomBar extends StatelessWidget {
                 label: state.totalSelected > 0
                     ? 'Continue (${state.totalSelected} selected)'
                     : 'Continue',
-                isLoading: isSubmitting,
-                onPressed: isSubmitting ? null : cubit.proceed,
+                isLoading: state.isSubmitting,
+                onPressed: state.isSubmitting || isDiscovering
+                    ? null
+                    : cubit.proceed,
               ),
             ],
           ),

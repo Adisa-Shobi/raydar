@@ -22,8 +22,8 @@ class Routes {
   static const String emailVerification = '/email-verification';
   static const String forgotPassword = '/forgot-password';
   static const String resetPassword = '/reset-password';
-  static const String onboarding = '/onboarding';
   static const String onboardingEmail = '/onboarding/email';
+  static const String onboardingSenders = '/onboarding/senders';
   static const String onboardingPreferences = '/onboarding/preferences';
   static const String onboardingSync = '/onboarding/sync';
   static const String transactions = '/transactions';
@@ -34,8 +34,7 @@ class Routes {
 
   // Settings sub-routes (relative — nested under /settings in the router tree).
   static const String manageSenders = 'senders';
-  static const String addSender = 'add';
-  static const String templateLibrary = 'templates';
+  static const String discoverSenders = 'discover';
   static const String submitBank = 'senders/submit';
   static const String mySubmissions = 'submissions';
   static const String connectedAccounts = 'connected-accounts';
@@ -52,8 +51,7 @@ class SettingsRoutes {
   SettingsRoutes._();
 
   static const String manageSenders = '/settings/senders';
-  static const String addSender = '/settings/senders/add';
-  static const String templateLibrary = '/settings/senders/templates';
+  static const String discoverSenders = '/settings/senders/discover';
   static const String submitBank = '/settings/senders/submit';
   static const String mySubmissions = '/settings/submissions';
   static const String connectedAccounts = '/settings/connected-accounts';

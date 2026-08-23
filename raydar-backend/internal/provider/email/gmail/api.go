@@ -75,8 +75,11 @@ func (p *Provider) ListMessages(ctx context.Context, accessToken, query string, 
 	return messages, nil
 }
 
-func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string) (*domain.EmailMessage, *domain.ProviderError) {
-	path := fmt.Sprintf("/users/me/messages/%s?format=full", url.PathEscape(messageID))
+// GetMessageMetadata fetches only the From header (1 quota unit, no body
+// download) for sender discovery, where we tally who emails the user without
+// reading content.
+func (p *Provider) GetMessageMetadata(ctx context.Context, accessToken, messageID string) (*domain.EmailMessage, *domain.ProviderError) {
+	path := fmt.Sprintf("/users/me/messages/%s?format=metadata&metadataHeaders=From", url.PathEscape(messageID))
 	resp, provErr := p.doAPI(ctx, http.MethodGet, path, accessToken, "")
 	if provErr != nil {
 		return nil, provErr
@@ -86,6 +89,41 @@ func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string
 	var raw struct {
 		ID           string `json:"id"`
 		InternalDate string `json:"internalDate"`
+		Payload      struct {
+			Headers []struct {
+				Name  string `json:"name"`
+				Value string `json:"value"`
+			} `json:"headers"`
+		} `json:"payload"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, domain.NewInternalError(ProviderName, "GetMessageMetadata", err)
+	}
+
+	msg := &domain.EmailMessage{MessageID: raw.ID, InternalID: raw.ID}
+	for _, h := range raw.Payload.Headers {
+		if strings.EqualFold(h.Name, "From") {
+			msg.From = h.Value
+		}
+	}
+	if ms, err := parseInt64(raw.InternalDate); err == nil {
+		msg.ReceivedAt = time.UnixMilli(ms)
+	}
+	return msg, nil
+}
+
+func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string) (*domain.EmailMessage, *domain.ProviderError) {
+	path := fmt.Sprintf("/users/me/messages/%s?format=full", url.PathEscape(messageID))
+	resp, provErr := p.doAPI(ctx, http.MethodGet, path, accessToken, "")
+	if provErr != nil {
+		return nil, provErr
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	var raw struct {
+		ID           string   `json:"id"`
+		InternalDate string   `json:"internalDate"`
+		LabelIds     []string `json:"labelIds"`
 		Payload      struct {
 			MimeType string `json:"mimeType"`
 			Headers  []struct {
@@ -112,11 +150,21 @@ func (p *Provider) GetMessage(ctx context.Context, accessToken, messageID string
 	}
 
 	for _, h := range raw.Payload.Headers {
-		switch h.Name {
-		case "From":
+		switch {
+		case strings.EqualFold(h.Name, "From"):
 			msg.From = h.Value
-		case "Subject":
+		case strings.EqualFold(h.Name, "Subject"):
 			msg.Subject = h.Value
+		case strings.EqualFold(h.Name, "List-Id"):
+			msg.BulkReason = "list-id"
+		}
+	}
+	// Label wins over a header-derived reason: it's Gmail's own classification,
+	// not an inference from a header a real alert could also carry.
+	for _, l := range raw.LabelIds {
+		if l == "CATEGORY_PROMOTIONS" {
+			msg.BulkReason = "category:promotions"
+			break
 		}
 	}
 

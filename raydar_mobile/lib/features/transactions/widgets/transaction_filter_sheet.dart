@@ -21,8 +21,6 @@ Future<TransactionFilters?> showTransactionFilterSheet({
   required BuildContext context,
   required TransactionFilters currentFilters,
 }) {
-  final colors = context.colorScheme;
-
   return showModalBottomSheet<TransactionFilters>(
     context: context,
     backgroundColor: Colors.transparent,
@@ -32,12 +30,10 @@ Future<TransactionFilters?> showTransactionFilterSheet({
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
         ),
-        child: Container(
-          constraints: BoxConstraints(maxHeight: 0.85.sh),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
-          ),
+        child: AppBottomSheetShell(
+          radius: 24,
+          maxHeight: 0.85.sh,
+          wrapSafeArea: false,
           child: _FilterSheetContent(
             currentFilters: currentFilters,
             cubit: context.read<TransactionListCubit>(),

@@ -203,3 +203,78 @@ func TestRenderTrialEmail_UnknownType_ReturnsError(t *testing.T) {
 		t.Fatal("expected an error for unknown email type, got nil")
 	}
 }
+
+func TestRenderTemplateRejected(t *testing.T) {
+	r := mailer.NewRenderer("test.raydarhq.com")
+
+	html, text, err := r.RenderTemplateRejected(mailer.TemplateRejectedData{BankName: "GTBank"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(html, "GTBank") {
+		t.Error("HTML should contain the bank name")
+	}
+	if !strings.Contains(text, "GTBank") {
+		t.Error("text should contain the bank name")
+	}
+}
+
+func TestRenderScanComplete(t *testing.T) {
+	r := mailer.NewRenderer("test.raydarhq.com")
+
+	html, text, err := r.RenderScanComplete(mailer.ScanCompleteData{Body: "Imported 12 transactions"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(html, "Imported 12 transactions") {
+		t.Error("HTML should contain the scan summary")
+	}
+	if text != "Imported 12 transactions" {
+		t.Error("text should be the scan summary")
+	}
+}
+
+func TestRenderLargeTransaction(t *testing.T) {
+	r := mailer.NewRenderer("test.raydarhq.com")
+
+	html, text, err := r.RenderLargeTransaction(mailer.LargeTransactionData{Body: "A transaction of $500.00 was recorded at Amazon"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(html, "Amazon") {
+		t.Error("HTML should contain the merchant name")
+	}
+	if text != "A transaction of $500.00 was recorded at Amazon" {
+		t.Error("text should be the alert summary")
+	}
+}
+
+func TestRenderMonthlySpending(t *testing.T) {
+	r := mailer.NewRenderer("test.raydarhq.com")
+
+	html, text, err := r.RenderMonthlySpending(mailer.MonthlySpendingData{Body: "You're spending faster than usual this month."})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(html, "spending faster") {
+		t.Error("HTML should contain the spending pace copy")
+	}
+	if text != "You're spending faster than usual this month." {
+		t.Error("text should be the spending pace copy")
+	}
+}
+
+func TestRenderWeeklyBrief(t *testing.T) {
+	r := mailer.NewRenderer("test.raydarhq.com")
+
+	html, text, err := r.RenderWeeklyBrief(mailer.WeeklyBriefData{Body: "You spent $340 this week."})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(html, "You spent $340 this week.") {
+		t.Error("HTML should contain the digest body")
+	}
+	if text != "You spent $340 this week." {
+		t.Error("text should be the digest body")
+	}
+}
