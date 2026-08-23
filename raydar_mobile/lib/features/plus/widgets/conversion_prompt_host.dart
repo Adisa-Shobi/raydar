@@ -71,7 +71,11 @@ class ConversionPromptHost extends StatelessWidget {
               case UpgradePromptAction.upgrade:
                 await cubit.confirmShown(req.triggerId);
                 if (!context.mounted) return;
-                await showPlusPaywall(context, contextLine: req.contextLine);
+                await showPlusPaywall(
+                  context,
+                  contextLine: req.contextLine,
+                  analyticsContext: req.triggerId,
+                );
               case UpgradePromptAction.dismiss:
                 await cubit.confirmShown(req.triggerId);
               case UpgradePromptAction.remindLater:
@@ -89,7 +93,11 @@ class ConversionPromptHost extends StatelessWidget {
     try {
       await cubit.confirmShown(req.triggerId);
       if (!context.mounted) return;
-      await showPlusPaywall(context, contextLine: req.contextLine);
+      await showPlusPaywall(
+        context,
+        contextLine: req.contextLine,
+        analyticsContext: req.triggerId,
+      );
     } finally {
       cubit.endPresenting();
     }

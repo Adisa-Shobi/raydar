@@ -42,7 +42,7 @@ class FrozenLedgerBanner extends StatelessWidget {
 
     return _FrozenLedgerCard(
       onTap: () =>
-          showPlusPaywall(context, contextLine: 'frozen_ledger_banner'),
+          showPlusPaywall(context, analyticsContext: 'frozen_ledger_banner'),
     );
   }
 }

@@ -22,9 +22,12 @@ import 'package:raydar_mobile/features/plus/widgets/paywall_top_bar.dart';
 /// Presents the Plus paywall as a tall modal sheet. Returns true when a sheet
 /// was actually shown (resolves on dismissal), false when the paywall flag is
 /// off. Callers must not record a show until this returns true.
+///
+/// [contextLine] is the hero pill text; [analyticsContext] is the tracked slug.
 Future<bool> showPlusPaywall(
   BuildContext context, {
   String? contextLine,
+  String? analyticsContext,
 }) async {
   // Defense-in-depth: entry points are gated, so reaching here with the flag
   // off is a caller bug.
@@ -34,7 +37,7 @@ Future<bool> showPlusPaywall(
   }
   unawaited(
     sl<AnalyticsService>().track(AnalyticsEvents.paywallViewed, {
-      AnalyticsParams.context: ?contextLine,
+      AnalyticsParams.context: ?analyticsContext,
     }),
   );
   await showModalBottomSheet<void>(
