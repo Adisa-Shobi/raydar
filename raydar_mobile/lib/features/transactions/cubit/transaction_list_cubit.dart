@@ -207,6 +207,7 @@ class TransactionListCubit extends Cubit<TransactionListState> {
           cursor: page.cursor,
           hasMore: page.hasMore,
           isLoadingMore: false,
+          currencySymbol: _baseCurrencySymbol(page.transactions),
         ),
       );
     } on ApiException catch (e) {
