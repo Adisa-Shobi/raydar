@@ -23,6 +23,10 @@ import (
 	"github.com/shobi/raydar-backend/internal/repository/transaction"
 )
 
+// TODO: Add an integration test case verifying that `List()` correctly applies
+// base-currency rate conversions (via the `rates` map) to amount filters when
+// querying rows with mixed `original_currency` values.
+
 func TestSpendByDayOfMonth(t *testing.T) {
 	pool, err := pgxpool.New(context.Background(), dbURL(t))
 	if err != nil {

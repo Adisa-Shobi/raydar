@@ -80,6 +80,7 @@ class TransactionListState {
     this.errorMessage,
     this.categories = const [],
     this.senders = const [],
+    this.currencySymbol = '',
   });
 
   final TransactionListStatus status;
@@ -92,6 +93,9 @@ class TransactionListState {
   final String? errorMessage;
   final List<TransactionCategory> categories;
   final List<Sender> senders;
+
+  /// Base-currency symbol from the first converted transaction; empty until loaded.
+  final String currencySymbol;
 
   bool get isEmpty =>
       status == TransactionListStatus.loaded && transactions.isEmpty;
@@ -109,6 +113,7 @@ class TransactionListState {
     Object? errorMessage = _sentinel,
     List<TransactionCategory>? categories,
     List<Sender>? senders,
+    String? currencySymbol,
   }) {
     return TransactionListState(
       status: status ?? this.status,
@@ -123,6 +128,7 @@ class TransactionListState {
           : errorMessage as String?,
       categories: categories ?? this.categories,
       senders: senders ?? this.senders,
+      currencySymbol: currencySymbol ?? this.currencySymbol,
     );
   }
 }

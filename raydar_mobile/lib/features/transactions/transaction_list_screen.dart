@@ -90,14 +90,16 @@ class _TransactionListViewState extends State<_TransactionListView> {
           BlocSelector<
             TransactionListCubit,
             TransactionListState,
-            TransactionFilters
+            (TransactionFilters, String)
           >(
-            selector: (state) => state.filters,
-            builder: (context, filters) {
+            selector: (state) => (state.filters, state.currencySymbol),
+            builder: (context, data) {
+              final (filters, currencySymbol) = data;
               if (!filters.isActive) return const SizedBox.shrink();
               final cubit = context.read<TransactionListCubit>();
               return ActiveFilterBar(
                 filters: filters,
+                currencySymbol: currencySymbol,
                 onRemoveCategory: cubit.removeCategoryFilter,
                 onRemoveAmountRange: cubit.removeAmountRangeFilter,
                 onRemoveSender: cubit.removeSenderFilter,

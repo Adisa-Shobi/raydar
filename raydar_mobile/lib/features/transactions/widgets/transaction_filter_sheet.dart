@@ -329,6 +329,11 @@ class _FilterSheetContentState extends State<_FilterSheetContent> {
   }
 
   Widget buildAmountRangeSection(BuildContext context) {
+    final symbol = context.watch<TransactionListCubit>().state.currencySymbol;
+    Widget currencyPrefix() => Padding(
+      padding: EdgeInsets.only(left: AppSpacing.md.w, right: AppSpacing.xs.w),
+      child: Text(symbol, style: context.textTheme.bodyLarge),
+    );
     return _FilterSection(
       title: 'Amount Range',
       child: Row(
@@ -338,6 +343,7 @@ class _FilterSheetContentState extends State<_FilterSheetContent> {
               label: 'MIN AMOUNT',
               hint: '0.00',
               controller: _minAmountController,
+              prefixIcon: currencyPrefix(),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -349,6 +355,7 @@ class _FilterSheetContentState extends State<_FilterSheetContent> {
               label: 'MAX AMOUNT',
               hint: 'Any',
               controller: _maxAmountController,
+              prefixIcon: currencyPrefix(),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),

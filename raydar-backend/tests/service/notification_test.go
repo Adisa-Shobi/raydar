@@ -290,7 +290,11 @@ func (r *mockTxnRepo) ExistingEmailMessageIDs(_ context.Context, _ string, _ []s
 	return nil, nil
 }
 
-func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
+func (r *mockTxnRepo) DistinctCurrencies(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
+}
+
+func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters, _ map[string]decimal.Decimal) ([]domain.Transaction, error) {
 	return nil, nil
 }
 func (r *mockTxnRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ decimal.NullDecimal, _ *string) (*domain.Transaction, error) {

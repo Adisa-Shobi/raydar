@@ -42,7 +42,10 @@ func (m *mockTransactionRepo) ExistsByEmailMessageID(_ context.Context, _, _ str
 func (m *mockTransactionRepo) ExistingEmailMessageIDs(_ context.Context, _ string, _ []string) (map[string]struct{}, error) {
 	return nil, nil
 }
-func (m *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters) ([]domain.Transaction, error) {
+func (m *mockTransactionRepo) DistinctCurrencies(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
+}
+func (m *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters, _ map[string]decimal.Decimal) ([]domain.Transaction, error) {
 	return nil, nil
 }
 func (m *mockTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ decimal.NullDecimal, _ *string) (*domain.Transaction, error) {
