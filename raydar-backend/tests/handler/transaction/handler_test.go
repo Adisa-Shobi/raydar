@@ -24,6 +24,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/httputil"
 	"github.com/shobi/raydar-backend/internal/repository/currency"
 	"github.com/shobi/raydar-backend/internal/repository/merchant"
+	txnrepo "github.com/shobi/raydar-backend/internal/repository/transaction"
 	"github.com/shobi/raydar-backend/internal/repository/user"
 	"github.com/shobi/raydar-backend/internal/service"
 )
@@ -82,7 +83,11 @@ func (m *mockTransactionRepo) ExistingEmailMessageIDs(_ context.Context, _ strin
 	return nil, nil
 }
 
-func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error) {
+func (m *mockTransactionRepo) DistinctCurrencies(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
+}
+
+func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, limit int, filters domain.TransactionFilters, _ txnrepo.ConversionRates) ([]domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

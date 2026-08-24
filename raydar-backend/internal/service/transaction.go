@@ -106,10 +106,8 @@ func (s *TransactionService) lookupCurrencyMeta(ctx context.Context, code string
 	return m
 }
 
-func (s *TransactionService) applyConversion(ctx context.Context, userID string, txns []domain.Transaction) {
-	// CurrencySymbol/DecimalPlaces describe the transaction's own currency and
-	// must be set regardless of whether base-currency conversion is available,
-	// since dto.ToTransactionResponse uses them to format the original Amount.
+// applyConversion fills in base-currency conversion; pass settings if already fetched.
+func (s *TransactionService) applyConversion(ctx context.Context, userID string, txns []domain.Transaction, settings *domain.UserSettings) {
 	for i := range txns {
 		meta := s.lookupCurrencyMeta(ctx, txns[i].OriginalCurrency)
 		txns[i].CurrencySymbol = meta.Symbol
@@ -120,10 +118,13 @@ func (s *TransactionService) applyConversion(ctx context.Context, userID string,
 		return
 	}
 
-	settings, provErr := s.userSettingsSvc.Get(ctx, userID)
-	if provErr != nil {
-		s.logger.WarnContext(ctx, "failed to fetch user settings for conversion", "user_id", userID, "error", provErr.Message)
-		return
+	if settings == nil {
+		fetched, provErr := s.userSettingsSvc.Get(ctx, userID)
+		if provErr != nil {
+			s.logger.WarnContext(ctx, "failed to fetch user settings for conversion", "user_id", userID, "error", provErr.Message)
+			return
+		}
+		settings = fetched
 	}
 	if settings.BaseCurrency == "" {
 		return
@@ -159,14 +160,34 @@ func (s *TransactionService) Get(ctx context.Context, userID, id string) (*domai
 	}
 
 	batch := []domain.Transaction{*txn}
-	s.applyConversion(ctx, userID, batch)
+	s.applyConversion(ctx, userID, batch, nil)
 	*txn = batch[0]
 
 	return txn, nil
 }
 
 func (s *TransactionService) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, bool, *domain.ProviderError) {
-	items, err := s.repo.List(ctx, userID, cursor, limit, filters)
+	var settings *domain.UserSettings
+	var conv transaction.ConversionRates
+	if (filters.MinAmount.Valid || filters.MaxAmount.Valid) && s.userSettingsSvc != nil && s.exchangeRateSvc != nil {
+		fetched, provErr := s.userSettingsSvc.Get(ctx, userID)
+		if provErr != nil {
+			s.logger.WarnContext(ctx, "failed to fetch user settings for amount filter", "user_id", userID, "error", provErr.Message)
+		} else {
+			settings = fetched
+			codes, err := s.repo.DistinctCurrencies(ctx, userID)
+			if err != nil {
+				s.logger.WarnContext(ctx, "failed to list currencies for amount filter", "user_id", userID, "error", err)
+			} else {
+				conv = transaction.ConversionRates{
+					Rates:         s.exchangeRateSvc.RatesTo(ctx, settings.BaseCurrency, codes),
+					DecimalPlaces: int32(s.lookupCurrencyMeta(ctx, settings.BaseCurrency).DecimalPlaces),
+				}
+			}
+		}
+	}
+
+	items, err := s.repo.List(ctx, userID, cursor, limit, filters, conv)
 	if err != nil {
 		return nil, false, domain.NewInternalError("transaction", "List", err)
 	}
@@ -176,7 +197,7 @@ func (s *TransactionService) List(ctx context.Context, userID, cursor string, li
 		items = items[:limit]
 	}
 
-	s.applyConversion(ctx, userID, items)
+	s.applyConversion(ctx, userID, items, settings)
 
 	return items, hasMore, nil
 }
@@ -202,7 +223,7 @@ func (s *TransactionService) Review(ctx context.Context, userID, id string, para
 	}
 
 	batch := []domain.Transaction{*updated}
-	s.applyConversion(ctx, userID, batch)
+	s.applyConversion(ctx, userID, batch, nil)
 	*updated = batch[0]
 
 	// Re-check spending alerts after amount correction. The request's RLS tx
@@ -280,7 +301,7 @@ func (s *TransactionService) ListTransactionReview(ctx context.Context, userID, 
 		lr.items = lr.items[:limit]
 	}
 
-	s.applyConversion(ctx, userID, lr.items)
+	s.applyConversion(ctx, userID, lr.items, nil)
 
 	return lr.items, hasMore, cr.count, nil
 }
@@ -511,15 +532,23 @@ func (s *TransactionService) CheckMonthlySpending(ctx context.Context, userID st
 	}
 }
 
-// WeeklySpendingSummary sums a user's spending by currency over [from, to), reopening an RLS tx for background callers.
-func (s *TransactionService) WeeklySpendingSummary(ctx context.Context, userID string, from, to time.Time) (map[string]decimal.Decimal, error) {
-	var sums map[string]decimal.Decimal
-	err := s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
-		var sumErr error
-		sums, sumErr = s.repo.SumByCurrency(ctx, userID, from, to)
-		return sumErr
+// WeeklySpendingSummary sums a user's spending, converted to their base currency, over [from, to).
+// complete is false if conversion couldn't cover every currency in the sum.
+func (s *TransactionService) WeeklySpendingSummary(ctx context.Context, userID string, from, to time.Time) (total decimal.Decimal, baseCurrency string, complete bool, err error) {
+	err = s.runAsUserIfPool(ctx, userID, func(ctx context.Context) error {
+		sums, sumErr := s.repo.SumByCurrency(ctx, userID, from, to)
+		if sumErr != nil {
+			return sumErr
+		}
+		settings, provErr := s.userSettingsSvc.Get(ctx, userID)
+		if provErr != nil {
+			return fmt.Errorf("%s", provErr.Message)
+		}
+		baseCurrency = settings.BaseCurrency
+		total, complete = s.sumToBaseCurrency(ctx, sums, baseCurrency)
+		return nil
 	})
-	return sums, err
+	return total, baseCurrency, complete, err
 }
 
 // dispatchNewTransactions is the shared "N transactions imported" push used by NotifyScanComplete and NotifyNewTransactions.
@@ -757,8 +786,9 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 	currencySymbol := meta.Symbol
 	decimalPlaces := meta.DecimalPlaces
 
-	// Convert previous month totals to base currency
-	prevTotal := s.sumToBaseCurrency(ctx, prev.sums, baseCurrency)
+	// Convert previous month totals to base currency (best-effort: incomplete
+	// conversion is acceptable — the dashboard shows approximate totals).
+	prevTotal, _ := s.sumToBaseCurrency(ctx, prev.sums, baseCurrency)
 
 	// Convert category breakdown to base currency and compute current month total
 	// (no separate SumByCurrency call for current month — the category breakdown
@@ -809,10 +839,11 @@ func (s *TransactionService) GetDashboardOverview(ctx context.Context, userID st
 	}, nil
 }
 
-// sumToBaseCurrency converts a map of currency → total to a single total in the base currency.
-func (s *TransactionService) sumToBaseCurrency(ctx context.Context, sums map[string]decimal.Decimal, baseCurrency string) decimal.Decimal {
+// sumToBaseCurrency converts a currency → total map to one base-currency total.
+// complete is false if a rate was missing (nil exchangeRateSvc, or any currency unconverted).
+func (s *TransactionService) sumToBaseCurrency(ctx context.Context, sums map[string]decimal.Decimal, baseCurrency string) (decimal.Decimal, bool) {
 	if len(sums) == 0 {
-		return decimal.Zero
+		return decimal.Zero, true
 	}
 	items := make([]ConvertBatchItem, 0, len(sums))
 	for currency, amount := range sums {
@@ -823,15 +854,18 @@ func (s *TransactionService) sumToBaseCurrency(ctx context.Context, sums map[str
 		for _, amount := range sums {
 			total = total.Add(amount)
 		}
-		return total
+		return total, false
 	}
 	targetDP := int32(s.lookupCurrencyMeta(ctx, baseCurrency).DecimalPlaces)
 	results := s.exchangeRateSvc.ConvertBatch(ctx, items, baseCurrency, targetDP)
 	total := decimal.Zero
+	complete := true
 	for _, r := range results {
 		if r != nil {
 			total = total.Add(r.ConvertedAmount)
+		} else {
+			complete = false
 		}
 	}
-	return total
+	return total, complete
 }

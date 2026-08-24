@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/shobi/raydar-backend/internal/domain"
 )
 
@@ -168,5 +170,58 @@ func TestGetValidCategories_EnrichedLabelDoesNotShadowLaterBareName(t *testing.T
 	}
 	if got := lookup.byLower[normalizeLabel("Food")]; got != "Food" {
 		t.Errorf("byLower[%q] = %q, want %q", "food", got, "Food")
+	}
+}
+
+type fakeRateProvider struct {
+	rates []domain.ExchangeRate
+}
+
+func (f *fakeRateProvider) Name() string { return "fake" }
+func (f *fakeRateProvider) GetCurrentRate(context.Context, string, string) (*domain.ExchangeRate, *domain.ProviderError) {
+	return nil, nil
+}
+func (f *fakeRateProvider) GetBatchRates(context.Context, [][2]string) ([]domain.ExchangeRate, *domain.ProviderError) {
+	return nil, nil
+}
+func (f *fakeRateProvider) FetchAllRates(context.Context) ([]domain.ExchangeRate, *domain.ProviderError) {
+	return f.rates, nil
+}
+
+type fakeRateCache struct{}
+
+func (fakeRateCache) Get(context.Context, string, string) (*domain.ExchangeRate, error) { return nil, nil }
+func (fakeRateCache) SetBatch(context.Context, []domain.ExchangeRate, time.Duration) error {
+	return nil
+}
+
+func TestSumToBaseCurrency_NilServiceIncomplete(t *testing.T) {
+	svc := &TransactionService{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	sums := map[string]decimal.Decimal{"USD": decimal.NewFromInt(10), "EUR": decimal.NewFromInt(5)}
+
+	total, complete := svc.sumToBaseCurrency(t.Context(), sums, "USD")
+	if complete {
+		t.Error("complete = true, want false when exchangeRateSvc is nil")
+	}
+	if !total.Equal(decimal.NewFromInt(15)) {
+		t.Errorf("total = %v, want 15 (numeric sum fallback)", total)
+	}
+}
+
+func TestSumToBaseCurrency_MissingRateIncomplete(t *testing.T) {
+	now := time.Now()
+	provider := &fakeRateProvider{rates: []domain.ExchangeRate{
+		{From: "USD", To: "EUR", Rate: 0.9, FetchedAt: now, ValidUntil: now.Add(time.Hour)},
+	}}
+	erSvc := NewExchangeRateService(provider, fakeRateCache{}, time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc := &TransactionService{
+		exchangeRateSvc: erSvc,
+		logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	sums := map[string]decimal.Decimal{"USD": decimal.NewFromInt(10), "GHS": decimal.NewFromInt(5)}
+
+	_, complete := svc.sumToBaseCurrency(t.Context(), sums, "USD")
+	if complete {
+		t.Error("complete = true, want false when a currency's rate is unavailable")
 	}
 }

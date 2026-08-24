@@ -88,27 +88,21 @@ func TestDigestWindow_TilesAcrossDST(t *testing.T) {
 
 func TestDigestBody(t *testing.T) {
 	tests := []struct {
-		name string
-		sums map[string]decimal.Decimal
-		want string
+		name         string
+		total        decimal.Decimal
+		baseCurrency string
+		complete     bool
+		want         string
 	}{
-		{name: "no spending", sums: nil, want: "No spending logged this week."},
-		{name: "single currency", sums: map[string]decimal.Decimal{"USD": decimal.NewFromFloat(12.5)}, want: "You spent 12.50 USD this week."},
-		{
-			// Parts sort as formatted "amount currency" strings, not by currency
-			// code — matches existing behavior, not asserting it's ideal.
-			name: "multiple currencies sorted",
-			sums: map[string]decimal.Decimal{
-				"USD": decimal.NewFromFloat(12.5),
-				"EUR": decimal.NewFromFloat(3),
-			},
-			want: "You spent 12.50 USD, 3.00 EUR this week.",
-		},
+		{name: "no spending", total: decimal.Zero, baseCurrency: "USD", complete: true, want: "No spending logged this week."},
+		{name: "single total", total: decimal.NewFromFloat(12.5), baseCurrency: "USD", complete: true, want: "You spent $12.50 this week."},
+		{name: "incomplete conversion adds caveat", total: decimal.NewFromFloat(12.5), baseCurrency: "USD", complete: false, want: "You spent $12.50 this week. (some transactions could not be converted)"},
+		{name: "zero total from failed conversion", total: decimal.Zero, baseCurrency: "USD", complete: false, want: "We couldn't total your spending this week."},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := digestBody(tc.sums); got != tc.want {
-				t.Errorf("digestBody(%v) = %q, want %q", tc.sums, got, tc.want)
+			if got := digestBody(tc.total, tc.baseCurrency, tc.complete); got != tc.want {
+				t.Errorf("digestBody(%v, %v, %v) = %q, want %q", tc.total, tc.baseCurrency, tc.complete, got, tc.want)
 			}
 		})
 	}

@@ -22,7 +22,10 @@ type Repository interface {
 	// ExistingEmailMessageIDs returns the subset of ids that already have a
 	// transaction, in one round-trip instead of one query per id.
 	ExistingEmailMessageIDs(ctx context.Context, userID string, ids []string) (map[string]struct{}, error)
-	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error)
+	// DistinctCurrencies returns the set of original_currency codes a user has
+	// transactions in, used to scope rate maps for amount filtering.
+	DistinctCurrencies(ctx context.Context, userID string) ([]string, error)
+	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters, conv ConversionRates) ([]domain.Transaction, error)
 	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount decimal.NullDecimal, correctedMerchant *string) (*domain.Transaction, error)
 	ListTransactionReview(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
 	CountTransactionReview(ctx context.Context, userID string) (int, error)
@@ -152,6 +155,49 @@ func (r *pgRepository) ExistingEmailMessageIDs(ctx context.Context, userID strin
 	return existing, rows.Err()
 }
 
+func (r *pgRepository) DistinctCurrencies(ctx context.Context, userID string) ([]string, error) {
+	rows, err := database.From(ctx, r.db).Query(ctx,
+		`SELECT DISTINCT original_currency FROM transactions WHERE user_id = $1`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("listing distinct currencies: %w", err)
+	}
+	defer rows.Close()
+
+	var codes []string
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, fmt.Errorf("scanning currency code: %w", err)
+		}
+		codes = append(codes, code)
+	}
+	return codes, rows.Err()
+}
+
+// ConversionRates carries from-currency multipliers plus the base currency's
+// decimal places. Zero value (nil Rates) skips conversion.
+type ConversionRates struct {
+	Rates         map[string]decimal.Decimal
+	DecimalPlaces int32
+}
+
+// baseCurrencyAmountExpr mirrors money.Convert: multiply, then round.
+func baseCurrencyAmountExpr(conv ConversionRates, nextArg func(any) string) string {
+	amount := `COALESCE(corrected_amount, amount)`
+	if len(conv.Rates) == 0 {
+		return amount
+	}
+	var sb strings.Builder
+	sb.WriteString(`ROUND(`)
+	sb.WriteString(amount)
+	sb.WriteString(` * CASE original_currency`)
+	for currency, rate := range conv.Rates {
+		sb.WriteString(` WHEN ` + nextArg(currency) + ` THEN ` + nextArg(rate) + `::numeric`)
+	}
+	sb.WriteString(` ELSE 1 END, ` + nextArg(conv.DecimalPlaces) + `)`)
+	return sb.String()
+}
+
 func escapeLike(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `%`, `\%`)
@@ -159,7 +205,7 @@ func escapeLike(s string) string {
 	return s
 }
 
-func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error) {
+func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters, conv ConversionRates) ([]domain.Transaction, error) {
 	var args []any
 	argIdx := 0
 
@@ -183,11 +229,14 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 	if filters.DateTo != nil {
 		query += ` AND transaction_date <= ` + nextArg(*filters.DateTo)
 	}
-	if filters.MinAmount.Valid {
-		query += ` AND COALESCE(corrected_amount, amount) >= ` + nextArg(filters.MinAmount.Decimal)
-	}
-	if filters.MaxAmount.Valid {
-		query += ` AND COALESCE(corrected_amount, amount) <= ` + nextArg(filters.MaxAmount.Decimal)
+	if filters.MinAmount.Valid || filters.MaxAmount.Valid {
+		amountExpr := baseCurrencyAmountExpr(conv, nextArg)
+		if filters.MinAmount.Valid {
+			query += ` AND ` + amountExpr + ` >= ` + nextArg(filters.MinAmount.Decimal)
+		}
+		if filters.MaxAmount.Valid {
+			query += ` AND ` + amountExpr + ` <= ` + nextArg(filters.MaxAmount.Decimal)
+		}
 	}
 	if filters.Query != "" {
 		pattern := "%" + escapeLike(filters.Query) + "%"

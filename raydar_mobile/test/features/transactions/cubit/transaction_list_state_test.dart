@@ -131,4 +131,21 @@ void main() {
       expect(updated.cursor, 'abc');
     });
   });
+
+  group('currencySymbol', () {
+    test('defaults to empty until a page loads', () {
+      const state = TransactionListState();
+      expect(state.currencySymbol, '');
+    });
+
+    test('copyWith sets the symbol', () {
+      const state = TransactionListState();
+      expect(state.copyWith(currencySymbol: '£').currencySymbol, '£');
+    });
+
+    test('copyWith with null keeps the previous symbol', () {
+      const state = TransactionListState(currencySymbol: '£');
+      expect(state.copyWith(currencySymbol: null).currencySymbol, '£');
+    });
+  });
 }

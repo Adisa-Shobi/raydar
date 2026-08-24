@@ -6,13 +6,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/domain"
+	"github.com/shobi/raydar-backend/internal/money"
 	"github.com/shobi/raydar-backend/internal/repository/user"
 	"github.com/shobi/raydar-backend/internal/service"
 )
@@ -95,7 +94,7 @@ func (w *Worker) tick(ctx context.Context) {
 func (w *Worker) sendDigest(ctx context.Context, userID string, local time.Time) bool {
 	from, to := digestWindow(local)
 
-	sums, err := w.txnSvc.WeeklySpendingSummary(ctx, userID, from, to)
+	total, baseCurrency, complete, err := w.txnSvc.WeeklySpendingSummary(ctx, userID, from, to)
 	if err != nil {
 		w.logger.WarnContext(ctx, "weekly brief: spending summary failed", "user_id", userID, "error", err)
 		return false
@@ -105,7 +104,7 @@ func (w *Worker) sendDigest(ctx context.Context, userID string, local time.Time)
 		UserID:   userID,
 		Category: domain.CategoryWeeklyBrief,
 		Title:    "Your week in review",
-		Body:     digestBody(sums),
+		Body:     digestBody(total, baseCurrency, complete),
 		Data:     map[string]string{"route": "/dashboard"},
 		DedupKey: weeklyBriefDedupKey(userID, local),
 	}); err != nil {
@@ -126,16 +125,18 @@ func digestWindow(local time.Time) (from, to time.Time) {
 }
 
 // digestBody renders the spending summary line for a digest notification.
-func digestBody(sums map[string]decimal.Decimal) string {
-	if len(sums) == 0 {
+func digestBody(total decimal.Decimal, baseCurrency string, complete bool) string {
+	if total.IsZero() {
+		if !complete {
+			return "We couldn't total your spending this week."
+		}
 		return "No spending logged this week."
 	}
-	parts := make([]string, 0, len(sums))
-	for currency, amount := range sums {
-		parts = append(parts, fmt.Sprintf("%s %s", amount.StringFixed(2), currency))
+	body := fmt.Sprintf("You spent %s this week.", money.FormatDisplay(total, baseCurrency))
+	if !complete {
+		body += " (some transactions could not be converted)"
 	}
-	sort.Strings(parts)
-	return fmt.Sprintf("You spent %s this week.", strings.Join(parts, ", "))
+	return body
 }
 
 // isDigestDue reports whether local time falls at or after the user's weekly

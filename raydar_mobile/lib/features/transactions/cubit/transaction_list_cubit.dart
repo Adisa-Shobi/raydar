@@ -107,6 +107,14 @@ class TransactionListCubit extends Cubit<TransactionListState> {
     );
   }
 
+  /// Base-currency symbol off the first converted row; null keeps the current one.
+  String? _baseCurrencySymbol(List<Transaction> transactions) {
+    for (final t in transactions) {
+      if (t.convertedSymbol != null) return t.convertedSymbol;
+    }
+    return null;
+  }
+
   /// Initial load — shows spinner, clears list. Used for first load and filter changes.
   Future<void> loadTransactions() async {
     final gen = ++_generation;
@@ -124,12 +132,14 @@ class TransactionListCubit extends Cubit<TransactionListState> {
     try {
       final page = await _fetchPage();
       if (isClosed || gen != _generation) return;
+
       emit(
         state.copyWith(
           status: TransactionListStatus.loaded,
           transactions: page.transactions,
           cursor: page.cursor,
           hasMore: page.hasMore,
+          currencySymbol: _baseCurrencySymbol(page.transactions),
         ),
       );
       // Publish page-level counts for conversion triggers.
@@ -158,9 +168,12 @@ class TransactionListCubit extends Cubit<TransactionListState> {
   /// Pull-to-refresh — doesn't show skeleton, keeps existing data on error.
   Future<void> refresh() async {
     final gen = ++_generation;
+    // Invalidates any in-flight loadMore, which can no longer clear its own flag.
+    if (state.isLoadingMore) emit(state.copyWith(isLoadingMore: false));
     try {
       final page = await _fetchPage();
       if (isClosed || gen != _generation) return;
+
       emit(
         state.copyWith(
           status: TransactionListStatus.loaded,
@@ -168,6 +181,7 @@ class TransactionListCubit extends Cubit<TransactionListState> {
           cursor: page.cursor,
           hasMore: page.hasMore,
           errorMessage: null,
+          currencySymbol: _baseCurrencySymbol(page.transactions),
         ),
       );
     } on ApiException catch (e) {
@@ -193,6 +207,7 @@ class TransactionListCubit extends Cubit<TransactionListState> {
           cursor: page.cursor,
           hasMore: page.hasMore,
           isLoadingMore: false,
+          currencySymbol: _baseCurrencySymbol(page.transactions),
         ),
       );
     } on ApiException catch (e) {

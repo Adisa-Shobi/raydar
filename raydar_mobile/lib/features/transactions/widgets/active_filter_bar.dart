@@ -9,6 +9,7 @@ import 'package:raydar_mobile/features/transactions/widgets/filter_pill.dart';
 class ActiveFilterBar extends StatelessWidget {
   const ActiveFilterBar({
     required this.filters,
+    this.currencySymbol = '',
     this.onRemoveCategory,
     this.onRemoveAmountRange,
     this.onRemoveSender,
@@ -17,6 +18,7 @@ class ActiveFilterBar extends StatelessWidget {
   });
 
   final TransactionFilters filters;
+  final String currencySymbol;
   final VoidCallback? onRemoveCategory;
   final VoidCallback? onRemoveAmountRange;
   final VoidCallback? onRemoveSender;
@@ -38,7 +40,11 @@ class ActiveFilterBar extends StatelessWidget {
     if (filters.minAmount != null || filters.maxAmount != null) {
       pills.add(
         FilterPill(
-          label: _amountLabel(filters.minAmount, filters.maxAmount),
+          label: _amountLabel(
+            filters.minAmount,
+            filters.maxAmount,
+            currencySymbol,
+          ),
           onDismiss: onRemoveAmountRange ?? () {},
         ),
       );
@@ -101,11 +107,11 @@ class ActiveFilterBar extends StatelessWidget {
     );
   }
 
-  String _amountLabel(double? min, double? max) {
+  String _amountLabel(double? min, double? max, String symbol) {
     if (min != null && max != null) {
-      return 'AMOUNT: ${min.toStringAsFixed(0)}–${max.toStringAsFixed(0)}';
+      return 'AMOUNT: $symbol${min.toStringAsFixed(0)}–$symbol${max.toStringAsFixed(0)}';
     }
-    if (min != null) return 'AMOUNT: ${min.toStringAsFixed(0)}+';
-    return 'AMOUNT: ≤${max!.toStringAsFixed(0)}';
+    if (min != null) return 'AMOUNT: $symbol${min.toStringAsFixed(0)}+';
+    return 'AMOUNT: ≤$symbol${max!.toStringAsFixed(0)}';
   }
 }
