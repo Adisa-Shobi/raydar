@@ -82,7 +82,11 @@ func (m *mockTransactionRepo) ExistingEmailMessageIDs(_ context.Context, _ strin
 	return nil, nil
 }
 
-func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, error) {
+func (m *mockTransactionRepo) DistinctCurrencies(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
+}
+
+func (m *mockTransactionRepo) List(_ context.Context, userID, cursor string, limit int, filters domain.TransactionFilters, _ map[string]decimal.Decimal) ([]domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

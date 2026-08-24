@@ -94,6 +94,25 @@ func (s *ExchangeRateService) ConvertBatch(ctx context.Context, items []ConvertB
 	return results
 }
 
+// RatesTo returns from→base multipliers; a currency with no available rate is omitted.
+// Each getRate call is expected to hit the in-memory cache (populated by the
+// periodic FetchAllRates background loop), so the sequential loop is ~one
+// map lookup per currency rather than a provider round-trip.
+func (s *ExchangeRateService) RatesTo(ctx context.Context, base string, from []string) map[string]decimal.Decimal {
+	rates := make(map[string]decimal.Decimal, len(from))
+	for _, code := range from {
+		if _, ok := rates[code]; ok {
+			continue
+		}
+		rate := s.getRate(ctx, code, base)
+		if rate == nil {
+			continue
+		}
+		rates[code] = decimal.NewFromFloat(rate.Rate)
+	}
+	return rates
+}
+
 // getRate resolves the exchange rate between two currencies.
 // Returns nil on failure (never errors — best-effort).
 func (s *ExchangeRateService) getRate(ctx context.Context, from, to string) *domain.ExchangeRate {

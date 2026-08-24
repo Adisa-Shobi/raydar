@@ -480,3 +480,25 @@ func TestConcurrentConvert_CallerCancelledDoesNotBreakOthers(t *testing.T) {
 		return
 	}
 }
+
+func TestRatesTo_SameCurrencyIsOne(t *testing.T) {
+	prov := &mockExchangeRateProvider{}
+	cache := newMockRateCache()
+	svc := newTestService(prov, cache)
+
+	rates := svc.RatesTo(t.Context(), "USD", []string{"USD"})
+	if got := rates["USD"]; !got.Equal(decimal.NewFromInt(1)) {
+		t.Errorf("rates[USD] = %v, want 1", got)
+	}
+}
+
+func TestRatesTo_MissingRateOmitted(t *testing.T) {
+	prov := &mockExchangeRateProvider{fetchAllErr: domain.NewUnavailableError("mock", "FetchAllRates", fmt.Errorf("down"))}
+	cache := newMockRateCache()
+	svc := newTestService(prov, cache)
+
+	rates := svc.RatesTo(t.Context(), "USD", []string{"EUR"})
+	if _, ok := rates["EUR"]; ok {
+		t.Errorf("rates[EUR] present, want omitted when rate unavailable")
+	}
+}
