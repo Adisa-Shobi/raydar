@@ -329,10 +329,13 @@ class _FilterSheetContentState extends State<_FilterSheetContent> {
   }
 
   Widget buildAmountRangeSection(BuildContext context) {
-    final symbol = context.watch<TransactionListCubit>().state.currencySymbol;
+    final symbol = widget.cubit.state.currencySymbol;
     Widget currencyPrefix() => Padding(
       padding: EdgeInsets.only(left: AppSpacing.md.w, right: AppSpacing.xs.w),
-      child: Text(symbol, style: context.textTheme.bodyLarge),
+      child: Center(
+        widthFactor: 1,
+        child: Text(symbol, style: context.textTheme.bodyLarge),
+      ),
     );
     return _FilterSection(
       title: 'Amount Range',

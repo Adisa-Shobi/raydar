@@ -25,9 +25,7 @@ type Repository interface {
 	// DistinctCurrencies returns the set of original_currency codes a user has
 	// transactions in, used to scope rate maps for amount filtering.
 	DistinctCurrencies(ctx context.Context, userID string) ([]string, error)
-	// rates converts each row to base currency before filtering; nil falls back to raw amount.
-	// TODO: As the parameter list grows (cursor, limit, filters, rates), consider grouping into a ListOpts struct.
-	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters, rates map[string]decimal.Decimal) ([]domain.Transaction, error)
+	List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters, conv ConversionRates) ([]domain.Transaction, error)
 	UpdateReview(ctx context.Context, id, reviewStatus string, correctedCategory *string, correctedAmount decimal.NullDecimal, correctedMerchant *string) (*domain.Transaction, error)
 	ListTransactionReview(ctx context.Context, userID, cursor string, limit int) ([]domain.Transaction, error)
 	CountTransactionReview(ctx context.Context, userID string) (int, error)
@@ -176,19 +174,27 @@ func (r *pgRepository) DistinctCurrencies(ctx context.Context, userID string) ([
 	return codes, rows.Err()
 }
 
-// baseCurrencyAmountExpr multiplies amount by its currency's rate; missing rates fall back to 1 (raw amount).
-func baseCurrencyAmountExpr(rates map[string]decimal.Decimal, nextArg func(any) string) string {
+// ConversionRates carries from-currency multipliers plus the base currency's
+// decimal places. Zero value (nil Rates) skips conversion.
+type ConversionRates struct {
+	Rates         map[string]decimal.Decimal
+	DecimalPlaces int32
+}
+
+// baseCurrencyAmountExpr mirrors money.Convert: multiply, then round.
+func baseCurrencyAmountExpr(conv ConversionRates, nextArg func(any) string) string {
 	amount := `COALESCE(corrected_amount, amount)`
-	if len(rates) == 0 {
+	if len(conv.Rates) == 0 {
 		return amount
 	}
 	var sb strings.Builder
+	sb.WriteString(`ROUND(`)
 	sb.WriteString(amount)
 	sb.WriteString(` * CASE original_currency`)
-	for currency, rate := range rates {
-		sb.WriteString(` WHEN ` + nextArg(currency) + ` THEN ` + nextArg(rate))
+	for currency, rate := range conv.Rates {
+		sb.WriteString(` WHEN ` + nextArg(currency) + ` THEN ` + nextArg(rate) + `::numeric`)
 	}
-	sb.WriteString(` ELSE 1 END`)
+	sb.WriteString(` ELSE 1 END, ` + nextArg(conv.DecimalPlaces) + `)`)
 	return sb.String()
 }
 
@@ -199,7 +205,7 @@ func escapeLike(s string) string {
 	return s
 }
 
-func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters, rates map[string]decimal.Decimal) ([]domain.Transaction, error) {
+func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters, conv ConversionRates) ([]domain.Transaction, error) {
 	var args []any
 	argIdx := 0
 
@@ -224,7 +230,7 @@ func (r *pgRepository) List(ctx context.Context, userID, cursor string, limit in
 		query += ` AND transaction_date <= ` + nextArg(*filters.DateTo)
 	}
 	if filters.MinAmount.Valid || filters.MaxAmount.Valid {
-		amountExpr := baseCurrencyAmountExpr(rates, nextArg)
+		amountExpr := baseCurrencyAmountExpr(conv, nextArg)
 		if filters.MinAmount.Valid {
 			query += ` AND ` + amountExpr + ` >= ` + nextArg(filters.MinAmount.Decimal)
 		}
