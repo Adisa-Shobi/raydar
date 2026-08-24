@@ -317,6 +317,44 @@ void main() {
       );
 
       blocTest<TransactionListCubit, TransactionListState>(
+        'fills in currencySymbol from a later page',
+        setUp: () {
+          when(
+            () => transactionRepo.fetchTransactions(
+              cursor: 'cursor-abc',
+              limit: any(named: 'limit'),
+              senderId: any(named: 'senderId'),
+              category: any(named: 'category'),
+              dateFrom: any(named: 'dateFrom'),
+              dateTo: any(named: 'dateTo'),
+              minAmount: any(named: 'minAmount'),
+              maxAmount: any(named: 'maxAmount'),
+            ),
+          ).thenAnswer(
+            (_) async => TransactionPage(
+              transactions: [
+                testTransactions.first.copyWith(convertedSymbol: 'KES'),
+              ],
+              hasMore: false,
+              limit: 20,
+              total: 1,
+            ),
+          );
+        },
+        build: buildCubit,
+        seed: () => TransactionListState(
+          status: TransactionListStatus.loaded,
+          transactions: testTransactions,
+          cursor: 'cursor-abc',
+          hasMore: true,
+        ),
+        act: (cubit) => cubit.loadMore(),
+        verify: (cubit) {
+          expect(cubit.state.currencySymbol, 'KES');
+        },
+      );
+
+      blocTest<TransactionListCubit, TransactionListState>(
         'does nothing when hasMore is false',
         build: buildCubit,
         seed: () => TransactionListState(

@@ -127,6 +127,9 @@ func digestWindow(local time.Time) (from, to time.Time) {
 // digestBody renders the spending summary line for a digest notification.
 func digestBody(total decimal.Decimal, baseCurrency string, complete bool) string {
 	if total.IsZero() {
+		if !complete {
+			return "We couldn't total your spending this week."
+		}
 		return "No spending logged this week."
 	}
 	body := fmt.Sprintf("You spent %s this week.", money.FormatDisplay(total, baseCurrency))
