@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
+import 'package:raydar_mobile/core/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
@@ -349,6 +352,51 @@ void main() {
         ),
         act: (cubit) => cubit.loadMore(),
         expect: () => [],
+      );
+
+      blocTest<TransactionListCubit, TransactionListState>(
+        'refresh clears isLoadingMore left behind by an in-flight loadMore',
+        setUp: () {
+          final inFlight = Completer<TransactionPage>();
+          when(
+            () => transactionRepo.fetchTransactions(
+              cursor: 'cursor-abc',
+              limit: any(named: 'limit'),
+              senderId: any(named: 'senderId'),
+              category: any(named: 'category'),
+              dateFrom: any(named: 'dateFrom'),
+              dateTo: any(named: 'dateTo'),
+              minAmount: any(named: 'minAmount'),
+              maxAmount: any(named: 'maxAmount'),
+            ),
+          ).thenAnswer((_) => inFlight.future);
+          when(
+            () => transactionRepo.fetchTransactions(
+              cursor: null,
+              limit: any(named: 'limit'),
+              senderId: any(named: 'senderId'),
+              category: any(named: 'category'),
+              dateFrom: any(named: 'dateFrom'),
+              dateTo: any(named: 'dateTo'),
+              minAmount: any(named: 'minAmount'),
+              maxAmount: any(named: 'maxAmount'),
+            ),
+          ).thenAnswer((_) async => testTransactionPage);
+        },
+        build: buildCubit,
+        seed: () => TransactionListState(
+          status: TransactionListStatus.loaded,
+          transactions: testTransactions,
+          cursor: 'cursor-abc',
+          hasMore: true,
+        ),
+        act: (cubit) async {
+          unawaited(cubit.loadMore()); // never resolves within this test
+          await cubit.refresh();
+        },
+        verify: (cubit) {
+          expect(cubit.state.isLoadingMore, isFalse);
+        },
       );
     });
 

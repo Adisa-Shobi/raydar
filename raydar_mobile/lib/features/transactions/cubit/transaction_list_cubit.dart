@@ -168,6 +168,8 @@ class TransactionListCubit extends Cubit<TransactionListState> {
   /// Pull-to-refresh — doesn't show skeleton, keeps existing data on error.
   Future<void> refresh() async {
     final gen = ++_generation;
+    // Invalidates any in-flight loadMore, which can no longer clear its own flag.
+    if (state.isLoadingMore) emit(state.copyWith(isLoadingMore: false));
     try {
       final page = await _fetchPage();
       if (isClosed || gen != _generation) return;
