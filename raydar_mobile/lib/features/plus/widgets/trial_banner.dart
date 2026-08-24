@@ -83,7 +83,7 @@ class TrialBanner extends StatelessWidget {
       totalDays: _trialTotalDays(entitlement.trialStartedAt, end),
       serverGranted: isServerGranted,
       onTap: isServerGranted
-          ? () => showPlusPaywall(context, contextLine: 'trial_banner')
+          ? () => showPlusPaywall(context, analyticsContext: 'trial_banner')
           : _openManageSubscriptions,
     );
   }
