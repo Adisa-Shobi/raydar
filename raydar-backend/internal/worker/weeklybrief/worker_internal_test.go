@@ -97,6 +97,7 @@ func TestDigestBody(t *testing.T) {
 		{name: "no spending", total: decimal.Zero, baseCurrency: "USD", complete: true, want: "No spending logged this week."},
 		{name: "single total", total: decimal.NewFromFloat(12.5), baseCurrency: "USD", complete: true, want: "You spent $12.50 this week."},
 		{name: "incomplete conversion adds caveat", total: decimal.NewFromFloat(12.5), baseCurrency: "USD", complete: false, want: "You spent $12.50 this week. (some transactions could not be converted)"},
+		{name: "zero total from failed conversion", total: decimal.Zero, baseCurrency: "USD", complete: false, want: "We couldn't total your spending this week."},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
