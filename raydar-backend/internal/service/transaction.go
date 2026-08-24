@@ -168,28 +168,26 @@ func (s *TransactionService) Get(ctx context.Context, userID, id string) (*domai
 
 func (s *TransactionService) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, bool, *domain.ProviderError) {
 	var settings *domain.UserSettings
-	var rates map[string]decimal.Decimal
+	var conv transaction.ConversionRates
 	if (filters.MinAmount.Valid || filters.MaxAmount.Valid) && s.userSettingsSvc != nil && s.exchangeRateSvc != nil {
-		// Both settings and exchange rates are fetched sequentially in this hot path, 
-		// but both are backed by fast in-memory caches, so latency is minimal.
 		fetched, provErr := s.userSettingsSvc.Get(ctx, userID)
 		if provErr != nil {
 			s.logger.WarnContext(ctx, "failed to fetch user settings for amount filter", "user_id", userID, "error", provErr.Message)
 		} else {
 			settings = fetched
-			// Only fetch rates for currencies the user actually has transactions
-			// in, keeping the SQL CASE to a handful of branches instead of every
-			// supported currency. RatesTo hits the in-memory cache for warm codes.
 			codes, err := s.repo.DistinctCurrencies(ctx, userID)
 			if err != nil {
 				s.logger.WarnContext(ctx, "failed to list currencies for amount filter", "user_id", userID, "error", err)
 			} else {
-				rates = s.exchangeRateSvc.RatesTo(ctx, settings.BaseCurrency, codes)
+				conv = transaction.ConversionRates{
+					Rates:         s.exchangeRateSvc.RatesTo(ctx, settings.BaseCurrency, codes),
+					DecimalPlaces: int32(s.lookupCurrencyMeta(ctx, settings.BaseCurrency).DecimalPlaces),
+				}
 			}
 		}
 	}
 
-	items, err := s.repo.List(ctx, userID, cursor, limit, filters, rates)
+	items, err := s.repo.List(ctx, userID, cursor, limit, filters, conv)
 	if err != nil {
 		return nil, false, domain.NewInternalError("transaction", "List", err)
 	}

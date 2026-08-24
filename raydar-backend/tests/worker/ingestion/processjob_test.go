@@ -116,7 +116,7 @@ func (r *mockTransactionRepo) DistinctCurrencies(_ context.Context, _ string) ([
 	return nil, nil
 }
 
-func (r *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters, _ map[string]decimal.Decimal) ([]domain.Transaction, error) {
+func (r *mockTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters, _ txnrepo.ConversionRates) ([]domain.Transaction, error) {
 	return nil, nil
 }
 
@@ -1132,7 +1132,7 @@ func (r *conflictTransactionRepo) DistinctCurrencies(_ context.Context, _ string
 	return nil, nil
 }
 
-func (r *conflictTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters, _ map[string]decimal.Decimal) ([]domain.Transaction, error) {
+func (r *conflictTransactionRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters, _ txnrepo.ConversionRates) ([]domain.Transaction, error) {
 	return nil, nil
 }
 func (r *conflictTransactionRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ decimal.NullDecimal, _ *string) (*domain.Transaction, error) {

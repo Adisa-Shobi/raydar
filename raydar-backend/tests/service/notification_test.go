@@ -15,6 +15,7 @@ import (
 	"github.com/shobi/raydar-backend/internal/domain"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	notifrepo "github.com/shobi/raydar-backend/internal/repository/notification"
+	txnrepo "github.com/shobi/raydar-backend/internal/repository/transaction"
 	userRepo "github.com/shobi/raydar-backend/internal/repository/user"
 	"github.com/shobi/raydar-backend/internal/service"
 )
@@ -294,7 +295,7 @@ func (r *mockTxnRepo) DistinctCurrencies(_ context.Context, _ string) ([]string,
 	return nil, nil
 }
 
-func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters, _ map[string]decimal.Decimal) ([]domain.Transaction, error) {
+func (r *mockTxnRepo) List(_ context.Context, _, _ string, _ int, _ domain.TransactionFilters, _ txnrepo.ConversionRates) ([]domain.Transaction, error) {
 	return nil, nil
 }
 func (r *mockTxnRepo) UpdateReview(_ context.Context, _, _ string, _ *string, _ decimal.NullDecimal, _ *string) (*domain.Transaction, error) {
