@@ -29,17 +29,17 @@ export default function Home() {
 
           <div className={styles.heroContent}>
             <h1 className={styles.heroHeading}>
-              All transactions,<br />
-              one app.
+              Track your spending,<br />
+              straight from your inbox.
             </h1>
             <p className={styles.heroBody}>
-              Raydar reads the receipts already sitting in your inbox and
-              turns them into a categorized spending dashboard, automatically.
+              Raydar turns the email receipts you already have into a beautiful,
+              categorized dashboard. No bank logins required.
             </p>
             <div className={styles.heroActions}>
               <DownloadButton />
               <p className={styles.heroMicroline}>
-                Read-only access to Gmail. No bank login. Delete anytime.
+                Read-only access to your inbox. Delete anytime.
               </p>
             </div>
           </div>
@@ -98,7 +98,7 @@ export default function Home() {
                 </div>
                 <div>
                   <p className={styles.androidNotifyTitle}>Not on iOS?</p>
-                  <p className={styles.androidNotifyBody}>Raydar for Android is on the way — leave your email and we&apos;ll let you know.</p>
+                  <p className={styles.androidNotifyBody}>Raydar for Android is on the way. Leave your email and we&apos;ll let you know.</p>
                 </div>
               </div>
               <WaitlistForm />

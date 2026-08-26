@@ -10,7 +10,7 @@ const CURRENCIES = [
 
 const BASE_SIZE    = 11;
 const MAX_SIZE     = 38;
-const INFLUENCE    = 160;
+const INFLUENCE    = 300;
 const INFLUENCE_SQ = INFLUENCE * INFLUENCE; // avoids sqrt for most dots
 const MIN_DIST     = 80;
 const MIN_DIST_SQ  = MIN_DIST * MIN_DIST;
@@ -36,11 +36,10 @@ export default function CurrencyCanvas() {
   useEffect(() => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    // Cast to non-nullable — TypeScript doesn't narrow through closure boundaries,
-    // so we assert once here; the runtime guards below still protect against null.
-    const canvas = canvasRef.current as HTMLCanvasElement;
-    const ctx    = canvas?.getContext("2d") as CanvasRenderingContext2D;
-    if (!canvas || !ctx) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
 
     // CSS-pixel canvas dimensions — updated in resize(), used in draw()
     let cssW = 0;
@@ -133,7 +132,6 @@ export default function CurrencyCanvas() {
       if (!running) return;
 
       ctx.clearRect(0, 0, cssW, cssH);
-      updateLensFromScroll();
       const m  = mouse.current;
       const pm = prevMouse.current;
 
@@ -276,8 +274,13 @@ export default function CurrencyCanvas() {
     function updateLensFromScroll() {
       const rect = canvas.parentElement!.getBoundingClientRect();
       const p = Math.min(1, Math.max(0, -rect.top / rect.height));
-      mouse.current.x = cssW * (0.34 + p * 0.32);
-      mouse.current.y = cssH * (0.3 + p * 0.4);
+      const isMobile = cssW < 900;
+      mouse.current.x = isMobile
+        ? cssW * (0.5 + p * 0.05)
+        : cssW * (0.62 + p * 0.15);
+      mouse.current.y = isMobile
+        ? cssH * (0.55 + p * 0.25)
+        : cssH * (0.3 + p * 0.4);
     }
 
     function onVisibility() {
@@ -294,12 +297,17 @@ export default function CurrencyCanvas() {
     // IntersectionObserver intentionally omitted: it has an iOS Safari bug
     // where the initial callback can fire isIntersecting=false, permanently
     // killing the RAF loop. visibilitychange is sufficient for tab-hide pausing.
-    const ro = new ResizeObserver(debouncedResize);
+    const ro = new ResizeObserver(() => {
+      debouncedResize();
+      updateLensFromScroll();
+    });
     ro.observe(canvas.parentElement!);
 
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("scroll", updateLensFromScroll, { passive: true });
 
     resize();
+    updateLensFromScroll();
 
     // For reduce-motion users: render one static frame (dots visible, no loop)
     if (reduceMotion) {
@@ -318,6 +326,7 @@ export default function CurrencyCanvas() {
       clearTimeout(resizeTimer);
       ro.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("scroll", updateLensFromScroll);
     };
   }, []);
 

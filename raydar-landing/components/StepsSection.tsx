@@ -6,10 +6,10 @@ import styles from "./StepsSection.module.css";
 
 const STEPS = [
   {
-    title: "Connect your Gmail",
-    desc: "Link your Gmail in one tap. Read-only access, revocable at any time.",
+    title: "Connect your inbox",
+    desc: "Link your inbox in one tap. Read-only access, revocable at any time.",
     image: "/screenshots/inbox.webp",
-    alt: "Raydar Gmail connection screen",
+    alt: "Raydar inbox connection screen",
   },
   {
     title: "Select financial services",
@@ -78,7 +78,7 @@ export default function StepsSection() {
     const computeTarget = () => {
       const rect = body.getBoundingClientRect();
       const vh = window.innerHeight;
-      return Math.min(1, Math.max(0, (vh - rect.top) / (rect.height + vh)));
+      return Math.min(1, Math.max(0, (vh - rect.top) / rect.height));
     };
 
     const apply = (p: number) => {
@@ -117,7 +117,7 @@ export default function StepsSection() {
       <div className="container">
         <div className={styles.header}>
           <span className={styles.eyebrow}>How it works</span>
-          <h2 className={styles.heading}>Up and running in minutes</h2>
+          <h2 className={styles.heading}>How Raydar automates your expense tracking</h2>
           <p className={styles.sub}>Three steps between you and total spending clarity.</p>
         </div>
       </div>

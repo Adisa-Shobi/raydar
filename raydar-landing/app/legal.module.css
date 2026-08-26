@@ -1,6 +1,6 @@
 .page {
   padding: var(--sp-16) 0 var(--sp-24);
-  min-height: 70vh;
+  min-height: 70dvh;
 }
 
 .inner {

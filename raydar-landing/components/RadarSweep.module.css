@@ -6,13 +6,13 @@
 .section {
   --p: 1;
   position: relative;
-  height: 190vh;
+  height: 190dvh;
 }
 
 .pin {
   position: sticky;
-  top: 0;
-  height: 100vh;
+  top: 61px;
+  height: calc(100dvh - 61px);
   display: flex;
   align-items: center;
   overflow: hidden;
@@ -167,8 +167,8 @@
 
 .blip {
   position: absolute;
-  width: 24px;
-  height: 24px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   background: var(--white);
   border: 1px solid var(--border-ghost);
@@ -259,6 +259,10 @@
   display: flex;
   align-items: baseline;
   gap: var(--sp-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border-ghost);
+  border-radius: var(--radius-md, 8px);
+  padding: var(--sp-3) var(--sp-4);
   opacity: clamp(0, calc((var(--p) - var(--pass)) * 40), 1);
   transform: translateY(calc((1 - clamp(0, calc((var(--p) - var(--pass)) * 40), 1)) * 6px));
 }
@@ -288,5 +292,22 @@
 @media (prefers-reduced-motion: reduce) {
   .matrixDot {
     opacity: var(--o);
+  }
+}
+
+/* ── Mobile: unpin and let content scroll naturally ── */
+@media (max-width: 899px) {
+  .section {
+    height: auto;
+    padding: var(--sp-16) 0;
+  }
+  .pin {
+    position: relative;
+    top: auto;
+    height: auto;
+    overflow: visible;
+  }
+  .headline {
+    margin-bottom: var(--sp-6);
   }
 }

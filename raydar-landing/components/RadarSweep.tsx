@@ -53,7 +53,7 @@ function buildFieldDots() {
       dots.push({
         x: 50 + gx,
         y: 50 + gy,
-        r: Number((1.4 - t * 0.9).toFixed(4)),
+        r: Number((0.9 - t * 0.5).toFixed(4)),
         o: Number((0.16 - t * 0.09).toFixed(4)),
         phase: Number(phase.toFixed(4)),
       });
@@ -101,19 +101,10 @@ export default function RadarSweep() {
     <section ref={ref} className={styles.section} aria-label="How Raydar finds your receipts">
       <div className={styles.pin}>
         <div className="container">
-          <h2 className={styles.headline}>It finds the receipts you already have.</h2>
+          <h2 className={styles.headline}>Seamless receipt scanning across all your services.</h2>
           <div className={styles.layout}>
             <div className={styles.field} aria-hidden="true">
               <svg className={styles.dots} viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">
-                <g className={styles.rings}>
-                  <circle cx="50" cy="50" r="18" />
-                  <circle cx="50" cy="50" r="32" />
-                  <circle cx="50" cy="50" r="45" />
-                </g>
-                <g className={styles.cross}>
-                  <line x1="50" y1="4" x2="50" y2="96" />
-                  <line x1="4" y1="50" x2="96" y2="50" />
-                </g>
                 {FIELD_DOTS.map((d, i) => (
                   <circle
                     key={i}
@@ -190,7 +181,7 @@ export default function RadarSweep() {
                   $0.00
                 </span>
               </div>
-              <p className={styles.currencyLine}>Across ₦, R and $ — one total.</p>
+              <p className={styles.currencyLine}>Across ₦, R and $, one total.</p>
 
               <ul className={styles.rows}>
                 {DETECTIONS.map((det) => (

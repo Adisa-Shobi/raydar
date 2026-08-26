@@ -14,11 +14,11 @@ const inter = Inter({
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Raydar: Spending tracking from your transaction alerts.",
+    default: "Raydar: The Expense Tracker Powered By Your Inbox",
     template: "%s | Raydar",
   },
   description:
-    "Turn the transaction alerts you already receive into a clear, automatic spending overview. Every purchase tracked, every currency supported.",
+    "Raydar turns your email receipts into an automatic spending dashboard. Secure, multi-currency expense tracking without linking your bank account.",
   authors: [{ name: "Raydar" }],
   openGraph: {
     type: "website",

@@ -150,7 +150,7 @@
 /* ─── RESPONSIVE ─── */
 @media (max-width: 768px) {
   .section {
-    padding: var(--sp-16) 0;
+    padding: var(--sp-16) 0 var(--sp-24);
   }
 
   .header {
