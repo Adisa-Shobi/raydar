@@ -120,6 +120,7 @@ export default function CurrencyCanvas() {
       canvas.height = cssH * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // idempotent on re-resize
       buildDots();
+      updateLensFromScroll();
     }
 
     function debouncedResize() {
@@ -297,10 +298,7 @@ export default function CurrencyCanvas() {
     // IntersectionObserver intentionally omitted: it has an iOS Safari bug
     // where the initial callback can fire isIntersecting=false, permanently
     // killing the RAF loop. visibilitychange is sufficient for tab-hide pausing.
-    const ro = new ResizeObserver(() => {
-      debouncedResize();
-      updateLensFromScroll();
-    });
+    const ro = new ResizeObserver(debouncedResize);
     ro.observe(canvas.parentElement!);
 
     document.addEventListener("visibilitychange", onVisibility);
