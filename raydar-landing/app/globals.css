@@ -1,10 +1,10 @@
 /* ─── Design Tokens ─────────────────────────────────────────────────────── */
 :root {
-  --navy:      #0F2B4C;
+  --navy:      #0A1628;
   --navy-mid:  #1a3a5c;
   --slate:     #4A5568;
-  --accent:    var(--navy);
-  --accent-mid: var(--navy-mid);
+  --accent:     #3B82F6;
+  --accent-hover: #2563EB;
   --surface:   #F8FAFB;
   --surface-2: #EEF2F7;
   --surface-3: #DDE3EB;
@@ -16,8 +16,8 @@
   --border-ghost:  rgba(74, 85, 104, 0.15);
   --border-light:  rgba(255, 255, 255, 0.12);
 
-  --shadow-card: 0 1px 3px rgba(15, 43, 76, 0.08), 0 4px 16px rgba(15, 43, 76, 0.06);
-  --shadow-float: 0 8px 32px rgba(15, 43, 76, 0.20), 0 2px 8px rgba(15, 43, 76, 0.12);
+  /* DS: no drop shadows on cards. One ambient spec for genuinely floating elements. */
+  --shadow-float: 0 20px 40px rgba(41, 52, 58, 0.06);
 
   --sp-1:  0.25rem;
   --sp-2:  0.5rem;
@@ -115,6 +115,6 @@ a {
 /* ─── Focus Ring ────────────────────────────────────────────────────────── */
 :focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(15, 43, 76, 0.3);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.4);
   border-radius: var(--radius-sm);
 }
