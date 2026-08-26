@@ -1,0 +1,195 @@
+.section {
+  background: var(--white);
+  padding: var(--sp-24) 0;
+}
+
+.header {
+  text-align: center;
+  margin-bottom: var(--sp-20);
+}
+
+.eyebrow {
+  display: inline-block;
+  font-size: 0.6875rem;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--navy);
+  margin-bottom: var(--sp-3);
+}
+
+.heading {
+  font-size: clamp(1.875rem, 3.5vw, 2.5rem);
+  font-weight: 400;
+  color: var(--navy);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin-bottom: var(--sp-3);
+}
+
+.sub {
+  font-size: 1.0625rem;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+/* ─── BODY — rows plus the tracer connecting each badge ─── */
+.body {
+  position: relative;
+}
+
+.svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.trail {
+  fill: none;
+  stroke: rgba(15, 43, 76, 0.25);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 8;
+}
+
+.pulseGlow {
+  fill: rgba(15, 43, 76, 0.1);
+  filter: blur(6px);
+}
+
+.pulseCore {
+  fill: var(--navy);
+  opacity: 0.75;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulseGlow,
+  .pulseCore {
+    display: none;
+  }
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: var(--sp-12);
+  padding: var(--sp-16) 0;
+}
+
+.cell {
+  display: flex;
+}
+
+.cellVisual {
+  justify-content: center;
+}
+
+.contentLeft,
+.contentRight {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-6);
+  max-width: 420px;
+}
+
+.contentRight {
+  margin-left: auto;
+}
+
+.stepText {
+  flex: 1;
+}
+
+.badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--navy);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.stepTitle {
+  font-size: 1.5rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: var(--navy);
+  margin-bottom: var(--sp-4);
+}
+
+.stepDesc {
+  font-size: 1rem;
+  line-height: 1.7;
+  color: var(--slate);
+}
+
+.visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 260px;
+}
+
+.screenshot {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* ─── RESPONSIVE ─── */
+@media (max-width: 768px) {
+  .section {
+    padding: var(--sp-16) 0 var(--sp-24);
+  }
+
+  .header {
+    margin-bottom: var(--sp-12);
+  }
+
+  .row {
+    grid-template-columns: 1fr;
+    gap: var(--sp-5);
+  }
+
+  .cell {
+    justify-content: flex-start;
+  }
+
+  .cellVisual {
+    order: 2;
+    justify-content: center;
+  }
+
+  .cellContent {
+    order: 1;
+  }
+
+  .contentRight {
+    margin-left: 0;
+  }
+
+  .visual {
+    max-width: 180px;
+  }
+
+  .stepTitle {
+    font-size: 1.25rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .visual {
+    max-width: 160px;
+  }
+}

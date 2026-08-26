@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import DownloadButton from "./DownloadButton";
 import styles from "./Nav.module.css";
 
 export default function Nav() {
@@ -16,6 +17,7 @@ export default function Nav() {
           />
           <span className={styles.logoText}>Raydar</span>
         </Link>
+        <DownloadButton className={styles.navCta} />
       </div>
     </nav>
   );

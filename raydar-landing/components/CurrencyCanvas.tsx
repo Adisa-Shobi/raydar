@@ -10,13 +10,12 @@ const CURRENCIES = [
 
 const BASE_SIZE    = 11;
 const MAX_SIZE     = 38;
-const INFLUENCE    = 160;
+const INFLUENCE    = 300;
 const INFLUENCE_SQ = INFLUENCE * INFLUENCE; // avoids sqrt for most dots
 const MIN_DIST     = 80;
 const MIN_DIST_SQ  = MIN_DIST * MIN_DIST;
 const CURSOR_FORCE = 0.07;
 const FRICTION     = 0.93;
-const GYRO_FORCE   = 0.04;
 
 interface Dot {
   x: number;
@@ -37,11 +36,10 @@ export default function CurrencyCanvas() {
   useEffect(() => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    // Cast to non-nullable — TypeScript doesn't narrow through closure boundaries,
-    // so we assert once here; the runtime guards below still protect against null.
     const canvas = canvasRef.current as HTMLCanvasElement;
-    const ctx    = canvas?.getContext("2d") as CanvasRenderingContext2D;
-    if (!canvas || !ctx) return;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+    if (!ctx) return;
 
     // CSS-pixel canvas dimensions — updated in resize(), used in draw()
     let cssW = 0;
@@ -121,8 +119,8 @@ export default function CurrencyCanvas() {
       canvas.width  = cssW * dpr;
       canvas.height = cssH * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // idempotent on re-resize
-      invalidateRect(); // canvas position may have changed
       buildDots();
+      updateLensFromScroll();
     }
 
     function debouncedResize() {
@@ -268,92 +266,22 @@ export default function CurrencyCanvas() {
       raf.current = requestAnimationFrame(draw);
     }
 
-    // ── Pointer helpers ─────────────────────────────────────────────────
-    // Rect is cached for desktop (mousemove fires at 60fps — getBoundingClientRect
-    // on every event forces layout). On touch/scroll, we invalidate it so the
-    // iOS Safari address-bar shift never makes coordinates stale.
-    let cachedRect: DOMRect | null = null;
-
-    function getRect(): DOMRect {
-      if (!cachedRect) cachedRect = canvas.getBoundingClientRect();
-      return cachedRect;
-    }
-
-    function invalidateRect() { cachedRect = null; }
-
-    function setPointer(clientX: number, clientY: number, live = false) {
-      const r = live ? canvas.getBoundingClientRect() : getRect();
-      if (live) cachedRect = r; // update cache while we're here
-      const x = clientX - r.left;
-      const y = clientY - r.top;
-      if (x >= 0 && x <= r.width && y >= 0 && y <= r.height) {
-        mouse.current.x = x;
-        mouse.current.y = y;
-      } else {
-        mouse.current.x = -9999;
-        mouse.current.y = -9999;
-      }
-    }
-
-    function clearPointer() {
-      mouse.current.x = -9999;
-      mouse.current.y = -9999;
-    }
-
-    function onMove(e: MouseEvent) { setPointer(e.clientX, e.clientY); }
-
-    // ── Touch — always use live rect (address bar can shift the canvas) ──
-    function onTouchMove(e: TouchEvent) {
-      const t = e.touches[0];
-      if (t) setPointer(t.clientX, t.clientY, true);
-    }
-
-    // ── Device orientation (gyroscope) ───────────────────────────────────
-    let prevGamma: number | null = null;
-    let prevBeta:  number | null = null;
-    let isTouching = false;
-
-    function onOrientation(e: DeviceOrientationEvent) {
-      if (isTouching || e.gamma === null || e.beta === null) return;
-      if (prevGamma === null) { prevGamma = e.gamma; prevBeta = e.beta!; return; }
-
-      const dg = Math.max(-8, Math.min(8, e.gamma - prevGamma));
-      const db = Math.max(-8, Math.min(8, e.beta!  - prevBeta!));
-      for (const d of dots.current) {
-        d.vx -= dg * GYRO_FORCE;
-        d.vy -= db * GYRO_FORCE;
-      }
-      prevGamma = e.gamma;
-      prevBeta  = e.beta;
-    }
-
-    function enableOrientation() {
-      window.addEventListener("deviceorientation", onOrientation);
-    }
-
-    function onTouchStart(e: TouchEvent) {
-      isTouching = true;
-      const t = e.touches[0];
-      if (t) setPointer(t.clientX, t.clientY, true);
-    }
-
-    // iOS 13+ requires user-gesture to request orientation permission.
-    // We request once on first touch (guaranteed gesture context).
-    let orientationRequested = false;
-    function onFirstTouch() {
-      if (orientationRequested) return;
-      orientationRequested = true;
-      const req = (DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> }).requestPermission;
-      if (typeof req === "function") {
-        req().then(state => { if (state === "granted") enableOrientation(); }).catch(() => {});
-      } else {
-        enableOrientation(); // Android / older iOS — no permission needed
-      }
-    }
-
-    function onTouchEnd() {
-      isTouching = false;
-      clearPointer();
+    // ── Scroll-driven lens ───────────────────────────────────────────────────
+    // The lens tracks scroll progress through the hero instead of the
+    // pointer — no touch/gyro branch needed. The physics above reads the
+    // frame-over-frame *delta* of mouse.current, so drift falls out for
+    // free: scroll and the field parts around the lens, stop and friction
+    // settles it.
+    function updateLensFromScroll() {
+      const rect = canvas.parentElement!.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, -rect.top / rect.height));
+      const isMobile = cssW < 900;
+      mouse.current.x = isMobile
+        ? cssW * (0.5 + p * 0.05)
+        : cssW * (0.62 + p * 0.15);
+      mouse.current.y = isMobile
+        ? cssH * (0.55 + p * 0.25)
+        : cssH * (0.3 + p * 0.4);
     }
 
     function onVisibility() {
@@ -373,16 +301,11 @@ export default function CurrencyCanvas() {
     const ro = new ResizeObserver(debouncedResize);
     ro.observe(canvas.parentElement!);
 
-    window.addEventListener("mousemove",          onMove);
-    window.addEventListener("touchmove",          onTouchMove,   { passive: true });
-    window.addEventListener("touchstart",         onTouchStart,  { passive: true });
-    window.addEventListener("touchstart",         onFirstTouch,  { once: true, passive: true });
-    window.addEventListener("touchend",           onTouchEnd);
-    window.addEventListener("touchcancel",        onTouchEnd);
-    window.addEventListener("scroll",             invalidateRect, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("scroll", updateLensFromScroll, { passive: true });
 
     resize();
+    updateLensFromScroll();
 
     // For reduce-motion users: render one static frame (dots visible, no loop)
     if (reduceMotion) {
@@ -400,15 +323,8 @@ export default function CurrencyCanvas() {
       cancelAnimationFrame(raf.current);
       clearTimeout(resizeTimer);
       ro.disconnect();
-      window.removeEventListener("mousemove",          onMove);
-      window.removeEventListener("touchmove",          onTouchMove);
-      window.removeEventListener("touchstart",         onTouchStart);
-      window.removeEventListener("touchstart",         onFirstTouch);
-      window.removeEventListener("touchend",           onTouchEnd);
-      window.removeEventListener("touchcancel",        onTouchEnd);
-      window.removeEventListener("scroll",             invalidateRect);
-      window.removeEventListener("deviceorientation",  onOrientation);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("scroll", updateLensFromScroll);
     };
   }, []);
 

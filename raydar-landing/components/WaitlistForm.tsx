@@ -35,7 +35,7 @@ export default function WaitlistForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          data: [{ Date: new Date().toISOString(), Email: email }],
+          data: [{ Date: new Date().toISOString(), Email: email, Platform: "android" }],
         }),
       });
 
@@ -59,7 +59,7 @@ export default function WaitlistForm() {
           </span>
           <div>
             <p className={styles.successTitle}>You&apos;re on the list.</p>
-            <p className={styles.successBody}>We&apos;ll reach out as soon as Raydar is ready to launch.</p>
+            <p className={styles.successBody}>We&apos;ll email you as soon as Raydar is available on Android.</p>
           </div>
         </div>
       </div>
@@ -74,6 +74,7 @@ export default function WaitlistForm() {
           value={email}
           onChange={handleChange}
           placeholder="Your email address"
+          aria-label="Email for Android notification"
           className={styles.input}
           autoComplete="email"
           disabled={state === "loading"}
@@ -83,7 +84,7 @@ export default function WaitlistForm() {
           className={styles.button}
           disabled={state === "loading"}
         >
-          {state === "loading" ? "Joining…" : "Join the waitlist"}
+          {state === "loading" ? "Submitting…" : "Notify me on Android"}
         </button>
       </form>
       {error && (
