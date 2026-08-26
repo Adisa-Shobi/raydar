@@ -276,8 +276,8 @@ export default function CurrencyCanvas() {
     function updateLensFromScroll() {
       const rect = canvas.parentElement!.getBoundingClientRect();
       const p = Math.min(1, Math.max(0, -rect.top / rect.height));
-      mouse.current.x = cssW * (0.15 + p * 0.7);
-      mouse.current.y = cssH * (0.15 + p * 0.7);
+      mouse.current.x = cssW * (0.34 + p * 0.32);
+      mouse.current.y = cssH * (0.3 + p * 0.4);
     }
 
     function onVisibility() {

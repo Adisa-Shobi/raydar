@@ -111,24 +111,37 @@
   height: 60%;
 }
 
+/* Anchored to the hub's rounded corner, not its geometric one: for a square
+   of side S at border-radius 22%, the arc's outermost diagonal point sits
+   ~6% of S inward from the true corner on each axis. */
 .hubBadge {
   position: absolute;
-  top: 0;
-  left: 100%;
+  top: 6%;
+  left: 94%;
   transform: translate(-50%, -50%);
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 11px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 8.5px;
   background: var(--accent);
   color: var(--white);
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-size: 0.5625rem;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 7;
+}
+
+@media (min-width: 900px) {
+  .hubBadge {
+    min-width: 34px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 17px;
+    font-size: 0.8125rem;
+  }
 }
 
 .hubBadgeDigit {
@@ -188,8 +201,8 @@
   position: absolute;
   inset: 0;
   font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 400;
+  letter-spacing: 0.14em;
   color: var(--slate);
   text-transform: uppercase;
 }
@@ -238,7 +251,7 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--sp-5);
   margin-bottom: var(--sp-8);
 }
 
@@ -246,15 +259,13 @@
   display: flex;
   align-items: baseline;
   gap: var(--sp-3);
-  padding: var(--sp-3) 0;
-  border-top: 1px solid var(--border-ghost);
   opacity: clamp(0, calc((var(--p) - var(--pass)) * 40), 1);
   transform: translateY(calc((1 - clamp(0, calc((var(--p) - var(--pass)) * 40), 1)) * 6px));
 }
 
 .rowMerchant {
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font-size: 0.875rem;
+  font-weight: 400;
   color: var(--navy);
 }
 
@@ -265,7 +276,7 @@
 }
 
 .rowAmount {
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
   color: var(--navy);
 }

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import CurrencyCanvas from "@/components/CurrencyCanvas";
 import DownloadButton from "@/components/DownloadButton";
-import TrustStack from "@/components/TrustStack";
+import StepsSection from "@/components/StepsSection";
 import RadarSweep from "@/components/RadarSweep";
 import WaitlistForm from "@/components/WaitlistForm";
 import styles from "./page.module.css";
@@ -78,8 +78,8 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ── TRUST — sticky card stack ───────────────────────────────────── */}
-      <TrustStack />
+      {/* ── STEPS ────────────────────────────────────────────────────────── */}
+      <StepsSection />
 
       {/* ── RADAR ────────────────────────────────────────────────────────── */}
       <RadarSweep />
