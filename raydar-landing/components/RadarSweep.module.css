@@ -1,0 +1,313 @@
+/* --p (0→1) is written by useScrollProgress as the section scrolls through
+   one revolution of the needle. Falls back to 1 (fully resolved) for
+   reduced-motion / no-JS — the hook skips tracking in that case. */
+/* Sized so the last detection (pass 0.53) resolves with a short settle
+   beat before the section releases — not a long static tail. */
+.section {
+  --p: 1;
+  position: relative;
+  height: 190dvh;
+}
+
+.pin {
+  position: sticky;
+  top: 61px;
+  height: calc(100dvh - 61px);
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.headline {
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--navy);
+  text-align: center;
+  margin-bottom: var(--sp-10);
+}
+
+.layout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-10);
+}
+
+@media (min-width: 900px) {
+  .layout {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-20);
+  }
+}
+
+/* ── Field ── */
+.field {
+  position: relative;
+  width: 100%;
+  max-width: 300px;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+}
+
+@media (min-width: 900px) {
+  .field {
+    max-width: 600px;
+  }
+}
+
+.dots {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.rings {
+  fill: none;
+  stroke: rgba(10, 22, 40, 0.1);
+  stroke-width: 0.3;
+}
+
+.cross {
+  stroke: rgba(10, 22, 40, 0.06);
+  stroke-width: 0.3;
+}
+
+/* Base opacity/size come from --o (density falloff toward the edge); a
+   one-sided flash — full brightness at the dot's --phase, decaying back to
+   base over the next 0.08 of the sweep — reads as the needle lighting each
+   dot as it crosses. Scrubbing back below --phase drops the flash cleanly. */
+.matrixDot {
+  fill: var(--navy);
+  opacity: calc(
+    var(--o) +
+    clamp(0, calc((var(--p) - var(--phase)) * 999), 1) *
+    clamp(0, calc(1 - (var(--p) - var(--phase)) / 0.08), 1) *
+    (0.75 - var(--o))
+  );
+}
+
+/* ── Hub ── */
+.hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 19%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: var(--navy);
+  border-radius: 22%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+}
+
+.hubGlyph {
+  width: 60%;
+  height: 60%;
+}
+
+/* Anchored to the hub's rounded corner, not its geometric one: for a square
+   of side S at border-radius 22%, the arc's outermost diagonal point sits
+   ~6% of S inward from the true corner on each axis. */
+.hubBadge {
+  position: absolute;
+  top: 6%;
+  left: 94%;
+  transform: translate(-50%, -50%);
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 8.5px;
+  background: var(--accent);
+  color: var(--white);
+  font-size: 0.5625rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 7;
+}
+
+@media (min-width: 900px) {
+  .hubBadge {
+    min-width: 34px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 17px;
+    font-size: 0.8125rem;
+  }
+}
+
+.hubBadgeDigit {
+  position: absolute;
+  opacity: calc(
+    clamp(0, calc((var(--p) - var(--pass)) * 999), 1) *
+    clamp(0, calc((var(--passNext) - var(--p)) * 999), 1)
+  );
+}
+
+.needle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 50%;
+  height: 1px;
+  transform-origin: 0 50%;
+  background: var(--accent);
+  opacity: 0.55;
+  z-index: 2;
+  transform: translateY(-50%) rotate(calc(-90deg + 360deg * var(--p)));
+}
+
+.blip {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--white);
+  border: 1px solid var(--border-ghost);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  transform: translate(-50%, -50%);
+  opacity: clamp(0, calc((var(--p) - var(--pass)) * 40), 1);
+  z-index: 6;
+}
+
+/* ── Panel ── */
+.panel {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.badgeWrap,
+.totalWrap {
+  position: relative;
+  min-height: 1.4em;
+}
+
+.badgeCount,
+.badgeZero {
+  position: absolute;
+  inset: 0;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  color: var(--slate);
+  text-transform: uppercase;
+}
+
+.badgeCount {
+  opacity: calc(
+    clamp(0, calc((var(--p) - var(--pass)) * 999), 1) *
+    clamp(0, calc((var(--passNext) - var(--p)) * 999), 1)
+  );
+}
+
+.badgeZero {
+  opacity: clamp(0, calc((var(--passNext) - var(--p)) * 999), 1);
+}
+
+.total,
+.totalZero {
+  position: absolute;
+  inset: 0;
+  font-size: 2.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--navy);
+}
+
+.total {
+  opacity: calc(
+    clamp(0, calc((var(--p) - var(--pass)) * 999), 1) *
+    clamp(0, calc((var(--passNext) - var(--p)) * 999), 1)
+  );
+}
+
+.totalZero {
+  opacity: clamp(0, calc((var(--passNext) - var(--p)) * 999), 1);
+}
+
+.currencyLine {
+  margin-top: var(--sp-8);
+  font-size: 0.875rem;
+  color: var(--slate);
+  margin-bottom: var(--sp-6);
+}
+
+.rows {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  margin-bottom: var(--sp-8);
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border-ghost);
+  border-radius: var(--radius-md, 8px);
+  padding: var(--sp-3) var(--sp-4);
+  opacity: clamp(0, calc((var(--p) - var(--pass)) * 40), 1);
+  transform: translateY(calc((1 - clamp(0, calc((var(--p) - var(--pass)) * 40), 1)) * 6px));
+}
+
+.rowMerchant {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--navy);
+}
+
+.rowCategory {
+  font-size: 0.8125rem;
+  color: var(--slate);
+  flex: 1;
+}
+
+.rowAmount {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy);
+}
+
+.download {
+  align-self: flex-start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .matrixDot {
+    opacity: var(--o);
+  }
+}
+
+/* ── Mobile: unpin and let content scroll naturally ── */
+@media (max-width: 899px) {
+  .section {
+    height: auto;
+    padding: var(--sp-16) 0;
+  }
+  .pin {
+    position: relative;
+    top: auto;
+    height: auto;
+    overflow: visible;
+  }
+  .headline {
+    margin-bottom: var(--sp-6);
+  }
+}

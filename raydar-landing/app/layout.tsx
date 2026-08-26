@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Playfair_Display } from "next/font/google";
+import { Inter } from "next/font/google";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
 import { siteUrl } from "@/lib/siteConfig";
@@ -11,22 +11,14 @@ const inter = Inter({
   display: "swap",
 });
 
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  variable: "--font-playfair",
-  weight: ["400", "500", "600", "700"],
-  style: ["normal", "italic"],
-  display: "swap",
-});
-
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Raydar: Spending tracking from your transaction alerts.",
+    default: "Raydar: The Expense Tracker Powered By Your Inbox",
     template: "%s | Raydar",
   },
   description:
-    "Turn the transaction alerts you already receive into a clear, automatic spending overview. Every purchase tracked, every currency supported.",
+    "Raydar turns your email receipts into an automatic spending dashboard. Secure, multi-currency expense tracking without linking your bank account.",
   authors: [{ name: "Raydar" }],
   openGraph: {
     type: "website",
@@ -75,7 +67,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${inter.variable} ${playfair.variable}`}>
+    <html lang="en" className={inter.variable}>
       <body>
         <Nav />
         <main>{children}</main>

@@ -32,3 +32,8 @@
   color: var(--navy);
 }
 
+.navCta {
+  transform: scale(0.85);
+  transform-origin: right center;
+}
+
