@@ -163,7 +163,7 @@ variable "gcp_billing_account_id" {
 variable "github_repository" {
   description = "GitHub repo allowed to assume the CI identity, as \"owner/repo\""
   type        = string
-  default     = "Adisa-Shobi/stash"
+  default     = "Adisa-Shobi/raydar"
 }
 
 variable "budget_alert_email" {

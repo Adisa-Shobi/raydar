@@ -74,13 +74,10 @@ jobs:
           app_name: raydar-api-production
 
   # GCP Cloud Run (see terraform-raydar-iac/gcp.tf).
-  # continue-on-error: a GCP hiccup must never block the DO deploy above,
-  # while both are live during the overlap.
   deploy-gcp:
     needs: build-and-push
     runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "Linux"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
-    continue-on-error: true
     permissions:
       contents: read
       packages: read
@@ -116,7 +113,7 @@ jobs:
       - name: Mirror image to Artifact Registry
         id: mirror
         run: |
-          docker buildx imagetools create \
+          docker buildx imagetools create --prefer-index=false \
             --tag "$AR_IMAGE:${{ needs.build-and-push.outputs.image_tag }}" \
             "$GHCR_IMAGE@$IMAGE_DIGEST"
           digest=$(docker buildx imagetools inspect "$AR_IMAGE:${{ needs.build-and-push.outputs.image_tag }}" --format '{{json .Manifest}}' | jq -r .digest)
