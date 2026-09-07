@@ -1,82 +1,6 @@
-# --- REGISTRY ---
-resource "digitalocean_container_registry" "raydar" {
-  name                   = "${var.app_name}-registry"
-  subscription_tier_slug = var.registry_tier
-}
-
 resource "random_password" "cf_origin_token" {
   length  = 64
   special = false
-}
-
-# --- DIGITALOCEAN APP PLATFORM ---
-resource "digitalocean_app" "raydar_api" {
-  lifecycle {
-    # CI pins the digest per deploy; registry and repository stay Terraform-managed.
-    ignore_changes = [
-      spec[0].service[0].image[0].tag,
-      spec[0].service[0].image[0].digest,
-    ]
-  }
-
-  spec {
-    name   = "${var.app_name}-${var.environment}"
-    region = var.region
-
-    domain {
-      name = "${var.app_subdomain}.${var.app_domain}"
-    }
-
-    service {
-      name               = "api"
-      http_port          = var.app_port
-      instance_count     = 1
-      instance_size_slug = var.app_instance_size
-
-      log_destination {
-        name = "betterstack-logs"
-        logtail {
-          token = var.logtail_token
-        }
-      }
-
-      image {
-        registry_type        = "GHCR"
-        registry             = var.ghcr_owner
-        repository           = var.ghcr_repository
-        tag                  = "latest"
-        registry_credentials = var.ghcr_credentials
-
-        # DO rejects digest deploys while this is on; must be explicit, omitting the block leaves it enabled.
-        deploy_on_push {
-          enabled = false
-        }
-      }
-
-      health_check {
-        http_path = "/health"
-      }
-
-      env {
-        key   = "DOPPLER_TOKEN"
-        value = var.doppler_token
-        type  = "SECRET"
-      }
-    }
-
-    ingress {
-      rule {
-        component {
-          name = "api"
-        }
-        match {
-          path {
-            prefix = "/"
-          }
-        }
-      }
-    }
-  }
 }
 
 resource "random_password" "ml_worker_token" {
@@ -109,7 +33,7 @@ resource "doppler_secret" "cf_origin_token" {
 resource "cloudflare_record" "api" {
   zone_id = var.cloudflare_zone_id
   name    = var.app_subdomain
-  content = replace(digitalocean_app.raydar_api.default_ingress, "https://", "")
+  content = "ghs.googlehosted.com"
   type    = "CNAME"
   proxied = true
   ttl     = 1
