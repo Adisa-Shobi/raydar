@@ -59,6 +59,8 @@ resource "google_artifact_registry_repository" "raydar" {
 resource "google_service_account" "runtime" {
   account_id   = "${var.app_name}-run"
   display_name = "raydar-api Cloud Run runtime"
+
+  depends_on = [google_project_service.apis]
 }
 
 # Custom service accounts don't inherit logWriter the way the default
@@ -147,4 +149,20 @@ resource "google_cloud_run_v2_service_iam_member" "public" {
   location = google_cloud_run_v2_service.api.location
   role     = "roles/run.invoker"
   member   = "allUsers"
+}
+
+# Registers the vanity host with the service so Cloud Run's Host-header routing
+# accepts it -- the equivalent of the DigitalOcean app's `domain` block. Inert
+# until DNS points at ghs.googlehosted.com; safe to create ahead of cutover.
+resource "google_cloud_run_domain_mapping" "api" {
+  location = var.gcp_region
+  name     = "${var.app_subdomain}.${var.app_domain}"
+
+  metadata {
+    namespace = var.gcp_project_id
+  }
+
+  spec {
+    route_name = google_cloud_run_v2_service.api.name
+  }
 }

@@ -31,7 +31,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      # App Platform is amd64-only; classic `docker build` can't cross-build.
+      # Cloud Run is amd64-only; classic `docker build` can't cross-build.
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -56,22 +56,13 @@ jobs:
           push: true
           # provenance defaults on in buildx >=0.10 and turns the pushed image
           # into an OCI index, which Cloud Run rejects as an unsupported
-          # manifest list. App Platform tolerates it either way.
+          # manifest list.
           provenance: false
           tags: |
             ${{ env.GHCR_IMAGE }}:${{ github.sha }}
             ${{ env.GHCR_IMAGE }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      # IMAGE_DIGEST_API suffix must match the service name in main.tf.
-      - name: Deploy to App Platform
-        uses: digitalocean/app_action/deploy@v2
-        env:
-          IMAGE_DIGEST_API: ${{ steps.build.outputs.digest }}
-        with:
-          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
-          app_name: raydar-api-production
 
   # GCP Cloud Run (see terraform-raydar-iac/gcp.tf).
   deploy-gcp:
@@ -87,8 +78,8 @@ jobs:
       # Must equal google_artifact_registry_repository.raydar.repository_id in gcp-run.tf.
       AR_IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_AR_REPOSITORY }}/api
     steps:
-      # The GHCR package is private (App Platform pulls it via ghcr_credentials
-      # in main.tf); the default GITHUB_TOKEN here has no package scope without this.
+      # The GHCR package is private; the default GITHUB_TOKEN here has no
+      # package scope without this login.
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:

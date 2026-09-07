@@ -9,10 +9,6 @@ terraform {
   }
 
   required_providers {
-    digitalocean = {
-      source  = "digitalocean/digitalocean"
-      version = "~> 2.0"
-    }
     google = {
       source  = "hashicorp/google"
       version = "~> 6.0"
@@ -30,10 +26,6 @@ terraform {
       version = "~> 1.0"
     }
   }
-}
-
-provider "digitalocean" {
-  token = var.do_token
 }
 
 provider "google" {

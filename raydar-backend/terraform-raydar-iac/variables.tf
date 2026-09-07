@@ -1,12 +1,6 @@
 # ==========================================
 # INFRASTRUCTURE CREDENTIALS
 # ==========================================
-variable "do_token" {
-  description = "DigitalOcean personal access token"
-  type        = string
-  sensitive   = true
-}
-
 variable "cloudflare_api_token" {
   description = "Cloudflare API token"
   type        = string
@@ -79,39 +73,10 @@ variable "environment" {
   }
 }
 
-variable "region" {
-  description = "DigitalOcean App Platform region slug (region-level, e.g. fra — not fra1)"
-  type        = string
-  default     = "fra"
-}
-
-variable "app_instance_size" {
-  description = "DigitalOcean App Platform instance size slug"
-  type        = string
-  default     = "apps-s-1vcpu-1gb"
-}
-
-variable "registry_tier" {
-  description = "Container registry subscription tier"
-  type        = string
-  default     = "basic"
-
-  validation {
-    condition     = contains(["starter", "basic", "professional"], var.registry_tier)
-    error_message = "registry_tier must be one of: starter, basic, professional"
-  }
-}
-
 variable "app_port" {
   description = "The port your Go app listens on inside the container"
   type        = number
   default     = 8080
-}
-
-variable "logtail_token" {
-  description = "The Source Token for Better Stack (Logtail) log forwarding"
-  type        = string
-  sensitive   = true
 }
 
 variable "ml_worker_url" {
@@ -120,29 +85,6 @@ variable "ml_worker_url" {
   validation {
     condition     = startswith(var.ml_worker_url, "https://")
     error_message = "ml_worker_url must be https:// -- the ML_WORKER_SECRET_TOKEN is sent as a plain header over this URL."
-  }
-}
-
-variable "ghcr_owner" {
-  description = "GitHub owner that owns the package, lowercase. This is the registry 'name' -- not the ghcr.io hostname, which DO prepends itself."
-  type        = string
-  default     = "adisa-shobi"
-}
-
-variable "ghcr_repository" {
-  description = "Image path under ghcr_owner, lowercase. Together these must equal the IMAGE built in .github/workflows/deploy.yml"
-  type        = string
-  default     = "stash/raydar-api"
-}
-
-variable "ghcr_credentials" {
-  description = "GHCR pull credentials as \"username:token\"; token needs read:packages"
-  type        = string
-  sensitive   = true
-
-  validation {
-    condition     = can(regex("^[^:]+:.+$", var.ghcr_credentials))
-    error_message = "ghcr_credentials must be \"username:token\"."
   }
 }
 
