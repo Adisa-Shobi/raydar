@@ -13,6 +13,11 @@ variable "cloudflare_api_token" {
   sensitive   = true
 }
 
+variable "gcp_project_id" {
+  description = "GCP project ID resources are created in"
+  type        = string
+}
+
 variable "cloudflare_zone_id" {
   description = "Cloudflare zone ID for raydarhq.com"
   type        = string
@@ -139,4 +144,29 @@ variable "ghcr_credentials" {
     condition     = can(regex("^[^:]+:.+$", var.ghcr_credentials))
     error_message = "ghcr_credentials must be \"username:token\"."
   }
+}
+
+# ==========================================
+# GCP (migration target)
+# ==========================================
+variable "gcp_region" {
+  description = "GCP region for Cloud Run and Artifact Registry"
+  type        = string
+  default     = "europe-west1"
+}
+
+variable "gcp_billing_account_id" {
+  description = "GCP billing account ID (for the budget alert)"
+  type        = string
+}
+
+variable "github_repository" {
+  description = "GitHub repo allowed to assume the CI identity, as \"owner/repo\""
+  type        = string
+  default     = "Adisa-Shobi/stash"
+}
+
+variable "budget_alert_email" {
+  description = "Email address for the GCP budget alert"
+  type        = string
 }

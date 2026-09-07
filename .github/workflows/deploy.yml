@@ -13,6 +13,10 @@ concurrency:
   group: deploy-api
   cancel-in-progress: false
 
+env:
+  # Must equal var.ghcr_owner/var.ghcr_repository in terraform-raydar-iac/variables.tf.
+  GHCR_IMAGE: ghcr.io/adisa-shobi/stash/raydar-api
+
 jobs:
   build-and-push:
     runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "Linux"]') || 'ubuntu-latest' }}
@@ -20,6 +24,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      image_tag: ${{ github.sha }}
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -38,7 +45,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push to GHCR
+      - name: Build and push
         id: build
         uses: docker/build-push-action@v6
         with:
@@ -47,10 +54,13 @@ jobs:
           platforms: linux/amd64
           pull: true
           push: true
-          # Must match var.ghcr_owner/var.ghcr_repository in terraform-raydar-iac/variables.tf
+          # provenance defaults on in buildx >=0.10 and turns the pushed image
+          # into an OCI index, which Cloud Run rejects as an unsupported
+          # manifest list. App Platform tolerates it either way.
+          provenance: false
           tags: |
-            ghcr.io/adisa-shobi/stash/raydar-api:${{ github.sha }}
-            ghcr.io/adisa-shobi/stash/raydar-api:latest
+            ${{ env.GHCR_IMAGE }}:${{ github.sha }}
+            ${{ env.GHCR_IMAGE }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -62,3 +72,61 @@ jobs:
         with:
           token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
           app_name: raydar-api-production
+
+  # GCP Cloud Run (see terraform-raydar-iac/gcp.tf).
+  # continue-on-error: a GCP hiccup must never block the DO deploy above,
+  # while both are live during the overlap.
+  deploy-gcp:
+    needs: build-and-push
+    runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "Linux"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    env:
+      IMAGE_DIGEST: ${{ needs.build-and-push.outputs.digest }}
+      # Must equal google_artifact_registry_repository.raydar.repository_id in gcp-run.tf.
+      AR_IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_AR_REPOSITORY }}/api
+    steps:
+      # The GHCR package is private (App Platform pulls it via ghcr_credentials
+      # in main.tf); the default GITHUB_TOKEN here has no package scope without this.
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Keyless: WIF issues a short-lived token, nothing long-lived is exported.
+      - name: Authenticate to GCP
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev"
+
+      # No rebuild — mirror by digest, the exact image already pushed to GHCR above.
+      - name: Mirror image to Artifact Registry
+        id: mirror
+        run: |
+          docker buildx imagetools create \
+            --tag "$AR_IMAGE:${{ needs.build-and-push.outputs.image_tag }}" \
+            "$GHCR_IMAGE@$IMAGE_DIGEST"
+          digest=$(docker buildx imagetools inspect "$AR_IMAGE:${{ needs.build-and-push.outputs.image_tag }}" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "image=$AR_IMAGE@$digest" >> "$GITHUB_OUTPUT"
+
+      # Pinned to the mirrored digest, never :latest, so a redeploy can't
+      # silently adopt a different build than the one just pushed to GHCR.
+      - name: Deploy to Cloud Run
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ vars.GCP_RUN_SERVICE }}
+          region: ${{ vars.GCP_REGION }}
+          image: ${{ steps.mirror.outputs.image }}

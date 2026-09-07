@@ -47,9 +47,7 @@ resource "digitalocean_app" "raydar_api" {
         tag                  = "latest"
         registry_credentials = var.ghcr_credentials
 
-        # Carried over from DOCR, where it was enabled. Omitting the block
-        # leaves the old value in place, and DO rejects digest deploys while
-        # it is on, so disable it explicitly.
+        # DO rejects digest deploys while this is on; must be explicit, omitting the block leaves it enabled.
         deploy_on_push {
           enabled = false
         }
