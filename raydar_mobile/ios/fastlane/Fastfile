@@ -67,28 +67,35 @@ platform :ios do
       sh("security", "set-keychain-settings", keychain)
     end
 
+    # The Control widget ships inside the app, so it needs its own App ID and
+    # profile: an embedded extension cannot be covered by the host's.
+    extension_identifier = "#{cfg[:app_identifier]}.Controls"
+
     match(
       type: "appstore",
-      app_identifier: cfg[:app_identifier],
+      app_identifier: [cfg[:app_identifier], extension_identifier],
       readonly: true,
       api_key: api_key,
     )
 
     profile_name = ENV.fetch("sigh_#{cfg[:app_identifier]}_appstore_profile-name")
+    extension_profile_name = ENV.fetch("sigh_#{extension_identifier}_appstore_profile-name")
 
-    # Scope manual signing to the Runner target only. Global signing settings
+    # Scope manual signing to the signable targets only. Global signing settings
     # (via xcargs) apply to every target, and SPM/framework targets
     # (flutter_native_splash, firebase_messaging, ...) fail the archive because
     # they don't support provisioning profiles. Project stays on Automatic for
-    # local dev; this rewrites only Runner's config in the ephemeral checkout.
-    update_code_signing_settings(
-      path: "Runner.xcodeproj",
-      use_automatic_signing: false,
-      targets: ["Runner"],
-      team_id: DEVELOPMENT_TEAM,
-      code_sign_identity: "Apple Distribution",
-      profile_name: profile_name,
-    )
+    # local dev; this rewrites only these targets' config in the ephemeral checkout.
+    {"Runner" => profile_name, "RaydarControls" => extension_profile_name}.each do |target, profile|
+      update_code_signing_settings(
+        path: "Runner.xcodeproj",
+        use_automatic_signing: false,
+        targets: [target],
+        team_id: DEVELOPMENT_TEAM,
+        code_sign_identity: "Apple Distribution",
+        profile_name: profile,
+      )
+    end
 
     build_app(
       workspace: "Runner.xcworkspace",
@@ -96,11 +103,15 @@ platform :ios do
       export_method: "app-store",
       # Per-flavor: a shared cache leaks one flavor's bundle id into the other's archive.
       derived_data_path: File.expand_path("~/Library/Developer/Xcode/DerivedData-#{cfg[:scheme]}"),
-      # Only the app bundle id here — listing framework targets' ids would
-      # re-trigger the "does not support provisioning profiles" export failure.
+      # Every signed bundle in the archive needs an entry: the app and its
+      # embedded extension, and nothing else — listing framework targets' ids
+      # would re-trigger the "does not support provisioning profiles" export failure.
       export_options: {
         signingStyle: "manual",
-        provisioningProfiles: { cfg[:app_identifier] => profile_name },
+        provisioningProfiles: {
+          cfg[:app_identifier] => profile_name,
+          extension_identifier => extension_profile_name,
+        },
       },
       xcargs: [
         # Index store is editor-only (jump-to-definition); useless in CI.
