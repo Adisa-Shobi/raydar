@@ -1,0 +1,33 @@
+# ONE-SHOT, THROWAWAY. The Control widget extensions have no appstore
+# provisioning profile in the match repo, and only a write-mode match can
+# create one — which needs MATCH_PASSWORD, a secret that exists nowhere but
+# GitHub. Delete this file and the bootstrap_profiles lane once it has run.
+name: Bootstrap signing profiles
+
+on:
+  push:
+    branches: [bootstrap-signing]
+
+jobs:
+  bootstrap:
+    runs-on: [self-hosted, macOS]
+    timeout-minutes: 15
+    env:
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_AUTH }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+          working-directory: raydar_mobile/ios
+
+      - name: Create the extension appstore profiles
+        working-directory: raydar_mobile/ios
+        run: bundle exec fastlane bootstrap_profiles

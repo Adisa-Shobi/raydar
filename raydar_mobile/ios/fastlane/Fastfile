@@ -37,8 +37,10 @@ platform :ios do
     delete_keychain(name: keychain)
   end
 
-  after_all { |lane| cleanup_ci_keychain if lane == :deploy }
-  error { |lane, exception| cleanup_ci_keychain if lane == :deploy }
+  KEYCHAIN_LANES = [:deploy, :bootstrap_profiles].freeze
+
+  after_all { |lane| cleanup_ci_keychain if KEYCHAIN_LANES.include?(lane) }
+  error { |lane, _exception| cleanup_ci_keychain if KEYCHAIN_LANES.include?(lane) }
 
   desc "Append the next TestFlight build number for a flavor to $GITHUB_ENV"
   lane :next_build_number do |_options|
@@ -49,6 +51,24 @@ platform :ios do
     # version if you ever want to reset to small, sequential build numbers.
     next_number = Time.now.to_i
     sh("echo BUILD_NUMBER=#{next_number} >> \"$GITHUB_ENV\"")
+  end
+
+  # ponytail: one-shot. The Control widget extensions' appstore profiles don't
+  # exist in the match repo yet and only a write-mode match can create them,
+  # which needs MATCH_PASSWORD — and CI is the only place that passphrase still
+  # lives. Delete this lane (and bootstrap-signing.yaml) once it has run.
+  desc "One-shot: create the missing appstore profiles for the Control widget extensions"
+  lane :bootstrap_profiles do
+    setup_ci
+    # setup_ci forces readonly; the whole point of this lane is to write.
+    ENV.delete("MATCH_READONLY")
+
+    match(
+      type: "appstore",
+      app_identifier: FLAVORS.values.map { |cfg| "#{cfg[:app_identifier]}.Controls" },
+      readonly: false,
+      api_key: asc_api_key,
+    )
   end
 
   desc "Sign, archive and upload a flavor's Flutter build to TestFlight"
