@@ -3,11 +3,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:raydar_mobile/core/storage/secure_storage_service.dart';
 import 'package:raydar_mobile/core/storage/storage_keys.dart';
 
-/// In-memory fake standing in for the native keychain, so the migration
-/// logic (secure_storage_service.dart) can be exercised without a device.
+/// Stands in for the native keychain.
+///
+/// It cannot model kSecAttrAccessible: these tests run on the macOS host, so
+/// FlutterSecureStorage._selectOptions picks mOptions and the iOptions the
+/// service passes never arrive. The clear paths issue a second delete under the
+/// old accessibility, so the counters below are what proves it is still there.
 class _FakeSecureStoragePlatform extends FlutterSecureStoragePlatform {
   final Map<String, String> store = {};
   int writeCalls = 0;
+  int deleteAllCalls = 0;
+  final List<String> deletedKeys = [];
 
   @override
   Future<String?> read({
@@ -35,7 +41,10 @@ class _FakeSecureStoragePlatform extends FlutterSecureStoragePlatform {
   Future<void> delete({
     required String key,
     required Map<String, String> options,
-  }) async => store.remove(key);
+  }) async {
+    deletedKeys.add(key);
+    store.remove(key);
+  }
 
   @override
   Future<Map<String, String>> readAll({
@@ -43,8 +52,10 @@ class _FakeSecureStoragePlatform extends FlutterSecureStoragePlatform {
   }) async => Map.of(store);
 
   @override
-  Future<void> deleteAll({required Map<String, String> options}) async =>
-      store.clear();
+  Future<void> deleteAll({required Map<String, String> options}) async {
+    deleteAllCalls++;
+    store.clear();
+  }
 }
 
 void main() {
@@ -80,9 +91,6 @@ void main() {
   test(
     'logout after upgrade clears the PIN and cached user, not just tokens',
     () async {
-      // Everything an upgraded install could still be holding under the old
-      // keychain accessibility. Deletes carry the *current* accessibility, so
-      // anything the migration skips would survive logout.
       for (final key in StorageKeys.all) {
         fake.store[key] = 'legacy-$key';
       }
@@ -90,13 +98,35 @@ void main() {
 
       await service.clearAll();
 
-      expect(
-        fake.writeCalls,
-        StorageKeys.all.length,
-      ); // every key migrated first
       expect(fake.store, isEmpty);
     },
   );
+
+  // The migration is best-effort, so logout must not depend on it having run:
+  // an item it never rewrote is still at the old accessibility, where a single
+  // deleteAll cannot see it.
+  test('logout clears under the old accessibility as well', () async {
+    final service = SecureStorageService();
+
+    await service.clearAll();
+
+    expect(fake.deleteAllCalls, 2);
+  });
+
+  test('clearTokens covers both accessibilities per token', () async {
+    final service = SecureStorageService();
+
+    await service.clearTokens();
+
+    expect(
+      fake.deletedKeys,
+      containsAll([StorageKeys.accessToken, StorageKeys.refreshToken]),
+    );
+    expect(
+      fake.deletedKeys.where((k) => k == StorageKeys.accessToken),
+      hasLength(2),
+    );
+  });
 
   test('migration runs once per process, not on every read', () async {
     fake.store['access_token'] = 'token';

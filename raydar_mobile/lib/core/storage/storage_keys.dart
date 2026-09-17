@@ -19,10 +19,10 @@ class StorageKeys {
   static const String pinAttemptCount = 'pin_attempt_count';
   static const String pinLockoutUntil = 'pin_lockout_until';
 
-  /// Every secure-storage key. Keep in sync when adding one — the keychain
-  /// accessibility migration in SecureStorageService walks this list, and a
-  /// key missing from it keeps its old accessibility, which silently breaks
-  /// the delete queries that carry the new one.
+  /// Every key written to the keychain — the SharedPreferences ones above are
+  /// deliberately absent. Keep in sync when adding one: the accessibility
+  /// migration in SecureStorageService walks this list, and a key missing from
+  /// it stays unreadable until the device is unlocked.
   static const List<String> all = [
     accessToken,
     refreshToken,
@@ -33,8 +33,6 @@ class StorageKeys {
     emailVerified,
     notificationTopic,
     onboardingComplete,
-    hasSeenWelcome,
-    hasSeenFirstTransaction,
     hasPassword,
     userCreatedAt,
     pinData,

@@ -49,8 +49,14 @@ class SecureStorageService {
 
   Future<void>? _migration;
 
-  // delete/deleteAll queries carry kSecAttrAccessible, so an item written under
-  // the old accessibility cannot be deleted at logout. Rewrite migrates it.
+  /// The accessibility items were written under before first_unlock. Deletes
+  /// carry kSecAttrAccessible, so clearing has to ask for this one too.
+  static const _legacyIOptions = IOSOptions(
+    accessibility: KeychainAccessibility.unlocked,
+  );
+
+  // Rewrites items under the new accessibility so they read back before the
+  // device is unlocked. Best-effort: clearing no longer depends on it.
   Future<void> _ensureAccessibilityMigrated() {
     return _migration ??= () async {
       bool failed = false;
@@ -66,6 +72,13 @@ class SecureStorageService {
       }
       if (failed) _migration = null;
     }();
+  }
+
+  /// Clearing must not depend on the migration having run, so every delete
+  /// asks for the old accessibility as well as the current one.
+  Future<void> _delete(String key) async {
+    await _storage.delete(key: key);
+    await _storage.delete(key: key, iOptions: _legacyIOptions);
   }
 
   // ── Tokens ──
@@ -91,10 +104,9 @@ class SecureStorageService {
   }
 
   Future<void> clearTokens() async {
-    await _ensureAccessibilityMigrated();
     await Future.wait([
-      _storage.delete(key: StorageKeys.accessToken),
-      _storage.delete(key: StorageKeys.refreshToken),
+      _delete(StorageKeys.accessToken),
+      _delete(StorageKeys.refreshToken),
     ]);
   }
 
@@ -119,7 +131,7 @@ class SecureStorageService {
       if (name != null && name.isNotEmpty)
         _storage.write(key: StorageKeys.userName, value: name)
       else
-        _storage.delete(key: StorageKeys.userName),
+        _delete(StorageKeys.userName),
       _storage.write(key: StorageKeys.userEmail, value: email),
       _storage.write(key: StorageKeys.userProvider, value: provider),
       _storage.write(
@@ -202,10 +214,9 @@ class SecureStorageService {
   }
 
   Future<void> clearPin() async {
-    await _ensureAccessibilityMigrated();
     await Future.wait([
-      _storage.delete(key: StorageKeys.pinData),
-      _storage.delete(key: StorageKeys.biometricEnabled),
+      _delete(StorageKeys.pinData),
+      _delete(StorageKeys.biometricEnabled),
     ]);
     await clearPinAttemptState();
   }
@@ -230,7 +241,7 @@ class SecureStorageService {
 
   Future<void> setPinLockoutUntil(DateTime? until) async {
     if (until == null) {
-      await _storage.delete(key: StorageKeys.pinLockoutUntil);
+      await _delete(StorageKeys.pinLockoutUntil);
     } else {
       await _storage.write(
         key: StorageKeys.pinLockoutUntil,
@@ -240,10 +251,9 @@ class SecureStorageService {
   }
 
   Future<void> clearPinAttemptState() async {
-    await _ensureAccessibilityMigrated();
     await Future.wait([
-      _storage.delete(key: StorageKeys.pinAttemptCount),
-      _storage.delete(key: StorageKeys.pinLockoutUntil),
+      _delete(StorageKeys.pinAttemptCount),
+      _delete(StorageKeys.pinLockoutUntil),
     ]);
   }
 
@@ -260,7 +270,7 @@ class SecureStorageService {
   }
 
   Future<void> clearAll() async {
-    await _ensureAccessibilityMigrated();
     await _storage.deleteAll();
+    await _storage.deleteAll(iOptions: _legacyIOptions);
   }
 }
