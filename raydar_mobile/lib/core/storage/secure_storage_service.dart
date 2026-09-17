@@ -42,9 +42,31 @@ class SecureStorageService {
   SecureStorageService()
     : _storage = const FlutterSecureStorage(
         aOptions: AndroidOptions(encryptedSharedPreferences: true),
+        iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
       );
 
   final FlutterSecureStorage _storage;
+
+  Future<void>? _migration;
+
+  // delete/deleteAll queries carry kSecAttrAccessible, so an item written under
+  // the old accessibility cannot be deleted at logout. Rewrite migrates it.
+  Future<void> _ensureAccessibilityMigrated() {
+    return _migration ??= () async {
+      bool failed = false;
+      for (final key in StorageKeys.all) {
+        try {
+          final value = await _storage.read(key: key);
+          if (value != null) {
+            await _storage.write(key: key, value: value);
+          }
+        } catch (_) {
+          failed = true;
+        }
+      }
+      if (failed) _migration = null;
+    }();
+  }
 
   // ── Tokens ──
 
@@ -58,13 +80,18 @@ class SecureStorageService {
     ]);
   }
 
-  Future<String?> getAccessToken() =>
-      _storage.read(key: StorageKeys.accessToken);
+  Future<String?> getAccessToken() async {
+    await _ensureAccessibilityMigrated();
+    return _storage.read(key: StorageKeys.accessToken);
+  }
 
-  Future<String?> getRefreshToken() =>
-      _storage.read(key: StorageKeys.refreshToken);
+  Future<String?> getRefreshToken() async {
+    await _ensureAccessibilityMigrated();
+    return _storage.read(key: StorageKeys.refreshToken);
+  }
 
   Future<void> clearTokens() async {
+    await _ensureAccessibilityMigrated();
     await Future.wait([
       _storage.delete(key: StorageKeys.accessToken),
       _storage.delete(key: StorageKeys.refreshToken),
@@ -175,6 +202,7 @@ class SecureStorageService {
   }
 
   Future<void> clearPin() async {
+    await _ensureAccessibilityMigrated();
     await Future.wait([
       _storage.delete(key: StorageKeys.pinData),
       _storage.delete(key: StorageKeys.biometricEnabled),
@@ -212,6 +240,7 @@ class SecureStorageService {
   }
 
   Future<void> clearPinAttemptState() async {
+    await _ensureAccessibilityMigrated();
     await Future.wait([
       _storage.delete(key: StorageKeys.pinAttemptCount),
       _storage.delete(key: StorageKeys.pinLockoutUntil),
@@ -230,5 +259,8 @@ class SecureStorageService {
     return value == 'true';
   }
 
-  Future<void> clearAll() => _storage.deleteAll();
+  Future<void> clearAll() async {
+    await _ensureAccessibilityMigrated();
+    await _storage.deleteAll();
+  }
 }

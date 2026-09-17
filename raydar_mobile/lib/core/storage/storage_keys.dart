@@ -18,4 +18,28 @@ class StorageKeys {
   static const String biometricEnabled = 'biometric_enabled';
   static const String pinAttemptCount = 'pin_attempt_count';
   static const String pinLockoutUntil = 'pin_lockout_until';
+
+  /// Every secure-storage key. Keep in sync when adding one — the keychain
+  /// accessibility migration in SecureStorageService walks this list, and a
+  /// key missing from it keeps its old accessibility, which silently breaks
+  /// the delete queries that carry the new one.
+  static const List<String> all = [
+    accessToken,
+    refreshToken,
+    userId,
+    userName,
+    userEmail,
+    userProvider,
+    emailVerified,
+    notificationTopic,
+    onboardingComplete,
+    hasSeenWelcome,
+    hasSeenFirstTransaction,
+    hasPassword,
+    userCreatedAt,
+    pinData,
+    biometricEnabled,
+    pinAttemptCount,
+    pinLockoutUntil,
+  ];
 }
