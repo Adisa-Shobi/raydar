@@ -3,6 +3,7 @@ package domain
 import (
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
@@ -67,6 +68,20 @@ type CreateTransactionParams struct {
 	ConfidenceScore       float64
 	ParsingMethod         string
 	Category              string
+}
+
+// CreateManualTransactionParams is a hand-entered transaction: no source
+// email, no sender configuration (iOS Shortcut, in-app quick-add sheet).
+type CreateManualTransactionParams struct {
+	UserID        string
+	ClientEntryID uuid.UUID
+	Amount        decimal.Decimal
+	Currency      string
+	Category      *string
+	MerchantName  *string
+	OccurredAt    time.Time
+	// Empty means the column default, 'debit'.
+	TransactionType string
 }
 
 type ReviewStatus string

@@ -166,6 +166,58 @@ func (s *TransactionService) Get(ctx context.Context, userID, id string) (*domai
 	return txn, nil
 }
 
+// CreateManual records a hand-entered transaction (iOS Shortcut, in-app
+// quick-add). A repost with the same ClientEntryID returns the existing row.
+func (s *TransactionService) CreateManual(ctx context.Context, params domain.CreateManualTransactionParams) (*domain.Transaction, *domain.ProviderError) {
+	if !params.Amount.IsPositive() {
+		return nil, domain.NewValidationError("transaction", "CreateManual", "amount must be positive", nil)
+	}
+	// Absent currency means the user's base currency; clients never guess one.
+	if params.Currency == "" {
+		settings, provErr := s.userSettingsSvc.Get(ctx, params.UserID)
+		if provErr != nil {
+			return nil, provErr
+		}
+		params.Currency = settings.BaseCurrency
+	}
+	if s.currencyRepo != nil {
+		cur, err := s.currencyRepo.FindByCode(ctx, params.Currency)
+		if err != nil {
+			return nil, domain.NewInternalError("transaction", "CreateManual", err)
+		}
+		if cur == nil {
+			return nil, domain.NewValidationError("transaction", "CreateManual", "unsupported currency", nil)
+		}
+	}
+
+	txn, inserted, err := s.repo.CreateManual(ctx, params)
+	if err != nil {
+		return nil, domain.NewInternalError("transaction", "CreateManual", err)
+	}
+
+	// The spending tracker is a cumulative counter, so it must only ever see a
+	// row once. A repost of the same client_entry_id already counted.
+	if inserted {
+		bgCtx := database.WithoutTx(context.WithoutCancel(ctx))
+		snapshot := *txn // applyConversion mutates *txn.
+		go func() {
+			if err := s.runAsUserIfPool(bgCtx, params.UserID, func(c context.Context) error {
+				s.CheckMonthlySpending(c, params.UserID, &snapshot, false)
+				return nil
+			}); err != nil {
+				s.logger.ErrorContext(bgCtx, "monthly spending check failed to open tx",
+					"transaction_id", snapshot.ID, "error", err)
+			}
+		}()
+	}
+
+	batch := []domain.Transaction{*txn}
+	s.applyConversion(ctx, params.UserID, batch, nil)
+	*txn = batch[0]
+
+	return txn, nil
+}
+
 func (s *TransactionService) List(ctx context.Context, userID, cursor string, limit int, filters domain.TransactionFilters) ([]domain.Transaction, bool, *domain.ProviderError) {
 	var settings *domain.UserSettings
 	var conv transaction.ConversionRates

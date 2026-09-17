@@ -12,6 +12,8 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/google/uuid"
+
 	"github.com/shobi/raydar-backend/internal/domain"
 	mailerPkg "github.com/shobi/raydar-backend/internal/mailer"
 	notifrepo "github.com/shobi/raydar-backend/internal/repository/notification"
@@ -274,10 +276,35 @@ type mockTxnRepo struct {
 	baselineByDay   []domain.DayCurrencySum
 	currentByDay    []domain.DayCurrencySum
 	monthsWithSpend int
+
+	manualMu       sync.Mutex
+	manualByClient map[string]*domain.Transaction
 }
 
 func (r *mockTxnRepo) Create(_ context.Context, _ domain.CreateTransactionParams) (*domain.Transaction, error) {
 	return nil, nil
+}
+func (r *mockTxnRepo) CreateManual(_ context.Context, params domain.CreateManualTransactionParams) (*domain.Transaction, bool, error) {
+	r.manualMu.Lock()
+	defer r.manualMu.Unlock()
+	if r.manualByClient == nil {
+		r.manualByClient = make(map[string]*domain.Transaction)
+	}
+	key := params.ClientEntryID.String()
+	if existing, ok := r.manualByClient[key]; ok {
+		return existing, false, nil
+	}
+	txn := &domain.Transaction{
+		ID:               "txn-manual-" + key,
+		UserID:           params.UserID,
+		Amount:           params.Amount,
+		OriginalCurrency: params.Currency,
+		MerchantName:     params.MerchantName,
+		TransactionDate:  params.OccurredAt,
+		TransactionType:  domain.TxTypeDebit,
+	}
+	r.manualByClient[key] = txn
+	return txn, true, nil
 }
 func (r *mockTxnRepo) FindByID(_ context.Context, _ string) (*domain.Transaction, error) {
 	return nil, nil
@@ -1176,5 +1203,49 @@ func TestSendDelivery_UsesTemplateHTML(t *testing.T) {
 				t.Errorf("%s: HTMLBody should be the rendered template, not the plain-text fallback", tc.name)
 			}
 		})
+	}
+}
+
+// The spending tracker is a cumulative counter and the pending-spend queues on
+// iOS and Flutter both repost the same client_entry_id whenever a 201 is lost,
+// so a repost that returns the existing row must not add to it a second time.
+func TestCreateManual_RepostDoesNotDoubleCountSpending(t *testing.T) {
+	prov := &mockNotificationProvider{}
+	tracker := newMockSpendingTracker()
+	month := time.Now().UTC().Format("2006-01")
+	key := spendKey("user-1", "USD", month)
+	tracker.totals[key] = 0
+	tracker.found[key] = true
+
+	repo := &mockTxnRepo{}
+	svc := newTestTransactionService(prov, defaultSettings(), nil, nil, repo, tracker)
+
+	params := domain.CreateManualTransactionParams{
+		UserID:        "user-1",
+		ClientEntryID: uuid.MustParse("33333333-3333-3333-3333-333333333333"),
+		Amount:        decimal.NewFromInt(100),
+		Currency:      "USD",
+		OccurredAt:    time.Now().UTC(),
+	}
+
+	for i := 0; i < 3; i++ {
+		if _, provErr := svc.CreateManual(t.Context(), params); provErr != nil {
+			t.Fatalf("CreateManual #%d: %v", i+1, provErr)
+		}
+	}
+
+	// The check runs in a goroutine; wait for the total to settle.
+	var total float64
+	for i := 0; i < 100; i++ {
+		time.Sleep(10 * time.Millisecond)
+		tracker.mu.Lock()
+		total = tracker.totals[key]
+		tracker.mu.Unlock()
+		if total >= 100 {
+			break
+		}
+	}
+	if total != 100 {
+		t.Errorf("monthly total = %v, want 100 (two reposts must not be counted)", total)
 	}
 }

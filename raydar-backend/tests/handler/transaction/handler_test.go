@@ -32,8 +32,9 @@ import (
 // --- Mock Repository ---
 
 type mockTransactionRepo struct {
-	mu           sync.Mutex
-	transactions []domain.Transaction
+	mu             sync.Mutex
+	transactions   []domain.Transaction
+	manualByClient map[string]*domain.Transaction // keyed by userID+clientEntryID, mimics the partial unique index
 }
 
 func newMockRepo() *mockTransactionRepo {
@@ -62,6 +63,53 @@ func (m *mockTransactionRepo) Create(_ context.Context, params domain.CreateTran
 	}
 	m.transactions = append(m.transactions, txn)
 	return &txn, nil
+}
+
+// Mirrors the INSERT's COALESCE(NULLIF($n, ”), 'debit').
+func txnTypeOrDefault(t string) string {
+	if t == "" {
+		return "debit"
+	}
+	return t
+}
+
+func (m *mockTransactionRepo) CreateManual(_ context.Context, params domain.CreateManualTransactionParams) (*domain.Transaction, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.manualByClient == nil {
+		m.manualByClient = make(map[string]*domain.Transaction)
+	}
+	key := params.UserID + "|" + params.ClientEntryID.String()
+	if existing, ok := m.manualByClient[key]; ok {
+		return existing, false, nil
+	}
+
+	reviewStatus := "approved"
+	category := "Other"
+	if params.Category != nil && *params.Category != "" {
+		category = *params.Category
+	}
+
+	txn := domain.Transaction{
+		ID:               "txn-manual-" + strconv.Itoa(len(m.transactions)+1),
+		UserID:           params.UserID,
+		Amount:           params.Amount,
+		OriginalCurrency: params.Currency,
+		MerchantName:     params.MerchantName,
+		TransactionDate:  params.OccurredAt,
+		Category:         category,
+		PaymentMethod:    "unknown",
+		TransactionType:  txnTypeOrDefault(params.TransactionType),
+		ConfidenceScore:  1.0,
+		ParsingMethod:    "manual",
+		ReviewStatus:     reviewStatus,
+		DecimalPlaces:    2,
+		CreatedAt:        time.Now(),
+		UpdatedAt:        time.Now(),
+	}
+	m.transactions = append(m.transactions, txn)
+	m.manualByClient[key] = &txn
+	return &txn, true, nil
 }
 
 func (m *mockTransactionRepo) FindByID(_ context.Context, id string) (*domain.Transaction, error) {
@@ -1568,5 +1616,164 @@ func TestGetTransaction_ConvertedAmount_UsesTargetCurrencyPrecision(t *testing.T
 	// Converted amount is USD (2 decimal places): 15000 JPY / 150 = 100.00 USD.
 	if body["converted_amount"] != "100.00" {
 		t.Errorf("converted_amount = %v, want 100.00", body["converted_amount"])
+	}
+}
+
+func manualTxnBody(clientEntryID, merchant string) io.Reader {
+	return manualTxnBodyOfType(clientEntryID, merchant, "")
+}
+
+// txnType empty omits the field, which is what the iOS Shortcut posts.
+func manualTxnBodyOfType(clientEntryID, merchant, txnType string) io.Reader {
+	m := map[string]any{
+		"amount":          "42.50",
+		"currency":        "KES",
+		"client_entry_id": clientEntryID,
+		"occurred_at":     time.Now().Format(time.RFC3339),
+	}
+	if merchant != "" {
+		m["merchant"] = merchant
+	}
+	if txnType != "" {
+		m["transaction_type"] = txnType
+	}
+	b, _ := json.Marshal(m)
+	return bytes.NewReader(b)
+}
+
+// Money in is logged by hand too, and must not be counted as a spend. The
+// aggregates key off transaction_type, so this is the field that decides it.
+func TestCreateManualTransaction_Credit(t *testing.T) {
+	app := setupApp(newMockRepo())
+
+	resp := doRequestWithBody(app, http.MethodPost, "/api/v1/transactions",
+		manualTxnBodyOfType("22222222-2222-2222-2222-222222222222", "Refund", "credit"))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+	if got := parseJSON(t, resp)["transaction_type"]; got != "credit" {
+		t.Errorf("transaction_type = %v, want credit", got)
+	}
+}
+
+// The iOS Shortcut posts no type at all.
+func TestCreateManualTransaction_OmittedType_DefaultsToDebit(t *testing.T) {
+	app := setupApp(newMockRepo())
+
+	resp := doRequestWithBody(app, http.MethodPost, "/api/v1/transactions",
+		manualTxnBody("33333333-3333-3333-3333-333333333333", ""))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+	if got := parseJSON(t, resp)["transaction_type"]; got != "debit" {
+		t.Errorf("transaction_type = %v, want debit", got)
+	}
+}
+
+// 'reversal' is a real column value but a parser-derived one — accepting it
+// here would let a client file a negative spend by hand.
+func TestCreateManualTransaction_UnsupportedType_Rejected(t *testing.T) {
+	app := setupApp(newMockRepo())
+
+	for _, txnType := range []string{"reversal", "nonsense"} {
+		resp := doRequestWithBody(app, http.MethodPost, "/api/v1/transactions",
+			manualTxnBodyOfType("44444444-4444-4444-4444-444444444444", "", txnType))
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want %d", txnType, resp.StatusCode, http.StatusBadRequest)
+		}
+	}
+}
+
+// A hand-entered spend is certain by definition, merchant or not, so it is
+// approved on arrival and never reaches the review queue.
+func TestCreateManualTransaction_NoMerchant_ApprovedAndNotInReviewQueue(t *testing.T) {
+	repo := newMockRepo()
+	app := setupApp(repo)
+
+	resp := doRequestWithBody(app, http.MethodPost, "/api/v1/transactions", manualTxnBody("11111111-1111-1111-1111-111111111111", ""))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+	body := parseJSON(t, resp)
+	if body["review_status"] != "approved" {
+		t.Errorf("review_status = %v, want approved", body["review_status"])
+	}
+	if body["parsing_method"] != "manual" {
+		t.Errorf("parsing_method = %v, want manual", body["parsing_method"])
+	}
+	if body["confidence_score"] != 1.0 {
+		t.Errorf("confidence_score = %v, want 1.0", body["confidence_score"])
+	}
+
+	review := doRequest(app, http.MethodGet, "/api/v1/transactions/transaction-review")
+	if review.StatusCode != http.StatusOK {
+		t.Fatalf("review status = %d, want %d", review.StatusCode, http.StatusOK)
+	}
+	if txns, ok := parseJSON(t, review)["transactions"].([]any); ok && len(txns) != 0 {
+		t.Errorf("review queue holds %d manual transactions, want 0", len(txns))
+	}
+}
+
+func TestCreateManualTransaction_WithMerchant_ApprovedNotPendingReview(t *testing.T) {
+	repo := newMockRepo()
+	app := setupApp(repo)
+
+	resp := doRequestWithBody(app, http.MethodPost, "/api/v1/transactions", manualTxnBody("22222222-2222-2222-2222-222222222222", "Coffee Shop"))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+	body := parseJSON(t, resp)
+	if body["review_status"] != "approved" {
+		t.Errorf("review_status = %v, want approved", body["review_status"])
+	}
+}
+
+func TestCreateManualTransaction_SameClientEntryID_ReturnsSameRow(t *testing.T) {
+	repo := newMockRepo()
+	app := setupApp(repo)
+	clientEntryID := "33333333-3333-3333-3333-333333333333"
+
+	first := doRequestWithBody(app, http.MethodPost, "/api/v1/transactions", manualTxnBody(clientEntryID, ""))
+	firstBody := parseJSON(t, first)
+
+	second := doRequestWithBody(app, http.MethodPost, "/api/v1/transactions", manualTxnBody(clientEntryID, ""))
+	secondBody := parseJSON(t, second)
+
+	if firstBody["id"] != secondBody["id"] {
+		t.Errorf("reposting with the same client_entry_id created a new row: first id = %v, second id = %v", firstBody["id"], secondBody["id"])
+	}
+
+	repo.mu.Lock()
+	count := len(repo.transactions)
+	repo.mu.Unlock()
+	if count != 1 {
+		t.Errorf("transactions stored = %d, want 1 (repost must not duplicate)", count)
+	}
+}
+
+// Swift's UUID().uuidString is uppercase, so the shortcut queue is full of ids
+// the go-playground `uuid` tag rejects. uuid.Parse is the authority instead.
+func TestCreateManualTransaction_UppercaseClientEntryID_Accepted(t *testing.T) {
+	repo := newMockRepo()
+	app := setupApp(repo)
+
+	upper := doRequestWithBody(app, http.MethodPost, "/api/v1/transactions", manualTxnBody("1E2AF507-9E46-43DD-95E5-D76041834B0C", ""))
+	if upper.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", upper.StatusCode, http.StatusCreated)
+	}
+
+	// The same id in either case is the same entry, not two spends.
+	lower := doRequestWithBody(app, http.MethodPost, "/api/v1/transactions", manualTxnBody("1e2af507-9e46-43dd-95e5-d76041834b0c", ""))
+	if parseJSON(t, upper)["id"] != parseJSON(t, lower)["id"] {
+		t.Error("the same client_entry_id in a different case created a second row")
+	}
+}
+
+func TestCreateManualTransaction_MalformedClientEntryID_Rejected(t *testing.T) {
+	app := setupApp(newMockRepo())
+
+	resp := doRequestWithBody(app, http.MethodPost, "/api/v1/transactions", manualTxnBody("not-a-uuid", ""))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
 	}
 }
