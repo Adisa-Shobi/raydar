@@ -49,6 +49,10 @@ class SecureStorageService {
 
   Future<void>? _migration;
 
+  /// Set by the first clear: a wipe invalidates everything the migration read
+  /// before it, and leaves nothing to migrate afterwards.
+  bool _cleared = false;
+
   /// The accessibility items were written under before first_unlock. Deletes
   /// carry kSecAttrAccessible, so clearing has to ask for this one too.
   static const _legacyIOptions = IOSOptions(
@@ -63,6 +67,7 @@ class SecureStorageService {
       for (final key in StorageKeys.all) {
         try {
           final value = await _storage.read(key: key);
+          if (_cleared) return;
           if (value != null) {
             await _storage.write(key: key, value: value);
           }
@@ -72,6 +77,14 @@ class SecureStorageService {
       }
       if (failed) _migration = null;
     }();
+  }
+
+  /// Stops the migration writing back values it read before this clear, then
+  /// retires it so a later read cannot start a pass behind the logout.
+  Future<void> _haltMigration() async {
+    _cleared = true;
+    await _migration; // Never throws: the loop catches per key.
+    _migration = Future.value();
   }
 
   /// Clearing must not depend on the migration having run, so every delete
@@ -104,6 +117,7 @@ class SecureStorageService {
   }
 
   Future<void> clearTokens() async {
+    await _haltMigration();
     await Future.wait([
       _delete(StorageKeys.accessToken),
       _delete(StorageKeys.refreshToken),
@@ -270,6 +284,7 @@ class SecureStorageService {
   }
 
   Future<void> clearAll() async {
+    await _haltMigration();
     await _storage.deleteAll();
     await _storage.deleteAll(iOptions: _legacyIOptions);
   }

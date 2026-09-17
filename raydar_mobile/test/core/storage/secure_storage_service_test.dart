@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:raydar_mobile/core/storage/secure_storage_service.dart';
@@ -15,11 +17,21 @@ class _FakeSecureStoragePlatform extends FlutterSecureStoragePlatform {
   int deleteAllCalls = 0;
   final List<String> deletedKeys = [];
 
+  /// Parks every read until completed, so a test can interleave a clear.
+  Completer<void>? readGate;
+  bool failNextWrite = false;
+
   @override
   Future<String?> read({
     required String key,
     required Map<String, String> options,
-  }) async => store[key];
+  }) async {
+    // Captured first: the gate models the value having already come back from
+    // the keychain, with the delete landing while the await is parked.
+    final value = store[key];
+    await readGate?.future;
+    return value;
+  }
 
   @override
   Future<void> write({
@@ -27,6 +39,10 @@ class _FakeSecureStoragePlatform extends FlutterSecureStoragePlatform {
     required String value,
     required Map<String, String> options,
   }) async {
+    if (failNextWrite) {
+      failNextWrite = false;
+      throw Exception('keychain unavailable');
+    }
     writeCalls++;
     store[key] = value;
   }
@@ -112,6 +128,30 @@ void main() {
 
     expect(fake.deleteAllCalls, 2);
   });
+
+  // A failed pass arms the retry, so a later read can start a second pass that
+  // is still in flight when logout lands. It read the token before the delete,
+  // and writing it back would outlive the session.
+  test(
+    'a clear during a retried migration does not restore the token',
+    () async {
+      fake.store[StorageKeys.accessToken] = 'stale';
+      final service = SecureStorageService();
+
+      fake.failNextWrite = true;
+      await service.getAccessToken();
+
+      final gate = Completer<void>();
+      fake.readGate = gate;
+      final retried = service.getAccessToken();
+      final logout = service.clearTokens();
+      fake.readGate = null;
+      gate.complete();
+      await Future.wait([retried, logout]);
+
+      expect(fake.store[StorageKeys.accessToken], isNull);
+    },
+  );
 
   test('clearTokens covers both accessibilities per token', () async {
     final service = SecureStorageService();
