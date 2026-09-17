@@ -17,6 +17,12 @@ import (
 
 type Repository interface {
 	Create(ctx context.Context, params domain.CreateTransactionParams) (*domain.Transaction, error)
+	// CreateManual inserts a hand-entered transaction (no email, no sender
+	// configuration). A repost with the same client_entry_id returns the
+	// existing row rather than creating a duplicate.
+	// The bool reports whether a row was actually inserted; false means a
+	// repost of the same client_entry_id returned the existing row.
+	CreateManual(ctx context.Context, params domain.CreateManualTransactionParams) (*domain.Transaction, bool, error)
 	FindByID(ctx context.Context, id string) (*domain.Transaction, error)
 	ExistsByEmailMessageID(ctx context.Context, userID, emailMessageID string) (bool, error)
 	// ExistingEmailMessageIDs returns the subset of ids that already have a
@@ -47,7 +53,8 @@ func NewPgRepository(db *pgxpool.Pool) Repository {
 }
 
 const txnColumns = `
-	id, user_id, COALESCE(sender_configuration_id::text, '') AS sender_configuration_id, template_id, email_message_id,
+	id, user_id, COALESCE(sender_configuration_id::text, '') AS sender_configuration_id, template_id,
+	COALESCE(email_message_id, '') AS email_message_id,
 	COALESCE(corrected_amount, amount) AS amount, original_currency,
 	converted_amount, converted_currency, exchange_rate, exchange_rate_source, rate_timestamp,
 	raw_merchant_name, COALESCE(corrected_merchant, merchant_name) AS merchant_name, description,
@@ -61,6 +68,15 @@ const txnColumns = `
 type scanner interface {
 	Scan(dest ...any) error
 }
+
+// tailScanner lets scanTransaction read a row that carries extra trailing
+// columns beyond txnColumns.
+type tailScanner struct {
+	s    scanner
+	tail []any
+}
+
+func (t tailScanner) Scan(dest ...any) error { return t.s.Scan(append(dest, t.tail...)...) }
 
 func scanTransaction(s scanner) (*domain.Transaction, error) {
 	var txn domain.Transaction
@@ -90,7 +106,7 @@ func (r *pgRepository) Create(ctx context.Context, params domain.CreateTransacti
 			transaction_date, payment_method, is_recurring, transaction_type,
 			confidence_score, parsing_method, category
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-		ON CONFLICT (user_id, email_message_id) DO NOTHING
+		ON CONFLICT (user_id, email_message_id) WHERE email_message_id IS NOT NULL DO NOTHING
 		RETURNING `+txnColumns,
 		params.UserID, params.SenderConfigurationID, params.TemplateID, params.EmailMessageID,
 		params.Amount, params.OriginalCurrency,
@@ -108,6 +124,38 @@ func (r *pgRepository) Create(ctx context.Context, params domain.CreateTransacti
 		return nil, fmt.Errorf("creating transaction: %w", err)
 	}
 	return txn, nil
+}
+
+func (r *pgRepository) CreateManual(ctx context.Context, params domain.CreateManualTransactionParams) (*domain.Transaction, bool, error) {
+	var inserted bool
+	row := database.From(ctx, r.db).QueryRow(ctx, `
+		INSERT INTO transactions (
+			user_id, client_entry_id, amount, original_currency,
+			merchant_name, transaction_date,
+			confidence_score, parsing_method, review_status, category, transaction_type
+		) VALUES ($1, $2, $3, $4, $5, $6, 1.0, 'manual', $7,
+			-- Unknown names would violate fk_txn_category.
+			COALESCE((SELECT name FROM transaction_categories WHERE name = $8), 'Other'),
+			-- Empty would violate fk_txn_transaction_type; fall back to the default.
+			COALESCE(NULLIF($9, ''), 'debit'))
+		ON CONFLICT (user_id, client_entry_id) WHERE client_entry_id IS NOT NULL
+		DO UPDATE SET updated_at = now()
+		-- xmax = 0 only for a freshly inserted row; a repost of the same
+		-- client_entry_id lands in DO UPDATE and reports false, so callers can
+		-- skip side effects that must not run twice.
+		RETURNING `+txnColumns+`, (xmax = 0) AS inserted`,
+		params.UserID, params.ClientEntryID, params.Amount, params.Currency,
+		params.MerchantName, params.OccurredAt,
+		// Hand-entered means the user already said what it was — nothing to review.
+		string(domain.ReviewStatusApproved), params.Category,
+		params.TransactionType,
+	)
+
+	txn, err := scanTransaction(tailScanner{s: row, tail: []any{&inserted}})
+	if err != nil {
+		return nil, false, fmt.Errorf("creating manual transaction: %w", err)
+	}
+	return txn, inserted, nil
 }
 
 func (r *pgRepository) FindByID(ctx context.Context, id string) (*domain.Transaction, error) {

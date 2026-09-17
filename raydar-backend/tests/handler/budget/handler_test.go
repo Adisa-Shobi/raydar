@@ -33,6 +33,9 @@ type mockTransactionRepo struct {
 func (m *mockTransactionRepo) Create(_ context.Context, _ domain.CreateTransactionParams) (*domain.Transaction, error) {
 	return nil, nil
 }
+func (m *mockTransactionRepo) CreateManual(_ context.Context, _ domain.CreateManualTransactionParams) (*domain.Transaction, bool, error) {
+	return nil, false, nil
+}
 func (m *mockTransactionRepo) FindByID(_ context.Context, _ string) (*domain.Transaction, error) {
 	return nil, nil
 }
