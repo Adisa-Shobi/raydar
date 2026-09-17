@@ -20,6 +20,13 @@ class AppConfig {
 
   static const String supportUrl = String.fromEnvironment('SUPPORT_URL');
 
+  /// Bound to the bundle id it was authored against — see
+  /// docs/log-spend-shortcut.md. Empty when unconfigured; callers hide the
+  /// entry point rather than opening a dead end.
+  static const String logSpendShortcut = String.fromEnvironment(
+    'LOG_SPEND_SHORTCUT_URL',
+  );
+
   static const String growthbookApiHost = String.fromEnvironment(
     'GROWTHBOOK_API_HOST',
     defaultValue: 'https://cdn.growthbook.io',
