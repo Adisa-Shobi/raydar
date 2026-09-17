@@ -36,6 +36,7 @@ import 'package:raydar_mobile/features/settings/screens/currency_display_screen.
 import 'package:raydar_mobile/features/settings/screens/notification_settings_screen.dart';
 import 'package:raydar_mobile/features/settings/settings_screen.dart';
 import 'package:raydar_mobile/features/transaction_review/transaction_review_screen.dart';
+import 'package:raydar_mobile/features/transactions/screens/log_spend_screen.dart';
 import 'package:raydar_mobile/features/transactions/transaction_list_screen.dart';
 import 'package:raydar_mobile/features/transactions/transaction_detail_screen.dart';
 import 'package:raydar_mobile/features/welcome/screens/welcome_screen.dart';
@@ -166,6 +167,13 @@ GoRouter buildRouter(
                 path: Routes.home,
                 name: Routes.home,
                 builder: (context, state) => const DashboardScreen(),
+                routes: [
+                  GoRoute(
+                    path: Routes.logSpend,
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const LogSpendScreen(),
+                  ),
+                ],
               ),
             ],
           ),
