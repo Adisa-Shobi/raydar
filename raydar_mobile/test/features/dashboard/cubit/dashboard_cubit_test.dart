@@ -3,25 +3,37 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/events/app_event.dart';
+import 'package:raydar_mobile/core/native/native_config.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_cubit.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_state.dart';
 
 import '../../../helpers/mocks.dart';
 
+class MockNativeConfig extends Mock implements NativeConfig {}
+
 void main() {
   late MockDashboardRepository repository;
   late MockAppEventBus appEventBus;
   late MockActivationTracker activationTracker;
+  late MockNativeConfig nativeConfig;
+
+  setUpAll(() {
+    registerFallbackValue(testDashboardOverview);
+  });
 
   setUp(() {
     repository = MockDashboardRepository();
     appEventBus = MockAppEventBus();
     activationTracker = MockActivationTracker();
+    nativeConfig = MockNativeConfig();
     when(
       () => appEventBus.on<AppEvent>(),
     ).thenAnswer((_) => const Stream.empty());
     when(
       () => activationTracker.trackFirstTransactionSeen(),
+    ).thenAnswer((_) async {});
+    when(
+      () => nativeConfig.publishFromOverview(any()),
     ).thenAnswer((_) async {});
   });
 
@@ -29,6 +41,7 @@ void main() {
     repository: repository,
     appEventBus: appEventBus,
     activationTracker: activationTracker,
+    nativeConfig: nativeConfig,
   );
 
   group('DashboardCubit', () {

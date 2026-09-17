@@ -5,6 +5,7 @@ import 'package:raydar_mobile/core/analytics/activation_tracker.dart';
 import 'package:raydar_mobile/core/events/app_event.dart';
 import 'package:raydar_mobile/core/events/app_event_bus.dart';
 import 'package:raydar_mobile/core/models/models.dart';
+import 'package:raydar_mobile/core/native/native_config.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/utils/app_logger.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_state.dart';
@@ -15,8 +16,10 @@ class DashboardCubit extends Cubit<DashboardState> {
     required DashboardRepository repository,
     required AppEventBus appEventBus,
     required ActivationTracker activationTracker,
+    required NativeConfig nativeConfig,
   }) : _repo = repository,
        _activationTracker = activationTracker,
+       _nativeConfig = nativeConfig,
        super(const DashboardState()) {
     _appEventSub = appEventBus.on<AppEvent>().listen((event) {
       if (event is TransactionUpdatedEvent ||
@@ -28,6 +31,7 @@ class DashboardCubit extends Cubit<DashboardState> {
 
   final DashboardRepository _repo;
   final ActivationTracker _activationTracker;
+  final NativeConfig _nativeConfig;
   StreamSubscription<AppEvent>? _appEventSub;
 
   @override
@@ -41,8 +45,7 @@ class DashboardCubit extends Cubit<DashboardState> {
     try {
       final overview = await _repo.fetchOverview();
       if (isClosed) return;
-      emit(state.copyWith(status: DashboardStatus.loaded, overview: overview));
-      _trackIfNotEmpty(overview);
+      _applyOverview(overview);
     } on ApiException catch (e) {
       if (isClosed) return;
       AppLogger.error('Failed to load dashboard', e, null);
@@ -59,8 +62,7 @@ class DashboardCubit extends Cubit<DashboardState> {
     try {
       final overview = await _repo.fetchOverview();
       if (isClosed) return;
-      emit(state.copyWith(status: DashboardStatus.loaded, overview: overview));
-      _trackIfNotEmpty(overview);
+      _applyOverview(overview);
     } on ApiException catch (e) {
       if (isClosed) return;
       AppLogger.error('Failed to refresh dashboard', e, null);
@@ -68,7 +70,11 @@ class DashboardCubit extends Cubit<DashboardState> {
     }
   }
 
-  void _trackIfNotEmpty(DashboardOverview overview) {
+  void _applyOverview(DashboardOverview overview) {
+    unawaited(
+      _nativeConfig.publishFromOverview(overview).catchError((Object _) {}),
+    );
+    emit(state.copyWith(status: DashboardStatus.loaded, overview: overview));
     if (overview.recentTransactions.isNotEmpty) {
       unawaited(_activationTracker.trackFirstTransactionSeen());
     }

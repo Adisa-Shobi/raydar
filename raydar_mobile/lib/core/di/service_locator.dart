@@ -18,6 +18,8 @@ import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
 import 'package:raydar_mobile/core/data/job_repository.dart';
 import 'package:raydar_mobile/core/jobs/job_poller.dart';
 import 'package:raydar_mobile/core/network/network.dart';
+import 'package:raydar_mobile/core/native/native_config.dart';
+import 'package:raydar_mobile/core/native/pending_spend_drain_service.dart';
 import 'package:raydar_mobile/core/notifications/notifications.dart';
 import 'package:raydar_mobile/core/routing/app_router.dart';
 import 'package:raydar_mobile/core/routing/routes.dart';
@@ -90,6 +92,10 @@ Future<void> setupDependencies() async {
   // Conversion event bus
   final prefs = await SharedPreferences.getInstance();
   sl.registerLazySingleton<SharedPreferences>(() => prefs);
+  // The iOS Log Spend intent runs outside the engine and reads its API host
+  // from NSUserDefaults — publish it before anything can log a spend.
+  sl.registerLazySingleton<NativeConfig>(() => NativeConfig(prefs));
+  await sl<NativeConfig>().publishBaseUrl();
   sl.registerLazySingleton<ConversionEventBus>(() => ConversionEventBus());
   sl.registerLazySingleton<ConversionPromptStore>(
     () => ConversionPromptStore(sl<SharedPreferences>()),
@@ -188,6 +194,13 @@ Future<void> setupDependencies() async {
 
   sl.registerLazySingleton<TransactionReviewRepository>(
     () => TransactionReviewRepository(dio: sl<DioClient>().dio),
+  );
+
+  sl.registerLazySingleton<PendingSpendDrainService>(
+    () => PendingSpendDrainService(
+      repository: sl<TransactionRepository>(),
+      appEventBus: sl<AppEventBus>(),
+    ),
   );
 
   // Biometric + Lock

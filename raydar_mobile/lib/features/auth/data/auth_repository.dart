@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:raydar_mobile/core/models/models.dart';
+import 'package:raydar_mobile/core/native/native_config.dart';
 import 'package:raydar_mobile/core/network/network.dart';
 import 'package:raydar_mobile/core/storage/storage.dart';
 import 'package:raydar_mobile/features/auth/models/auth_response.dart';
@@ -155,6 +156,7 @@ class AuthRepository {
       // Best-effort — clear local state regardless
     } finally {
       await _storage.clearAll();
+      await clearNativeUserState();
     }
   }
 
