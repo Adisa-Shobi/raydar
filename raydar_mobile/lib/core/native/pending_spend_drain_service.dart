@@ -44,7 +44,13 @@ class PendingSpendDrainService {
         'getPendingEntries',
       );
       for (final item in raw ?? const []) {
-        await _retry((item as Map).cast<String, Object?>());
+        try {
+          await _retry((item as Map).cast<String, Object?>());
+        } on PlatformException catch (e) {
+          // One entry's failure must not abandon the rest; it stays queued.
+          // MissingPluginException is a sibling type, so it still breaks out.
+          AppLogger.error('Pending spend retry failed', e);
+        }
       }
     } on MissingPluginException {
       // Shortcut logging is iOS-only — there is no handler on Android.
@@ -86,8 +92,9 @@ class PendingSpendDrainService {
         category: entry['category'] as String?,
         merchant: entry['merchant'] as String?,
       );
-      await _channel.invokeMethod<void>('markConfirmed', {'id': id});
+      // Before the bookkeeping, which can fail and hide a logged spend.
       _appEventBus.emit(TransactionUpdatedEvent(transaction));
+      await _channel.invokeMethod<void>('markConfirmed', {'id': id});
     } on ApiException catch (e) {
       if (_isRetryable(e)) {
         // Leave it queued — the next resume retries it.

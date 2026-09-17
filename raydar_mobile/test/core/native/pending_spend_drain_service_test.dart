@@ -205,6 +205,55 @@ void main() {
     verifyNever(() => eventBus.emit(any()));
   });
 
+  // The row is already on the server by then, so the UI is told either way.
+  test('keeps draining when markConfirmed fails on an earlier entry', () async {
+    pending = [
+      {
+        'id': 'fails-confirm',
+        'amount': '1.00',
+        'currency': 'USD',
+        'occurredAt': DateTime(2026, 1, 1).toIso8601String(),
+      },
+      {
+        'id': 'native-id-6',
+        'amount': '2.00',
+        'currency': 'USD',
+        'occurredAt': DateTime(2026, 1, 1).toIso8601String(),
+      },
+    ];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getPendingEntries') return pending;
+          if (call.method == 'markConfirmed') {
+            final args = (call.arguments as Map).cast<String, Object?>();
+            if (args['id'] == 'fails-confirm') {
+              throw PlatformException(code: 'IO_ERROR');
+            }
+            markedConfirmed.add(call);
+            return null;
+          }
+          throw MissingPluginException();
+        });
+    when(
+      () => repository.createManualTransaction(
+        amount: any(named: 'amount'),
+        currency: any(named: 'currency'),
+        clientEntryId: any(named: 'clientEntryId'),
+        occurredAt: any(named: 'occurredAt'),
+        category: any(named: 'category'),
+        merchant: any(named: 'merchant'),
+      ),
+    ).thenAnswer((_) async => testTransactions.first);
+
+    await service.drain();
+
+    expect(markedConfirmed, hasLength(1));
+    expect(markedConfirmed.single.arguments, {'id': 'native-id-6'});
+    verify(
+      () => eventBus.emit(any(that: isA<TransactionUpdatedEvent>())),
+    ).called(2);
+  });
+
   test(
     'is reentrant-safe: a drain already in flight drops a concurrent call',
     () async {
