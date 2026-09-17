@@ -46,7 +46,7 @@ struct PendingEntry: Codable {
       let formatter = NumberFormatter()
       formatter.numberStyle = .currency
       formatter.currencyCode = currency
-      formatter.maximumFractionDigits = 0
+      // Fraction digits come from the currency — 2 for USD, 0 for JPY.
       if let formatted = formatter.string(from: amount as NSNumber) {
         return formatted
       }

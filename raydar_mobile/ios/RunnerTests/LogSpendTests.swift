@@ -20,6 +20,14 @@ final class LogSpendTests: XCTestCase {
     XCTAssertFalse(entry.confirmation.contains("·"))
   }
 
+  func testConfirmationKeepsCentsForFractionalAmount() {
+    let entry = PendingEntry(
+      id: UUID(), amount: 12.50, category: nil, merchant: nil,
+      occurredAt: .now, currency: "USD")
+    // Rounding to whole units understates the spend the server recorded.
+    XCTAssertTrue(entry.confirmation.contains("12.50"))
+  }
+
   func testConfirmationFallsBackToPlainNumberWithoutCurrency() {
     let entry = PendingEntry(
       id: UUID(), amount: 99.5, category: nil, merchant: nil,
