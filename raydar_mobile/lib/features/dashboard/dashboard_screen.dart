@@ -9,6 +9,7 @@ import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
+import 'package:raydar_mobile/core/native/native_config.dart';
 import 'package:raydar_mobile/core/widgets/widgets.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_cubit.dart';
 import 'package:raydar_mobile/features/dashboard/cubit/dashboard_state.dart';
@@ -33,6 +34,7 @@ class DashboardScreen extends StatelessWidget {
         repository: context.read<DashboardRepository>(),
         appEventBus: sl<AppEventBus>(),
         activationTracker: sl<ActivationTracker>(),
+        nativeConfig: sl<NativeConfig>(),
       )..loadDashboard(),
       child: const _DashboardView(),
     );
@@ -74,6 +76,7 @@ class _DashboardView extends StatelessWidget {
                       decimalPlaces:
                           state.overview!.currentMonthSpending.decimalPlaces,
                     ),
+                    SizedBox(height: BottomNavBar.navBarClearance.h),
                   ],
                 ),
               ),

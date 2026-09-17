@@ -2,6 +2,7 @@ import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:raydar_mobile/core/config/config.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/theme/app_colors.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
@@ -151,7 +152,12 @@ class EmptyDashboard extends StatelessWidget {
               SizedBox(
                 width: 280.w,
                 child: Text(
-                  'Connect your first email or account to see your financial flow in real-time.',
+                  supportsSiriShortcut
+                      ? 'Connect your first email or account, or log a spend '
+                            'straight from the Shortcuts app — no need to '
+                            'open Raydar.'
+                      : 'Connect your first email or account to start '
+                            'tracking your spending.',
                   textAlign: TextAlign.center,
                   style: context.textTheme.bodyMedium?.copyWith(
                     color: context.colorScheme.onSurfaceVariant,
@@ -192,6 +198,18 @@ class EmptyDashboard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (supportsSiriShortcut) ...[
+                AppSpacing.verticalLg,
+                SizedBox(
+                  width: double.infinity,
+                  child: AppButton(
+                    label: 'Log spend with Siri',
+                    variant: AppButtonVariant.tonal,
+                    icon: Icons.bolt_outlined,
+                    onPressed: () => launchAppLink(AppConfig.logSpendShortcut),
+                  ),
+                ),
+              ],
               SizedBox(height: AppSpacing.huge.h),
             ],
           ),

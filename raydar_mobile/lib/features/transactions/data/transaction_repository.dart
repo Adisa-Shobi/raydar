@@ -102,6 +102,45 @@ class TransactionRepository {
     }
   }
 
+  /// POST /transactions
+  ///
+  /// [clientEntryId] must be generated once per logical entry and reused on
+  /// every retry — the backend dedupes on it, so a repost of the same id
+  /// returns the existing row instead of creating a duplicate.
+  Future<Transaction> createManualTransaction({
+    required Decimal amount,
+    required String clientEntryId,
+    required DateTime occurredAt,
+    String? category,
+    String? merchant,
+    String? currency,
+    String? transactionType,
+  }) async {
+    try {
+      final body = <String, dynamic>{
+        'amount': amount.toString(),
+        'client_entry_id': clientEntryId,
+        'occurred_at': occurredAt.toUtc().toIso8601String(),
+      };
+      // Omitted means the account's base currency.
+      if (currency != null) body['currency'] = currency;
+      if (category != null) body['category'] = category;
+      if (merchant != null) body['merchant'] = merchant;
+      // Omitted means debit.
+      if (transactionType != null) body['transaction_type'] = transactionType;
+
+      final response = await _dio.post(ApiEndpoints.transactions, data: body);
+      return Transaction.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    } catch (e) {
+      throw const ApiException(
+        code: 'PARSE_ERROR',
+        message: 'Something went wrong. Please try again.',
+      );
+    }
+  }
+
   /// GET /transactions/search
   Future<TransactionPage> searchTransactions({
     required String query,

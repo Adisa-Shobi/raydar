@@ -29,6 +29,10 @@ class Routes {
   static const String transactions = '/transactions';
   static const String transactionDetail = '/transactions/:id';
   static const String transactionReview = '/transaction-review';
+  // Relative — nested under home. '/transactions/log' would be swallowed by
+  // '/transactions/:id'.
+  static const String logSpend = 'log-spend';
+  static const String logSpendPath = '/log-spend';
   static const String pendingDeletion = '/pending-deletion';
   static const String oauthSuccess = '/oauth/success';
 
