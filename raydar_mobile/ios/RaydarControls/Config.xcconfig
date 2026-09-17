@@ -1,0 +1,3 @@
+// Version keys only. Deliberately not Flutter/Debug.xcconfig — that also pulls in
+// Pods-Runner, which the extension must not link.
+#include "../Flutter/Generated.xcconfig"
