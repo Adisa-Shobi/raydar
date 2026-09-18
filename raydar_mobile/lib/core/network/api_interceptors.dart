@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:raydar_mobile/core/native/native_config.dart';
 import 'package:raydar_mobile/core/network/api_endpoints.dart';
 import 'package:raydar_mobile/core/network/api_exceptions.dart';
 import 'package:raydar_mobile/core/storage/storage.dart';
@@ -79,8 +80,7 @@ class AuthInterceptor extends Interceptor {
     final isPublic = _publicPaths.any((p) => path.contains(p));
     if (isPublic) {
       if (path.contains(ApiEndpoints.refreshToken)) {
-        await _storage.clearTokens();
-        _onForceLogout();
+        await _forceLogout();
       }
       return handler.reject(err);
     }
@@ -101,8 +101,7 @@ class AuthInterceptor extends Interceptor {
       if (refreshToken == null) {
         _refreshCompleter!.complete(false);
         _refreshCompleter = null;
-        await _storage.clearTokens();
-        _onForceLogout();
+        await _forceLogout();
         return handler.reject(err);
       }
 
@@ -134,10 +133,16 @@ class AuthInterceptor extends Interceptor {
       AppLogger.error('Token refresh failed', e);
       _refreshCompleter!.complete(false);
       _refreshCompleter = null;
-      await _storage.clearTokens();
-      _onForceLogout();
+      await _forceLogout();
       return handler.reject(err);
     }
+  }
+
+  /// Queued spends carry no user identity, so they must not outlive the session.
+  Future<void> _forceLogout() async {
+    await _storage.clearTokens();
+    await clearNativeUserState();
+    _onForceLogout();
   }
 
   Future<Response<dynamic>> _retryRequest(RequestOptions options) async {

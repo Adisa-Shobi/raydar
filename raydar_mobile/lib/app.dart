@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/billing/billing.dart';
 import 'package:raydar_mobile/core/conversion/conversion.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
+import 'package:raydar_mobile/core/native/pending_spend_drain_service.dart';
 import 'package:raydar_mobile/core/theme/app_theme.dart';
 import 'package:raydar_mobile/features/auth/cubit/auth_cubit.dart';
 import 'package:raydar_mobile/features/auth/data/auth_repository.dart';
@@ -25,8 +26,34 @@ import 'package:raydar_mobile/features/settings/data/settings_repository.dart';
 import 'package:raydar_mobile/features/transaction_review/data/transaction_review_repository.dart';
 import 'package:raydar_mobile/features/transactions/data/transaction_repository.dart';
 
-class App extends StatelessWidget {
+class App extends StatefulWidget {
   const App({super.key});
+
+  @override
+  State<App> createState() => _AppState();
+}
+
+// Observer sits above AppLock so the drain still runs behind the lock screen.
+class _AppState extends State<App> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    sl<PendingSpendDrainService>().drain();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      sl<PendingSpendDrainService>().drain();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

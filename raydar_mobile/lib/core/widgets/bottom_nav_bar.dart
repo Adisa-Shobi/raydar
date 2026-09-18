@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags.dart';
+import 'package:raydar_mobile/core/routing/routes.dart';
 import 'package:raydar_mobile/core/theme/app_spacing.dart';
 
 /// Floating bottom navigation bar shared across tabbed screens.
@@ -26,6 +27,21 @@ class BottomNavBar extends StatelessWidget {
     return Scaffold(
       body: navigationShell,
       extendBody: true,
+      // The FAB hangs off this Scaffold, not the screen's, so `endFloat` lifts
+      // it off the real laid-out height of the bar below.
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      floatingActionButton: navigationShell.currentIndex == 0
+          ? FloatingActionButton(
+              onPressed: () => context.push(Routes.logSpendPath),
+              backgroundColor: context.colorScheme.primary,
+              foregroundColor: context.colorScheme.onPrimary,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.lg),
+              ),
+              child: const Icon(Icons.add),
+            )
+          : null,
       bottomNavigationBar: Padding(
         padding: EdgeInsets.only(
           left: AppSpacing.lg.w,

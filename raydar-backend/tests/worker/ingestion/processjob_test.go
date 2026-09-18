@@ -99,6 +99,9 @@ func (r *mockTransactionRepo) Create(_ context.Context, params domain.CreateTran
 	r.created = append(r.created, params)
 	return &domain.Transaction{ID: "txn-1"}, nil
 }
+func (r *mockTransactionRepo) CreateManual(_ context.Context, _ domain.CreateManualTransactionParams) (*domain.Transaction, bool, error) {
+	return nil, false, nil
+}
 
 func (r *mockTransactionRepo) FindByID(_ context.Context, _ string) (*domain.Transaction, error) {
 	return nil, nil
@@ -1114,6 +1117,9 @@ type conflictTransactionRepo struct {
 func (r *conflictTransactionRepo) Create(_ context.Context, _ domain.CreateTransactionParams) (*domain.Transaction, error) {
 	r.createCalls++
 	return nil, nil // ON CONFLICT DO NOTHING
+}
+func (r *conflictTransactionRepo) CreateManual(_ context.Context, _ domain.CreateManualTransactionParams) (*domain.Transaction, bool, error) {
+	return nil, false, nil
 }
 func (r *conflictTransactionRepo) FindByID(_ context.Context, _ string) (*domain.Transaction, error) {
 	return nil, nil

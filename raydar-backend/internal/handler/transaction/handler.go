@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"github.com/shobi/raydar-backend/internal/domain"
@@ -28,6 +29,7 @@ func NewHandler(svc *service.TransactionService, logger *slog.Logger) *Handler {
 
 func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler) {
 	txns := router.Group("/transactions", requireAuth)
+	txns.Post("/", h.CreateManualTransaction)
 	txns.Get("/", h.List)
 	txns.Get("/search", h.Search)
 	txns.Get("/transaction-review", h.ListTransactionReview)
@@ -40,6 +42,17 @@ func (h *Handler) RegisterRoutes(router fiber.Router, requireAuth fiber.Handler)
 type listResponse struct {
 	Transactions []dto.TransactionResponse `json:"transactions"`
 	Pagination   httputil.Pagination       `json:"pagination"`
+}
+
+type createManualTransactionRequest struct {
+	Amount        string  `json:"amount" validate:"required"`
+	Currency      string  `json:"currency" validate:"omitempty,len=3"`
+	Category      *string `json:"category" validate:"omitempty,max=65535,min=1"`
+	Merchant      *string `json:"merchant" validate:"omitempty,max=65535,min=1"`
+	ClientEntryID string  `json:"client_entry_id" validate:"required"`
+	OccurredAt    string  `json:"occurred_at" validate:"required"`
+	// Omitted means debit. 'reversal' is parser-derived, never hand-logged.
+	TransactionType string `json:"transaction_type" validate:"omitempty,oneof=debit credit"`
 }
 
 type reviewRequest struct {
@@ -86,6 +99,58 @@ func parseTransactionFilters(c *fiber.Ctx) (domain.TransactionFilters, error) {
 	}
 
 	return filters, nil
+}
+
+func (h *Handler) CreateManualTransaction(c *fiber.Ctx) error {
+	user := c.Locals("user").(*domain.AuthUser)
+
+	req, err := httputil.BindAndValidate[createManualTransactionRequest](c)
+	if err != nil {
+		return nil // response already written
+	}
+
+	amount, err := money.Parse(req.Amount)
+	// column is NUMERIC(12, 2) — ten integer digits max
+	if err != nil || !amount.IsPositive() || amount.GreaterThanOrEqual(decimal.NewFromInt(10000000000)) {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
+			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "amount must be a positive number within limits"},
+		})
+	}
+
+	// uuid.Parse, not a `uuid` validate tag: that tag's regex is lowercase-only
+	// and Swift's UUID().uuidString is uppercase, so the shortcut's retries all
+	// bounced off it.
+	clientEntryID, err := uuid.Parse(req.ClientEntryID)
+	if err != nil {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
+			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "client_entry_id must be a UUID"},
+		})
+	}
+
+	occurredAt, err := time.Parse(time.RFC3339, req.OccurredAt)
+	// A clock-skewed device must not file a spend years out of range.
+	now := time.Now()
+	if err != nil || occurredAt.After(now.Add(24*time.Hour)) || occurredAt.Before(now.AddDate(-10, 0, 0)) {
+		return httputil.NoCacheJSON(c, http.StatusBadRequest, httputil.ErrorResponse{
+			Error: httputil.ErrorBody{Code: "VALIDATION_ERROR", Message: "occurred_at must be RFC3339 within the last 10 years"},
+		})
+	}
+
+	txn, provErr := h.service.CreateManual(c.Context(), domain.CreateManualTransactionParams{
+		UserID:          user.ID,
+		ClientEntryID:   clientEntryID,
+		Amount:          amount,
+		Currency:        strings.ToUpper(req.Currency),
+		Category:        req.Category,
+		MerchantName:    req.Merchant,
+		OccurredAt:      occurredAt,
+		TransactionType: req.TransactionType,
+	})
+	if provErr != nil {
+		return httputil.WriteProviderError(c, provErr)
+	}
+
+	return httputil.NoCacheJSON(c, http.StatusCreated, dto.ToTransactionResponse(txn))
 }
 
 func (h *Handler) List(c *fiber.Ctx) error {

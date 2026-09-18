@@ -83,6 +83,8 @@ class _OnboardingSendersView extends StatelessWidget {
                     const _Title(),
                     AppSpacing.verticalXxl,
                     DiscoverSendersBody(state: state),
+                    AppSpacing.verticalXxl,
+                    const _ShortcutHint(),
                     SizedBox(height: 100.h),
                   ],
                 ),
@@ -120,6 +122,22 @@ class _Title extends StatelessWidget {
           textAlign: TextAlign.center,
         ),
       ],
+    );
+  }
+}
+
+class _ShortcutHint extends StatelessWidget {
+  const _ShortcutHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      'You can also log a spend anytime from the Shortcuts app — no need '
+      'to open Raydar. Find it later in Settings.',
+      textAlign: TextAlign.center,
+      style: context.textTheme.bodySmall?.copyWith(
+        color: context.colorScheme.onSurfaceVariant,
+      ),
     );
   }
 }

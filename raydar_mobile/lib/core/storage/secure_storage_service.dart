@@ -42,9 +42,57 @@ class SecureStorageService {
   SecureStorageService()
     : _storage = const FlutterSecureStorage(
         aOptions: AndroidOptions(encryptedSharedPreferences: true),
+        iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
       );
 
   final FlutterSecureStorage _storage;
+
+  Future<void>? _migration;
+
+  /// Set by the first clear: a wipe invalidates everything the migration read
+  /// before it, and leaves nothing to migrate afterwards.
+  bool _cleared = false;
+
+  /// The accessibility items were written under before first_unlock. Deletes
+  /// carry kSecAttrAccessible, so clearing has to ask for this one too.
+  static const _legacyIOptions = IOSOptions(
+    accessibility: KeychainAccessibility.unlocked,
+  );
+
+  // Rewrites items under the new accessibility so they read back before the
+  // device is unlocked. Best-effort: clearing no longer depends on it.
+  Future<void> _ensureAccessibilityMigrated() {
+    return _migration ??= () async {
+      bool failed = false;
+      for (final key in StorageKeys.all) {
+        try {
+          final value = await _storage.read(key: key);
+          if (_cleared) return;
+          if (value != null) {
+            await _storage.write(key: key, value: value);
+          }
+        } catch (_) {
+          failed = true;
+        }
+      }
+      if (failed) _migration = null;
+    }();
+  }
+
+  /// Stops the migration writing back values it read before this clear, then
+  /// retires it so a later read cannot start a pass behind the logout.
+  Future<void> _haltMigration() async {
+    _cleared = true;
+    await _migration; // Never throws: the loop catches per key.
+    _migration = Future.value();
+  }
+
+  /// Clearing must not depend on the migration having run, so every delete
+  /// asks for the old accessibility as well as the current one.
+  Future<void> _delete(String key) async {
+    await _storage.delete(key: key);
+    await _storage.delete(key: key, iOptions: _legacyIOptions);
+  }
 
   // ── Tokens ──
 
@@ -58,16 +106,21 @@ class SecureStorageService {
     ]);
   }
 
-  Future<String?> getAccessToken() =>
-      _storage.read(key: StorageKeys.accessToken);
+  Future<String?> getAccessToken() async {
+    await _ensureAccessibilityMigrated();
+    return _storage.read(key: StorageKeys.accessToken);
+  }
 
-  Future<String?> getRefreshToken() =>
-      _storage.read(key: StorageKeys.refreshToken);
+  Future<String?> getRefreshToken() async {
+    await _ensureAccessibilityMigrated();
+    return _storage.read(key: StorageKeys.refreshToken);
+  }
 
   Future<void> clearTokens() async {
+    await _haltMigration();
     await Future.wait([
-      _storage.delete(key: StorageKeys.accessToken),
-      _storage.delete(key: StorageKeys.refreshToken),
+      _delete(StorageKeys.accessToken),
+      _delete(StorageKeys.refreshToken),
     ]);
   }
 
@@ -92,7 +145,7 @@ class SecureStorageService {
       if (name != null && name.isNotEmpty)
         _storage.write(key: StorageKeys.userName, value: name)
       else
-        _storage.delete(key: StorageKeys.userName),
+        _delete(StorageKeys.userName),
       _storage.write(key: StorageKeys.userEmail, value: email),
       _storage.write(key: StorageKeys.userProvider, value: provider),
       _storage.write(
@@ -176,8 +229,8 @@ class SecureStorageService {
 
   Future<void> clearPin() async {
     await Future.wait([
-      _storage.delete(key: StorageKeys.pinData),
-      _storage.delete(key: StorageKeys.biometricEnabled),
+      _delete(StorageKeys.pinData),
+      _delete(StorageKeys.biometricEnabled),
     ]);
     await clearPinAttemptState();
   }
@@ -202,7 +255,7 @@ class SecureStorageService {
 
   Future<void> setPinLockoutUntil(DateTime? until) async {
     if (until == null) {
-      await _storage.delete(key: StorageKeys.pinLockoutUntil);
+      await _delete(StorageKeys.pinLockoutUntil);
     } else {
       await _storage.write(
         key: StorageKeys.pinLockoutUntil,
@@ -213,8 +266,8 @@ class SecureStorageService {
 
   Future<void> clearPinAttemptState() async {
     await Future.wait([
-      _storage.delete(key: StorageKeys.pinAttemptCount),
-      _storage.delete(key: StorageKeys.pinLockoutUntil),
+      _delete(StorageKeys.pinAttemptCount),
+      _delete(StorageKeys.pinLockoutUntil),
     ]);
   }
 
@@ -230,5 +283,9 @@ class SecureStorageService {
     return value == 'true';
   }
 
-  Future<void> clearAll() => _storage.deleteAll();
+  Future<void> clearAll() async {
+    await _haltMigration();
+    await _storage.deleteAll();
+    await _storage.deleteAll(iOptions: _legacyIOptions);
+  }
 }

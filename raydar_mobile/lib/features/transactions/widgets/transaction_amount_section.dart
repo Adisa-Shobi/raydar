@@ -39,7 +39,7 @@ class TransactionAmountSection extends StatelessWidget {
       child: Column(
         children: [
           if (isEditing)
-            _AmountInput(
+            AmountInput(
               initialValue: displayAmount,
               prefix: transaction.originalCurrency,
               onChanged: onAmountChanged,
@@ -86,44 +86,82 @@ class TransactionAmountSection extends StatelessWidget {
   }
 }
 
-class _AmountInput extends StatelessWidget {
-  const _AmountInput({
-    required this.initialValue,
+/// Centered single-value currency input — a bold amount with a tinted
+/// currency prefix. Shared by the transaction detail editor and the
+/// log-spend screen.
+class AmountInput extends StatelessWidget {
+  const AmountInput({
     required this.prefix,
     required this.onChanged,
+    this.initialValue,
+    this.hintText,
+    this.autofocus = false,
+    this.textStyle,
+    this.onPrefixTap,
+    super.key,
   });
 
-  final String initialValue;
+  final String? initialValue;
   final String prefix;
   final ValueChanged<String> onChanged;
+  final String? hintText;
+  final bool autofocus;
+
+  /// Defaults to `headlineLarge`. Override where the amount is the page's
+  /// hero rather than one field among many.
+  final TextStyle? textStyle;
+
+  /// When set, the currency prefix becomes the currency picker's trigger.
+  final VoidCallback? onPrefixTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colorScheme;
+    final base = (textStyle ?? context.textTheme.headlineLarge)?.copyWith(
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.5,
+    );
+    final prefixText = Text(
+      prefix,
+      style: base?.copyWith(color: AppColors.accentBlue),
+    );
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text(
-          prefix,
-          style: context.textTheme.headlineLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: AppColors.accentBlue,
-            letterSpacing: -0.5,
+        if (onPrefixTap == null)
+          prefixText
+        else
+          GestureDetector(
+            onTap: onPrefixTap,
+            behavior: HitTestBehavior.opaque,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                prefixText,
+                Icon(
+                  Icons.expand_more,
+                  size: 20.r,
+                  color: AppColors.accentBlue,
+                ),
+              ],
+            ),
           ),
-        ),
         IntrinsicWidth(
           child: TextFormField(
             initialValue: initialValue,
+            autofocus: autofocus,
             onChanged: onChanged,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textAlign: TextAlign.center,
-            style: context.textTheme.headlineLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: colors.primary,
-              letterSpacing: -0.5,
-            ),
+            style: base?.copyWith(color: colors.primary),
             decoration: InputDecoration(
+              hintText: hintText,
+              // Without this the placeholder falls back to the theme's 15sp
+              // hint under a display-sized input.
+              hintStyle: base?.copyWith(
+                color: colors.primary.withValues(alpha: 0.4),
+              ),
               border: UnderlineInputBorder(
                 borderSide: BorderSide(
                   color: AppColors.accentBlue.withValues(alpha: 0.3),

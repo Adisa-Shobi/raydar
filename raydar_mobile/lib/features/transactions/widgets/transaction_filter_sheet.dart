@@ -217,7 +217,7 @@ class _FilterSheetContentState extends State<_FilterSheetContent> {
   }
 
   Widget buildDateRangeSection(BuildContext context) {
-    return _FilterSection(
+    return CollapsibleSection(
       title: 'Date Range',
       initiallyExpanded: true,
       child: Row(
@@ -245,7 +245,7 @@ class _FilterSheetContentState extends State<_FilterSheetContent> {
   }
 
   Widget buildSenderSection(BuildContext context) {
-    return _FilterSection(
+    return CollapsibleSection(
       title: 'Sender',
       child:
           BlocSelector<
@@ -289,7 +289,7 @@ class _FilterSheetContentState extends State<_FilterSheetContent> {
   }
 
   Widget buildCategorySection(BuildContext context) {
-    return _FilterSection(
+    return CollapsibleSection(
       title: 'Category',
       child:
           BlocSelector<
@@ -337,7 +337,7 @@ class _FilterSheetContentState extends State<_FilterSheetContent> {
         child: Text(symbol, style: context.textTheme.bodyLarge),
       ),
     );
-    return _FilterSection(
+    return CollapsibleSection(
       title: 'Amount Range',
       child: Row(
         children: [
@@ -412,42 +412,4 @@ class _FilterSheetContentState extends State<_FilterSheetContent> {
     6,
     (i) => TransactionCategory(id: 'skeleton-$i', name: 'Loading'),
   );
-}
-
-/// A collapsible filter section with uppercase title and ghost border.
-class _FilterSection extends StatelessWidget {
-  const _FilterSection({
-    required this.title,
-    required this.child,
-    this.initiallyExpanded = false,
-  });
-
-  final String title;
-  final Widget child;
-  final bool initiallyExpanded;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: context.colorScheme.outlineVariant.withValues(alpha: 0.15),
-          ),
-        ),
-      ),
-      child: Theme(
-        data: context.theme.copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          initiallyExpanded: initiallyExpanded,
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: EdgeInsets.only(bottom: AppSpacing.lg.h),
-          title: SectionLabel(title),
-          iconColor: context.colorScheme.onSurfaceVariant,
-          collapsedIconColor: context.colorScheme.onSurfaceVariant,
-          children: [child],
-        ),
-      ),
-    );
-  }
 }

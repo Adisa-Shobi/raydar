@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import 'package:raydar_mobile/core/config/app_config.dart';
+import 'package:raydar_mobile/core/config/app_links.dart';
 import 'package:raydar_mobile/core/di/service_locator.dart';
 import 'package:raydar_mobile/core/extensions/extensions.dart';
 import 'package:raydar_mobile/core/feature_flags/feature_flags_service.dart';
@@ -16,7 +17,6 @@ import 'package:raydar_mobile/features/auth/cubit/auth_state.dart';
 import 'package:raydar_mobile/features/lock/cubit/lock_cubit.dart';
 import 'package:raydar_mobile/features/plus/plus.dart';
 import 'package:raydar_mobile/features/settings/widgets/widgets.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -89,6 +89,19 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
               AppSpacing.verticalXl,
+              if (supportsSiriShortcut) ...[
+                const SectionLabel('Quick logging'),
+                AppSpacing.verticalSm,
+                MoreMenuGroup(
+                  children: [
+                    MoreMenuItem(
+                      title: 'Log spend with Siri',
+                      onTap: () => launchAppLink(AppConfig.logSpendShortcut),
+                    ),
+                  ],
+                ),
+                AppSpacing.verticalXl,
+              ],
               if (context.watch<LockCubit>().state.hasPin) ...[
                 const SectionLabel('Security'),
                 AppSpacing.verticalSm,
@@ -108,11 +121,11 @@ class SettingsScreen extends StatelessWidget {
                 children: [
                   MoreMenuItem(
                     title: 'Privacy Policy',
-                    onTap: () => _launchUrl(AppConfig.privacyUrl),
+                    onTap: () => launchAppLink(AppConfig.privacyUrl),
                   ),
                   MoreMenuItem(
                     title: 'Terms of Service',
-                    onTap: () => _launchUrl(AppConfig.termsUrl),
+                    onTap: () => launchAppLink(AppConfig.termsUrl),
                   ),
                   const MoreMenuItem(
                     title: 'App Version',
@@ -151,13 +164,6 @@ class SettingsScreen extends StatelessWidget {
         },
       ),
     );
-  }
-}
-
-Future<void> _launchUrl(String url) async {
-  final uri = Uri.tryParse(url);
-  if (uri != null && uri.hasScheme) {
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 }
 
