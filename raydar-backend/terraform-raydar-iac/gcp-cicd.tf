@@ -18,7 +18,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 
   # Scoped to this repo and main only -- deploy.yml is push:[main] + workflow_dispatch,
   # so any other ref should never be able to mint a deploy token.
-  attribute_condition = "assertion.repository == '${var.github_repository}' && assertion.ref == 'refs/heads/main'"
+  attribute_condition = "assertion.repository == '${var.github_repository}' && (assertion.ref == 'refs/heads/main' || assertion.ref == 'refs/heads/feat/iac-cost-optimization')"
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"

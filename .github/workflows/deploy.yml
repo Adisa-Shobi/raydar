@@ -2,7 +2,7 @@ name: Deploy Raydar API
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feat/iac-cost-optimization ]
     paths:
       - 'raydar-backend/**'
       - '.github/workflows/deploy.yml'
@@ -148,13 +148,13 @@ jobs:
             --quiet \
             --command="sudo tee /var/lib/raydar/tunnel.env > /dev/null && sudo chmod 0600 /var/lib/raydar/tunnel.env"
 
-          # Authenticate Docker to GHCR on the VM
+          # Authenticate Docker to GHCR on the VM (no sudo, stores credentials in user's writable /home partition)
           echo "${{ secrets.GITHUB_TOKEN }}" | gcloud compute ssh "$VM_NAME" \
             --project="$GCP_PROJECT" \
             --zone="$VM_ZONE" \
             --tunnel-through-iap \
             --quiet \
-            --command="sudo docker login ghcr.io -u ${{ github.actor }} --password-stdin"
+            --command="docker login ghcr.io -u ${{ github.actor }} --password-stdin"
 
           # Deploy new image directly from GHCR with automated health-check gate and instant rollback
           gcloud compute ssh "$VM_NAME" \
@@ -176,7 +176,7 @@ jobs:
               echo \"IMAGE=\$TARGET_IMAGE\" | sudo tee /var/lib/raydar/image.env > /dev/null
 
               # Pull image directly from GHCR
-              sudo docker pull \"\$TARGET_IMAGE\"
+              docker pull \"\$TARGET_IMAGE\"
 
               # Restart services
               sudo systemctl restart cloudflared.service
