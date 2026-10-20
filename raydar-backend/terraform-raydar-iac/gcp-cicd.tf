@@ -63,3 +63,31 @@ resource "google_service_account_iam_member" "ci_wif_binding" {
   role               = "roles/iam.workloadIdentityUser"
   member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repository}"
 }
+
+resource "google_project_iam_member" "ci_iap_tunnel" {
+  project = var.gcp_project_id
+  role    = "roles/iap.tunnelResourceAccessor"
+  member  = local.ci_member
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_project_iam_member" "ci_compute_admin" {
+  project = var.gcp_project_id
+  role    = "roles/compute.instanceAdmin.v1"
+  member  = local.ci_member
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_iam_member" "ci_doppler_token" {
+  secret_id = google_secret_manager_secret.doppler.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = local.ci_member
+}
+
+resource "google_secret_manager_secret_iam_member" "ci_tunnel_token" {
+  secret_id = google_secret_manager_secret.tunnel_token.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = local.ci_member
+}
