@@ -10,6 +10,8 @@ resource "google_project_service" "apis" {
     "cloudresourcemanager.googleapis.com",
     "monitoring.googleapis.com",
     "billingbudgets.googleapis.com",
+    "compute.googleapis.com",
+    "iap.googleapis.com",
   ])
   service            = each.value
   disable_on_destroy = false

@@ -22,7 +22,7 @@ resource "google_billing_budget" "budget" {
   amount {
     specified_amount {
       currency_code = "USD"
-      units         = "60"
+      units         = "1"
     }
   }
 
