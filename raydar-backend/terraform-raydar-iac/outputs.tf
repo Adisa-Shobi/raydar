@@ -22,3 +22,18 @@ output "gcp_ci_service_account" {
   description = "CI deployer service account email -- set as the GCP_CI_SERVICE_ACCOUNT repo variable"
   value       = google_service_account.ci.email
 }
+
+output "gcp_vm_name" {
+  description = "Compute Engine VM instance name"
+  value       = google_compute_instance.raydar_vm.name
+}
+
+output "gcp_vm_zone" {
+  description = "Compute Engine VM zone"
+  value       = google_compute_instance.raydar_vm.zone
+}
+
+output "canary_api_url" {
+  description = "Canary endpoint for pre-cutover testing"
+  value       = "https://${cloudflare_record.canary.name}.${var.app_domain}"
+}

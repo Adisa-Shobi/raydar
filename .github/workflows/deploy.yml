@@ -119,3 +119,91 @@ jobs:
           service: ${{ vars.GCP_RUN_SERVICE }}
           region: ${{ vars.GCP_REGION }}
           image: ${{ steps.mirror.outputs.image }}
+
+      - name: Deploy to Compute Engine via IAP SSH
+        env:
+          GCP_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          VM_NAME: ${{ vars.GCP_VM_NAME || 'raydar-api-vm' }}
+          VM_ZONE: ${{ vars.GCP_VM_ZONE || 'us-central1-a' }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+
+          # Fetch tokens securely from Secret Manager
+          DOPPLER_TOKEN=$(gcloud secrets versions access latest --secret="raydar-api-doppler-token" --project="$GCP_PROJECT")
+          TUNNEL_TOKEN=$(gcloud secrets versions access latest --secret="raydar-api-tunnel-token" --project="$GCP_PROJECT")
+
+          # Stream tokens via stdin directly into root-only files on VM (no shell command interpolation)
+          printf "DOPPLER_TOKEN=%s\n" "$DOPPLER_TOKEN" | gcloud compute ssh "$VM_NAME" \
+            --project="$GCP_PROJECT" \
+            --zone="$VM_ZONE" \
+            --tunnel-through-iap \
+            --quiet \
+            --command="sudo mkdir -p /var/lib/raydar && sudo tee /var/lib/raydar/api.env > /dev/null && sudo chmod 0600 /var/lib/raydar/api.env"
+
+          printf "TUNNEL_TOKEN=%s\n" "$TUNNEL_TOKEN" | gcloud compute ssh "$VM_NAME" \
+            --project="$GCP_PROJECT" \
+            --zone="$VM_ZONE" \
+            --tunnel-through-iap \
+            --quiet \
+            --command="sudo tee /var/lib/raydar/tunnel.env > /dev/null && sudo chmod 0600 /var/lib/raydar/tunnel.env"
+
+          # Authenticate Docker to GHCR on the VM
+          echo "${{ secrets.GITHUB_TOKEN }}" | gcloud compute ssh "$VM_NAME" \
+            --project="$GCP_PROJECT" \
+            --zone="$VM_ZONE" \
+            --tunnel-through-iap \
+            --quiet \
+            --command="sudo docker login ghcr.io -u ${{ github.actor }} --password-stdin"
+
+          # Deploy new image directly from GHCR with automated health-check gate and instant rollback
+          gcloud compute ssh "$VM_NAME" \
+            --project="$GCP_PROJECT" \
+            --zone="$VM_ZONE" \
+            --tunnel-through-iap \
+            --quiet \
+            --command="
+              set -euo pipefail
+
+              # Back up previous image tag for rollback
+              PREV_IMAGE=''
+              if [ -f /var/lib/raydar/image.env ]; then
+                PREV_IMAGE=\$(cat /var/lib/raydar/image.env)
+              fi
+
+              # Write new target image
+              TARGET_IMAGE='${{ env.GHCR_IMAGE }}:$IMAGE_TAG'
+              echo \"IMAGE=\$TARGET_IMAGE\" | sudo tee /var/lib/raydar/image.env > /dev/null
+
+              # Pull image directly from GHCR
+              sudo docker pull \"\$TARGET_IMAGE\"
+
+              # Restart services
+              sudo systemctl restart cloudflared.service
+              sudo systemctl restart raydar-api.service
+
+              # Host-side health check against container bridge IP (with polling for container startup)
+              echo 'Verifying application health...'
+              HEALTHY=0
+              for i in \$(seq 1 30); do
+                CONTAINER_IP=\$(sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' raydar-api 2>/dev/null || true)
+                if [ -n \"\$CONTAINER_IP\" ] && curl -sf \"http://\$CONTAINER_IP:8080/health\" > /dev/null 2>&1; then
+                  echo 'API health check passed!'
+                  HEALTHY=1
+                  break
+                fi
+                sleep 2
+              done
+
+              if [ \$HEALTHY -eq 0 ]; then
+                echo 'Health check failed! Rolling back to previous image...'
+                if [ -n \"\$PREV_IMAGE\" ]; then
+                  echo \"\$PREV_IMAGE\" | sudo tee /var/lib/raydar/image.env > /dev/null
+                  sudo systemctl restart raydar-api.service
+                  echo 'Rollback complete.'
+                fi
+                exit 1
+              fi
+            "
+
+

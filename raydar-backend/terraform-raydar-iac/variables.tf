@@ -112,3 +112,25 @@ variable "budget_alert_email" {
   description = "Email address for the GCP budget alert"
   type        = string
 }
+
+variable "gcp_vm_region" {
+  description = "GCP region for the free-tier e2-micro VM"
+  type        = string
+  default     = "us-central1"
+  validation {
+    condition     = contains(["us-central1", "us-west1", "us-east1"], var.gcp_vm_region)
+    error_message = "gcp_vm_region must be an eligible Always Free tier region: us-central1, us-west1, or us-east1."
+  }
+}
+
+variable "gcp_vm_zone" {
+  description = "GCP zone for the free-tier e2-micro VM"
+  type        = string
+  default     = "us-central1-a"
+}
+
+variable "gcp_vm_machine_type" {
+  description = "Compute Engine machine type (e2-micro for Always Free tier)"
+  type        = string
+  default     = "e2-micro"
+}

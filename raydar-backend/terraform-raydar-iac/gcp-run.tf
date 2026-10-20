@@ -166,3 +166,18 @@ resource "google_cloud_run_domain_mapping" "api" {
     route_name = google_cloud_run_v2_service.api.name
   }
 }
+
+# Without this Google refuses the TLS handshake for the vanity host and
+# Cloudflare reports 525.
+resource "google_cloud_run_domain_mapping" "link" {
+  location = var.gcp_region
+  name     = "link.${var.app_domain}"
+
+  metadata {
+    namespace = var.gcp_project_id
+  }
+
+  spec {
+    route_name = google_cloud_run_v2_service.api.name
+  }
+}
