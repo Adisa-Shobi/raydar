@@ -18,7 +18,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 
   # Scoped to this repo and main only -- deploy.yml is push:[main] + workflow_dispatch,
   # so any other ref should never be able to mint a deploy token.
-  attribute_condition = "assertion.repository == '${var.github_repository}' && (assertion.ref == 'refs/heads/main' || assertion.ref == 'refs/heads/feat/iac-cost-optimization')"
+  attribute_condition = "assertion.repository == '${var.github_repository}' && assertion.ref == 'refs/heads/main'"
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
@@ -32,22 +32,6 @@ resource "google_service_account" "ci" {
 
 locals {
   ci_member = "serviceAccount:${google_service_account.ci.email}"
-}
-
-# Cloud Run has no repository-scoped role; the registry write below does.
-resource "google_project_iam_member" "ci_run_developer" {
-  project = var.gcp_project_id
-  role    = "roles/run.developer"
-  member  = local.ci_member
-
-  depends_on = [google_project_service.apis]
-}
-
-resource "google_artifact_registry_repository_iam_member" "ci_ar_writer" {
-  location   = google_artifact_registry_repository.raydar.location
-  repository = google_artifact_registry_repository.raydar.repository_id
-  role       = "roles/artifactregistry.writer"
-  member     = local.ci_member
 }
 
 # Lets CI deploy new revisions running as the runtime service account,

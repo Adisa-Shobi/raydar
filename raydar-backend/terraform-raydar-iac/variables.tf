@@ -89,12 +89,12 @@ variable "ml_worker_url" {
 }
 
 # ==========================================
-# GCP (migration target)
+# GCP CONFIGURATION
 # ==========================================
 variable "gcp_region" {
-  description = "GCP region for Cloud Run and Artifact Registry"
+  description = "Default GCP region"
   type        = string
-  default     = "europe-west1"
+  default     = "us-central1"
 }
 
 variable "gcp_billing_account_id" {

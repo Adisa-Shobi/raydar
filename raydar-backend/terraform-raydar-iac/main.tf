@@ -60,7 +60,7 @@ resource "cloudflare_ruleset" "origin_auth" {
   rules {
     ref         = "inject_origin_token"
     description = "Inject X-Raydar-Origin-Token"
-    expression  = "(http.host in {\"${var.app_subdomain}.${var.app_domain}\" \"link.${var.app_domain}\" \"canary-api.${var.app_domain}\"})"
+    expression  = "(http.host in {\"${var.app_subdomain}.${var.app_domain}\" \"link.${var.app_domain}\"})"
     enabled     = true
     action      = "rewrite"
     action_parameters {
