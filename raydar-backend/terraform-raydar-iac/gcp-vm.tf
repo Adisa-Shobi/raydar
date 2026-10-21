@@ -18,30 +18,17 @@ resource "cloudflare_tunnel_config" "raydar_tunnel_config" {
 
   config {
     ingress_rule {
-      hostname = "canary-api.${var.app_domain}"
-      service  = "http://raydar-api:8080"
-    }
-    ingress_rule {
       hostname = "${var.app_subdomain}.${var.app_domain}"
-      service  = "http://raydar-api:8080"
+      service  = "http://raydar-api:${var.app_port}"
     }
     ingress_rule {
       hostname = "link.${var.app_domain}"
-      service  = "http://raydar-api:8080"
+      service  = "http://raydar-api:${var.app_port}"
     }
     ingress_rule {
       service = "http_status:404"
     }
   }
-}
-
-resource "cloudflare_record" "canary" {
-  zone_id = var.cloudflare_zone_id
-  name    = "canary-api"
-  content = "${cloudflare_tunnel.raydar_tunnel.id}.cfargotunnel.com"
-  type    = "CNAME"
-  proxied = true
-  ttl     = 1
 }
 
 resource "google_secret_manager_secret" "tunnel_token" {

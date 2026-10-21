@@ -1,8 +1,6 @@
-# --- GCP APIs required by the Cloud Run migration ---
+# --- GCP APIs enabled for Compute Engine VM and keyless CI/CD ---
 resource "google_project_service" "apis" {
   for_each = toset([
-    "run.googleapis.com",
-    "artifactregistry.googleapis.com",
     "secretmanager.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
