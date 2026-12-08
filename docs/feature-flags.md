@@ -81,7 +81,7 @@ FEATURE_FLAGS_OVERRIDE=enable_my_feature=true go run ./cmd/api
 
 **Mobile:**
 ```bash
-flutter run --dart-define-from-file=env.dev.json --dart-define=FEATURE_FLAGS_OVERRIDE=enable_my_feature=true
+flutter run --flavor dev --dart-define-from-file=env.json --dart-define=FEATURE_FLAGS_OVERRIDE=enable_my_feature=true
 ```
 
 Or use the debug screen at `/debug/feature-flags` (only available when `kDebugMode == true`) for per-flag toggles.

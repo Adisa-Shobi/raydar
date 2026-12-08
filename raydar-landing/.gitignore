@@ -15,6 +15,7 @@ tsconfig.tsbuildinfo
 
 # ─── Environment ─────────────────────────────────────────────────────────────
 .env
+.envrc
 .env.local
 .env.development.local
 .env.test.local

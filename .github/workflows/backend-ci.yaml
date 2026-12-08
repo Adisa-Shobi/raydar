@@ -6,7 +6,7 @@ on:
 
 jobs:
   lint:
-    runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "Linux"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -18,7 +18,7 @@ jobs:
           version: v2.12.2
 
   test:
-    runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "Linux"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:16-alpine
@@ -54,7 +54,7 @@ jobs:
 
   build:
     needs: test
-    runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "Linux"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - run: docker build --target builder -f raydar-backend/Dockerfile -t raydar-api:ci raydar-backend/

@@ -28,6 +28,7 @@ go.work
 .env
 .envrc
 env_files/
+firebase_credentials.json
 
 ec_private.pem
 ec_public.pem
