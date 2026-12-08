@@ -122,5 +122,6 @@ echo "    GMAIL_PUBSUB_TOPIC=projects/$PROJECT/topics/$TOPIC"
 echo "    GMAIL_WEBHOOK_URL=$ENDPOINT"
 if [[ -n "$SERVICE_ACCOUNT" ]]; then
   echo "    WEBHOOK_AUDIENCE=$ENDPOINT"
+  echo "    WEBHOOK_SERVICE_ACCOUNT=$SERVICE_ACCOUNT"
 fi
 echo

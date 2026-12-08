@@ -387,10 +387,12 @@ func New(deps Deps) (*Server, error) {
 			var authMw fiber.Handler
 			if deps.Config.Ingestion.WebhookAudience != "" {
 				var err error
-				authMw, err = pubsubauth.New(deps.Config.Ingestion.WebhookAudience, deps.Logger)
+				authMw, err = pubsubauth.New(deps.Config.Ingestion.WebhookAudience, deps.Config.Ingestion.WebhookServiceAccount, deps.Logger)
 				if err != nil {
 					return nil, fmt.Errorf("failed to initialize pubsubauth middleware: %w", err)
 				}
+			} else if deps.Config.Server.Environment == "production" {
+				return nil, fmt.Errorf("WEBHOOK_AUDIENCE is required in production when email ingestion is enabled")
 			}
 
 			wh := webhookHandler.NewHandler(ingestionSvc, deps.Logger)

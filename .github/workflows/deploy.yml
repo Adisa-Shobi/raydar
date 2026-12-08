@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GHCR_IMAGE: ghcr.io/adisa-shobi/stash/raydar-api
+  GHCR_IMAGE: ghcr.io/adisa-shobi/raydar/raydar-api
 
 jobs:
   build-and-push:
@@ -100,7 +100,9 @@ jobs:
 
           # Fetch tokens securely from Secret Manager
           DOPPLER_TOKEN=$(gcloud secrets versions access latest --secret="raydar-api-doppler-token" --project="$GCP_PROJECT")
+          echo "::add-mask::$DOPPLER_TOKEN"
           TUNNEL_TOKEN=$(gcloud secrets versions access latest --secret="raydar-api-tunnel-token" --project="$GCP_PROJECT")
+          echo "::add-mask::$TUNNEL_TOKEN"
 
           # Stream tokens via stdin directly into root-only files on VM (no shell command interpolation)
           printf "DOPPLER_TOKEN=%s\n" "$DOPPLER_TOKEN" | gcloud compute ssh "$VM_NAME" \

@@ -83,7 +83,7 @@ jobs:
           echo "${{ secrets.GSI_PRODUCTION }}" | base64 --decode > ios/Runner/Firebase/production/GoogleService-Info.plist
           echo "${{ secrets.ENV_PRODUCTION }}" | base64 --decode > env.production.json
 
-      # Gitignored, shared across both flavors (no per-flavor content).
+      # Shared across both flavors; overwritten from CI secret for release builds.
       # firebase_options.dart is not needed here: Firebase.initializeApp() is
       # called with no explicit options, so iOS reads config natively from
       # the flavor's GoogleService-Info.plist instead.

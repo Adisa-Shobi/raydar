@@ -29,15 +29,19 @@ func discardLogger() *slog.Logger {
 }
 
 func TestPubSubAuth(t *testing.T) {
+	const expectedSA = "pubsub-webhook-invoker@my-project.iam.gserviceaccount.com"
+
 	tests := []struct {
-		name       string
-		authHeader string
-		validator  *mockTokenValidator
-		wantStatus int
+		name          string
+		expectedEmail string
+		authHeader    string
+		validator     *mockTokenValidator
+		wantStatus    int
 	}{
 		{
-			name:       "valid token",
-			authHeader: "Bearer valid.jwt.token",
+			name:          "valid token without expected email",
+			expectedEmail: "",
+			authHeader:    "Bearer valid.jwt.token",
 			validator: &mockTokenValidator{
 				payload: &idtoken.Payload{Audience: "test-audience"},
 				err:     nil,
@@ -45,8 +49,9 @@ func TestPubSubAuth(t *testing.T) {
 			wantStatus: http.StatusOK,
 		},
 		{
-			name:       "valid token case insensitive",
-			authHeader: "bearer valid.jwt.token",
+			name:          "valid token case insensitive",
+			expectedEmail: "",
+			authHeader:    "bearer valid.jwt.token",
 			validator: &mockTokenValidator{
 				payload: &idtoken.Payload{Audience: "test-audience"},
 				err:     nil,
@@ -54,20 +59,80 @@ func TestPubSubAuth(t *testing.T) {
 			wantStatus: http.StatusOK,
 		},
 		{
-			name:       "missing auth header",
-			authHeader: "",
-			validator:  &mockTokenValidator{},
+			name:          "valid token with matching verified service account",
+			expectedEmail: expectedSA,
+			authHeader:    "Bearer valid.jwt.token",
+			validator: &mockTokenValidator{
+				payload: &idtoken.Payload{
+					Audience: "test-audience",
+					Claims: map[string]any{
+						"email":          "PUBSUB-WEBHOOK-INVOKER@my-project.iam.gserviceaccount.com",
+						"email_verified": true,
+					},
+				},
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:          "valid token with wrong service account email",
+			expectedEmail: expectedSA,
+			authHeader:    "Bearer valid.jwt.token",
+			validator: &mockTokenValidator{
+				payload: &idtoken.Payload{
+					Audience: "test-audience",
+					Claims: map[string]any{
+						"email":          "attacker@other-project.iam.gserviceaccount.com",
+						"email_verified": true,
+					},
+				},
+			},
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name:       "invalid prefix",
-			authHeader: "Basic something",
-			validator:  &mockTokenValidator{},
+			name:          "valid token with unverified email",
+			expectedEmail: expectedSA,
+			authHeader:    "Bearer valid.jwt.token",
+			validator: &mockTokenValidator{
+				payload: &idtoken.Payload{
+					Audience: "test-audience",
+					Claims: map[string]any{
+						"email":          expectedSA,
+						"email_verified": false,
+					},
+				},
+			},
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name:       "invalid token",
-			authHeader: "Bearer invalid.jwt.token",
+			name:          "valid token missing email claim",
+			expectedEmail: expectedSA,
+			authHeader:    "Bearer valid.jwt.token",
+			validator: &mockTokenValidator{
+				payload: &idtoken.Payload{
+					Audience: "test-audience",
+					Claims:   map[string]any{},
+				},
+			},
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:          "missing auth header",
+			expectedEmail: expectedSA,
+			authHeader:    "",
+			validator:     &mockTokenValidator{},
+			wantStatus:    http.StatusUnauthorized,
+		},
+		{
+			name:          "invalid prefix",
+			expectedEmail: expectedSA,
+			authHeader:    "Basic something",
+			validator:     &mockTokenValidator{},
+			wantStatus:    http.StatusUnauthorized,
+		},
+		{
+			name:          "invalid token",
+			expectedEmail: expectedSA,
+			authHeader:    "Bearer invalid.jwt.token",
 			validator: &mockTokenValidator{
 				payload: nil,
 				err:     errors.New("signature is invalid"),
@@ -79,7 +144,7 @@ func TestPubSubAuth(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			app := fiber.New()
-			mw := pubsubauth.NewWithValidator("test-audience", tc.validator, discardLogger())
+			mw := pubsubauth.NewWithValidator("test-audience", tc.expectedEmail, tc.validator, discardLogger())
 
 			app.Post("/test", mw, func(c *fiber.Ctx) error {
 				return c.SendStatus(http.StatusOK)

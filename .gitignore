@@ -8,3 +8,14 @@ issues_breakdown.md
 .claude/worktrees/
 .claude/settings.local.json
 .agents/
+
+# Marketing assets, promo video runs, and internal drafts
+brag-output/
+brag-output-*/
+raydar-resolution-video/
+docs/SOCIAL_AND_SEARCH_PROFILE.md
+docs/video-script-resolution-ad.md
+skills/
+skills-lock.json
+raydar-landing/.gstack-tmp/
+raydar_mobile/tool/marketing/
