@@ -196,6 +196,7 @@ type ServerConfig struct {
 	IOSAppBundleIDs        []string `env:"IOS_APP_BUNDLE_IDS"        envDefault:"com.raydar.raydarMobile" envSeparator:","`
 	AndroidPackageNames    []string `env:"ANDROID_PACKAGE_NAMES"     envDefault:"com.raydar.raydar_mobile" envSeparator:","`
 	CFOriginToken          string   `env:"CF_ORIGIN_TOKEN"`
+	WeeklyBriefEnabled     bool     `env:"WEEKLY_BRIEF_ENABLED"      envDefault:"false"`
 }
 
 type DatabaseConfig struct {
