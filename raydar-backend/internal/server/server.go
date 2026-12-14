@@ -338,7 +338,7 @@ func New(deps Deps) (*Server, error) {
 		mRepo := merchantRepo.NewPgRepository(deps.Pool)
 		txnCurRepo := currencyRepo.NewPgRepository(deps.Pool)
 		txnSvc = service.NewTransactionService(txnRepo, mRepo, txnCurRepo, exchangeRateSvc, uSettingsSvc, notificationSvc, spendingTracker, deps.Pool, deps.Logger)
-		if notificationSvc != nil {
+		if notificationSvc != nil && deps.Config.Server.WeeklyBriefEnabled {
 			weeklyBriefWorker = weeklybrief.NewWorker(uRepo, txnSvc, notificationSvc, deps.Logger)
 		}
 		transactionHandler.NewHandler(txnSvc, deps.Logger).RegisterRoutes(api, authH.RequireAuth())
